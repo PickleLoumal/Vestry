@@ -143,11 +143,11 @@ describe('Account card drawer', () => {
         <AccountCardDialog account={account} />
       </MemoryRouter>
     )
-    const trigger = screen.getByRole('button', { name: 'Open card Visa Gold' })
-    const face = trigger.closest('[data-card-surface]')
-    if (!(face instanceof HTMLElement)) throw new Error('Missing card face')
-    vi.spyOn(face, 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect)
-    fireEvent.click(face)
+    const trigger = screen.getByRole('button', { name: 'View card details for Visa Gold' })
+    const faceWrapper = trigger.closest('li')?.firstElementChild
+    if (!(faceWrapper instanceof HTMLElement)) throw new Error('Missing card face wrapper')
+    vi.spyOn(faceWrapper, 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect)
+    fireEvent.click(trigger)
     const dialog = screen.getByRole('dialog', { name: 'Visa Gold card details' })
     expect(dialog.style.width).toContain('450px')
     const information = within(dialog).getByRole('region', { name: 'Account information' })
@@ -158,7 +158,9 @@ describe('Account card drawer', () => {
     const back = dialog.querySelector('[data-card-side="back"]')
     expect(back).toHaveClass('account-card-face--vestry')
     expect(back?.querySelector('.account-card-back-stripe')).not.toBeNull()
-    expect(back).toHaveTextContent('VESTRY · PERSONAL FINANCE · CARD DETAILS')
+    expect(back).toHaveAttribute('data-card-artwork-only', 'true')
+    expect(back?.textContent).toBe('')
+    expect(dialog.querySelectorAll('.account-card-drawer-reflection')).toHaveLength(2)
     expect(back).not.toHaveTextContent('Visa Gold')
     expect(back?.querySelector('[data-card-network]')).toBeNull()
     expect(dialog.querySelector('.account-card-drawer-front')).toBeNull()
@@ -248,6 +250,11 @@ describe('Account card drawer', () => {
     expect(
       within(dialog).queryByRole('button', { name: 'Copy last four digits' })
     ).not.toBeInTheDocument()
-    expect(dialog).toHaveTextContent('•••• •••• •••• ••••')
+    expect(dialog).not.toHaveTextContent('•••• •••• •••• ••••')
+    expect(dialog.querySelectorAll('[data-card-artwork-only="true"]')).toHaveLength(2)
+    expect(within(dialog).getByRole('button', { name: 'Show front of Other card' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
   })
 })

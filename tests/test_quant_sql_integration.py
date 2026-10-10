@@ -1,5 +1,5 @@
 from datetime import date
-from unittest.mock import ANY, AsyncMock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -82,7 +82,13 @@ def mock_sql_repo():
             "transaction_count": 1,
         }
     ]
-    repo.get_category_breakdown.return_value = []
+    repo.get_cashflow_breakdowns.return_value = (
+        repo.get_monthly_cashflow.return_value,
+        [],
+        [],
+        repo.get_monthly_cashflow.return_value,
+        repo.get_monthly_cashflow.return_value,
+    )
     empty_exp_1m = {
         "days": [],
         "daily_average_expense": 0.0,
@@ -118,15 +124,10 @@ async def test_deep_scan_reads_the_canonical_ledger_repository(mock_sql_repo):
 
     # Verify SQL repo was called
     mock_sql_repo.get_net_worth.assert_called_once()
-    primary_call = next(
-        call
-        for call in mock_sql_repo.get_monthly_cashflow.call_args_list
-        if call.kwargs.get("tag") is None
-    )
-    assert primary_call.kwargs["window"].mode == "complete_months"
-    assert primary_call.kwargs["window"].months == 3
-    mock_sql_repo.get_category_breakdown.assert_any_call("Expense", scope=ANY, tag=None)
-    mock_sql_repo.get_category_breakdown.assert_any_call("Revenue", scope=ANY, tag=None)
+    primary_call = mock_sql_repo.get_cashflow_breakdowns.call_args
+    assert primary_call.kwargs["scope"].window.mode == "complete_months"
+    assert primary_call.kwargs["scope"].window.months == 3
+    mock_sql_repo.get_cashflow_breakdowns.assert_awaited_once()
 
     # Verify report content from mocked data
     assert report.metrics.net_worth.net_worth == 1000000.0
@@ -171,12 +172,8 @@ async def test_deep_scan_as_of_anchors_every_point_in_time_ledger_read(
 
     report = await agent.perform_deep_scan(as_of=analysis_date)
 
-    primary_call = next(
-        call
-        for call in mock_sql_repo.get_monthly_cashflow.call_args_list
-        if call.kwargs.get("tag") is None
-    )
-    assert primary_call.kwargs["window"].as_of == analysis_date
+    primary_call = mock_sql_repo.get_cashflow_breakdowns.call_args
+    assert primary_call.kwargs["scope"].window.as_of == analysis_date
     mock_sql_repo.get_net_worth.assert_called_once_with(
         avg_monthly_expense=20_000.0,
         as_of=analysis_date,
@@ -232,11 +229,13 @@ async def test_deep_scan_derives_metrics_from_complete_month_ledger_flows(
         ],
     }
 
-    def monthly_cash_flow(*, window, tag):
-        del window
-        return primary if tag is None else by_tag[tag]
-
-    mock_sql_repo.get_monthly_cashflow.side_effect = monthly_cash_flow
+    mock_sql_repo.get_cashflow_breakdowns.return_value = (
+        primary,
+        [],
+        [],
+        by_tag["Fixed Expenses"],
+        by_tag["Daily Expenses"],
+    )
     mock_sql_repo.get_resilience_floor_inputs.return_value = {
         "currency": "HKD",
         "target_months": 3.0,
@@ -254,9 +253,8 @@ async def test_deep_scan_derives_metrics_from_complete_month_ledger_flows(
     assert report.metrics.resilience_floor is not None
     assert report.metrics.resilience_floor.necessary_monthly_expense == 700.0
     assert report.metrics.resilience_floor.value == 2_175.0
-    assert [
-        call.kwargs["tag"] for call in mock_sql_repo.get_monthly_cashflow.call_args_list
-    ] == [None, "Fixed Expenses", "Daily Expenses"]
+    mock_sql_repo.get_cashflow_breakdowns.assert_awaited_once()
+    assert mock_sql_repo.get_cashflow_breakdowns.call_args.kwargs["tag"] is None
 
 
 @pytest.mark.asyncio
@@ -264,21 +262,21 @@ async def test_deep_scan_propagates_canonical_ledger_failure(mock_sql_repo):
     agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
 
-    mock_sql_repo.get_monthly_cashflow.side_effect = RuntimeError(
+    mock_sql_repo.get_cashflow_breakdowns.side_effect = RuntimeError(
         "DB Connection Refused"
     )
 
     with pytest.raises(RuntimeError, match="DB Connection Refused"):
         await agent.perform_deep_scan()
 
-    mock_sql_repo.get_monthly_cashflow.assert_called()
+    mock_sql_repo.get_cashflow_breakdowns.assert_called()
 
 
 @pytest.mark.asyncio
 async def test_deep_scan_tool_propagates_canonical_ledger_failure(mock_sql_repo):
     agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
-    mock_sql_repo.get_monthly_cashflow.side_effect = RuntimeError(
+    mock_sql_repo.get_cashflow_breakdowns.side_effect = RuntimeError(
         "DB Connection Refused"
     )
 

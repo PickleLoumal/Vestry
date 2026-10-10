@@ -78,10 +78,14 @@ describe('Most used cards carousel', () => {
       const link = screen.getByRole('button', { name: 'Open card Visa Gold' })
       expect(link).toHaveAttribute('aria-haspopup', 'dialog')
       const card = link.closest('li')!
-      expect(card.querySelector('[data-card-network="visa"]')).not.toBeNull()
-      expect(card.querySelector('[data-card-surface="vestry"]')).toHaveClass(
-        'account-card-face--vestry'
-      )
+      const face = card.querySelector('[data-card-surface="vestry"]')
+      if (!face) throw new Error('Missing card artwork')
+      expect(face).toHaveClass('account-card-face--vestry')
+      expect(face).toHaveAttribute('data-card-artwork-only', 'true')
+      expect(face.textContent).toBe('')
+      expect(face).not.toContainElement(link)
+      expect(face.querySelector('.account-balance-privacy')).toBeNull()
+      expect(face.querySelector('.account-card-art-shade')).toBeNull()
       expect(card.querySelector('[data-card-surface="brand"]')).toBeNull()
       expect(card).toHaveTextContent('7486')
       expect(card).toHaveTextContent('-12.34 HKD')
@@ -97,13 +101,8 @@ describe('Most used cards carousel', () => {
       expect(card).not.toHaveTextContent('Card holder')
       expect(card).not.toHaveTextContent('Expires')
       expect(link).toHaveClass('vestry-type-normal')
-      expect(link).toHaveClass('account-card-face-title')
-      expect(card.querySelector('[data-card-network="visa"]')).toHaveAttribute(
-        'data-card-logo-tone',
-        'mono'
-      )
-      expect(link.parentElement?.querySelector('[data-card-network="visa"]')).not.toBeNull()
-      expect(card.children).toHaveLength(1)
+      expect(link).not.toHaveClass('account-card-face-title')
+      expect(card.children).toHaveLength(2)
       expect(screen.getAllByRole('listitem')).toHaveLength(2)
       const list = screen.getByRole('list', { name: 'Most used cards' })
       expect(list).toHaveClass('horizontal-scroll-fade-mask', 'scroll-px-1')

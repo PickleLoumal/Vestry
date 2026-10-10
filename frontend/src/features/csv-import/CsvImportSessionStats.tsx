@@ -25,13 +25,13 @@ export function CsvImportSessionStats({ session }: { session: CsvImportSession }
     >
       {stats.map(([label, value, attention]) => (
         <div key={label} className="flex items-baseline gap-1.5">
-          <dt className="flex items-center gap-1.5 text-zinc-500">
+          <dt className="flex items-center gap-1.5 text-muted-foreground">
             {attention ? (
               <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
             ) : null}
             {label}
           </dt>
-          <dd className="font-medium tabular-nums text-zinc-950">{value.toLocaleString()}</dd>
+          <dd className="font-medium tabular-nums text-foreground">{value.toLocaleString()}</dd>
         </div>
       ))}
     </dl>

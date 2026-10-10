@@ -425,3 +425,282 @@ async def test_public_runtime_keeps_final_draft_private_while_binding_is_pending
         if not task.done():
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+def test_export_title_and_counterparty_identifier_are_not_binding_targets():
+    binder = _binder()
+    draft = "文件(20250701-20260701)包含与7t的往来，支出100 HKD。"
+    _answer, targets, _spans = binder._prepare(draft)
+    quantities = [
+        q for target in targets.values() for q in target.get("quantities", [])
+    ]
+    assert quantities == ["100 HKD"]
+    fixed = binder.apply(draft, _selection(binder, draft))
+    assert "7t" in fixed
+    assert "(20250701-20260701)" in fixed
+    assert binder.request(fixed) is None
+
+
+@pytest.mark.asyncio
+async def test_binding_can_execute_analysis_without_rewriting_answer():
+    from tests.test_model_tool_loop import _tool_snapshot
+    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+
+    called = []
+
+    async def calculate(arguments, **_kwargs):
+        called.append(arguments)
+        return {"result": "existing evidence v1"}
+
+    binder = _binder()
+    draft = "Expense: 100 HKD."
+    client = _FakeResponsesClient(
+        streams=[
+            _stream(draft, "draft"),
+            [
+                ResponseToolCall(
+                    call_id="calc", tool_name="analysis_exec", arguments="{}"
+                ),
+                ResponseCompleted(response_id="calculation", usage={}),
+            ],
+            _stream(_selection(binder, draft), "binding"),
+        ]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({"analysis_exec": calculate})
+        ).run(model="test", input="Explain", answer_evidence_bindings=binder)
+    ]
+    assert called == [{}]
+    assert len(client.create_calls) == 3
+    assert [t["name"] for t in client.create_calls[1]["tools"]] == ["analysis_exec"]
+    final = next(e.text for e in events if isinstance(e, RuntimeTextDelta))
+    assert binder.request(final) is None
+    assert (
+        "".join(e.text for e in events if isinstance(e, RuntimeAssistantMessageDelta))
+        == draft
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool_name", ["write_ledger", "ledger_transactions_query"])
+async def test_binding_blocks_unadvertised_tool_without_discarding_answer(tool_name):
+    from tests.test_model_tool_loop import _tool_snapshot
+    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+
+    called = []
+
+    async def write(arguments, **_kwargs):
+        called.append(arguments)
+        return {"posted": True}
+
+    client = _FakeResponsesClient(
+        streams=[
+            _stream("Expense: 100 HKD.", "draft"),
+            [
+                ResponseToolCall(call_id="write", tool_name=tool_name, arguments="{}"),
+                ResponseCompleted(response_id="write", usage={}),
+            ],
+        ]
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({tool_name: write})
+        ).run(model="test", input="Explain", answer_evidence_bindings=_binder())
+    ]
+    assert not called
+    assert len(client.create_calls) == 2
+    assert (
+        next(e.text for e in events if isinstance(e, RuntimeTextDelta))
+        == "Expense: 100 HKD."
+    )
+    assert len([e for e in events if isinstance(e, RuntimeCompleted)]) == 1
+
+
+def test_binding_candidates_keep_currency_sign_and_count_identity():
+    binder = _binder()
+    _, targets, _ = binder._prepare(
+        "Expenses: 100 HKD; credit: -100 HKD; count: 100笔; total: 100 CNY."
+    )
+    candidates = {
+        q: c
+        for target in targets.values()
+        for q, c in zip(
+            target.get("quantities", []), target.get("candidates", []), strict=True
+        )
+    }
+    assert candidates["100 HKD"]
+    assert not candidates["-100 HKD"]
+    assert not candidates["100"]
+    assert not candidates["100 CNY"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_ref", ["v1", ["v1"], {"ref": "v1"}, 100, True])
+async def test_binding_keeps_valid_selections_without_retrying_conflicting_quantities(
+    invalid_ref,
+):
+    binder = _binder()
+    draft = "Credit: -100 HKD. Expense: 100 HKD."
+    targets = list(binder._prepare(draft)[1])
+    invalid = json.dumps({targets[0]: [invalid_ref], targets[1]: ["v1"]})
+    valid = json.dumps({targets[0]: [None], targets[1]: ["v1"]})
+    client = _FakeResponsesClient(
+        streams=[
+            _stream(draft, "draft"),
+            _stream(invalid, "invalid"),
+            _stream(valid, "valid"),
+        ]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(client=client).run(
+            model="test",
+            input="Explain",
+            answer_evidence_bindings=binder,
+        )
+    ]
+    final = next(e.text for e in events if isinstance(e, RuntimeTextDelta))
+    assert "Credit: -100 HKD." in final
+    assert "[100 HKD](value:v1)" in final
+    assert len(client.create_calls) == 2
+    assert (
+        "".join(e.text for e in events if isinstance(e, RuntimeAssistantMessageDelta))
+        == draft
+    )
+
+
+@pytest.mark.asyncio
+async def test_binding_applies_partial_selection_without_retrying_missing_targets():
+    binder = _binder()
+    draft = "Expense: 100 HKD. Another expense: 100 HKD."
+    targets = list(binder._prepare(draft)[1])
+    client = _FakeResponsesClient(
+        streams=[
+            _stream(draft, "draft"),
+            _stream(json.dumps({targets[0]: ["v1"]}), "incomplete"),
+            _stream(_selection(binder, draft), "complete"),
+        ]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(client=client).run(
+            model="test",
+            input="Explain",
+            answer_evidence_bindings=binder,
+        )
+    ]
+    final = next(e.text for e in events if isinstance(e, RuntimeTextDelta))
+    assert "[100 HKD](value:v1)" in final
+    assert "Another expense: 100 HKD." in final
+    assert len(client.create_calls) == 2
+
+
+def test_binding_request_shares_one_catalog_for_repeated_quantities():
+    request = _binder().request("Expense: 100 HKD. Another expense: 100 HKD.")
+    payload = json.loads(request.split("\n", 1)[1])
+    assert set(payload["evidence"]) == {"v1"}
+    assert len(payload["targets"]) == 2
+    for target in payload["targets"].values():
+        assert target["candidates"] == [["v1"]]
+    assert payload["evidence"]["v1"]["value_marker"] == "[100.00 HKD](value:v1)"
+
+
+@pytest.mark.asyncio
+async def test_wrong_transaction_count_does_not_research_or_lose_earliest_date():
+    from vestry.attribution.validation import validate_attribution
+    from vestry.runtime.loop.execution import _compile_answer_for_delivery
+
+    run = AttributionRun.open(run_id="count-run", session_id="count-session")
+    run.ingest_tool_result(
+        call_id="ledger-read",
+        tool_name="ledger_transactions_query",
+        drafts=observations_to_evidence(
+            (
+                EvidenceObservation(
+                    source="ledger",
+                    kind="metric",
+                    label="Matched transaction count",
+                    display_value="1357",
+                    numeric_value=Decimal("1357"),
+                    unit="count",
+                    locator="matched_count",
+                ),
+            ),
+            source_revision="ledger-source",
+        ),
+    )
+    binder = AnswerEvidenceBindings(snapshot_provider=run.freeze)
+    draft = "最早交易日期为2026年1月1日。共有1364笔交易。"
+    targets = binder._prepare(draft)[1]
+    invalid = json.dumps({key: ["v1"] for key in targets})
+    client = _FakeResponsesClient(
+        streams=[_stream(draft, "draft"), _stream(invalid, "binding")]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(client=client).run(
+            model="test",
+            input="我最早的transaction出现在几号",
+            answer_evidence_bindings=binder,
+        )
+    ]
+    final = next(e.text for e in events if isinstance(e, RuntimeTextDelta))
+    assert final == draft
+    assert len(client.create_calls) == 2
+    answer, authoring = _compile_answer_for_delivery(
+        draft=final, snapshot=run.freeze(), visibility="user"
+    )
+    issues = (
+        *authoring,
+        *validate_attribution(
+            document=answer.document, attribution=answer.attribution
+        ).issues,
+    )
+    assert any(i.code == "BARE_QUANTITY" and "1364" in i.message for i in issues)
+    assert "value:v1" not in final
+
+
+@pytest.mark.asyncio
+async def test_binding_discards_entire_tool_batch_on_protocol_violation():
+    from tests.test_model_tool_loop import _tool_snapshot
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseToolCall,
+        ResponseWebSearchActivity,
+    )
+
+    called = []
+
+    async def calculate(arguments, **_kwargs):
+        called.append(arguments)
+        return {}
+
+    draft = "Expense: 100 HKD."
+    binder = _binder()
+    client = _FakeResponsesClient(
+        streams=[
+            _stream(draft, "draft"),
+            [
+                ResponseToolCall(
+                    call_id="calc", tool_name="analysis_exec", arguments="{}"
+                ),
+                ResponseWebSearchActivity(item_id="web", status="started"),
+                *_stream(_selection(binder, draft), "binding"),
+            ],
+        ]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(
+            client=client,
+            tool_registry=_tool_snapshot({"analysis_exec": calculate}),
+        ).run(model="test", input="Explain", answer_evidence_bindings=binder)
+    ]
+    assert not called
+    assert next(e.text for e in events if isinstance(e, RuntimeTextDelta)) == draft
+    completed = next(e for e in events if isinstance(e, RuntimeCompleted))
+    assert completed.usage["output_tokens"] == 20
+    assert completed.final_response_identity["item_id"] == "draft-item"
+    assert not any(i.type == "function_call" for i in completed.response_items)

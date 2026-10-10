@@ -204,7 +204,7 @@ export interface WorkspaceHarnessProps {
 export function ReviewWorkspaceHarness({ initialSession, rows }: WorkspaceHarnessProps) {
   const { session, setSession } = useRegisteredSession(initialSession, rows)
   return (
-    <div className="flex h-screen min-h-0 w-full flex-col bg-white">
+    <div className="flex h-screen min-h-0 w-full flex-col bg-background">
       <CsvImportReviewWorkspace session={session} onSessionChange={setSession} />
     </div>
   )

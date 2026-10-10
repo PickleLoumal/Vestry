@@ -16,8 +16,8 @@ import { FREQUENCY_LABEL, getFrequency, getProgressPercent } from './utils'
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-3">
-      <dt className="shrink-0 text-zinc-500">{label}</dt>
-      <dd className="min-w-0 break-words text-right text-zinc-900">{children}</dd>
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words text-right text-foreground">{children}</dd>
     </div>
   )
 }
@@ -138,7 +138,7 @@ export function InstallmentDetailDialog({
         }}
       >
         <DialogHeader className="shrink-0 px-6 pb-4 pt-6 pr-14 text-left">
-          <DialogTitle className="text-xl font-medium tracking-tight text-zinc-900">
+          <DialogTitle className="text-xl font-medium tracking-tight text-foreground">
             {plan.name}
           </DialogTitle>
           <DialogDescription className="sr-only">Installment details</DialogDescription>
@@ -147,8 +147,8 @@ export function InstallmentDetailDialog({
           <section aria-label="Installment progress" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="space-y-2">
-                <p className="font-medium text-zinc-500">Total repayment</p>
-                <p className="text-[30px] font-medium leading-none tracking-tight text-zinc-900">
+                <p className="font-medium text-muted-foreground">Total repayment</p>
+                <p className="text-[30px] font-medium leading-none tracking-tight text-foreground">
                   {money(plan.repayment_total)}
                 </p>
               </div>
@@ -176,13 +176,13 @@ export function InstallmentDetailDialog({
             </div>
             <dl className="grid grid-cols-2 gap-6 pt-2">
               <div>
-                <dt className="text-zinc-500">Booked amount</dt>
+                <dt className="text-muted-foreground">Booked amount</dt>
                 <dd className="mt-1.5 text-[18px] font-medium tracking-tight">
                   {money(plan.paid_amount)}
                 </dd>
               </div>
               <div>
-                <dt className="text-zinc-500">Remaining amount</dt>
+                <dt className="text-muted-foreground">Remaining amount</dt>
                 <dd className="mt-1.5 text-[18px] font-medium tracking-tight">
                   {money(plan.remaining_amount)}
                 </dd>
@@ -205,7 +205,7 @@ export function InstallmentDetailDialog({
           <div className="grid items-start gap-x-8 gap-y-3 sm:grid-cols-2">
             <section aria-label="Payment terms" className="pt-4">
               <h3 className="mb-2 font-medium">Plan details</h3>
-              <dl className="divide-y divide-zinc-100">
+              <dl className="divide-y divide-border-soft">
                 <DetailRow label="Frequency">{frequency}</DetailRow>
                 <DetailRow label="Progress">
                   {plan.installments_paid} / {total} billed
@@ -244,7 +244,7 @@ export function InstallmentDetailDialog({
           {plan.notes ? (
             <section aria-label="Notes">
               <h3 className="mb-2 font-medium">Notes</h3>
-              <p className="whitespace-pre-wrap break-words leading-5 text-zinc-600">
+              <p className="whitespace-pre-wrap break-words leading-5 text-secondary-text">
                 {plan.notes}
               </p>
             </section>

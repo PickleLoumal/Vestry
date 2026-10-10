@@ -79,7 +79,7 @@ export function VestryDatePicker({
           type="button"
           aria-label={ariaLabel}
           disabled={disabled}
-          className="h-7 w-[7.75rem] shrink-0 rounded-[8px] border border-zinc-200 bg-white px-2 text-left text-[13px] tabular-nums text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:border-zinc-300 focus-visible:outline-none data-[state=open]:border-zinc-300 data-[state=open]:ring-2 data-[state=open]:ring-zinc-300/60 disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-7 w-[7.75rem] shrink-0 rounded-[8px] border border-border bg-background px-2 text-left text-[13px] tabular-nums text-foreground transition-colors hover:bg-surface-soft focus-visible:border-border-strong focus-visible:outline-none data-[state=open]:border-border-strong data-[state=open]:ring-2 data-[state=open]:ring-border-strong/60 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {dateKeyDisplayLabel(value)}
         </button>

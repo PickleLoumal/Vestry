@@ -173,9 +173,11 @@ def get_chat_suggestion_service():
     from vestry.application.services.chat_suggestions import ChatSuggestionService
 
     memory = get_runtime_store()
+    memories = get_memories()
     return ChatSuggestionService(
-        memory, get_memories(),
+        memory, memories,
         online_user_ids=get_automation_update_bus().online_user_ids,
+        foreground_active=memories.control.has_active_turns,
     )
 
 
@@ -312,7 +314,7 @@ def get_bookkeeping_schema_provider():
         repo = LedgerTransactionRepository(
             market_data_provider=get_market_data_engine()
         )
-        accounts = await repo.get_all_accounts()
+        accounts = await repo.get_account_identities()
         categories = await repo.get_categories()
 
         tag_lines = bookkeeping_tag_schema_lines()
@@ -384,6 +386,7 @@ def get_vestry_loop() -> VestryLoop:
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
             bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
+            proposal_service=get_proposal_service(),
             memory_service=memory_service,
             memories=get_memories(),
             chat_turn_control=chat_turn_control,

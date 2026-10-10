@@ -47,9 +47,10 @@ export function SuggestedPrompts({
       return
     }
     // Keep the last successful batch through refreshes and transport failures.
-    // Adopt new results when idle, without moving a question during selection.
+    // A successful empty batch also supersedes stale suggestions. Adopt it
+    // when idle, without moving a question during selection.
     if (
-      query.data.items?.length &&
+      (query.data.items?.length || query.data.status === 'ready') &&
       !paused &&
       !hovered &&
       !focused &&
@@ -102,14 +103,14 @@ export function SuggestedPrompts({
             ease: [0.22, 1, 0.36, 1],
           }}
           onClick={() => onSelect(item)}
-          className="group flex w-full items-start gap-2.5 rounded-sm py-1.5 text-left text-[14px]/[22px] text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          className="group flex w-full items-start gap-2.5 rounded-sm py-1.5 text-left text-[14px]/[22px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
         >
           <HugeiconsIcon
             icon={Search01Icon}
             size={15}
             strokeWidth={1.5}
             aria-hidden="true"
-            className="mt-[3px] shrink-0 text-zinc-400 transition-colors group-hover:text-zinc-600"
+            className="mt-[3px] shrink-0 text-subtle transition-colors group-hover:text-secondary-text"
           />
           <span>{item.title}</span>
         </motion.button>

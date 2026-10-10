@@ -47,7 +47,7 @@ export function DreamProfilePreview({
   const showContentFade = !isLoading && !error && Boolean(profile?.content_markdown)
 
   return (
-    <VestryCard className="group relative max-h-44 transition-shadow hover:shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_22px_rgba(0,0,0,0.04)]">
+    <VestryCard className="group relative max-h-44 transition-shadow hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_10px_22px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]">
       <Link
         to="/settings/memory/dream"
         className="block p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40"
@@ -60,13 +60,13 @@ export function DreamProfilePreview({
               icon={BookOpen02Icon}
               size={16}
               strokeWidth={1.7}
-              className="shrink-0 text-zinc-500"
+              className="shrink-0 text-muted-foreground"
               aria-hidden
             />
             {isLoading ? (
               <Skeleton className="h-4 w-36" />
             ) : (
-              <span className="truncate text-sm font-medium text-zinc-950">
+              <span className="truncate text-sm font-medium text-foreground">
                 {profile?.title || 'Financial profile'}
               </span>
             )}
@@ -95,7 +95,7 @@ export function DreamProfilePreview({
                 </ReactMarkdown>
               </PreviewMarkdown>
             ) : (
-              <p className="text-sm leading-6 text-zinc-500">
+              <p className="text-sm leading-6 text-muted-foreground">
                 Your Dream profile will appear here as Vestry learns what matters to you.
               </p>
             )}
@@ -105,7 +105,7 @@ export function DreamProfilePreview({
 
       {showContentFade ? (
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-white/0 via-white/90 to-white"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-background/0 via-background/90 to-background"
           aria-hidden="true"
         />
       ) : null}

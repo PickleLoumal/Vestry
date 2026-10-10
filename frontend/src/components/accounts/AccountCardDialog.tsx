@@ -23,11 +23,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AccountArchiveSwitch } from './AccountArchiveSwitch'
 import { AccountCardDesignControl } from './AccountCardArtPicker'
-import { AccountCardColorPicker } from './AccountCardColorPicker'
+import { AccountCardPresetPicker } from './AccountCardPresetPicker'
 import { AccountCardInteractive } from './AccountCardInteractive'
 import { AccountRecentTransactions } from './AccountRecentTransactions'
 import { CardNetworkLogo } from './CardNetworkLogo'
-import { useAccountCardColor } from './accountCardColor'
 import type { AccountCardOrigin } from './accountCardMotion'
 import { resolveCardNetwork } from './cardNetwork'
 import { PaymentActionButton } from './creditCardPaymentPrimitives'
@@ -186,7 +185,6 @@ function AccountCardDrawerContent({ account: initialAccount, origin }: { account
     activityDays !== null && Number.isFinite(activityDays)
       ? new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(activityDays, 'day')
       : null
-  const [cardColor, selectCardColor] = useAccountCardColor(account.id)
   const queryClient = useQueryClient()
   const [archived, setArchived] = useState(!!initialAccount.archived_at)
   const archiveMutation = useMutation({
@@ -247,12 +245,12 @@ function AccountCardDrawerContent({ account: initialAccount, origin }: { account
             </AnimatePresence>
           </button>
           {account.card_last4 ? (
-            <span className="text-black/40 tabular-nums">•• {account.card_last4}</span>
+            <span className="text-foreground/40 tabular-nums">•• {account.card_last4}</span>
           ) : null}
         </div>
         <DialogClose
           aria-label="Close card details"
-          className="flex size-[34px] shrink-0 items-center justify-center bg-black/5 focus-visible:outline-2"
+          className="flex size-[34px] shrink-0 items-center justify-center bg-foreground/5 focus-visible:outline-2"
           style={{ borderRadius: 9 }}
         >
           <HugeiconsIcon icon={Cancel01Icon} size={16} aria-hidden />
@@ -266,7 +264,7 @@ function AccountCardDrawerContent({ account: initialAccount, origin }: { account
         onExpandedChange={setExpanded}
         frozen={archived}
       />
-      <AccountCardColorPicker value={cardColor} onChange={selectCardColor} />
+      <AccountCardPresetPicker accountId={account.id} />
       <div className="mb-3 flex justify-center">
         <AccountCardDesignControl accountId={account.id} />
       </div>

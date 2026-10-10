@@ -27,11 +27,11 @@ export function InstallmentPaymentRow({
   onSelect: (installment: InstallmentResponse) => void
 }) {
   return (
-    <li className="border-t border-zinc-100 first:border-t-0">
+    <li className="border-t border-border-soft first:border-t-0">
       <button
         type="button"
         aria-label={`Preview ${installment.name} installment`}
-        className="-mx-3 flex w-[calc(100%+1.5rem)] min-w-0 items-center gap-3 rounded-md px-3 py-3 text-left transition-colors hover:bg-zinc-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
+        className="-mx-3 flex w-[calc(100%+1.5rem)] min-w-0 items-center gap-3 rounded-md px-3 py-3 text-left transition-colors hover:bg-surface-soft/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         onClick={() => onSelect(installment)}
       >
         <span
@@ -48,7 +48,7 @@ export function InstallmentPaymentRow({
             {paymentNumber != null ? (
               <span
                 aria-label={`Installment progress: ${paymentNumber} of ${installment.installments_total}`}
-                className="shrink-0 text-[11px] tabular-nums text-zinc-500"
+                className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
               >
                 {paymentNumber}/{installment.installments_total}
               </span>
@@ -58,7 +58,7 @@ export function InstallmentPaymentRow({
                 icon={RepeatIcon}
                 size={12}
                 strokeWidth={1.7}
-                className="shrink-0 text-zinc-400"
+                className="shrink-0 text-subtle"
                 aria-hidden
               />
               <time dateTime={paymentDate}>{subscriptionPaymentDateLabel(paymentDate)}</time>

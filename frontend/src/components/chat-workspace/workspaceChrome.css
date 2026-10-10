@@ -1,8 +1,8 @@
 /* Source: Codex 26.915.31945 app-shared tokens + app-initial SidePanel/Shell.
    Scoped semantic tokens prevent changing the rest of Vestry. */
 .cw-chrome {
-  --cw-surface: #fff;
-  --cw-text: #1a1c1f;
+  --cw-surface: var(--background);
+  --cw-text: var(--foreground);
   --cw-secondary: color-mix(in srgb, var(--cw-text) 65%, transparent);
   --cw-tertiary: color-mix(in oklab, var(--cw-text) 50%, transparent);
   --cw-hover: color-mix(in oklab, var(--cw-text) 5%, transparent);
@@ -15,16 +15,6 @@
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
-}
-.dark .cw-chrome {
-  --cw-surface: #212121;
-  --cw-text: #f3f3f3;
-  --cw-secondary: #aaa;
-  --cw-tertiary: #777;
-  --cw-hover: #ffffff0d;
-  --cw-button-hover: #ffffff14;
-  --cw-border: #ffffff0d;
-  --cw-strong: #ffffff26;
 }
 .cw-icon {
   width: 16px;
@@ -222,7 +212,6 @@
 .cw-source-thumbnail { width: 18px; height: 18px; object-fit: contain; border-radius: 2px; }
 .cw-source-file-icon { width: 28px; height: 28px; align-self: flex-start; margin-top: 2px; }
 .cw-source-file-icon .cw-icon { width: 28px; height: 28px; }
-.cw-attachment-icon .cw-icon { width: 24px; height: 24px; }
 .cw-source-initial { color: var(--cw-secondary); font-size: 12px; }
 .cw-source-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
 .cw-source-title { font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; color: var(--cw-text); }
@@ -508,7 +497,7 @@
   top: 0;
   z-index: 20;
   height: 16px;
-  background-image: linear-gradient(to bottom, #fff, transparent);
+  background-image: linear-gradient(to bottom, var(--cw-surface), transparent);
   opacity: 0;
   transition: opacity 0.15s;
 }

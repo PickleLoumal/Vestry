@@ -192,8 +192,8 @@ function ProfileEditor({
   if (isLoading) {
     return (
       <section className="mx-auto w-full max-w-3xl animate-pulse space-y-5 py-12">
-        <div className="h-8 w-56 rounded bg-zinc-100" />
-        <div className="h-72 rounded bg-zinc-50" />
+        <div className="h-8 w-56 rounded bg-muted" />
+        <div className="h-72 rounded bg-surface-soft" />
       </section>
     )
   }
@@ -201,7 +201,7 @@ function ProfileEditor({
   if (error) {
     const message = error instanceof UserApiError ? error.message : 'Failed to load Dream profile.'
     return (
-      <section className="mx-auto w-full max-w-3xl py-12 text-sm text-red-700">{message}</section>
+      <section className="mx-auto w-full max-w-3xl py-12 text-sm text-red-ink">{message}</section>
     )
   }
 
@@ -219,23 +219,23 @@ function ProfileEditor({
             id="dream-profile-title"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            className="vestry-type-display w-full border-0 bg-transparent p-0 text-zinc-900 outline-none placeholder:text-zinc-300"
+            className="vestry-type-display w-full border-0 bg-transparent p-0 text-foreground outline-none placeholder:text-disabled"
             placeholder={DEFAULT_PROFILE_TITLE}
             data-testid="dream-profile-title"
           />
           {saveState === 'saving' ? (
-            <div className="vestry-type-small mt-3 text-zinc-500">Saving...</div>
+            <div className="vestry-type-small mt-3 text-muted-foreground">Saving...</div>
           ) : saveState === 'saved' ? (
-            <div className="vestry-type-small mt-3 text-zinc-500">Saved</div>
+            <div className="vestry-type-small mt-3 text-muted-foreground">Saved</div>
           ) : saveState === 'error' ? (
-            <div className="vestry-type-small mt-3 text-red-600">Autosave failed</div>
+            <div className="vestry-type-small mt-3 text-red-ink">Autosave failed</div>
           ) : profile?.updated_at ? (
-            <div className="vestry-type-small mt-3 text-zinc-500">
+            <div className="vestry-type-small mt-3 text-muted-foreground">
               Updated {relativeTime(profile.updated_at)}
             </div>
           ) : null}
         </div>
-        <div className="vestry-type-small shrink-0 text-right text-zinc-400">
+        <div className="vestry-type-small shrink-0 text-right text-subtle">
           {saveState === 'saving' ? 'Saving...' : saveState === 'error' ? 'Not saved' : null}
         </div>
       </div>
@@ -389,7 +389,7 @@ export function DreamMemoryPage() {
 
   if (!dreamEnabled) {
     return (
-      <div className="flex h-full w-full flex-col overflow-hidden bg-white">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-background">
         <AccountsWorkspaceHeader
           breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
         />
@@ -401,7 +401,7 @@ export function DreamMemoryPage() {
   }
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-white xl:flex-row">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-background xl:flex-row">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AccountsWorkspaceHeader
           breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
@@ -416,7 +416,7 @@ export function DreamMemoryPage() {
               aria-label="View Dream profile changes"
               title="Profile changes"
               className={cn(
-                'relative text-zinc-500 transition-opacity duration-100 hover:text-zinc-950 motion-reduce:transition-none',
+                'relative text-muted-foreground transition-opacity duration-100 hover:text-foreground motion-reduce:transition-none',
                 changesOpen
                   ? 'pointer-events-none opacity-0'
                   : 'opacity-100 delay-300 motion-reduce:delay-0'
@@ -436,7 +436,7 @@ export function DreamMemoryPage() {
         />
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6">
           {!userId ? (
-            <section className="mx-auto max-w-3xl py-12 text-sm text-zinc-500">
+            <section className="mx-auto max-w-3xl py-12 text-sm text-muted-foreground">
               Sign in to view your Dream profile.
             </section>
           ) : (
@@ -453,7 +453,7 @@ export function DreamMemoryPage() {
         aria-hidden={!changesOpen}
         inert={!changesOpen ? true : undefined}
         className={cn(
-          'relative flex min-h-0 flex-col overflow-hidden border-zinc-200/80 border-t xl:shrink-0 xl:border-t-0 xl:border-l',
+          'relative flex min-h-0 flex-col overflow-hidden border-border/80 border-t xl:shrink-0 xl:border-t-0 xl:border-l',
           'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out motion-reduce:transition-none',
           changesOpen
             ? 'min-h-[320px] flex-[1.2_1_0%] xl:w-[clamp(560px,55%,900px)] xl:min-h-0 xl:flex-none'

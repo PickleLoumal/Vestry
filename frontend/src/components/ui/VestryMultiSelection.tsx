@@ -87,9 +87,9 @@ export function VestryMultiSelection({
           disabled={disabled}
           className={cn(
             workspaceAccountFormSelectTriggerClassName,
-            'flex h-11 w-full items-center justify-between gap-3 rounded-[14px] border-zinc-200 bg-white px-4 text-left text-[13px] shadow-[0_1px_2px_rgba(0,0,0,0.025)] transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60',
+            'flex h-11 w-full items-center justify-between gap-3 rounded-[14px] border-border bg-background px-4 text-left text-[13px] shadow-[0_1px_2px_rgba(0,0,0,calc(0.025*var(--shadow-strength)))] transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong/60',
             triggerVariant === 'add' &&
-              'size-7 justify-center rounded-[8px] border-0 bg-transparent p-0 shadow-none hover:bg-zinc-100 hover:text-zinc-900',
+              'size-7 justify-center rounded-[8px] border-0 bg-transparent p-0 shadow-none hover:bg-muted hover:text-foreground',
             disabled && 'cursor-not-allowed opacity-50',
             triggerClassName
           )}
@@ -99,19 +99,19 @@ export function VestryMultiSelection({
               icon={PlusSignIcon}
               size={16}
               strokeWidth={1.8}
-              className="text-zinc-500"
+              className="text-muted-foreground"
               aria-hidden
             />
           ) : (
             <>
-              <span className={cn('min-w-0 truncate', selectedCount === 0 && 'text-zinc-400')}>
+              <span className={cn('min-w-0 truncate', selectedCount === 0 && 'text-subtle')}>
                 {selectedCount === 0 ? placeholder : `${selectedCount} selected`}
               </span>
               <HugeiconsIcon
                 icon={ArrowDown01Icon}
                 size={14}
                 strokeWidth={1.8}
-                className="shrink-0 text-zinc-400"
+                className="shrink-0 text-subtle"
                 aria-hidden
               />
             </>
@@ -137,14 +137,14 @@ export function VestryMultiSelection({
           />
           <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
             {loading ? (
-              <p className="px-2 py-3 text-[12px] text-zinc-400">Loading…</p>
+              <p className="px-2 py-3 text-[12px] text-subtle">Loading…</p>
             ) : error ? (
               <div className="px-2 py-3">
-                <p className="text-[12px] text-red-600">Could not load options.</p>
+                <p className="text-[12px] text-red-ink">Could not load options.</p>
                 {onRetry ? (
                   <button
                     type="button"
-                    className="mt-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950"
+                    className="mt-1 text-[11px] font-medium text-secondary-text hover:text-foreground"
                     onClick={onRetry}
                   >
                     Try again
@@ -152,7 +152,7 @@ export function VestryMultiSelection({
                 ) : null}
               </div>
             ) : orderedOptions.length === 0 ? (
-              <p className="px-2 py-3 text-[12px] text-zinc-400">{emptyText}</p>
+              <p className="px-2 py-3 text-[12px] text-subtle">{emptyText}</p>
             ) : (
               orderedOptions.map((option) => {
                 const selected = selectedValues.includes(option.value)

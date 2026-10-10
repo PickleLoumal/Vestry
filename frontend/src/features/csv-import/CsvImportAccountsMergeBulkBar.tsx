@@ -37,10 +37,10 @@ export function CsvImportAccountsMergeBulkBar({
 
   return (
     <div
-      className="flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+      className="flex items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl"
       data-csv-account-selection-toolbar
     >
-      <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-zinc-700">
+      <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-strong">
         {selectedAccounts.length} selected
       </span>
 
@@ -87,7 +87,7 @@ export function CsvImportAccountsMergeBulkBar({
         size="icon-sm"
         disabled={disabled}
         onClick={onClear}
-        className="size-7 rounded-full text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+        className="size-7 rounded-full text-subtle hover:bg-muted hover:text-strong"
         aria-label="Clear CSV account selection"
       >
         <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.8} aria-hidden />

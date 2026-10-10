@@ -336,7 +336,7 @@ const renderStandardToolTable = (
 ): ReactNode => (
   <VestryDataTable aria-label={table.ariaLabel} className="min-w-[640px]">
     {table.caption ? (
-      <caption className="px-4 py-2.5 text-left text-zinc-500 [overflow-wrap:anywhere]">
+      <caption className="px-4 py-2.5 text-left text-muted-foreground [overflow-wrap:anywhere]">
         {table.caption}
       </caption>
     ) : null}
@@ -364,7 +364,7 @@ const renderStandardToolTable = (
           {table.columns.map((column, index) => {
             const cell = row.cells[column.key] ?? { value: null }
             const className = `${column.align === 'right' ? 'text-right tabular-nums' : ''}${
-              index > 0 && cell.format !== 'money' ? ' text-zinc-500' : ''
+              index > 0 && cell.format !== 'money' ? ' text-muted-foreground' : ''
             }${cell.format === 'text' ? ' whitespace-pre-wrap [overflow-wrap:anywhere]' : ''}`.trim()
             const content =
               cell.format === 'money'
@@ -384,7 +384,7 @@ const renderStandardToolTable = (
                 href={cell.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="underline decoration-zinc-300 underline-offset-2 hover:text-zinc-800"
+                className="underline decoration-disabled underline-offset-2 hover:text-strong"
               >
                 {content}
               </a>
@@ -563,7 +563,7 @@ const renderExpenseTable = (data: ExpenseTableData): ReactNode => {
         <col className={showDateRange ? 'w-[14%]' : 'w-[18%]'} />
       </colgroup>
       <thead>
-        <tr className="text-left text-zinc-500">
+        <tr className="text-left text-muted-foreground">
           <th scope="col">Category</th>
           {showDateRange ? <th scope="col">Date range</th> : null}
           <th scope="col" className="text-right">
@@ -579,26 +579,26 @@ const renderExpenseTable = (data: ExpenseTableData): ReactNode => {
           <tr key={row.category}>
             <th scope="row">{row.category}</th>
             {showDateRange ? (
-              <td className="text-zinc-500">{row.dateRange ?? data.totalDateRange ?? '—'}</td>
+              <td className="text-muted-foreground">{row.dateRange ?? data.totalDateRange ?? '—'}</td>
             ) : null}
             <td className="text-right tabular-nums">
               {renderExpenseAmount(row.amount, row.currency ?? data.totalCurrency)}
             </td>
-            <td className="text-right tabular-nums text-zinc-500">
+            <td className="text-right tabular-nums text-muted-foreground">
               {formatExpenseShare(row.share)}
             </td>
           </tr>
         ))}
         {data.total != null ? (
           <tr>
-            <th scope="row" className="text-zinc-800">
+            <th scope="row" className="text-strong">
               Total expense
             </th>
-            {showDateRange ? <td className="text-zinc-500">{data.totalDateRange ?? '—'}</td> : null}
-            <td className="text-right font-medium tabular-nums text-zinc-800">
+            {showDateRange ? <td className="text-muted-foreground">{data.totalDateRange ?? '—'}</td> : null}
+            <td className="text-right font-medium tabular-nums text-strong">
               {renderExpenseAmount(data.total, data.totalCurrency)}
             </td>
-            <td className="text-right tabular-nums text-zinc-500">100%</td>
+            <td className="text-right tabular-nums text-muted-foreground">100%</td>
           </tr>
         ) : null}
       </tbody>
@@ -660,14 +660,14 @@ const renderLedgerTransactionsTable = (rows: LedgerTransactionDisplayRow[]): Rea
     <tbody>
       {rows.map((row) => (
         <tr key={row.id}>
-          <td className="whitespace-nowrap text-zinc-400">{row.date}</td>
+          <td className="whitespace-nowrap text-subtle">{row.date}</td>
           <th scope="row" className="truncate" title={row.description}>
             {row.description}
           </th>
-          <td className="truncate text-zinc-500" title={row.category ?? undefined}>
+          <td className="truncate text-muted-foreground" title={row.category ?? undefined}>
             {row.category ?? '—'}
           </td>
-          <td className="truncate text-zinc-500" title={row.account ?? undefined}>
+          <td className="truncate text-muted-foreground" title={row.account ?? undefined}>
             {row.account ?? '—'}
           </td>
           <td className="whitespace-nowrap text-right tabular-nums">
@@ -741,9 +741,9 @@ const renderLedgerAccountsTable = (rows: LedgerAccountDisplayRow[]): ReactNode =
       {rows.map((row) => (
         <tr key={row.id}>
           <th scope="row">{row.name}</th>
-          <td className="text-zinc-500">{formatResultState(row.type)}</td>
-          <td className="text-zinc-500">{formatResultState(row.role)}</td>
-          <td className="whitespace-nowrap text-zinc-400">{row.lastActivityDate ?? '—'}</td>
+          <td className="text-muted-foreground">{formatResultState(row.type)}</td>
+          <td className="text-muted-foreground">{formatResultState(row.role)}</td>
+          <td className="whitespace-nowrap text-subtle">{row.lastActivityDate ?? '—'}</td>
           <td className="whitespace-nowrap text-right tabular-nums">
             {renderExpenseAmount(row.balance, row.currency)}
           </td>
@@ -1299,25 +1299,18 @@ const standardToolTablesFromMetadata = (
           { key: 'statement', label: 'Statement', align: 'right' },
           { key: 'remaining', label: 'Remaining', align: 'right' },
         ],
-        rows: cards.map((card, index) => {
-          const forecast = asRecord(card.forecast)
-          const pending = asRecord(card.pending_statement)
-          const cycleStart = toStringValue(forecast?.cycle_start)
-          const cycleEnd = toStringValue(forecast?.cycle_end)
-          return {
-            key: toStringValue(card.account_id) ?? `card-${index}`,
+        rows: cards.flatMap((card, cardIndex) =>
+          toRecordArray(card.statements).map((statement, statementIndex) => ({
+            key: toStringValue(statement.id) ?? `statement-${cardIndex}-${statementIndex}`,
             cells: {
               account: textCell(card.account_name),
-              cycle: textCell(cycleStart && cycleEnd ? `${cycleStart} to ${cycleEnd}` : cycleEnd),
-              due: textCell(pending?.due_date ?? forecast?.due_date),
-              statement: money(
-                pending?.statement_balance ?? forecast?.statement_amount,
-                card.currency
-              ),
-              remaining: money(pending?.remaining_due, card.currency),
+              cycle: textCell(`${statement.cycle_start_date} to ${statement.closing_date}`),
+              due: textCell(statement.due_date),
+              statement: money(statement.statement_balance, card.currency),
+              remaining: money(statement.remaining_due, card.currency),
             },
-          }
-        }),
+          }))
+        ),
       },
     ]
   }
@@ -1652,9 +1645,9 @@ const renderToolSearchTable = (rows: ToolSearchDisplayRow[]): ReactNode => (
       {rows.map((row) => (
         <tr key={row.toolRef}>
           <th scope="row">{formatIndicatorLabel(row.name)}</th>
-          <td className="text-zinc-500">{formatResultState(row.namespace)}</td>
-          <td className="text-zinc-500">{formatResultState(row.permission)}</td>
-          <td className="text-zinc-500">{formatResultState(row.readiness)}</td>
+          <td className="text-muted-foreground">{formatResultState(row.namespace)}</td>
+          <td className="text-muted-foreground">{formatResultState(row.permission)}</td>
+          <td className="text-muted-foreground">{formatResultState(row.readiness)}</td>
         </tr>
       ))}
     </tbody>
@@ -1720,9 +1713,9 @@ const renderGoalPortfolioTable = (rows: GoalPortfolioDisplayRow[]): ReactNode =>
       {rows.map((row) => (
         <tr key={row.id}>
           <th scope="row">{row.title}</th>
-          <td className="text-zinc-500">{formatResultState(row.lifecycle)}</td>
-          <td className="text-zinc-500">{formatResultState(row.health)}</td>
-          <td className="text-zinc-500">{formatResultState(row.priority)}</td>
+          <td className="text-muted-foreground">{formatResultState(row.lifecycle)}</td>
+          <td className="text-muted-foreground">{formatResultState(row.health)}</td>
+          <td className="text-muted-foreground">{formatResultState(row.priority)}</td>
           <td className="text-right tabular-nums">
             {renderExpenseAmount(row.fundingAmount, row.fundingCurrency)}
           </td>
@@ -1769,14 +1762,14 @@ const renderIndicatorValuesContent = (items: IndicatorValueItem[]): ReactNode =>
           group.rows.map((item, rowIndex) => (
             <tr key={`${groupIndex}-${rowIndex}-${item.indicator}`}>
               {hasAnyGroup && rowIndex === 0 ? (
-                <td className="align-top text-zinc-400" rowSpan={group.rows.length}>
+                <td className="align-top text-subtle" rowSpan={group.rows.length}>
                   {group.key
                     ? indicatorGroupHeading(group.key).replace(/^./, (c) => c.toUpperCase())
                     : '—'}
                 </td>
               ) : null}
               <th scope="row">{formatIndicatorLabel(item.indicator)}</th>
-              <td className="text-right tabular-nums text-zinc-700">
+              <td className="text-right tabular-nums text-strong">
                 {item.currency
                   ? renderExpenseAmount(item.value ?? null, item.currency)
                   : indicatorValueToText(item)}
@@ -1819,15 +1812,15 @@ const renderTickerValuesTable = (items: TickerValueItem[]): ReactNode => (
           <td
             className={`text-right tabular-nums ${
               item.change_percent == null
-                ? 'text-zinc-400'
+                ? 'text-subtle'
                 : item.change_percent >= 0
-                  ? 'text-emerald-600'
-                  : 'text-rose-600'
+                  ? 'text-emerald-ink'
+                  : 'text-rose-ink'
             }`}
           >
             {item.change_percent == null ? '—' : formatPercentValue(item.change_percent)}
           </td>
-          <td className="truncate text-zinc-500" title={item.source ?? undefined}>
+          <td className="truncate text-muted-foreground" title={item.source ?? undefined}>
             {item.source ? toSourceLabel(item.source) : '—'}
           </td>
         </tr>
@@ -2232,10 +2225,10 @@ const extractToolDisplayData = (
 const META_ROW_GAP_CLASS = 'gap-3'
 const META_LABEL_COL_CLASS = 'w-14 shrink-0'
 /** Tool headers stay inline: verb + name with CSS gap (flex collapses bare whitespace). */
-const TOOL_HEADER_VERB_CLASS = 'shrink-0 font-normal text-zinc-400'
+const TOOL_HEADER_VERB_CLASS = 'shrink-0 font-normal text-subtle'
 const TOOL_HEADER_ROW_CLASS = 'inline-flex min-w-0 max-w-full items-center gap-1.5'
 const THINKING_SUMMARY_CLASS =
-  'vestry-type-normal inline-flex items-baseline text-zinc-500 transition-colors'
+  'vestry-type-normal inline-flex items-baseline text-muted-foreground transition-colors'
 
 /** Fade in/out for timeline rows — matches expand/collapse easing in this file */
 const THINKING_TIMELINE_EASE = [0.19, 1, 0.22, 1] as const
@@ -2254,11 +2247,11 @@ const toolTimelineKey = (step: LogChunk, index: number): string => {
 const renderMetaRow = (label: string, content: ReactNode) => (
   <div className={`flex items-start ${META_ROW_GAP_CLASS} leading-relaxed`}>
     <span
-      className={`${META_LABEL_COL_CLASS} text-[11px] font-medium text-zinc-500 select-none py-0.5`}
+      className={`${META_LABEL_COL_CLASS} text-[11px] font-medium text-muted-foreground select-none py-0.5`}
     >
       {label}
     </span>
-    <div className="min-w-0 flex-1 text-[13px] text-zinc-700 font-sans">{content}</div>
+    <div className="min-w-0 flex-1 text-[13px] text-strong font-sans">{content}</div>
   </div>
 )
 
@@ -2346,8 +2339,8 @@ const renderStepAction = (action: string) => {
       /^Completed\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-700 font-normal">{TOOL_FINISHED_VERB}</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-500 tracking-tight">{m[1]}</span>
+          <span className="text-strong font-normal">{TOOL_FINISHED_VERB}</span>{' '}
+          <span className="font-mono text-[12px] text-muted-foreground tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2355,8 +2348,8 @@ const renderStepAction = (action: string) => {
       /^Calling\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Calling</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Calling</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2364,8 +2357,8 @@ const renderStepAction = (action: string) => {
       /^Asking question$/,
       () => (
         <>
-          <span className="text-zinc-400 font-normal">Asking</span>{' '}
-          <span className="text-zinc-700">question</span>
+          <span className="text-subtle font-normal">Asking</span>{' '}
+          <span className="text-strong">question</span>
         </>
       ),
     ],
@@ -2373,9 +2366,9 @@ const renderStepAction = (action: string) => {
       /^Asked\s+(\d+)\s+questions?$/,
       (m) => (
         <>
-          <span className="text-zinc-700 font-normal">Asked</span>{' '}
-          <span className="text-zinc-700">{m[1]}</span>{' '}
-          <span className="text-zinc-500">{m[1] === '1' ? 'question' : 'questions'}</span>
+          <span className="text-strong font-normal">Asked</span>{' '}
+          <span className="text-strong">{m[1]}</span>{' '}
+          <span className="text-muted-foreground">{m[1] === '1' ? 'question' : 'questions'}</span>
         </>
       ),
     ],
@@ -2383,9 +2376,9 @@ const renderStepAction = (action: string) => {
       /^Starting\s+agentic research\s*\((.+)\)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Starting</span>{' '}
-          <span className="text-zinc-700">agentic research</span>{' '}
-          <span className="text-zinc-400 text-[11px]">({m[1]})</span>
+          <span className="text-subtle font-normal">Starting</span>{' '}
+          <span className="text-strong">agentic research</span>{' '}
+          <span className="text-subtle text-[11px]">({m[1]})</span>
         </>
       ),
     ],
@@ -2393,8 +2386,8 @@ const renderStepAction = (action: string) => {
       /^Starting\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Starting</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Starting</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2410,13 +2403,13 @@ const renderStepAction = (action: string) => {
             : []
         return (
           <>
-            <span className="text-zinc-400 font-normal">Planned</span>{' '}
-            <span className="text-zinc-700">{m[1]}</span>{' '}
-            <span className="text-zinc-500">tools</span>
+            <span className="text-subtle font-normal">Planned</span>{' '}
+            <span className="text-strong">{m[1]}</span>{' '}
+            <span className="text-muted-foreground">tools</span>
             {tools.length > 0 && (
               <>
                 {' '}
-                <span className="font-mono text-[11px] text-zinc-500 tracking-tight">
+                <span className="font-mono text-[11px] text-muted-foreground tracking-tight">
                   {tools.join(' · ')}
                 </span>
               </>
@@ -2429,9 +2422,9 @@ const renderStepAction = (action: string) => {
       /^Failed\s+([^:]+):\s*(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Failed</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>{' '}
-          <span className="vestry-type-small text-zinc-400 truncate max-w-[200px]">{m[2]}</span>
+          <span className="text-subtle font-normal">Failed</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>{' '}
+          <span className="vestry-type-small text-subtle truncate max-w-[200px]">{m[2]}</span>
         </>
       ),
     ],
@@ -2439,9 +2432,9 @@ const renderStepAction = (action: string) => {
       /^Loaded\s+(\d+)\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Loaded</span>{' '}
-          <span className="text-zinc-700">{m[1]}</span>{' '}
-          <span className="text-zinc-500">{m[2]}</span>
+          <span className="text-subtle font-normal">Loaded</span>{' '}
+          <span className="text-strong">{m[1]}</span>{' '}
+          <span className="text-muted-foreground">{m[2]}</span>
         </>
       ),
     ],
@@ -2449,8 +2442,8 @@ const renderStepAction = (action: string) => {
       /^Turn\s+(\d+):\s*(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Turn {m[1]}</span>{' '}
-          <span className="text-zinc-500">{m[2]}</span>
+          <span className="text-subtle font-normal">Turn {m[1]}</span>{' '}
+          <span className="text-muted-foreground">{m[2]}</span>
         </>
       ),
     ],
@@ -2458,11 +2451,11 @@ const renderStepAction = (action: string) => {
       /^Found\s+(\d+)\s+results\s+from\s+(\d+)\s+sources$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Found</span>{' '}
-          <span className="text-zinc-700">{m[1]}</span>{' '}
-          <span className="text-zinc-500">results from</span>{' '}
-          <span className="text-zinc-700">{m[2]}</span>{' '}
-          <span className="text-zinc-500">sources</span>
+          <span className="text-subtle font-normal">Found</span>{' '}
+          <span className="text-strong">{m[1]}</span>{' '}
+          <span className="text-muted-foreground">results from</span>{' '}
+          <span className="text-strong">{m[2]}</span>{' '}
+          <span className="text-muted-foreground">sources</span>
         </>
       ),
     ],
@@ -2470,9 +2463,9 @@ const renderStepAction = (action: string) => {
       /^Found\s+(\d+)\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Found</span>{' '}
-          <span className="text-zinc-700">{m[1]}</span>{' '}
-          <span className="text-zinc-500">{m[2]}</span>
+          <span className="text-subtle font-normal">Found</span>{' '}
+          <span className="text-strong">{m[1]}</span>{' '}
+          <span className="text-muted-foreground">{m[2]}</span>
         </>
       ),
     ],
@@ -2480,9 +2473,9 @@ const renderStepAction = (action: string) => {
       /^Fetched\s+(\d+)\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Fetched</span>{' '}
-          <span className="text-zinc-700">{m[1]}</span>{' '}
-          <span className="text-zinc-500">{m[2]}</span>
+          <span className="text-subtle font-normal">Fetched</span>{' '}
+          <span className="text-strong">{m[1]}</span>{' '}
+          <span className="text-muted-foreground">{m[2]}</span>
         </>
       ),
     ],
@@ -2490,8 +2483,8 @@ const renderStepAction = (action: string) => {
       /^Fetching\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Fetching</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Fetching</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2499,8 +2492,8 @@ const renderStepAction = (action: string) => {
       /^Searching:\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Searching</span>{' '}
-          <span className="text-zinc-500 truncate max-w-[300px]">{m[1]}</span>
+          <span className="text-subtle font-normal">Searching</span>{' '}
+          <span className="text-muted-foreground truncate max-w-[300px]">{m[1]}</span>
         </>
       ),
     ],
@@ -2508,9 +2501,9 @@ const renderStepAction = (action: string) => {
       /^Searching X\/Twitter:\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Searching</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">X</span>{' '}
-          <span className="text-zinc-500 truncate max-w-[300px]">{m[1]}</span>
+          <span className="text-subtle font-normal">Searching</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">X</span>{' '}
+          <span className="text-muted-foreground truncate max-w-[300px]">{m[1]}</span>
         </>
       ),
     ],
@@ -2520,8 +2513,8 @@ const renderStepAction = (action: string) => {
         const d = m[1] === 'X/Twitter' ? 'X' : m[1]
         return (
           <>
-            <span className="text-zinc-400 font-normal">Searching</span>{' '}
-            <span className="text-zinc-500">{d}</span>
+            <span className="text-subtle font-normal">Searching</span>{' '}
+            <span className="text-muted-foreground">{d}</span>
           </>
         )
       },
@@ -2530,8 +2523,8 @@ const renderStepAction = (action: string) => {
       /^Querying\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Querying</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Querying</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2539,8 +2532,8 @@ const renderStepAction = (action: string) => {
       /^Synthesizing\s+response\s+via\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Synthesizing via</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Synthesizing via</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2548,9 +2541,9 @@ const renderStepAction = (action: string) => {
       /^Synthesizing\s+(\d+)\s+sources$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Synthesizing</span>{' '}
-          <span className="text-zinc-700">{m[1]}</span>{' '}
-          <span className="text-zinc-500">sources</span>
+          <span className="text-subtle font-normal">Synthesizing</span>{' '}
+          <span className="text-strong">{m[1]}</span>{' '}
+          <span className="text-muted-foreground">sources</span>
         </>
       ),
     ],
@@ -2558,8 +2551,8 @@ const renderStepAction = (action: string) => {
       /^Synthesizing\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Synthesizing</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Synthesizing</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2567,8 +2560,8 @@ const renderStepAction = (action: string) => {
       /^Generating\s+(.+)\s+response$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Generating</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Generating</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2576,9 +2569,9 @@ const renderStepAction = (action: string) => {
       /^Running\s+stress test:\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Running</span>{' '}
-          <span className="text-zinc-500">stress test</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Running</span>{' '}
+          <span className="text-muted-foreground">stress test</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2586,8 +2579,8 @@ const renderStepAction = (action: string) => {
       /^Running\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Running</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Running</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2595,8 +2588,8 @@ const renderStepAction = (action: string) => {
       /^Connecting to\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Connecting to</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Connecting to</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2604,9 +2597,9 @@ const renderStepAction = (action: string) => {
       /^Analyzing\s+historical drawdown:\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Analyzing</span>{' '}
-          <span className="text-zinc-500">historical drawdown</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span>
+          <span className="text-subtle font-normal">Analyzing</span>{' '}
+          <span className="text-muted-foreground">historical drawdown</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
         </>
       ),
     ],
@@ -2614,8 +2607,8 @@ const renderStepAction = (action: string) => {
       /^Analyzing\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Analyzing</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Analyzing</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2623,8 +2616,8 @@ const renderStepAction = (action: string) => {
       /^(.+)\s+synthesis\s+complete$/i,
       (m) => (
         <>
-          <span className="text-zinc-500">{m[1]} synthesis</span>{' '}
-          <span className="text-zinc-400 font-normal">complete</span>
+          <span className="text-muted-foreground">{m[1]} synthesis</span>{' '}
+          <span className="text-subtle font-normal">complete</span>
         </>
       ),
     ],
@@ -2632,9 +2625,9 @@ const renderStepAction = (action: string) => {
       /^(.+)\s+complete:\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-500">{m[1]}</span>{' '}
-          <span className="text-zinc-400 font-normal">complete</span>{' '}
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[2]}</span>
+          <span className="text-muted-foreground">{m[1]}</span>{' '}
+          <span className="text-subtle font-normal">complete</span>{' '}
+          <span className="font-mono text-[12px] text-strong tracking-tight">{m[2]}</span>
         </>
       ),
     ],
@@ -2642,9 +2635,9 @@ const renderStepAction = (action: string) => {
       /^(.+)\s+failed,\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-500">{m[1]}</span>{' '}
-          <span className="text-zinc-400 font-normal">failed</span>{' '}
-          <span className="text-zinc-400 text-[11px]">{m[2]}</span>
+          <span className="text-muted-foreground">{m[1]}</span>{' '}
+          <span className="text-subtle font-normal">failed</span>{' '}
+          <span className="text-subtle text-[11px]">{m[2]}</span>
         </>
       ),
     ],
@@ -2652,8 +2645,8 @@ const renderStepAction = (action: string) => {
       /^(.+)\s+fallback$/i,
       (m) => (
         <>
-          <span className="text-zinc-500">{m[1]}</span>{' '}
-          <span className="text-zinc-400 font-normal">fallback</span>
+          <span className="text-muted-foreground">{m[1]}</span>{' '}
+          <span className="text-subtle font-normal">fallback</span>
         </>
       ),
     ],
@@ -2661,8 +2654,8 @@ const renderStepAction = (action: string) => {
       /^Simulating\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Simulating</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Simulating</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2670,8 +2663,8 @@ const renderStepAction = (action: string) => {
       /^Projecting\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Projecting</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Projecting</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2679,8 +2672,8 @@ const renderStepAction = (action: string) => {
       /^Retrieving\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Retrieving</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Retrieving</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2688,8 +2681,8 @@ const renderStepAction = (action: string) => {
       /^Planning\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Planning</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Planning</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2697,8 +2690,8 @@ const renderStepAction = (action: string) => {
       /^Streaming\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-400 font-normal">Streaming</span>{' '}
-          <span className="text-zinc-500">{m[1]}</span>
+          <span className="text-subtle font-normal">Streaming</span>{' '}
+          <span className="text-muted-foreground">{m[1]}</span>
         </>
       ),
     ],
@@ -2706,8 +2699,8 @@ const renderStepAction = (action: string) => {
       /^(.+)\s+-\s+(.+)$/,
       (m) => (
         <>
-          <span className="text-zinc-500">{m[1]}</span> <span className="text-zinc-300">—</span>{' '}
-          <span className="text-zinc-400">{m[2]}</span>
+          <span className="text-muted-foreground">{m[1]}</span> <span className="text-disabled">—</span>{' '}
+          <span className="text-subtle">{m[2]}</span>
         </>
       ),
     ],
@@ -2716,44 +2709,44 @@ const renderStepAction = (action: string) => {
   const statics: Record<string, React.ReactNode> = {
     'Analysis complete': (
       <>
-        <span className="text-zinc-500">Analysis</span>{' '}
-        <span className="text-zinc-400 font-normal">complete</span>
+        <span className="text-muted-foreground">Analysis</span>{' '}
+        <span className="text-subtle font-normal">complete</span>
       </>
     ),
     'Tool collection complete': (
       <>
-        <span className="text-zinc-500">Tool collection</span>{' '}
-        <span className="text-zinc-400 font-normal">complete</span>
+        <span className="text-muted-foreground">Tool collection</span>{' '}
+        <span className="text-subtle font-normal">complete</span>
       </>
     ),
     'Tool execution complete': (
       <>
-        <span className="text-zinc-500">Tool execution</span>{' '}
-        <span className="text-zinc-400 font-normal">complete</span>
+        <span className="text-muted-foreground">Tool execution</span>{' '}
+        <span className="text-subtle font-normal">complete</span>
       </>
     ),
     'Response ready': (
       <>
-        <span className="text-zinc-500">Response</span>{' '}
-        <span className="text-zinc-400 font-normal">ready</span>
+        <span className="text-muted-foreground">Response</span>{' '}
+        <span className="text-subtle font-normal">ready</span>
       </>
     ),
     'Streaming synthesis complete': (
       <>
-        <span className="text-zinc-500">Streaming synthesis</span>{' '}
-        <span className="text-zinc-400 font-normal">complete</span>
+        <span className="text-muted-foreground">Streaming synthesis</span>{' '}
+        <span className="text-subtle font-normal">complete</span>
       </>
     ),
     'Starting analysis pipeline': (
       <>
-        <span className="text-zinc-400 font-normal">Starting</span>{' '}
-        <span className="text-zinc-700">analysis pipeline</span>
+        <span className="text-subtle font-normal">Starting</span>{' '}
+        <span className="text-strong">analysis pipeline</span>
       </>
     ),
     'Starting full intelligence gathering': (
       <>
-        <span className="text-zinc-400 font-normal">Starting</span>{' '}
-        <span className="text-zinc-700">full intelligence gathering</span>
+        <span className="text-subtle font-normal">Starting</span>{' '}
+        <span className="text-strong">full intelligence gathering</span>
       </>
     ),
   }
@@ -2777,8 +2770,8 @@ const renderAlignedToolHeaderAction = (
   if (completed) {
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 font-normal text-zinc-700">{TOOL_FINISHED_VERB}</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="shrink-0 font-normal text-strong">{TOOL_FINISHED_VERB}</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
           <span className="vcw-tool-name">{completed[1]}</span>
           {chevron}
         </span>
@@ -2790,7 +2783,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Calling', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
           <span className="vcw-tool-name">{calling[1]}</span>
           {chevron}
         </span>
@@ -2802,7 +2795,7 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Executing', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
           <span className="vcw-tool-name">{executing[1]}</span>
           {chevron}
         </span>
@@ -2815,10 +2808,10 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Asking', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
           {count ? <span>{count}</span> : null}
           {count ? ' ' : null}
-          <span className={count ? 'text-zinc-500' : undefined}>
+          <span className={count ? 'text-muted-foreground' : undefined}>
             {count === '1' || count == null ? 'question' : 'questions'}
           </span>
           {chevron}
@@ -2830,10 +2823,10 @@ const renderAlignedToolHeaderAction = (
   if (askedQuestion) {
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 font-normal text-zinc-700">Asked</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="shrink-0 font-normal text-strong">Asked</span>{' '}
+        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
           <span>{askedQuestion[1]}</span>{' '}
-          <span className="text-zinc-500">
+          <span className="text-muted-foreground">
             {askedQuestion[1] === '1' ? 'question' : 'questions'}
           </span>
           {chevron}
@@ -2846,9 +2839,9 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText(matchedSkills[1], isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
           <span>{matchedSkills[2]}</span>{' '}
-          <span className="text-zinc-500">{matchedSkills[2] === '1' ? 'skill' : 'skills'}</span>
+          <span className="text-muted-foreground">{matchedSkills[2] === '1' ? 'skill' : 'skills'}</span>
           {chevron}
         </span>
       </div>
@@ -2859,9 +2852,9 @@ const renderAlignedToolHeaderAction = (
     return (
       <div className={TOOL_HEADER_ROW_CLASS}>
         <span className={TOOL_HEADER_VERB_CLASS}>Failed</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
           <span className="vcw-tool-name">{failed[1]}</span>
-          <span className="vestry-type-small text-zinc-400 truncate max-w-[200px]">
+          <span className="vestry-type-small text-subtle truncate max-w-[200px]">
             {failed[2]}
           </span>
           {chevron}
@@ -2873,8 +2866,8 @@ const renderAlignedToolHeaderAction = (
     const [verb, ...detailParts] = action.split(/\s+/)
     const detail = detailParts.join(' ')
     return (
-      <span className="inline-flex items-baseline gap-1.5 text-zinc-700">
-        {renderStatusText(verb, true, 'shrink-0 font-normal text-zinc-400')}
+      <span className="inline-flex items-baseline gap-1.5 text-strong">
+        {renderStatusText(verb, true, 'shrink-0 font-normal text-subtle')}
         <span className="min-w-0 flex items-baseline gap-1.5">
           {detail}
           {chevron}
@@ -2883,7 +2876,7 @@ const renderAlignedToolHeaderAction = (
     )
   }
   return (
-    <span className="inline-flex items-baseline gap-1.5 text-zinc-700">
+    <span className="inline-flex items-baseline gap-1.5 text-strong">
       {renderStepAction(action)}
       {chevron}
     </span>
@@ -2947,7 +2940,7 @@ const renderStructuredToolHeaderAction = (
 
   if (display.transparent_wrapper && label) {
     return (
-      <span className="flex items-baseline gap-1.5 text-zinc-700">
+      <span className="flex items-baseline gap-1.5 text-strong">
         {renderStatusText(label, isActive, '')}
         {chevron}
       </span>
@@ -2959,7 +2952,7 @@ const renderStructuredToolHeaderAction = (
   return (
     <div className={TOOL_HEADER_ROW_CLASS}>
       {renderStatusText(verb, isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-      <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
+      <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
         <span className="vcw-tool-name">{name}</span>
         {chevron}
       </span>
@@ -3223,7 +3216,7 @@ export const ToolActivityRow = ({
       transition={
         shouldReduceMotion ? { duration: 0 } : { duration: 0.3, ease: [...THINKING_TIMELINE_EASE] }
       }
-      className={`self-center text-zinc-400 transition-opacity ${
+      className={`self-center text-subtle transition-opacity ${
         isExpanded ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
       }`}
     >
@@ -3283,7 +3276,7 @@ export const ToolActivityRow = ({
               )}
               <MemoryContent {...memoryRead} />
               {metadata.truncated ? (
-                <p className="text-xs text-zinc-400">Showing an excerpt</p>
+                <p className="text-xs text-subtle">Showing an excerpt</p>
               ) : null}
             </div>
           ) : null}
@@ -3339,9 +3332,9 @@ export const ToolActivityRow = ({
           'Artifacts',
           <div className="space-y-1">
             {details.artifacts.map((artifact) => (
-              <div key={artifact.artifact_id} className="text-zinc-600">
+              <div key={artifact.artifact_id} className="text-secondary-text">
                 {artifact.name}
-                <span className="ml-2 text-zinc-400">{artifact.kind}</span>
+                <span className="ml-2 text-subtle">{artifact.kind}</span>
               </div>
             ))}
           </div>
@@ -3358,18 +3351,18 @@ export const ToolActivityRow = ({
                   href={item.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="bg-zinc-100 hover:bg-zinc-200 text-zinc-600 px-2 py-0.5 rounded text-[11px] transition-colors truncate max-w-[200px]"
+                  className="bg-muted hover:bg-surface-pressed text-secondary-text px-2 py-0.5 rounded text-[11px] transition-colors truncate max-w-[200px]"
                 >
                   {item.label}
                 </a>
               ) : (
-                <span key={i} className="bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded text-[11px]">
+                <span key={i} className="bg-muted text-secondary-text px-2 py-0.5 rounded text-[11px]">
                   {item.label}
                 </span>
               )
             )}
             {sourceOverflowCount > 0 && (
-              <span className="text-zinc-400 text-[11px]">+{sourceOverflowCount}</span>
+              <span className="text-subtle text-[11px]">+{sourceOverflowCount}</span>
             )}
           </div>
         )}
@@ -3380,7 +3373,7 @@ export const ToolActivityRow = ({
             {matchedSkills.map((skillId) => (
               <span
                 key={skillId}
-                className="bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded text-[11px] font-mono tracking-tight"
+                className="bg-muted text-secondary-text px-2 py-0.5 rounded text-[11px] font-mono tracking-tight"
               >
                 {skillId}
               </span>
@@ -3391,15 +3384,15 @@ export const ToolActivityRow = ({
         renderMetaRow(
           'Result',
           <div className="flex flex-wrap gap-2 items-center">
-            <span className="bg-zinc-100 text-zinc-700 px-2 py-0.5 rounded text-[11px]">
+            <span className="bg-muted text-strong px-2 py-0.5 rounded text-[11px]">
               {artifactRef.summary ?? artifactRef.reference_id}
             </span>
             {artifactRef.fetch_tool_name ? (
-              <span className="text-zinc-400 text-[11px]">{artifactRef.fetch_tool_name}</span>
+              <span className="text-subtle text-[11px]">{artifactRef.fetch_tool_name}</span>
             ) : null}
           </div>
         )}
-      {reasoning && renderMetaRow('Reason', <span className="text-zinc-500">{reasoning}</span>)}
+      {reasoning && renderMetaRow('Reason', <span className="text-muted-foreground">{reasoning}</span>)}
     </div>
   )
 
@@ -3429,7 +3422,7 @@ export const ToolActivityRow = ({
         </div>
       ) : (
         <div
-          className="vestry-type-normal flex items-center justify-between gap-4 text-zinc-700"
+          className="vestry-type-normal flex items-center justify-between gap-4 text-strong"
           data-work-status-text
         >
           <div className="min-w-0 flex-1">{staticHeaderWithVisual}</div>

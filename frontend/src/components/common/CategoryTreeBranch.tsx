@@ -29,7 +29,7 @@ export function CategoryTreeTableGroupRail({
           <span className="relative">
             <span
               data-category-spine
-              className="absolute left-[7.5px] top-[34px] bottom-8 w-px bg-zinc-200"
+              className="absolute left-[7.5px] top-[34px] bottom-8 w-px bg-surface-pressed"
             />
           </span>
         </div>
@@ -83,7 +83,7 @@ export function CategoryTreeChildConnector({
           aria-hidden
           data-category-spine-mask
           className={cn(
-            'pointer-events-none absolute -left-4 top-1 bottom-0 z-[1] w-px bg-white',
+            'pointer-events-none absolute -left-4 top-1 bottom-0 z-[1] w-px bg-background',
             maskClassName
           )}
         />
@@ -92,7 +92,7 @@ export function CategoryTreeChildConnector({
         aria-hidden
         data-category-connector
         className={cn(
-          'pointer-events-none absolute -left-4 top-0 z-[2] h-2.5 w-2 rounded-bl-[6px] border-b border-l border-zinc-200',
+          'pointer-events-none absolute -left-4 top-0 z-[2] h-2.5 w-2 rounded-bl-[6px] border-b border-l border-border',
           connectorClassName
         )}
       />
@@ -117,7 +117,7 @@ export function CategoryTreeChildrenRail({
         aria-hidden
         data-category-spine
         className={cn(
-          'pointer-events-none absolute left-0 -top-2 bottom-0 w-px bg-zinc-200',
+          'pointer-events-none absolute left-0 -top-2 bottom-0 w-px bg-surface-pressed',
           railClassName
         )}
       />

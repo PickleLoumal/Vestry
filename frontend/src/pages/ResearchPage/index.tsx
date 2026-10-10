@@ -63,7 +63,7 @@ function LanguageSelector({
   ]
 
   return (
-    <fieldset className="inline-flex items-center border border-zinc-200 font-sans text-[12px] leading-none text-zinc-500">
+    <fieldset className="inline-flex items-center border border-border font-sans text-[12px] leading-none text-muted-foreground">
       <legend className="sr-only">Language selector</legend>
       {options.map((option) => {
         const selected = language === option.value
@@ -76,8 +76,8 @@ function LanguageSelector({
             className={cn(
               'px-3 py-2 font-medium transition-colors',
               selected
-                ? 'bg-zinc-950 text-white'
-                : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-950'
+                ? 'bg-inverse text-inverse-foreground'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             )}
           >
             {option.label}
@@ -102,7 +102,7 @@ export function ResearchPage() {
   }, [location.hash])
 
   return (
-    <main className="min-h-screen bg-white font-sans text-[16px] font-normal text-zinc-950">
+    <main className="min-h-screen bg-background font-sans text-[16px] font-normal text-foreground">
       <LandingNav theme="light" />
 
       <article
@@ -113,37 +113,37 @@ export function ResearchPage() {
           <div className="mb-3 flex justify-end">
             <LanguageSelector language={language} onChange={setLanguage} />
           </div>
-          <div className="border-t border-zinc-200 pt-10 md:pt-14">
+          <div className="border-t border-border pt-10 md:pt-14">
             <header>
-              <h1 className="max-w-[1040px] font-serif text-[44px] font-normal leading-[0.98] text-zinc-950 md:text-[64px] lg:text-[76px]">
+              <h1 className="max-w-[1040px] font-serif text-[44px] font-normal leading-[0.98] text-foreground md:text-[64px] lg:text-[76px]">
                 {TITLES[language]}
               </h1>
             </header>
 
             <div className="mt-12 grid md:grid-cols-[230px_1fr] md:gap-14 lg:grid-cols-[260px_1fr] lg:gap-18">
-              <aside className="mb-10 flex flex-col border-b border-zinc-200 pb-8 md:mb-0 md:border-b-0 md:pb-0">
+              <aside className="mb-10 flex flex-col border-b border-border pb-8 md:mb-0 md:border-b-0 md:pb-0">
                 <div className="font-sans">
-                  <div className="text-[13px] font-semibold leading-none text-zinc-900">
+                  <div className="text-[13px] font-semibold leading-none text-foreground">
                     {meta.readingLabel}
                   </div>
-                  <div className="mt-3 text-[14px] leading-snug text-zinc-500">
+                  <div className="mt-3 text-[14px] leading-snug text-muted-foreground">
                     {meta.readingTime}
                   </div>
                 </div>
                 <dl className="mt-12 space-y-9 font-sans md:mt-auto">
                   <div>
-                    <dt className="text-[13px] font-semibold leading-none text-zinc-900">
+                    <dt className="text-[13px] font-semibold leading-none text-foreground">
                       {meta.publishedLabel}
                     </dt>
-                    <dd className="mt-3 text-[14px] leading-snug text-zinc-500">
+                    <dd className="mt-3 text-[14px] leading-snug text-muted-foreground">
                       {meta.published}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[13px] font-semibold leading-none text-zinc-900">
+                    <dt className="text-[13px] font-semibold leading-none text-foreground">
                       {meta.authorsLabel}
                     </dt>
-                    <dd className="mt-3 text-[14px] leading-snug text-zinc-500">{meta.authors}</dd>
+                    <dd className="mt-3 text-[14px] leading-snug text-muted-foreground">{meta.authors}</dd>
                   </div>
                 </dl>
               </aside>
@@ -155,7 +155,7 @@ export function ResearchPage() {
                       key={paragraph}
                       className={cn(
                         index === 0 ? 'research-dropcap' : 'mt-7',
-                        'font-serif text-[18px] leading-[1.78] text-zinc-700 md:text-[19px]'
+                        'font-serif text-[18px] leading-[1.78] text-strong md:text-[19px]'
                       )}
                     >
                       {paragraph}

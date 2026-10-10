@@ -214,7 +214,7 @@ describe('AccountDetailPage', () => {
   ])('uses the canonical signed card balance %s for the detail headline', (balance, formatted) => {
     Object.assign(accountHooks.account, { type: 'credit_card', current_balance: balance })
     renderAccountDetailPage()
-    const label = screen.getByText('Balance', { selector: 'div.text-zinc-600' })
+    const label = screen.getByText('Balance', { selector: 'div.text-secondary-text' })
     expect(
       within(label.nextElementSibling as HTMLElement).getByLabelText(String(formatted))
     ).toBeInTheDocument()
@@ -343,7 +343,7 @@ describe('AccountDetailPage', () => {
     const dialogHeader = dialog.querySelector('header')
     expect(dialogHeader).not.toBeNull()
     expect(within(dialogHeader as HTMLElement).getByText('Reconcile')).toBeInTheDocument()
-    const accountHeaderPill = dialogHeader?.querySelector('[data-slot="vestry-account-pill"]')
+    const accountHeaderPill = dialogHeader?.querySelector('[data-account-mention-id]')
     expect(accountHeaderPill).toHaveTextContent('Cash account')
     expect(
       within(dialog).getByRole('heading', { name: 'Reconcile current balance' })
@@ -574,7 +574,7 @@ describe('AccountDetailPage', () => {
 
     expect(
       await screen.findByText(
-        'Carry excluded from the next forecast. This statement remains in your payment history.'
+        'Carry excluded from your payment plan. Your statement balance and actual debt remain unchanged.'
       )
     ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore carry forward' }))
@@ -682,7 +682,7 @@ describe('AccountDetailPage', () => {
             status: 'overdue',
             manually_closed: true,
             manual_close_date: '2026-07-30',
-            cycle_state: 'manually_closed',
+            cycle_state: 'naturally_closed',
             obligation_state: 'unpaid',
             reminder_disposition: 'user_suppressed',
             reminder_state: 'suppressed',
@@ -876,7 +876,7 @@ describe('AccountDetailPage', () => {
             statement_balance: 0,
             paid_amount: 0,
             status: 'paid',
-            cycle_state: 'manually_closed',
+            cycle_state: 'naturally_closed',
             obligation_state: 'paid',
             reminder_state: 'resolved',
             timeline_node_state: 'inactive',
@@ -964,7 +964,7 @@ describe('AccountDetailPage', () => {
               manual_close_date: closed ? '2026-09-17' : null,
               is_open: !closed,
               manually_closed: closed,
-              cycle_state: closed ? 'manually_closed' : 'open',
+              cycle_state: 'open',
               credit_transaction_ids: closed
                 ? ['bound-payment']
                 : ['bound-payment', 'unbound-credit'],
@@ -1441,15 +1441,18 @@ function statementFixture(
     minimum_payment_due: 1500,
     paid_amount: 0,
     cash_paid_amount: 0,
-    effective_paid_amount: 0,
+    cycle_cash_payments: 0,
+    balance_basis_adjustment: 0,
+    ledger_difference: 0,
+    planned_payment_amount: 1500,
     minimum_remaining_due: 1500,
     minimum_payment_available: true,
     full_payment_available: true,
     remaining_due: 1500,
     previous_balance_display: -1000,
     new_charges_display: -500,
-    carry_forward_balance: -1500,
-    carry_forward_kind: 'owing',
+    closing_balance_display: -1500,
+    closing_balance_kind: 'owing',
     later_applied_amount: 0,
     credit_activity_total: 0,
     correction_activity_total: 0,
@@ -1458,7 +1461,6 @@ function statementFixture(
     credit_transaction_ids: [],
     correction_transaction_ids: [],
     statement_credit_amount: 0,
-    signed_remainder: 1500,
     payment_progress_label: '0% paid',
     payment_progress_kind: 'paid',
     payment_progress_paid_percent: 0,

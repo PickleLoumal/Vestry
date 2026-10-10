@@ -539,7 +539,7 @@ function AutomationSelection<T extends string>({
       ariaLabel={ariaLabel}
       triggerClassName={cn(
         workspaceAccountFormSelectTriggerClassName,
-        'h-7 shrink-0 rounded-[8px] px-2 leading-none [&_span]:leading-none focus-visible:border-zinc-200 focus-visible:ring-0 focus-visible:ring-offset-0',
+        'h-7 shrink-0 rounded-[8px] px-2 leading-none [&_span]:leading-none focus-visible:border-border focus-visible:ring-0 focus-visible:ring-offset-0',
         widthClassName,
         triggerClassName
       )}
@@ -590,11 +590,11 @@ function RecurrenceSelection({
           aria-expanded={open}
           className={cn(
             workspaceAccountFormSelectTriggerClassName,
-            'h-7 w-28 shrink-0 rounded-[8px] px-2 leading-none focus-visible:border-zinc-200 focus-visible:ring-0 focus-visible:ring-offset-0'
+            'h-7 w-28 shrink-0 rounded-[8px] px-2 leading-none focus-visible:border-border focus-visible:ring-0 focus-visible:ring-offset-0'
           )}
         >
           <span className="min-w-0 truncate leading-none">{triggerLabel}</span>
-          <ChevronDown className="size-3.5 shrink-0 text-zinc-400" strokeWidth={1.75} aria-hidden />
+          <ChevronDown className="size-3.5 shrink-0 text-subtle" strokeWidth={1.75} aria-hidden />
         </button>
       </PopoverTrigger>
       <VestrySelectionMenuContent
@@ -678,8 +678,8 @@ function TransactionFilterMenu<T extends string>({
           type="button"
           aria-label={ariaLabel}
           className={cn(
-            'inline-flex h-full min-w-0 items-center px-2 text-[13px] font-medium leading-4 tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-50',
-            edge !== 'start' && 'border-l border-zinc-200/90',
+            'inline-flex h-full min-w-0 items-center px-2 text-[13px] font-medium leading-4 tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong data-[state=open]:bg-surface-soft',
+            edge !== 'start' && 'border-l border-border/90',
             triggerClassName
           )}
         >
@@ -825,7 +825,7 @@ function TransactionFilterChip({
         options={operatorOptions}
         onChange={(eventOperator) => onChange({ eventOperator })}
         ariaLabel="Transaction filter operator"
-        triggerClassName="text-zinc-400 hover:text-zinc-600"
+        triggerClassName="text-subtle hover:text-secondary-text"
       />
       {filter.eventField === 'transaction_type' ? (
         <TransactionFilterMenu
@@ -860,7 +860,7 @@ function TransactionFilterChip({
             <button
               type="button"
               aria-label="Transaction category value"
-              className="inline-flex h-full min-w-0 items-center border-l border-zinc-200/90 px-2 text-[13px] font-medium leading-4 tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-50"
+              className="inline-flex h-full min-w-0 items-center border-l border-border/90 px-2 text-[13px] font-medium leading-4 tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong data-[state=open]:bg-surface-soft"
             >
               <span className="-translate-y-px truncate">
                 {selectedCategories.length > 1
@@ -887,14 +887,14 @@ function TransactionFilterChip({
           aria-label="Transaction filter value"
           placeholder="Value"
           size={Math.max(5, Math.min(filter.eventValue.length || 5, 24))}
-          className="h-full min-w-16 max-w-48 border-0 border-l border-zinc-200/90 bg-transparent px-2 pb-px text-[13px] font-medium leading-4 text-zinc-800 outline-none placeholder:text-zinc-400"
+          className="h-full min-w-16 max-w-48 border-0 border-l border-border/90 bg-transparent px-2 pb-px text-[13px] font-medium leading-4 text-strong outline-none placeholder:text-subtle"
         />
       )}
       <button
         type="button"
         onClick={onRemove}
         aria-label="Remove transaction filter"
-        className="inline-flex h-full shrink-0 items-center border-l border-zinc-200/90 px-2 text-zinc-400 transition-colors hover:bg-zinc-50 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300"
+        className="inline-flex h-full shrink-0 items-center border-l border-border/90 px-2 text-subtle transition-colors hover:bg-surface-soft hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong"
       >
         <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.9} aria-hidden />
       </button>
@@ -1013,10 +1013,10 @@ function TransactionTriggerFilter({
               type="button"
               aria-label="Add transaction filter"
               className={cn(
-                'inline-flex h-7 shrink-0 items-center justify-center text-[13px] font-medium text-zinc-500 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60',
+                'inline-flex h-7 shrink-0 items-center justify-center text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong/60',
                 filters.length === 0
-                  ? 'gap-2 rounded-full border border-zinc-200 bg-white px-3 hover:bg-zinc-50'
-                  : 'w-7 rounded-[8px] hover:bg-zinc-100'
+                  ? 'gap-2 rounded-full border border-border bg-background px-3 hover:bg-surface-soft'
+                  : 'w-7 rounded-[8px] hover:bg-muted'
               )}
             >
               {filters.length === 0 ? (
@@ -1074,7 +1074,7 @@ function ScheduleTriggerEditor({
           type="button"
           aria-label="Remove trigger"
           onClick={onRemove}
-          className="absolute top-0 right-0 z-10 flex size-7 items-center justify-center rounded-[8px] text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60"
+          className="absolute top-0 right-0 z-10 flex size-7 items-center justify-center rounded-[8px] text-subtle transition-colors hover:bg-muted hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong/60"
         >
           <X className="size-3.5" strokeWidth={1.8} aria-hidden />
         </button>
@@ -1087,7 +1087,7 @@ function ScheduleTriggerEditor({
         childConnectorClassName="h-3.5"
         renderNode={(node) =>
           node.id === 'trigger' ? (
-            <div className="flex h-7 min-w-0 items-center gap-3 text-[13px] text-zinc-700">
+            <div className="flex h-7 min-w-0 items-center gap-3 text-[13px] text-strong">
               <AutomationSelection
                 value={editor.scheduleKind}
                 onChange={(scheduleKind) => onChange({ scheduleKind })}
@@ -1127,7 +1127,7 @@ function ScheduleTriggerEditor({
           ) : editor.scheduleKind === 'recurring' ? (
             <div className="flex h-7 min-w-0 items-center">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-3 text-[13px] text-zinc-700">
+                <div className="flex flex-wrap items-center gap-3 text-[13px] text-strong">
                   <span>Starting</span>
                   <VestryDatePicker
                     value={editor.intervalAnchorDate}
@@ -1180,7 +1180,7 @@ function ScheduleTriggerEditor({
             </div>
           ) : editor.scheduleKind === 'once' ? (
             <div className="flex h-7 min-w-0 items-center">
-              <div className="flex flex-wrap items-center gap-3 text-[13px] text-zinc-700">
+              <div className="flex flex-wrap items-center gap-3 text-[13px] text-strong">
                 <span>Run</span>
                 <VestryDatePicker
                   value={onceDate}
@@ -1210,8 +1210,8 @@ function ScheduleTriggerEditor({
             </div>
           ) : (
             <div className="flex min-h-7 min-w-0 items-center">
-              <div className="flex min-w-0 flex-wrap items-center gap-3 text-[13px] text-zinc-700">
-                <span className="shrink-0 text-zinc-500">Run when</span>
+              <div className="flex min-w-0 flex-wrap items-center gap-3 text-[13px] text-strong">
+                <span className="shrink-0 text-muted-foreground">Run when</span>
                 <AutomationSelection
                   value={editor.eventType}
                   onChange={(eventType) => onChange({ eventType })}
@@ -1284,7 +1284,7 @@ function ScheduleTriggerEditor({
                   inputMode="decimal"
                   aria-label="Signal threshold"
                   placeholder="Value"
-                  className="h-7 w-24 rounded-[8px] border-zinc-200 px-2 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+                  className="h-7 w-24 rounded-[8px] border-border px-2 text-[13px] shadow-none focus-visible:ring-1 focus-visible:ring-border-strong"
                 />
               </div>
             </div>
@@ -1697,7 +1697,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
   }
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[
           { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
@@ -1714,7 +1714,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
           <div className="mx-auto w-full max-w-[760px] py-6 md:py-8">
             <div className="mb-10 flex min-w-0 items-center justify-between gap-6 px-1">
               <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-zinc-100/80 text-zinc-400">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted/80 text-subtle">
                   <HugeiconsIcon
                     icon={WorkflowCircle06Icon}
                     size={17}
@@ -1730,7 +1730,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   }
                   placeholder={automation ? 'Untitled automation' : 'New automation'}
                   maxLength={160}
-                  className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950 outline-none placeholder:tracking-[-0.025em] placeholder:text-zinc-400"
+                  className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[24px] font-semibold tracking-[-0.035em] text-foreground outline-none placeholder:tracking-[-0.025em] placeholder:text-subtle"
                   data-testid="automation-name"
                   aria-label="Automation name"
                 />
@@ -1748,7 +1748,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   <div className="mb-3 flex items-center justify-between gap-3 px-1">
                     <h3
                       id="automation-instructions-heading"
-                      className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+                      className="text-[15px] font-medium tracking-[-0.02em] text-foreground"
                     >
                       Instructions
                     </h3>
@@ -1759,7 +1759,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                       onClick={() => void improveInstruction()}
                       disabled={!form.instruction.trim() || improvingInstruction}
                       aria-busy={improvingInstruction}
-                      className="h-7 rounded-full border-zinc-200 bg-white px-2.5 text-[11px] font-medium leading-none tracking-[-0.01em] text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.035)] hover:bg-zinc-50"
+                      className="h-7 rounded-full border-border bg-background px-2.5 text-[11px] font-medium leading-none tracking-[-0.01em] text-strong shadow-[0_1px_2px_rgba(0,0,0,calc(0.035*var(--shadow-strength)))] hover:bg-surface-soft"
                     >
                       {improvingInstruction ? (
                         <Loader2 className="size-3.5 animate-spin" aria-hidden />
@@ -1779,7 +1779,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                     maxLength={12_000}
                     className={cn(
                       GROUPED_FORM_SURFACE_CLASS,
-                      'min-h-44 resize-y overflow-auto px-5 py-4 text-[13px] leading-6 shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300'
+                      'min-h-44 resize-y overflow-auto px-5 py-4 text-[13px] leading-6 shadow-none focus-visible:ring-1 focus-visible:ring-border-strong'
                     )}
                     data-testid="automation-instruction"
                   />
@@ -1789,7 +1789,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   <div className="mb-3 flex items-center justify-between gap-3 px-1">
                     <h3
                       id="automation-schedule-heading"
-                      className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+                      className="text-[15px] font-medium tracking-[-0.02em] text-foreground"
                     >
                       Trigger
                     </h3>
@@ -1810,7 +1810,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                             ],
                           }))
                         }
-                        className="flex size-7 items-center justify-center rounded-[8px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60"
+                        className="flex size-7 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong/60"
                       >
                         <Plus className="size-4" strokeWidth={1.8} aria-hidden />
                       </button>
@@ -1819,16 +1819,16 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'p-4')}>
                     {form.triggerMode === 'advanced' && automation ? (
                       <div
-                        className="rounded-[11px] border border-zinc-200 bg-zinc-50 px-4 py-3"
+                        className="rounded-[11px] border border-border bg-surface-soft px-4 py-3"
                         data-testid="automation-advanced-trigger"
                       >
-                        <div className="text-[12px] font-medium text-zinc-800">
+                        <div className="text-[12px] font-medium text-strong">
                           Event or compound trigger
                         </div>
-                        <p className="mt-1 text-[12px] leading-5 text-zinc-600">
+                        <p className="mt-1 text-[12px] leading-5 text-secondary-text">
                           {automation.trigger_summary}
                         </p>
-                        <p className="mt-2 text-[11px] leading-4 text-zinc-400">
+                        <p className="mt-2 text-[11px] leading-4 text-subtle">
                           This trigger remains unchanged when other settings are saved. Use Chat to
                           change event conditions or multi-trigger logic.
                         </p>
@@ -1839,7 +1839,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                           <div key={editor.id}>
                             {index > 0 ? (
                               <div className="my-4 flex items-center gap-3">
-                                <span className="h-px flex-1 bg-zinc-200" />
+                                <span className="h-px flex-1 bg-surface-pressed" />
                                 <AutomationSelection
                                   value={form.triggerOperator}
                                   onChange={(triggerOperator) =>
@@ -1852,9 +1852,9 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                                   ariaLabel="Trigger operator"
                                   widthClassName="w-auto min-w-[3.25rem]"
                                   contentClassName="w-20 min-w-20 [&_[role=option]]:text-[11px]"
-                                  triggerClassName="h-6 justify-center gap-1 rounded-full border-0 bg-zinc-100 px-2.5 text-[11px] font-medium text-zinc-600 shadow-none hover:bg-zinc-200/80 hover:text-zinc-900 focus-visible:border-0 focus-visible:ring-2 focus-visible:ring-zinc-300/60"
+                                  triggerClassName="h-6 justify-center gap-1 rounded-full border-0 bg-muted px-2.5 text-[11px] font-medium text-secondary-text shadow-none hover:bg-surface-pressed/80 hover:text-foreground focus-visible:border-0 focus-visible:ring-2 focus-visible:ring-border-strong/60"
                                 />
-                                <span className="h-px flex-1 bg-zinc-200" />
+                                <span className="h-px flex-1 bg-surface-pressed" />
                               </div>
                             ) : null}
                             <ScheduleTriggerEditor
@@ -1905,7 +1905,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                 <section aria-labelledby="automation-capabilities-heading">
                   <h3
                     id="automation-capabilities-heading"
-                    className="mb-3 px-1 text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+                    className="mb-3 px-1 text-[15px] font-medium tracking-[-0.02em] text-foreground"
                   >
                     Capabilities
                   </h3>
@@ -1942,7 +1942,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                 <section aria-labelledby="automation-skills-heading">
                   <h3
                     id="automation-skills-heading"
-                    className="mb-3 px-1 text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+                    className="mb-3 px-1 text-[15px] font-medium tracking-[-0.02em] text-foreground"
                   >
                     Skills
                   </h3>

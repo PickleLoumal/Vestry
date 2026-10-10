@@ -32,7 +32,7 @@ function TimelineRail({
       {!isLastGroup ? (
         <span
           aria-hidden
-          className="absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2 bg-zinc-100"
+          className="absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2 bg-muted"
           style={{ bottom: 'calc(-1 * var(--timeline-node-y))' }}
         />
       ) : null}
@@ -41,7 +41,7 @@ function TimelineRail({
           aria-hidden
           className={cn(
             'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border',
-            isToday ? 'border-zinc-900 bg-zinc-900' : 'border-zinc-300 bg-white'
+            isToday ? 'border-foreground bg-inverse' : 'border-border-strong bg-background'
           )}
         />
       </div>
@@ -53,15 +53,15 @@ function TimelineDateAside({ day }: { day: StatementTimelineDay }) {
   return (
     <div className="col-start-1 row-start-1 min-w-0 pt-3 text-right">
       <div className="flex min-w-0 items-baseline justify-end gap-2">
-        <h3 className="whitespace-nowrap text-[14px] font-normal tracking-tight text-zinc-900 tabular-nums">
+        <h3 className="whitespace-nowrap text-[14px] font-normal tracking-tight text-foreground tabular-nums">
           {day.dateLabel}
         </h3>
         {day.count != null ? (
-          <span className="text-[12px] tabular-nums text-zinc-400">{day.count}</span>
+          <span className="text-[12px] tabular-nums text-subtle">{day.count}</span>
         ) : null}
       </div>
       <div className="mt-0.5 flex min-w-0 flex-col items-end gap-1">
-        <span className="truncate text-[12px] text-zinc-500">{day.weekday}</span>
+        <span className="truncate text-[12px] text-muted-foreground">{day.weekday}</span>
         {day.summary ? <div>{day.summary}</div> : null}
       </div>
     </div>
@@ -72,12 +72,12 @@ function TimelineDateHeader({ day }: { day: StatementTimelineDay }) {
   return (
     <div className="flex min-h-9 items-center justify-between gap-3">
       <div className="flex min-w-0 items-baseline gap-2">
-        <h3 className="whitespace-nowrap text-[14px] font-normal tracking-tight text-zinc-900 tabular-nums">
+        <h3 className="whitespace-nowrap text-[14px] font-normal tracking-tight text-foreground tabular-nums">
           {day.dateLabel}
         </h3>
-        <span className="truncate text-[13px] text-zinc-500">{day.weekday}</span>
+        <span className="truncate text-[13px] text-muted-foreground">{day.weekday}</span>
         {day.count != null ? (
-          <span className="text-[12px] tabular-nums text-zinc-400">{day.count}</span>
+          <span className="text-[12px] tabular-nums text-subtle">{day.count}</span>
         ) : null}
       </div>
       {day.summary ? <div className="shrink-0">{day.summary}</div> : null}

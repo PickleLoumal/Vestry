@@ -745,3 +745,45 @@ def test_guardian_does_not_treat_distinct_time_scales_as_compatible() -> None:
 
     assert report.is_valid is False
     assert "QUANTITY_UNIT_MISMATCH" in {issue.code for issue in report.issues}
+
+
+def test_exact_ratio_display_does_not_bypass_quantity_identity_validation():
+    # Exact typography must not be the reason invalid dimensional claims fail.
+    for dimension, unit in (("duration", "month"), ("percentage", "percent")):
+        output_draft = EvidenceDraft(
+            source="calc",
+            kind="fact",
+            label="Mislabeled ratio",
+            display_value="4 month" if dimension == "duration" else "4%",
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("4"),
+                dimension=dimension,
+                canonical_unit=unit,
+            ),
+            source_revision="calc-v1",
+            locator="ratio",
+        )
+        answer, _ = _compile(_draft("Cash", "8"), _draft("Spending", "2"), output_draft)
+        cash, expense, output = answer.attribution.evidence
+        report = GuardianAgent().validate(
+            _replace_graph(
+                answer,
+                evidence=(
+                    cash,
+                    expense,
+                    output.model_copy(update={"kind": "calculation"}),
+                ),
+                formulas=(
+                    FormulaRecord(
+                        formula_id="exact-mislabeled-ratio",
+                        output_evidence_id=output.evidence_id,
+                        input_evidence_ids=(cash.evidence_id, expense.evidence_id),
+                        expression="x0/x1",
+                        evaluator_version="decimal-expression-v1",
+                    ),
+                ),
+            )
+        )
+        assert {issue.code for issue in report.issues} == {
+            "FORMULA_QUANTITY_IDENTITY_MISMATCH"
+        }

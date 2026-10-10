@@ -220,11 +220,15 @@ async def test_unavailable_budget_plan_contains_no_financial_zero_facts() -> Non
 async def test_assume_total_backfills_budget_and_returns_real_spending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    category_id = uuid4()
+
     class _Category:
         def __init__(self, category_id: str, name: str) -> None:
             self.id = category_id
             self.name = name
             self.parent_id = None
+            self.type = "expense"
+            self.is_budgetable = True
 
     class _Session:
         async def execute(self, _statement):
@@ -233,7 +237,7 @@ async def test_assume_total_backfills_budget_and_returns_real_spending(
                     return self
 
                 def all(self):
-                    return []
+                    return [_Category(category_id, "Food")]
 
             return _Result()
 
@@ -241,17 +245,23 @@ async def test_assume_total_backfills_budget_and_returns_real_spending(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
 
-    async def _spent_by_root(**_kwargs):
-        return {"cat-food": Decimal("3500")}, Decimal("3500")
-
-    async def _spent_by_tag(**_kwargs):
-        return {}
-
     async def _pace_history(**_kwargs):
         return []
 
-    monkeypatch.setattr(repo, "_plan_spending_by_root", _spent_by_root)
-    monkeypatch.setattr(repo, "_plan_spending_by_tag", _spent_by_tag)
+    monkeypatch.setattr(
+        repo,
+        "_plan_expense_flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "amount_base": Decimal("3500"),
+                    "category_id": str(category_id),
+                    "root_category_id": str(category_id),
+                    "tags": [],
+                }
+            ]
+        ),
+    )
     monkeypatch.setattr(repo, "_budget_pace_history", _pace_history)
 
     payload = await repo._build_plan_payload(
@@ -259,7 +269,7 @@ async def test_assume_total_backfills_budget_and_returns_real_spending(
         ledger_id="ledger-test",
         month="2026-05",
         currency="HKD",
-        root_categories=[_Category("cat-food", "Food")],
+        root_categories=[_Category(category_id, "Food")],
         plan_rows=[],
         source_type="empty",
         effective_month=None,
@@ -285,7 +295,7 @@ async def test_assume_total_backfills_budget_and_returns_real_spending(
         ledger_id="ledger-test",
         month="2026-05",
         currency="HKD",
-        root_categories=[_Category("cat-food", "Food")],
+        root_categories=[_Category(category_id, "Food")],
         plan_rows=[],
         source_type="empty",
         effective_month=None,
@@ -359,10 +369,13 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
         session_count += 1
         yield _HistorySession()
 
-    async def _resolve_rows(*, month: str, **_kwargs):
-        if month == "2026-01":
-            return [january_total], "override", month
-        return [], "empty", None
+    async def _resolve_rows(*, months, **_kwargs):
+        return {
+            month: ([january_total], "override", month)
+            if month == "2026-01"
+            else ([], "empty", None)
+            for month in months
+        }
 
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
@@ -372,7 +385,7 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
         _fake_session_scope,
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_resolve_plan_rows", _resolve_rows)
+    monkeypatch.setattr(repo, "_resolve_plan_rows_for_months", _resolve_rows)
     monkeypatch.setattr(
         repo,
         "_build_plan_payload",
@@ -654,10 +667,17 @@ async def test_plan_spending_caps_current_month_at_as_of_date(
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
-    await repo._plan_spending_by_root(
+    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    await repo._build_plan_payload(
         session=session,
         ledger_id=uuid4(),
         month="2026-01",
+        currency="HKD",
+        root_categories=[],
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        assume_total=Decimal("100"),
         as_of_date=date(2026, 1, 11),
     )
 
@@ -1309,10 +1329,9 @@ async def test_budget_plan_reports_saved_comparison_amount_in_reporting_currency
     )
     monkeypatch.setattr(
         repo,
-        "_plan_spending_by_root",
-        AsyncMock(return_value=({}, Decimal("0"))),
+        "_plan_expense_flow_rows",
+        AsyncMock(return_value=[]),
     )
-    monkeypatch.setattr(repo, "_plan_spending_by_tag", AsyncMock(return_value={}))
     monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value={}))
 
     payload = await repo._build_plan_payload(

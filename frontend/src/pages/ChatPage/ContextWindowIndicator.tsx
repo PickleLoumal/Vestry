@@ -35,7 +35,7 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
             type="button"
             aria-label={accessibleLabel}
             className={cn(
-              'flex size-7 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/50',
+              'flex size-7 items-center justify-center rounded-full text-subtle transition-colors hover:bg-muted hover:text-secondary-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/50',
               className
             )}
           >
@@ -74,9 +74,9 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
               'z-[100] w-max max-w-[calc(100vw-1rem)] text-center font-[family-name:var(--font-family-sans)] text-[13px] font-normal leading-5 tracking-[-0.01em] normal-nums [font-feature-settings:normal]'
             )}
           >
-            <span className="block text-zinc-500">Context window:</span>
-            <span className="block text-zinc-500">{usedPercent}% full</span>
-            <span className="mt-0.5 block text-zinc-900">
+            <span className="block text-muted-foreground">Context window:</span>
+            <span className="block text-muted-foreground">{usedPercent}% full</span>
+            <span className="mt-0.5 block text-foreground">
               {formatCompactTokens(usage.activeContextTokens)} /{' '}
               {formatCompactTokens(usage.modelContextWindow)} tokens used
             </span>

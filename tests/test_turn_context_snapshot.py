@@ -485,7 +485,7 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
     )
 
 
-def test_automation_web_search_adds_only_the_native_search_tools() -> None:
+def test_automation_web_access_adds_search_and_fetch_tools() -> None:
     context = TurnContextSnapshot.from_chat_stream(
         run_id="automation-attempt-2",
         query="Research today's market changes.",
@@ -503,7 +503,7 @@ def test_automation_web_search_adds_only_the_native_search_tools() -> None:
     restored = TurnContextSnapshot.from_turn_request(context.to_turn_request())
 
     assert restored.tool_pool_request().enabled_tool_names == frozenset(
-        {"automation_finalize", "web_search"}
+        {"automation_finalize", "web_search", "web_fetch"}
     )
     assert restored.allowed_skill_ids_for_turn() == ()
 

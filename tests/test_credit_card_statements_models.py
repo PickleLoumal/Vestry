@@ -19,22 +19,27 @@ def test_statement_model_defaults() -> None:
         cycle_start_date=date(2026, 4, 16),
         closing_date=date(2026, 5, 16),
         due_date=date(2026, 6, 8),
-        previous_balance=Decimal("1000.00"),
-        statement_balance=Decimal("1500.00"),
-        minimum_payment_due=Decimal("400.00"),
     )
-
-    assert statement.paid_amount == Decimal("0")
-    assert statement.status == "closed"
-    assert statement.source == "derived"
-    assert statement.is_confirmed is False
     assert statement.carry_forward_disabled is False
-    assert statement.carry_forward_note is None
-    assert statement.carry_forward_updated_at is None
-    assert statement.reminder_disposition == "active"
-    assert statement.reminder_suppression_reason is None
-    assert statement.reminder_disposition_updated_at is None
-    assert statement.reminder_suppressed_by_actor is None
+    assert statement.confirmed_balance is None
+    assert statement.confirmed_previous_balance is None
+    forbidden = {
+        "previous_balance",
+        "new_charges",
+        "payments_credits",
+        "statement_balance",
+        "minimum_payment_due",
+        "paid_amount",
+        "cash_paid_amount",
+        "statement_credit_amount",
+        "balance_correction_amount",
+        "status",
+        "source",
+        "is_confirmed",
+    }
+    assert forbidden.isdisjoint(CreditCardStatementModel.__table__.columns.keys())
+    for name in forbidden:
+        assert not hasattr(statement, name)
 
 
 def test_statement_payment_model_links_statement_and_transaction() -> None:

@@ -105,7 +105,7 @@ export function AccountAssignmentPicker({
           type="button"
           aria-label={ariaLabel ?? label}
           disabled={disabled}
-          className="group inline-flex min-w-0 max-w-full overflow-visible rounded-full border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          className="group inline-flex min-w-0 max-w-full overflow-visible rounded-full border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <VestryAccountPill
             value={label}
@@ -127,13 +127,13 @@ export function AccountAssignmentPicker({
             compactLast4={compact}
             style={vestryAccountPillStyle(resolvedSize, { selection: true })}
             interactive
-            className={cn('overflow-visible border-zinc-200/70 bg-transparent', !filled && 'border-dashed text-zinc-500')}
+            className={cn('overflow-visible border-border/70 bg-transparent', !filled && 'border-dashed text-muted-foreground')}
             trailing={
               <HugeiconsIcon
                 icon={ArrowDown01Icon}
                 size={10}
                 strokeWidth={1.8}
-                className="shrink-0 text-zinc-400"
+                className="shrink-0 text-subtle"
                 aria-hidden
               />
             }
@@ -146,7 +146,7 @@ export function AccountAssignmentPicker({
         sideOffset={8}
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
-        className="w-[min(17rem,calc(100vw-2rem))] overflow-hidden rounded-[14px] border border-zinc-100 bg-white p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,0.48)]"
+        className="w-[min(17rem,calc(100vw-2rem))] overflow-hidden rounded-[14px] border border-border-soft bg-background p-0 shadow-[0_24px_65px_-34px_rgba(24,24,27,calc(0.48*var(--shadow-strength)))]"
       >
         <Command>
           <CommandInput
@@ -155,7 +155,7 @@ export function AccountAssignmentPicker({
             className="h-9 text-[12px]"
           />
           <CommandList className="max-h-52 touch-pan-y overscroll-contain p-1">
-            <CommandEmpty className="py-6 text-center text-[12px] text-zinc-400">
+            <CommandEmpty className="py-6 text-center text-[12px] text-subtle">
               {loading ? 'Loading accounts…' : 'No accounts found.'}
             </CommandEmpty>
             <CommandGroup className="p-0">
@@ -169,18 +169,18 @@ export function AccountAssignmentPicker({
                     disabled={accountDisabled}
                     onSelect={() => pick({ id: account.id, name: account.name })}
                     title={accountDisabled ? 'Already used by the other side' : undefined}
-                    className="min-h-8 rounded-lg px-2.5 py-1 text-left data-[selected=true]:bg-zinc-100"
+                    className="min-h-8 rounded-lg px-2.5 py-1 text-left data-[selected=true]:bg-muted"
                   >
                     <AccountCardThumbnail
                       account={{ ...account, card_network: account.card_network ?? null }}
                       width={20}
                     />
                     <span className="flex min-w-0 flex-1 items-baseline justify-start gap-1.5 text-left">
-                      <span className="truncate text-left text-[12px] font-medium text-zinc-900">
+                      <span className="truncate text-left text-[12px] font-medium text-foreground">
                         {account.name}
                       </span>
                       {maskedLast4 ? (
-                        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
+                        <span className="shrink-0 text-[11px] tabular-nums text-subtle">
                           {maskedLast4}
                         </span>
                       ) : null}
@@ -192,10 +192,10 @@ export function AccountAssignmentPicker({
                         amount={account.current_balance}
                         currency={account.currency_code}
                         options={currencyMoneyOptions(account.currency_code)}
-                        className="ml-auto shrink-0 text-[12px] text-zinc-500"
-                        integerClassName="font-medium text-zinc-700"
-                        minorClassName="text-zinc-400"
-                        currencyClassName="text-zinc-400"
+                        className="ml-auto shrink-0 text-[12px] text-muted-foreground"
+                        integerClassName="font-medium text-strong"
+                        minorClassName="text-subtle"
+                        currencyClassName="text-subtle"
                       />
                     ) : null}
                   </CommandItem>
@@ -206,16 +206,16 @@ export function AccountAssignmentPicker({
                   key={option.id}
                   value={`${option.name} ${option.path ?? ''}`}
                   onSelect={() => pick(option)}
-                  className="min-h-8 rounded-lg px-2.5 py-1 text-left data-[selected=true]:bg-zinc-100"
+                  className="min-h-8 rounded-lg px-2.5 py-1 text-left data-[selected=true]:bg-muted"
                 >
                   <AccountCardThumbnail
                     account={{ id: option.id, name: option.name, card_network: null }}
                     width={20}
                   />
-                  <span className="min-w-0 flex-1 truncate text-left text-[12px] font-medium text-zinc-900">
+                  <span className="min-w-0 flex-1 truncate text-left text-[12px] font-medium text-foreground">
                     {option.name}
                   </span>
-                  <span className="ml-auto shrink-0 rounded-full border border-dashed border-zinc-300 px-1.5 py-px text-[10px] text-zinc-500">
+                  <span className="ml-auto shrink-0 rounded-full border border-dashed border-border-strong px-1.5 py-px text-[10px] text-muted-foreground">
                     New
                   </span>
                 </CommandItem>

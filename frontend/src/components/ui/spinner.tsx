@@ -19,7 +19,7 @@ function RunningSpinner({ className, ...props }: ComponentProps<'output'>) {
     <output
       aria-label="Loading"
       className={cn(
-        'inline-block size-3 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none',
+        'inline-block size-3 animate-spin rounded-full border-[1.5px] border-border-strong border-t-secondary-text motion-reduce:animate-none',
         className
       )}
       {...props}

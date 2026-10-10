@@ -11,6 +11,10 @@ on:
         type: choice
         options: [beta, stable]
         default: beta
+      refresh_only:
+        description: Refresh existing signed feeds without publishing new code
+        type: boolean
+        default: false
   schedule:
     # Refresh short-lived TUF freshness metadata even when code has not changed.
     - cron: '17 */6 * * *'
@@ -30,6 +34,7 @@ jobs:
     env:
       UPDATE_CHANNEL: ${{ inputs.channel || 'beta' }}
       REQUESTED_VERSION: ${{ inputs.app_version }}
+      REFRESH_ONLY: ${{ github.event_name == 'schedule' || inputs.refresh_only }}
       UV_PROJECT_ENVIRONMENT: venv
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +48,7 @@ jobs:
           version="${REQUESTED_VERSION:-$(tr -d '[:space:]' < VERSION)}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           base="v${version}"
-          if [[ "${{ github.event_name }}" == 'schedule' ]]; then
+          if [[ "$REFRESH_ONLY" == 'true' ]]; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -64,17 +69,20 @@ jobs:
         if: steps.runtime.outputs.enabled == 'true'
         run: npm ci --prefix desktop --ignore-scripts --no-audit --no-fund
       - uses: astral-sh/setup-uv@v6
-        if: steps.runtime.outputs.enabled == 'true'
+        if: steps.runtime.outputs.enabled == 'true' && env.REFRESH_ONLY != 'true'
         with:
           enable-cache: true
           python-version: '3.13'
+      - name: Verify publisher contracts
+        if: steps.runtime.outputs.enabled == 'true'
+        run: node --test desktop/test/business-publisher.test.cjs
       - name: Verify business behavior
-        if: steps.runtime.outputs.enabled == 'true' && github.event_name != 'schedule'
+        if: steps.runtime.outputs.enabled == 'true' && env.REFRESH_ONLY != 'true'
         run: |
           set -euo pipefail
           uv sync --frozen --group dev
           source venv/bin/activate
-          pytest -q tests/memories tests/test_provider_credentials.py tests/test_model_routing.py tests/test_desktop_business_updates.py
+          pytest -q tests/memories tests/test_provider_credentials.py tests/test_model_routing.py tests/test_desktop_business_updates.py tests/test_business_update_workflow.py
           node --test desktop/test/business-updates.test.cjs
       - name: Sign verified snapshot
         if: steps.runtime.outputs.enabled == 'true'
@@ -95,7 +103,7 @@ jobs:
           printf '%s' "$TIMESTAMP_KEY" > "$keys/timestamp.pem"
           # GitHub run ids are monotonic. Retry gets a newer version as well.
           sequence="$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT))"
-          if [[ "${{ github.event_name }}" == 'schedule' ]]; then
+          if [[ "$REFRESH_ONLY" == 'true' ]]; then
             gh api --paginate 'repos/PickleLoumal/Vestry-Releases/releases?per_page=100' \
               --jq '.[] | .tag_name | select(test("^business-(beta|stable)-[0-9]+\\.[0-9]+\\.[0-9]+$"))' |
             while IFS= read -r tag; do
@@ -119,29 +127,7 @@ jobs:
           set -euo pipefail
           repository='PickleLoumal/Vestry-Releases'
           for output in desktop/business-update-output/business-*; do
-          [[ -d "$output" ]] || continue
-          tag="$(basename "$output")"
-          if ! gh release view "$tag" --repo "$repository" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$repository" --title "Business updates ${UPDATE_CHANNEL} ${APP_VERSION}" \
-              --notes 'Signed Python business updates. Requires the corresponding desktop bootstrap version.' --prerelease --latest=false
-          fi
-          # Never clobber a hashed target, versioned snapshot, or trust root.
-          existing_assets="$(gh release view "$tag" --repo "$repository" --json assets --jq '.assets[].name')"
-          for file in "$output"/*; do
-            name="$(basename "$file")"
-            [[ "$name" != 'timestamp.json' ]] || continue
-            if ! rg -Fxq "$name" <<< "$existing_assets"; then
-              gh release upload "$tag" "$file" --repo "$repository"
-            fi
-          done
-          gh release upload "$tag" "$output/timestamp.json" --repo "$repository" --clobber
-          # Expired snapshots cannot be used by a valid client. Keep eight days
-          # to exceed their seven-day validity and avoid GitHub's 1000-asset cap.
-          cutoff="$(date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ)"
-          expired_snapshots="$(gh release view "$tag" --repo "$repository" --json assets \
-            --jq ".assets[] | select(.name | test(\"^[0-9]+\\\\.snapshot\\\\.json$\")) | select(.createdAt < \"$cutoff\") | .name")"
-          while IFS= read -r name; do
-            [[ -n "$name" ]] || continue
-            gh release delete-asset "$tag" "$name" --repo "$repository" --yes
-          done <<< "$expired_snapshots"
+            [[ -d "$output" ]] || continue
+            tag="$(basename "$output")"
+            node desktop/scripts/publish-business-release.mjs publish "$repository" "$tag" "$output"
           done

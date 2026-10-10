@@ -3,7 +3,7 @@ import { AccountIdentityPicker } from '@/components/accounts/AccountIdentityPick
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
@@ -119,7 +119,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   const [shake, setShake] = useState(false)
   const fieldsRef = useRef<HTMLDivElement>(null)
 
-  const { data: accountsData } = useAccountsForType('expense')
+  const { data: accountsData } = useTransactionAccounts()
   const accounts = accountsData?.source_accounts ?? []
   const { data: categoriesData } = useCategories()
 
@@ -397,7 +397,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                   size={14}
                   strokeWidth={1.7}
                   aria-hidden
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle"
                 />
                 <Input
                   id="subscription-source-url"
@@ -572,7 +572,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                     icon={ArrowDown01Icon}
                     size={13}
                     strokeWidth={1.7}
-                    className="shrink-0 text-zinc-400"
+                    className="shrink-0 text-subtle"
                     aria-hidden
                   />
                 </Button>

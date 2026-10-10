@@ -16,7 +16,7 @@ interface SubscriptionStatRailProps {
 function Kpi({ label, icon, value }: { label: string; icon: IconSvgElement; value: ReactNode }) {
   return (
     <OverviewKpiCard label={label} titleIcon={icon}>
-      <div className="vestry-type-money min-w-0 truncate text-zinc-900">{value}</div>
+      <div className="vestry-type-money min-w-0 truncate text-foreground">{value}</div>
       <div className="min-h-4" aria-hidden />
     </OverviewKpiCard>
   )

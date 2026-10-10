@@ -346,6 +346,8 @@ class ChatTurnControl(Protocol):
         input_items: tuple[dict[str, Any], ...],
     ) -> ChatTurnAdmission: ...
 
+    async def has_active_turns(self, *, user_id: str) -> bool: ...
+
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None: ...
 
     async def publish_initial_input(
@@ -393,6 +395,10 @@ class ChatTurnControl(Protocol):
         user_id: str,
         thread_id: str,
     ) -> tuple[str, ...]: ...
+
+    async def unprojected_events(
+        self, *, user_id: str, thread_id: str
+    ) -> list[ChatRunEventRecord]: ...
 
     async def thread_metadata(
         self,
@@ -809,6 +815,17 @@ class PostgresChatTurnControl:
             for row in rows
         )
 
+    async def has_active_turns(self, *, user_id: str) -> bool:
+        """Use the canonical active-turn pointer for background admission."""
+        async with self._memory._connection() as conn:
+            return bool(
+                await conn.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM chat_session_turn_state "
+                    "WHERE user_id = $1 AND active_turn_id IS NOT NULL)",
+                    user_id,
+                )
+            )
+
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
@@ -1114,6 +1131,38 @@ class PostgresChatTurnControl:
                 include_context,
             )
         return tuple(_protocol_record_from_row(row) for row in rows)
+
+    async def unprojected_events(
+        self, *, user_id: str, thread_id: str
+    ) -> list[ChatRunEventRecord]:
+        """Recover holes by source identity without rewriting durable history.
+
+        All records for one event are appended atomically. A rollout record for
+        its globally unique source sequence proves that event was projected.
+        """
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT event.*
+                FROM chat_run_events AS event
+                JOIN chat_turns AS turn
+                  ON turn.user_id = event.user_id
+                 AND turn.session_id = $2 AND turn.turn_id = event.run_id
+                WHERE event.user_id = $1 AND event.session_id = $2
+                  AND event.item_kind IN ('emitted_event', 'thread_item')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM chat_protocol_records AS projected
+                      WHERE projected.user_id = $1 AND projected.thread_id = $2
+                        AND projected.turn_id = event.run_id
+                        AND projected.source_sequence = event.global_seq
+                        AND projected.source_key LIKE 'rollout:%'
+                  )
+                ORDER BY event.global_seq
+                """,
+                user_id,
+                thread_id,
+            )
+        return [self._event_store.record_from_row(row) for row in rows]
 
     async def fork_thread(
         self,
@@ -1974,6 +2023,32 @@ class InMemoryChatTurnControl:
             )
             return tuple(records)
 
+    async def unprojected_events(
+        self, *, user_id: str, thread_id: str
+    ) -> list[ChatRunEventRecord]:
+        async with self._lock:
+            visible = set(self._thread_turn_ids.get((user_id, thread_id), ()))
+            projected = {
+                (record.turn_id, record.source_sequence)
+                for record in self._protocol_records.get(
+                    (user_id, thread_id), {}
+                ).values()
+                if record.source_key.startswith("rollout:")
+            }
+        events = await self.event_store.list_events(
+            session_id=thread_id,
+            user_id=user_id,
+            item_kinds=("emitted_event", "thread_item"),
+        )
+        return [
+            event
+            for event in events
+            if event.user_id == user_id
+            and event.session_id == thread_id
+            and event.run_id in visible
+            and (event.run_id, event.global_seq) not in projected
+        ]
+
     async def initial_input_items(
         self,
         *,
@@ -2005,6 +2080,13 @@ class InMemoryChatTurnControl:
                 item
                 for item in self._inputs.get((user_id, thread_id, turn_id), ())
                 if item.state == "committed"
+            )
+
+    async def has_active_turns(self, *, user_id: str) -> bool:
+        async with self._lock:
+            return any(
+                owner == user_id and turn_id is not None
+                for (owner, _), turn_id in self._active.items()
             )
 
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:

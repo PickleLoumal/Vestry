@@ -402,6 +402,15 @@ def resolve_effective_tool_call(
             if candidate is not None and candidate.catalog.exposure == "searchable":
                 tool_def = candidate
         if tool_def is None:
+            direct = registry.get(tool_ref.partition("@")[0])
+            if direct is not None and direct.catalog.exposure == "direct":
+                raise ToolInvocationResolutionError(
+                    "call_directly",
+                    f"Capability {direct.name!r} is direct; call its native tool name "
+                    "with the supplied native schema. "
+                    "Do not guess versioned references.",
+                    details={"tool_ref": direct.tool_ref},
+                )
             raise ToolInvocationResolutionError(
                 "tool_unavailable",
                 f"Capability {tool_ref!r} is not present in the current catalog.",

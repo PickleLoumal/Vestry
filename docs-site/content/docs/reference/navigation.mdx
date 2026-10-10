@@ -19,7 +19,7 @@ Desktop can open directly into the authenticated product; the browser landing pa
 
 | Navigation label | Path | Purpose |
 | --- | --- | --- |
-| Overview | `/quant` | KPIs, wealth, cash flow, spending, budget, recent activity |
+| Overview | `/quant` | Four financial KPIs, current-month budget pace, expert previews, recent transactions, and upcoming payments |
 | Transactions | `/transactions` | Add, filter, inspect, edit, and delete ledger activity |
 | Accounts | `/accounts` | Account roster and creation |
 | Account detail | `/accounts/:id` | Balance, activity, reconciliation, card statements and repayment |
@@ -29,9 +29,8 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | New Goal | `/goals/new` | Independent Goal definition and funding setup |
 | Goal detail | `/goals/:goalId` | Goal health, funding, history, and lifecycle |
 | Memory | `/memory` | Current knowledge topics, editing, sources, and search |
-| Plugins | `/plugins` | Built-in Goal and Budget capability catalog |
-| Plugin detail | `/plugins/:pluginId` | Overview and prompts that open a typed plugin mention in Chat |
-| Vestry Intelligence | `/chat` | Conversational analysis, tools, sources, and proposals |
+| Old Plugins links | `/plugins/*` | Redirect to Chat; no separate catalog or detail page |
+| New chat | `/chat?new=1` | Start a conversation; existing Chat sessions use `/chat` |
 | Automations | `/automations` | Automation roster, suggestions, creation, and unread run results |
 | New Automation | `/automations/new` | Manual setup page |
 | Edit Automation | `/automations/:id/edit` | Edit the saved definition and access |
@@ -47,8 +46,8 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | Navigation label | Path | Purpose |
 | --- | --- | --- |
 | Profile | `/settings/profile` | Identity, timezone, reporting currency |
-| Desktop | `/settings/desktop` | macOS menu-bar preference |
-| Privacy | `/settings/privacy` | Privacy preferences, diagnostics, feedback, backup |
+| Desktop app | `/settings/desktop` | macOS menu-bar preference |
+| Privacy and diagnostics | `/settings/privacy` | Privacy preferences, diagnostics, feedback, backup |
 | AI models | `/settings/ai-models` | Models used by supporting Chat, transaction, import, and research features |
 | API Keys | `/settings/ai-providers` | Validated, encrypted TypeSafe/Jev and DeepSeek credentials |
 | AI usage | `/settings/ai-usage` | Requests, tokens, shadow Credits, and provider cost |
@@ -77,7 +76,7 @@ Workspace tabs retain routes so you can move between financial pages and Chat se
 
 Tabs retain the route set while the workspace remains mounted. A full reload or remount starts from the current URL rather than restoring the entire tab group. Queued follow-ups have a separate local persistence mechanism; neither establishes cross-device synchronization. Reopen work through the sidebar and saved Chat history.
 
-See [setup](/docs/getting-started/setup), [Plugins](/docs/vestry-intelligence/plugins), and the [mobile preview](/docs/account-and-app/mobile) for these entry points and their availability.
+See [setup](/docs/getting-started/setup), [Goal and Budget in Chat](/docs/vestry-intelligence/plugins), and the [mobile preview](/docs/account-and-app/mobile) for these entry points and their availability.
 
 ## Overview metric details and Memory search
 

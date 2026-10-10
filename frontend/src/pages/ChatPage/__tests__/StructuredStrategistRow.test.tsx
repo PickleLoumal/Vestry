@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
+import type { RunTimelineRenderContext } from '../RunActivityTimeline'
 import type { ChatMessage, ProposalGroupView, ToolPermissionState } from '../types'
 
 const customFetchMock = vi.hoisted(() => vi.fn())
@@ -16,7 +17,9 @@ const copyTextMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 vi.mock('../clipboard', () => ({ copyTextToClipboard: copyTextMock }))
 
 vi.mock('@/shared/api/fetcher', () => ({ customFetch: customFetchMock }))
-vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: { id: 'actor' } }) }))
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({ me: { id: 'actor' } }),
+}))
 vi.mock('@/hooks/useMemoryFiles', () => ({
   useMemoryWiki: () => ({
     data: { pages: [{ id: 'projects/research', title: 'Research project' }] },
@@ -38,7 +41,8 @@ vi.mock('../ThinkingBlock', () => ({
     runTimeline?: NonNullable<ChatMessage['runTimeline']>
     collapseOnComplete?: boolean
     renderRunItem?: (
-      item: Exclude<NonNullable<ChatMessage['runTimeline']>[number], { kind: 'commentary' }>
+      item: Exclude<NonNullable<ChatMessage['runTimeline']>[number], { kind: 'commentary' }>,
+      context: RunTimelineRenderContext
     ) => ReactNode
   }) => {
     const [expanded, setExpanded] = useState(true)
@@ -61,7 +65,21 @@ vi.mock('../ThinkingBlock', () => ({
                 }
                 data-run-timeline-item={item.kind}
               >
-                {item.kind === 'commentary' ? item.text : renderRunItem?.(item)}
+                {item.kind === 'commentary'
+                  ? item.text
+                  : renderRunItem?.(item, {
+                      isActive: false,
+                      timelineActive: !isComplete,
+                      matchingTool:
+                        'callId' in item
+                          ? runTimeline.find(
+                              (
+                                candidate
+                              ): candidate is Extract<typeof candidate, { kind: 'tool' }> =>
+                                candidate.kind === 'tool' && candidate.callId === item.callId
+                            )
+                          : undefined,
+                    })}
               </div>
             ))}
           </div>
@@ -219,7 +237,11 @@ const proposalGroup = (overrides: Partial<ProposalGroupView> = {}): ProposalGrou
         summary: 'Record runway adjustment',
         details: { amount: 42 },
         impact_snapshot: { cash_delta: -42 },
-        payload: { description: 'Record runway adjustment', amount: 42, currency: 'HKD' },
+        payload: {
+          description: 'Record runway adjustment',
+          amount: 42,
+          currency: 'HKD',
+        },
         status: 'pending',
       },
     },
@@ -307,9 +329,15 @@ describe('StructuredStrategistRow', () => {
   })
 
   it('keeps original chat sources out of the footer without fetching their titles', () => {
-    customFetchMock.mockResolvedValue({ titles: { 'past-thread': '挪威旅行与储蓄率' } })
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const msg = buildMessage({ memoryCitation: { entries: [], rollout_ids: ['past-thread'] } })
+    customFetchMock.mockResolvedValue({
+      titles: { 'past-thread': '挪威旅行与储蓄率' },
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const msg = buildMessage({
+      memoryCitation: { entries: [], rollout_ids: ['past-thread'] },
+    })
     render(
       <MemoryRouter>
         <QueryClientProvider client={client}>
@@ -564,7 +592,11 @@ describe('StructuredStrategistRow', () => {
 
     rerender(
       <StructuredStrategistRow
-        msg={{ ...activeMessage, answerItemId: 'answer-1', content: 'Streaming answer' }}
+        msg={{
+          ...activeMessage,
+          answerItemId: 'answer-1',
+          content: 'Streaming answer',
+        }}
         onToolPermissionDecision={onToolPermissionDecision}
         showLogo={false}
       />
@@ -668,7 +700,11 @@ describe('StructuredStrategistRow', () => {
             kind: 'tool',
             callId: 'call-ledger-1',
             toolName: 'ledger_read',
-            step: { type: 'log', agent: 'orchestrator', action: 'Read ledger accounts' },
+            step: {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Read ledger accounts',
+            },
           },
           {
             kind: 'commentary',
@@ -681,7 +717,11 @@ describe('StructuredStrategistRow', () => {
             kind: 'tool',
             callId: 'call-ledger-2',
             toolName: 'transaction_read',
-            step: { type: 'log', agent: 'orchestrator', action: 'Read recent transactions' },
+            step: {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Read recent transactions',
+            },
           },
         ],
       })
@@ -811,7 +851,11 @@ describe('StructuredStrategistRow', () => {
   it('renders a proposal card only at its proposal_ref block', () => {
     const group = proposalGroup()
     const answer = answerWithBlocks('Review this proposal.', [
-      { type: 'proposal_ref', block_id: 'proposal-block', group_id: group.group_id },
+      {
+        type: 'proposal_ref',
+        block_id: 'proposal-block',
+        group_id: group.group_id,
+      },
     ])
     renderRow(
       buildMessage({
@@ -855,7 +899,11 @@ describe('StructuredStrategistRow', () => {
   it('delegates proposal actions from an attributed proposal block', () => {
     const group = proposalGroup()
     const answer = answerWithBlocks('Review this proposal.', [
-      { type: 'proposal_ref', block_id: 'proposal-block', group_id: group.group_id },
+      {
+        type: 'proposal_ref',
+        block_id: 'proposal-block',
+        group_id: group.group_id,
+      },
     ])
     const onApproveProposalGroup = vi.fn()
     renderRow(
@@ -872,14 +920,36 @@ describe('StructuredStrategistRow', () => {
   })
 
   it('combines referenced categories in one card while preserving group identity and latest versions', () => {
-    const first = proposalGroup({ kind: 'category_change', group_id: 'category-1' })
-    const second = proposalGroup({ kind: 'category_change', group_id: 'category-2', version: 8 })
+    const first = proposalGroup({
+      kind: 'category_change',
+      group_id: 'category-1',
+    })
+    const second = proposalGroup({
+      kind: 'category_change',
+      group_id: 'category-2',
+      version: 8,
+    })
     const transaction = proposalGroup()
-    const unreferenced = proposalGroup({ kind: 'category_change', group_id: 'unreferenced' })
+    const unreferenced = proposalGroup({
+      kind: 'category_change',
+      group_id: 'unreferenced',
+    })
     const answer = answerWithBlocks('Review these categories.', [
-      { type: 'proposal_ref', block_id: 'category-first', group_id: first.group_id },
-      { type: 'proposal_ref', block_id: 'category-second', group_id: second.group_id },
-      { type: 'proposal_ref', block_id: 'transaction', group_id: transaction.group_id },
+      {
+        type: 'proposal_ref',
+        block_id: 'category-first',
+        group_id: first.group_id,
+      },
+      {
+        type: 'proposal_ref',
+        block_id: 'category-second',
+        group_id: second.group_id,
+      },
+      {
+        type: 'proposal_ref',
+        block_id: 'transaction',
+        group_id: transaction.group_id,
+      },
     ])
     const approve = vi.fn()
     renderRow(
@@ -931,7 +1001,11 @@ describe('StructuredStrategistRow', () => {
       derivation_ids: [],
     }
     const answer = answerWithBlocks('See the schedule.', [
-      { type: 'artifact_ref', block_id: 'artifact-block', artifact_id: artifact.artifact_id },
+      {
+        type: 'artifact_ref',
+        block_id: 'artifact-block',
+        artifact_id: artifact.artifact_id,
+      },
     ])
     renderRow(
       buildMessage({
@@ -962,7 +1036,13 @@ describe('StructuredStrategistRow', () => {
   it('hides resolved permission echoes that carry no request arguments', () => {
     renderRow(
       buildMessage({
-        toolPermissions: [toolPermission({ arguments: {}, decision: 'allow', status: 'allowed' })],
+        toolPermissions: [
+          toolPermission({
+            arguments: {},
+            decision: 'allow',
+            status: 'allowed',
+          }),
+        ],
       })
     )
 

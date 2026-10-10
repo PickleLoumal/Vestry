@@ -25,7 +25,7 @@ vi.mock('@/components/subscriptions/ledger', async (importOriginal) => ({
 }))
 vi.mock('@/components/transactions/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/transactions/api')>()),
-  useAccountsForType: () => ({ data: { source_accounts: [] } }),
+  useTransactionAccounts: () => ({ data: { source_accounts: [] } }),
 }))
 vi.mock('@/features/categories/hooks', () => ({
   useCategories: () => ({ data: { items: [] } }),

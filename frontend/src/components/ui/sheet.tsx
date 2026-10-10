@@ -50,14 +50,14 @@ const SheetContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-md flex-col gap-0 border-l border-zinc-200/70 bg-white shadow-[0_8px_40px_rgba(0,0,0,0.12)] transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
+        'fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-md flex-col gap-0 border-l border-border/70 bg-background shadow-[0_8px_40px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))] transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right',
         className
       )}
       {...props}
     >
       {children}
       {showClose ? (
-        <SheetClose className="absolute right-4 top-4 flex size-8 items-center justify-center text-zinc-400 opacity-80 transition-[color,background-color,transform,opacity] duration-150 hover:bg-zinc-100 hover:text-zinc-800 hover:opacity-100 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40">
+        <SheetClose className="absolute right-4 top-4 flex size-8 items-center justify-center text-subtle opacity-80 transition-[color,background-color,transform,opacity] duration-150 hover:bg-muted hover:text-strong hover:opacity-100 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:pointer-events-none disabled:opacity-40">
           <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
           <span className="sr-only">Close</span>
         </SheetClose>
@@ -73,7 +73,7 @@ const SheetTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('text-base font-light tracking-tight text-zinc-900', className)}
+    className={cn('text-base font-light tracking-tight text-foreground', className)}
     {...props}
   />
 ))

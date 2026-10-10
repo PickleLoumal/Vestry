@@ -8,6 +8,7 @@ import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.ledger_read_contract import (
+    LedgerCardStatementReadResponse,
     ledger_read_tool_materialized_output_schema,
     ledger_read_tool_output_schema,
     validate_ledger_read_materialized_tool_result,
@@ -762,7 +763,7 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
             }
         ]
     ).card_statement_preview()
-    validate_ledger_read_tool_result("ledger_card_statement_read", out)
+    LedgerCardStatementReadResponse.model_validate(out)
 
     assert out["cards"][0]["forecast"]["statement_amount"] == 1200.0
     forecast = out["cards"][0]["forecast"]
@@ -1165,8 +1166,8 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
                     "due_date": "2026-06-08",
                     "statement_balance": 282.0,
                     "minimum_payment_due": 282.0,
-                    "effective_paid_amount": 0.0,
-                    "settlement_remaining_due": 282.0,
+                    "paid_amount": 0.0,
+                    "remaining_due": 282.0,
                     "source": "derived",
                     "is_confirmed": False,
                     "cycle_state": "naturally_closed",
@@ -1182,8 +1183,8 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
                     "due_date": "2026-06-15",
                     "statement_balance": 382.0,
                     "minimum_payment_due": 20.0,
-                    "effective_paid_amount": 0.0,
-                    "settlement_remaining_due": 382.0,
+                    "paid_amount": 0.0,
+                    "remaining_due": 382.0,
                     "source": "derived",
                     "is_confirmed": True,
                     "cycle_state": "naturally_closed",
@@ -1536,7 +1537,8 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
                         "statement_balance": Decimal("3200.50"),
                         "remaining_due": Decimal("3200.50"),
                         "minimum_payment_due": Decimal("0.00"),
-                        "effective_paid_amount": Decimal("0.00"),
+                        "paid_amount": Decimal("0.00"),
+                        "cash_paid_amount": Decimal("0.00"),
                         "cycle_state": "open",
                         "obligation_state": "forecast",
                         "payment_attribution_basis": "posting_date",
@@ -1757,9 +1759,10 @@ async def test_payment_options_preserve_known_cards_with_missing_calendar(
         "closing_date": "2026-05-18",
         "due_date": "2026-06-25",
         "statement_balance": "100",
-        "settlement_remaining_due": "100",
+        "remaining_due": "100",
+        "cash_paid_amount": "0",
         "minimum_payment_due": "10",
-        "effective_paid_amount": "0",
+        "paid_amount": "0",
         "is_confirmed": True,
         "cycle_state": "naturally_closed",
         "obligation_state": "unpaid",

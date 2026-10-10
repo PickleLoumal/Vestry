@@ -116,7 +116,7 @@ export const ThinkingTimelineRow = ({
         data-thinking-active={live ? 'true' : 'false'}
         data-work-status-text
       >
-        <Shimmer as="span" cadenced className="text-sm text-zinc-500" textSwapOnChange={false}>
+        <Shimmer as="span" cadenced className="text-sm text-muted-foreground" textSwapOnChange={false}>
           Thinking
         </Shimmer>
       </div>
@@ -134,13 +134,13 @@ export const ThinkingTimelineRow = ({
         className="vestry-type-normal group flex items-center gap-2 text-left focus-visible:outline-none cursor-pointer"
       >
         {live ? (
-          <Shimmer as="span" cadenced className="text-sm text-zinc-500" textSwapOnChange={false}>
+          <Shimmer as="span" cadenced className="text-sm text-muted-foreground" textSwapOnChange={false}>
             Thinking
           </Shimmer>
         ) : !completed ? (
-          <span className="text-sm text-zinc-500">Thinking</span>
+          <span className="text-sm text-muted-foreground">Thinking</span>
         ) : (
-          <span className="text-sm text-zinc-500 group-hover:text-zinc-700 transition-colors">
+          <span className="text-sm text-muted-foreground group-hover:text-strong transition-colors">
             {completedLabel(item)}
           </span>
         )}
@@ -152,7 +152,7 @@ export const ThinkingTimelineRow = ({
               ? { duration: 0 }
               : { duration: 0.3, ease: [...COMMENTARY_DISCLOSURE_EASE] }
           }
-          className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
+          className="text-subtle opacity-0 group-hover:opacity-100 transition-opacity"
         >
           <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
         </motion.span>
@@ -171,9 +171,9 @@ export const ThinkingTimelineRow = ({
           onPointerDown={markUserScrollIntent}
           data-scroll-fade-managed
           style={verticalFade.style}
-          className="vertical-scroll-fade-mask mt-2 max-h-56 overflow-y-auto border-l border-zinc-200 pl-3"
+          className="vertical-scroll-fade-mask mt-2 max-h-56 overflow-y-auto border-l border-border pl-3"
         >
-          <p className="vestry-type-normal whitespace-pre-wrap text-zinc-400" data-work-status-text>
+          <p className="vestry-type-normal whitespace-pre-wrap text-subtle" data-work-status-text>
             {reasoningText}
           </p>
         </div>

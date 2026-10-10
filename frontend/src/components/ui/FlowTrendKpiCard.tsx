@@ -64,7 +64,7 @@ function FlowSparkline({
   if (!geometry) {
     return (
       <div
-        className="flex h-10 items-center text-[11px] text-zinc-300"
+        className="flex h-10 items-center text-[11px] text-disabled"
         role="img"
         aria-label={`${title} trend unavailable for selected period`}
       >
@@ -139,7 +139,7 @@ function FlowSparkline({
         x2={WIDTH}
         y1={geometry.baselineY}
         y2={geometry.baselineY}
-        className="text-zinc-300"
+        className="text-disabled"
         stroke="currentColor"
         strokeWidth="1"
         strokeDasharray="3 3"

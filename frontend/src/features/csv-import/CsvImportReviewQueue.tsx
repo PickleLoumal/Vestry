@@ -82,13 +82,13 @@ const QueueAmountCell = memo(function QueueAmountCell({
   currency?: string | null
 }) {
   return (
-    <div role="cell" className="relative z-[1] min-w-0 truncate whitespace-nowrap text-zinc-900">
+    <div role="cell" className="relative z-[1] min-w-0 truncate whitespace-nowrap text-foreground">
       {amount !== null && amount !== undefined && currency ? (
         <MoneyParts
           amount={amount}
           currency={currency}
           options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-          className="text-zinc-900"
+          className="text-foreground"
         />
       ) : (
         '—'
@@ -238,7 +238,7 @@ const QueueAccountCell = memo(function QueueAccountCell({
           icon={ArrowLeftRightIcon}
           size={10}
           strokeWidth={1.8}
-          className="shrink-0 text-zinc-400"
+          className="shrink-0 text-subtle"
           aria-hidden
         />
         <span className="min-w-0 flex-1 overflow-hidden [&>button]:w-full">
@@ -446,7 +446,7 @@ const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }
       <QueueAiStatusTooltip
         label={copy?.label ?? 'AI unprocessed'}
         tooltip={copy?.tooltip ?? 'Ready for Intelligence Resolve.'}
-        className="text-zinc-400"
+        className="text-subtle"
       >
         <HugeiconsIcon icon={CircleIcon} size={12} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
@@ -458,35 +458,35 @@ const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }
   }
   if (status === 'failed') {
     return (
-      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-red-500">
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-red-ink">
         <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'queued' || status === 'working') {
     return (
-      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-zinc-500">
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-muted-foreground">
         <LoaderCircle className="size-3 animate-spin" aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'ready') {
     return (
-      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-emerald-500">
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-emerald-ink">
         <HugeiconsIcon icon={GitPullRequestCreateArrow} size={15} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'needs_user') {
     return (
-      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-amber-500">
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-amber-ink">
         <HugeiconsIcon icon={GitPullRequestClosedIcon} size={14} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
   }
   if (status === 'accepted') {
     return (
-      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-violet-500">
+      <QueueAiStatusTooltip label={copy.label} tooltip={copy.tooltip} className="text-violet-ink">
         <HugeiconsIcon icon={GitMergeIcon} size={15} strokeWidth={1.8} aria-hidden />
       </QueueAiStatusTooltip>
     )
@@ -496,7 +496,7 @@ const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }
     <QueueAiStatusTooltip
       label={copy.label}
       tooltip={copy.tooltip}
-      className="text-[11px] text-zinc-500"
+      className="text-[11px] text-muted-foreground"
     >
       {status}
     </QueueAiStatusTooltip>
@@ -563,7 +563,7 @@ const QueueDescriptionCell = memo(function QueueDescriptionCell({
               setEditing(false)
             }
           }}
-          className="relative z-[2] -ml-1.5 block h-6 w-full max-w-full rounded-md border-0 bg-white px-1.5 text-[13px] font-medium leading-5 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)] outline-none"
+          className="relative z-[2] -ml-1.5 block h-6 w-full max-w-full rounded-md border-0 bg-background px-1.5 text-[13px] font-medium leading-5 text-foreground shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.12),0_0_0_3px_rgb(var(--surface-edge-rgb)/0.05)] outline-none"
         />
       ) : (
         <button
@@ -580,7 +580,7 @@ const QueueDescriptionCell = memo(function QueueDescriptionCell({
             setDraft(row.description ?? '')
             setEditing(true)
           }}
-          className="relative z-[2] -ml-1.5 box-border block h-6 max-w-full rounded-md bg-transparent px-1.5 text-left text-[13px] font-medium leading-5 text-zinc-900 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]"
+          className="relative z-[2] -ml-1.5 box-border block h-6 max-w-full rounded-md bg-transparent px-1.5 text-left text-[13px] font-medium leading-5 text-foreground outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-background hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.08),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] focus:bg-background focus:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.12),0_0_0_3px_rgb(var(--surface-edge-rgb)/0.05)]"
         >
           <span className="block truncate">{title}</span>
         </button>
@@ -659,7 +659,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
       className={cn(
         'group relative isolate grid h-11 cursor-pointer items-center gap-2 rounded-[10px] py-2 text-[13px]',
         dimmed &&
-          'text-zinc-400 [&_[role=cell]]:text-zinc-400 [&_button]:!text-zinc-400 [&_.text-zinc-900]:!text-zinc-400 [&_.text-zinc-700]:!text-zinc-400 [&_.text-zinc-600]:!text-zinc-400 [&_span]:!text-zinc-400'
+          'text-subtle [&_[role=cell]]:text-subtle [&_button]:!text-subtle [&_.text-foreground]:!text-subtle [&_.text-strong]:!text-subtle [&_.text-secondary-text]:!text-subtle [&_span]:!text-subtle'
       )}
       style={CSV_IMPORT_REVIEW_QUEUE_GRID_STYLE}
     >
@@ -670,15 +670,15 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
           'pointer-events-auto absolute inset-y-0 -left-11 -right-4 z-0 transition-colors',
           selected
             ? [
-                'bg-zinc-100 group-hover:bg-zinc-100',
+                'bg-muted group-hover:bg-muted',
                 selectedAbove ? 'rounded-t-none' : 'rounded-t-[10px]',
                 selectedBelow ? 'rounded-b-none' : 'rounded-b-[10px]',
               ]
-            : 'rounded-[10px] group-hover:bg-zinc-100/80'
+            : 'rounded-[10px] group-hover:bg-muted/80'
         )}
       />
 
-      <div role="cell" className="relative z-[1] tabular-nums text-zinc-600">
+      <div role="cell" className="relative z-[1] tabular-nums text-secondary-text">
         <CategorySelectionCheckbox
           checked={selected}
           onCheckedChange={() => onToggleSelect(row.id)}
@@ -698,7 +698,7 @@ const ReviewQueueRow = memo(function ReviewQueueRow({
               icon={RepeatIcon}
               size={12}
               strokeWidth={1.6}
-              className="text-zinc-400"
+              className="text-subtle"
               aria-hidden
             />
           </span>
@@ -865,10 +865,10 @@ export function CsvImportReviewQueue({
           icon={CheckmarkCircle02Icon}
           size={22}
           strokeWidth={1.5}
-          className="text-zinc-400"
+          className="text-subtle"
           aria-hidden
         />
-        <p className="mt-3 text-sm font-medium text-zinc-800">No rows match this filter</p>
+        <p className="mt-3 text-sm font-medium text-strong">No rows match this filter</p>
       </div>
     )
   }
@@ -881,13 +881,13 @@ export function CsvImportReviewQueue({
       <div
         role="table"
         aria-label="CSV rows awaiting review"
-        className="w-full overflow-visible bg-white pl-10"
+        className="w-full overflow-visible bg-background pl-10"
         style={{ minWidth: `${CSV_IMPORT_REVIEW_QUEUE_MIN_WIDTH_REM}rem` }}
         data-csv-review-queue
       >
         <div
           role="row"
-          className="grid items-center gap-2 py-3 text-[11px] font-medium text-zinc-500"
+          className="grid items-center gap-2 py-3 text-[11px] font-medium text-muted-foreground"
           style={CSV_IMPORT_REVIEW_QUEUE_GRID_STYLE}
         >
           <div role="columnheader" className="group/header relative">

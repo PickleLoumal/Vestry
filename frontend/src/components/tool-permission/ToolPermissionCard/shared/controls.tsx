@@ -1,5 +1,5 @@
 import type {
-  AccountsForTypeResponse,
+  TransactionAccounts,
   CategoryOption,
   TransactionType,
 } from '@/components/transactions/types'
@@ -19,7 +19,7 @@ import type { DraftValue, ProposalFieldConfig } from './types'
 export type ProposalLedgerDraftCtx = {
   timezone?: string
   transactionType: TransactionType
-  accountsData: AccountsForTypeResponse | undefined
+  accountsData: TransactionAccounts | undefined
   categoryOptions: CategoryOption[]
   tagOptions: string[]
 }
@@ -37,7 +37,7 @@ export const renderDraftInput = (
         <input
           id={id}
           type="checkbox"
-          className="h-4 w-4 rounded border-zinc-300"
+          className="h-4 w-4 rounded border-border-strong"
           checked={Boolean(value)}
           onChange={(event) => onChange(event.target.checked)}
           disabled={disabled}
@@ -64,7 +64,7 @@ export const renderDraftInput = (
     return (
       <textarea
         id={id}
-        className="min-h-24 w-full resize-y rounded-md border border-zinc-300 bg-background px-3 py-2 font-mono text-xs text-foreground"
+        className="min-h-24 w-full resize-y rounded-md border border-border-strong bg-background px-3 py-2 font-mono text-xs text-foreground"
         value={String(value)}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
@@ -78,7 +78,7 @@ export const renderDraftInput = (
       type={field.kind === 'date' ? 'date' : 'text'}
       inputMode={field.kind === 'number' ? 'decimal' : undefined}
       className={cn(
-        'w-full rounded-md border border-zinc-300 bg-background px-3 py-2 text-sm text-foreground',
+        'w-full rounded-md border border-border-strong bg-background px-3 py-2 text-sm text-foreground',
         field.kind === 'number' && 'tabular-nums'
       )}
       value={String(value)}

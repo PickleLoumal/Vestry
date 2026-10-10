@@ -89,12 +89,12 @@ export function TransactionDateRangeDialog({
         aria-describedby="transaction-date-range-description"
       >
         <DialogHeader className="px-5 pb-3 pt-5">
-          <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-900">
+          <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-foreground">
             Set date range
           </DialogTitle>
           <DialogDescription
             id="transaction-date-range-description"
-            className="text-[13px] text-zinc-500"
+            className="text-[13px] text-muted-foreground"
           >
             Choose the dates to include in the transaction period.
           </DialogDescription>
@@ -102,7 +102,7 @@ export function TransactionDateRangeDialog({
 
         <div className="px-5 pb-4 pt-1">
           <div className="grid grid-cols-2 gap-3">
-            <label className="text-[11px] font-medium text-zinc-500">
+            <label className="text-[11px] font-medium text-muted-foreground">
               From
               <input
                 type="text"
@@ -113,14 +113,14 @@ export function TransactionDateRangeDialog({
                 spellCheck={false}
                 aria-invalid={draftStart.length > 0 && !parsedStart}
                 className={cn(
-                  'mt-1.5 h-8 w-full rounded-[9px] border bg-white px-2.5 text-[13px] font-normal tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
+                  'mt-1.5 h-8 w-full rounded-[9px] border bg-background px-2.5 text-[13px] font-normal tabular-nums text-strong outline-none focus-visible:ring-2',
                   draftStart.length > 0 && !parsedStart
-                    ? 'border-red-300 focus-visible:ring-red-300/35'
-                    : 'border-zinc-200 focus-visible:ring-zinc-400/35'
+                    ? 'border-red-edge focus-visible:ring-red-edge/35'
+                    : 'border-border focus-visible:ring-subtle/35'
                 )}
               />
             </label>
-            <label className="text-[11px] font-medium text-zinc-500">
+            <label className="text-[11px] font-medium text-muted-foreground">
               To
               <input
                 type="text"
@@ -131,10 +131,10 @@ export function TransactionDateRangeDialog({
                 spellCheck={false}
                 aria-invalid={draftEnd.length > 0 && !parsedEnd}
                 className={cn(
-                  'mt-1.5 h-8 w-full rounded-[9px] border bg-white px-2.5 text-[13px] font-normal tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
+                  'mt-1.5 h-8 w-full rounded-[9px] border bg-background px-2.5 text-[13px] font-normal tabular-nums text-strong outline-none focus-visible:ring-2',
                   draftEnd.length > 0 && !parsedEnd
-                    ? 'border-red-300 focus-visible:ring-red-300/35'
-                    : 'border-zinc-200 focus-visible:ring-zinc-400/35'
+                    ? 'border-red-edge focus-visible:ring-red-edge/35'
+                    : 'border-border focus-visible:ring-subtle/35'
                 )}
               />
             </label>
@@ -160,9 +160,9 @@ export function TransactionDateRangeDialog({
                   months: 'relative grid w-full grid-cols-2 gap-10',
                   month: 'flex w-full flex-col gap-4',
                   month_caption: 'flex h-[--cell-size] w-full items-center justify-start',
-                  caption_label: 'select-none text-[14px] font-medium text-zinc-800',
+                  caption_label: 'select-none text-[14px] font-medium text-strong',
                   table: 'w-full border-collapse',
-                  weekday: 'flex-1 select-none text-[12px] font-normal text-zinc-400',
+                  weekday: 'flex-1 select-none text-[12px] font-normal text-subtle',
                   week: 'mt-1 flex w-full',
                   nav: 'absolute right-0 top-0 z-10 flex items-center gap-1',
                   range_start: 'bg-transparent',
@@ -174,7 +174,7 @@ export function TransactionDateRangeDialog({
           </div>
 
           {!rangeIsValid && parsedStart && parsedEnd ? (
-            <p className="mt-2 text-[11px] text-red-500">
+            <p className="mt-2 text-[11px] text-red-ink">
               The end date must follow the start date.
             </p>
           ) : null}

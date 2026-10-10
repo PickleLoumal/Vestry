@@ -29,7 +29,7 @@ export function CompactTabs({
     <Tabs value={value} onValueChange={onValueChange} className={cn('w-full sm:w-auto', className)}>
       <TabsList
         aria-label={ariaLabel}
-        className="inline-flex h-8 overflow-hidden rounded-[10px] border-0 bg-[#F7F7F7] p-0.5 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]"
+        className="inline-flex h-8 overflow-hidden rounded-[10px] border-0 bg-surface-soft p-0.5 shadow-[0_1px_2px_rgba(0,0,0,calc(0.018*var(--shadow-strength))),0_3px_8px_rgba(0,0,0,calc(0.018*var(--shadow-strength)))]"
       >
         {options.map((option) => (
           <TabsTrigger
@@ -37,7 +37,7 @@ export function CompactTabs({
             value={option.value}
             aria-label={option.ariaLabel}
             className={cn(
-              'min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-zinc-500 data-[state=active]:bg-white data-[state=active]:text-zinc-900 data-[state=active]:shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)]',
+              'min-h-7 min-w-16 rounded-[8px] px-2.5 text-[11px] font-normal text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-[0_1px_2px_rgba(0,0,0,calc(0.03*var(--shadow-strength))),0_5px_12px_rgba(0,0,0,calc(0.03*var(--shadow-strength)))]',
               animated
                 ? 'transition-[background-color,color,box-shadow] duration-200 ease-[cubic-bezier(0.2,0,0,1)]'
                 : 'transition-none'

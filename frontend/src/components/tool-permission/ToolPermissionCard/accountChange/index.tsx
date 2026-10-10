@@ -65,6 +65,7 @@ export function AccountChangeProposal({ item }: { item: ProposalItemView }) {
         <div className="grid grid-cols-1 items-start gap-6 py-4 @[42rem]:grid-cols-[22rem_minmax(0,1fr)] @[42rem]:gap-8">
           <div className="vestry-type-normal w-full max-w-[22rem]">
             <AccountCardInteractive
+              artworkOnly
               account={{
                 id,
                 name: account.name,

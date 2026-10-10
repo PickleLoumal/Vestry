@@ -98,17 +98,17 @@ function CsvImportHistory({
       <div className="flex min-h-8 items-center justify-between gap-4">
         <h2
           id="csv-history-heading"
-          className="text-base font-medium tracking-[-0.02em] text-zinc-950"
+          className="text-base font-medium tracking-[-0.02em] text-foreground"
         >
           Import history
         </h2>
-        {loading ? <output className="text-xs text-zinc-400">Loading history…</output> : null}
+        {loading ? <output className="text-xs text-subtle">Loading history…</output> : null}
       </div>
 
       {error ? (
         <div
           role="alert"
-          className={`${GROUPED_FORM_SURFACE_CLASS} mt-4 flex items-center gap-2 p-4 text-sm text-zinc-600`}
+          className={`${GROUPED_FORM_SURFACE_CLASS} mt-4 flex items-center gap-2 p-4 text-sm text-secondary-text`}
         >
           <span>{error}</span>
           <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRetry}>
@@ -128,10 +128,10 @@ function CsvImportHistory({
                 className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8"
               >
                 <div className="min-w-0">
-                  <h3 className="truncate text-base font-medium tracking-[-0.02em] text-zinc-950">
+                  <h3 className="truncate text-base font-medium tracking-[-0.02em] text-foreground">
                     {session.filename}
                   </h3>
-                  <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-500">
+                  <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                     <CsvImportStatusBadge status={session.status} />
                     <span className="tabular-nums">{formatRowCount(session)}</span>
                     <span>Updated {formatUpdatedAt(session.updated_at, timezone)}</span>
@@ -162,7 +162,7 @@ function CsvImportHistory({
           })}
         </div>
       ) : !loading && !error ? (
-        <p className={`${GROUPED_FORM_SURFACE_CLASS} mt-4 p-4 text-sm text-zinc-500`}>
+        <p className={`${GROUPED_FORM_SURFACE_CLASS} mt-4 p-4 text-sm text-muted-foreground`}>
           No CSV imports yet.
         </p>
       ) : null}
@@ -273,7 +273,7 @@ export function CsvImportPage() {
   }
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background">
       <AccountsWorkspaceHeader
         breadcrumbs={
           activeSession
@@ -316,14 +316,14 @@ export function CsvImportPage() {
         <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
           <div className="mx-auto w-full max-w-4xl">
             <header className="mb-8">
-              <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-900">CSV imports</h1>
+              <h1 className="text-2xl font-medium tracking-[-0.03em] text-foreground">CSV imports</h1>
             </header>
 
             <section aria-labelledby="csv-upload-heading" className={GROUPED_FORM_SURFACE_CLASS}>
               <div className="p-4 sm:p-5">
                 <h2
                   id="csv-upload-heading"
-                  className="mb-4 text-base font-medium tracking-[-0.02em] text-zinc-950"
+                  className="mb-4 text-base font-medium tracking-[-0.02em] text-foreground"
                 >
                   Statement file
                 </h2>
@@ -345,13 +345,13 @@ export function CsvImportPage() {
             </section>
 
             {uploadError ? (
-              <p role="alert" className="mt-3 text-xs text-red-600">
+              <p role="alert" className="mt-3 text-xs text-red-ink">
                 {uploadError}
               </p>
             ) : null}
 
             {deleteError ? (
-              <p role="alert" className="mt-3 text-xs text-red-600">
+              <p role="alert" className="mt-3 text-xs text-red-ink">
                 {deleteError}
               </p>
             ) : null}

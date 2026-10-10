@@ -282,6 +282,7 @@ async def test_bind_reason_is_rejected_with_the_exact_runtime_field_path() -> No
         {
             "path": "$.reason",
             "code": "extra_forbidden",
+            "message": "Extra inputs are not permitted",
         }
     ]
 

@@ -559,6 +559,39 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText('Health: healthy')).not.toBeInTheDocument()
   })
 
+  it('renders every canonical statement cycle instead of retired card forecast fields', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log', agent: 'orchestrator', action: 'Completed ledger_card_statement_read',
+          metadata: { tool: 'ledger_card_statement_read', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          output: { cards: [{
+            account_id: 'card-1', account_name: 'Pluse CNY', currency: 'CNY',
+            statements: [
+              { id: 'oct', cycle_start_date: '2026-09-06', closing_date: '2026-10-06',
+                due_date: '2026-11-02', statement_balance: '1981.30', remaining_due: '1881.30' },
+              { id: 'sep', cycle_start_date: '2026-08-06', closing_date: '2026-09-06',
+                due_date: '2026-10-02', statement_balance: '120.00', remaining_due: '0.00' },
+            ],
+          }, { account_id: 'empty', account_name: 'No statements', currency: 'HKD', statements: [] }] },
+        }}
+      />
+    )
+    await user.click(screen.getByRole('button', { name: /Executed ledger_card_statement_read/ }))
+    const table = within(screen.getByRole('table', { name: 'Card statements' }))
+    expect(table.getAllByRole('row')).toHaveLength(3)
+    const october = table.getByText('2026-09-06 to 2026-10-06').closest('tr')
+    expect(october).toHaveTextContent('2026-11-02')
+    expect(october).toHaveTextContent(/1,981\.30\s*CNY/)
+    expect(october).toHaveTextContent(/1,881\.30\s*CNY/)
+    expect(table.getByText('2026-08-06 to 2026-09-06').closest('tr')).toHaveTextContent(/0\.00\s*CNY/)
+    expect(table.queryByText('No statements')).not.toBeInTheDocument()
+  })
+
   it('renders ledger account rows instead of the returned-row summary', async () => {
     const user = userEvent.setup()
     render(

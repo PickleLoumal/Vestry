@@ -20,8 +20,8 @@ from vestry.application.services.category_tools import (
     ],
 )
 def test_category_commands_preserve_explicit_fields(change):
-    command = CategoryProposalArguments.model_validate({"change": change})
-    assert command.change.model_dump(mode="json", exclude_unset=True) == change
+    command = CategoryProposalArguments.model_validate({"changes": [change]})
+    assert command.changes[0].model_dump(mode="json", exclude_unset=True) == change
 
 
 @pytest.mark.parametrize(
@@ -35,7 +35,7 @@ def test_category_commands_preserve_explicit_fields(change):
 )
 def test_category_commands_reject_invalid_or_unadvertised_fields(change):
     with pytest.raises(ValidationError):
-        CategoryProposalArguments.model_validate({"change": change})
+        CategoryProposalArguments.model_validate({"changes": [change]})
 
 
 async def test_category_patch_preserves_action_and_target(monkeypatch):
@@ -100,10 +100,66 @@ async def test_category_proposal_needs_no_memo_and_preserves_reviewed_change(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     result = await handlers["propose_category_change"](
-        {"change": change}, session_id="category-review", actor="test-user"
+        {"changes": [change]}, session_id="category-review", actor="test-user"
     )
     group = result["proposal_group"]
     assert group["summary"] == ""
     assert group["items"][0]["current_revision"]["payload"] == payload
     schema = next(tool for tool in schemas if tool["name"] == "propose_category_change")
-    assert set(schema["parameters"]["properties"]) == {"change"}
+    assert set(schema["parameters"]["properties"]) == {"changes"}
+
+
+async def test_category_batch_uses_one_group_and_one_approval(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    from vestry.agents.ledger.tools import create_ledger_proposal_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+
+    async def prepare(change):
+        return {
+            "change": change,
+            "_state_revision": "reviewed",
+            "_budget_month": "2026-10",
+            "_details": {
+                "before": None,
+                "after": change,
+                "affected_categories": [],
+                "budget_reset_from": None,
+            },
+        }
+
+    monkeypatch.setattr("vestry.agents.ledger.tools.prepare_category_change", prepare)
+    execute = AsyncMock(side_effect=lambda payload: {"category": payload["change"]})
+    service = ProposalService(
+        store=InMemoryProposalStore(), executors={"category_change": execute}
+    )
+    _, handlers = create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    changes = [
+        {"action": "create", "name": name} for name in ["餐饮", "交通", "转账支出"]
+    ]
+    result = await handlers["propose_category_change"](
+        {"changes": changes},
+        session_id="batch",
+        actor="actor",
+    )
+    group = result["proposal_group"]
+    assert len(group["items"]) == 3
+    execute.assert_not_awaited()
+    approved = await service.approve_all(
+        group["group_id"], actor="actor", expected_version=group["version"]
+    )
+    assert approved.status == "approved"
+    assert execute.await_count == 3
+    assert [c.args[0]["change"] for c in execute.await_args_list] == changes
+
+
+@pytest.mark.parametrize(
+    "changes", [[], [{"action": "create", "name": "valid"}, {"action": "invalid"}]]
+)
+def test_category_batch_rejects_invalid_input_as_a_whole(changes):
+    with pytest.raises(ValidationError):
+        CategoryProposalArguments.model_validate({"changes": changes})

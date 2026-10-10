@@ -14,7 +14,7 @@ export function OverviewSectionTitle({
     <h2
       id={id}
       className={cn(
-        'vestry-type-normal mb-3 pl-2 font-sans tracking-[var(--vestry-type-title-tracking)] text-zinc-950',
+        'vestry-type-normal mb-3 pl-2 font-sans tracking-[var(--vestry-type-title-tracking)] text-foreground',
         className
       )}
     >

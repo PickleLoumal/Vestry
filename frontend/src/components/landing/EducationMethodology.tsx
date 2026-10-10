@@ -65,11 +65,11 @@ function Equation({ tex, label }: { tex: string; label: string }) {
   return (
     <div className="my-8 flex items-center gap-4">
       <div
-        className="min-w-0 flex-1 overflow-x-auto text-[15px] leading-none text-zinc-800 [&_.katex-display]:my-0 [&_.katex]:text-inherit"
+        className="min-w-0 flex-1 overflow-x-auto text-[15px] leading-none text-strong [&_.katex-display]:my-0 [&_.katex]:text-inherit"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX-generated markup from controlled formula strings.
         dangerouslySetInnerHTML={{ __html: html }}
       />
-      <span className="shrink-0 font-sans text-[12px] tabular-nums text-zinc-400">{label}</span>
+      <span className="shrink-0 font-sans text-[12px] tabular-nums text-subtle">{label}</span>
     </div>
   )
 }
@@ -84,9 +84,9 @@ function SectionHeading({ n, title, id }: { n: string; title: string; id?: strin
       id={id}
       className="mt-24 flex scroll-mt-28 items-center justify-center gap-4 text-center font-sans text-[13px] leading-none md:mt-28"
     >
-      <span className="h-px w-10 bg-zinc-300" aria-hidden />
-      <span className="font-semibold text-zinc-950">{n.padStart(2, '0')}</span>
-      <span className="font-serif text-[18px] font-normal italic leading-tight text-zinc-700 md:text-[20px]">
+      <span className="h-px w-10 bg-surface-strong" aria-hidden />
+      <span className="font-semibold text-foreground">{n.padStart(2, '0')}</span>
+      <span className="font-serif text-[18px] font-normal italic leading-tight text-strong md:text-[20px]">
         {title}
       </span>
     </h2>
@@ -95,14 +95,14 @@ function SectionHeading({ n, title, id }: { n: string; title: string; id?: strin
 
 function SubHeading({ n, title }: { n: string; title: string }) {
   return (
-    <h3 className="mt-12 font-serif text-[15px] font-semibold leading-snug text-zinc-900">
-      <span className="mr-3 text-zinc-500">{n}</span> {title}
+    <h3 className="mt-12 font-serif text-[15px] font-semibold leading-snug text-foreground">
+      <span className="mr-3 text-muted-foreground">{n}</span> {title}
     </h3>
   )
 }
 
 function P({ children }: { children: ReactNode }) {
-  return <p className="mt-5 font-serif text-[18px] leading-[1.82] text-zinc-700">{children}</p>
+  return <p className="mt-5 font-serif text-[18px] leading-[1.82] text-strong">{children}</p>
 }
 
 function Figure({
@@ -116,9 +116,9 @@ function Figure({
 }) {
   return (
     <figure className="my-14">
-      <div className="border-y border-zinc-200 bg-white py-6">{children}</div>
-      <figcaption className="mt-4 font-serif text-[14px] leading-[1.55] text-zinc-500">
-        <span className="font-semibold text-zinc-700">Figure {n}.</span> {caption}
+      <div className="border-y border-border bg-background py-6">{children}</div>
+      <figcaption className="mt-4 font-serif text-[14px] leading-[1.55] text-muted-foreground">
+        <span className="font-semibold text-strong">Figure {n}.</span> {caption}
       </figcaption>
     </figure>
   )
@@ -126,8 +126,8 @@ function Figure({
 
 function TableCaption({ n, caption }: { n: number; caption: ReactNode }) {
   return (
-    <div className="mb-3 mt-10 font-serif text-[14px] leading-[1.55] text-zinc-500">
-      <span className="font-semibold text-zinc-700">Table {n}.</span> {caption}
+    <div className="mb-3 mt-10 font-serif text-[14px] leading-[1.55] text-muted-foreground">
+      <span className="font-semibold text-strong">Table {n}.</span> {caption}
     </div>
   )
 }
@@ -183,7 +183,7 @@ function LiabilityLadderFigure() {
                 width={barW}
                 height={hkdHeight}
                 rx={1}
-                className="fill-zinc-300"
+                className="fill-disabled"
               />
             )}
             {usdVal > 0 && (
@@ -193,7 +193,7 @@ function LiabilityLadderFigure() {
                 width={barW}
                 height={usdHeight}
                 rx={1}
-                className={isPeak ? 'fill-zinc-900' : 'fill-zinc-500'}
+                className={isPeak ? 'fill-foreground' : 'fill-muted-foreground'}
               />
             )}
             {labelYears.has(year) ? (
@@ -201,7 +201,7 @@ function LiabilityLadderFigure() {
                 x={x + barW / 2}
                 y={H - 8}
                 textAnchor="middle"
-                className={cn('fill-zinc-400 text-[9px]', isPeak && 'fill-zinc-700')}
+                className={cn('fill-subtle text-[9px]', isPeak && 'fill-strong')}
               >
                 {`'${String(year).slice(2)}`}
               </text>
@@ -249,8 +249,8 @@ function GlidePathFigure() {
         role="img"
         aria-label="Two-sleeve glide path"
       >
-        <path d={areaPath(equityTop, zeros)} className="fill-zinc-700" />
-        <path d={areaPath(bondTop, equityTop)} className="fill-zinc-400" />
+        <path d={areaPath(equityTop, zeros)} className="fill-strong" />
+        <path d={areaPath(bondTop, equityTop)} className="fill-subtle" />
         <path
           d={areaPath(
             stages.map(() => 100),
@@ -264,16 +264,16 @@ function GlidePathFigure() {
             x={xAt(i)}
             y={H - 8}
             textAnchor={i === 0 ? 'start' : i === stages.length - 1 ? 'end' : 'middle'}
-            className="fill-zinc-400 text-[9px]"
+            className="fill-subtle text-[9px]"
           >
             {s.yearsToGoal}
           </text>
         ))}
       </svg>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-serif text-[12px] text-zinc-500">
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-serif text-[12px] text-muted-foreground">
         <Swatch className="bg-zinc-700" label="Equity" />
         <Swatch className="bg-zinc-400" label="Bond (IG / Treasury)" />
-        <Swatch className="bg-zinc-200" label="Cash & short-duration" />
+        <Swatch className="bg-surface-pressed" label="Cash & short-duration" />
       </div>
     </>
   )
@@ -287,14 +287,14 @@ function FeasibilityFigure() {
   const { requiredLevel, requiredGrowing, requiredInclDebenture, affordable } =
     EDUCATION_FEASIBILITY
   const bars = [
-    { label: 'Required, level annuity-due', value: requiredLevel, className: 'bg-zinc-800' },
+    { label: 'Required, level annuity-due', value: requiredLevel, className: 'bg-inverse' },
     { label: 'Required, growing at 3%', value: requiredGrowing, className: 'bg-zinc-500' },
     {
       label: 'Required, incl. debenture drag',
       value: requiredInclDebenture,
       className: 'bg-zinc-400',
     },
-    { label: 'Illustrative affordable', value: affordable, className: 'bg-zinc-300' },
+    { label: 'Illustrative affordable', value: affordable, className: 'bg-surface-strong' },
   ]
   const max = Math.max(...bars.map((b) => b.value))
 
@@ -303,10 +303,10 @@ function FeasibilityFigure() {
       {bars.map((bar) => (
         <div key={bar.label}>
           <div className="flex items-baseline justify-between font-serif text-[13px]">
-            <span className="text-zinc-600">{bar.label}</span>
-            <span className="font-semibold tabular-nums text-zinc-900">{fmtK(bar.value)}/yr</span>
+            <span className="text-secondary-text">{bar.label}</span>
+            <span className="font-semibold tabular-nums text-foreground">{fmtK(bar.value)}/yr</span>
           </div>
-          <div className="mt-1 h-2 overflow-hidden rounded-full bg-zinc-100">
+          <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
             <div
               className={cn('h-full rounded-full', bar.className)}
               style={{ width: `${(bar.value / max) * 100}%` }}
@@ -355,9 +355,9 @@ function MonteCarloFanFigure() {
       aria-label="Monte Carlo wealth-path fan"
     >
       <path d={band} className="fill-zinc-200" />
-      <path d={line('p90')} className="stroke-zinc-400" fill="none" strokeWidth={1.2} />
-      <path d={line('p10')} className="stroke-zinc-400" fill="none" strokeWidth={1.2} />
-      <path d={line('p50')} className="stroke-zinc-900" fill="none" strokeWidth={2} />
+      <path d={line('p90')} className="stroke-subtle" fill="none" strokeWidth={1.2} />
+      <path d={line('p10')} className="stroke-subtle" fill="none" strokeWidth={1.2} />
+      <path d={line('p50')} className="stroke-foreground" fill="none" strokeWidth={2} />
       {points.map((p, i) =>
         labelYears.has(p.year) ? (
           <text
@@ -365,7 +365,7 @@ function MonteCarloFanFigure() {
             x={xAt(i)}
             y={H - 8}
             textAnchor={i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'}
-            className="fill-zinc-400 text-[9px]"
+            className="fill-subtle text-[9px]"
           >
             {`'${String(p.year).slice(2)}`}
           </text>
@@ -413,7 +413,7 @@ function GuardrailFigure() {
         y1={yAt(hi)}
         x2={W}
         y2={yAt(hi)}
-        className="stroke-zinc-300"
+        className="stroke-disabled"
         strokeWidth={1}
         strokeDasharray="3 3"
       />
@@ -422,15 +422,15 @@ function GuardrailFigure() {
         y1={yAt(lo)}
         x2={W}
         y2={yAt(lo)}
-        className="stroke-zinc-300"
+        className="stroke-disabled"
         strokeWidth={1}
         strokeDasharray="3 3"
       />
-      <path d={frLine} className="stroke-zinc-900" fill="none" strokeWidth={2} />
-      <text x={6} y={yAt(hi) - 5} className="fill-zinc-400 text-[9px]">
+      <path d={frLine} className="stroke-foreground" fill="none" strokeWidth={2} />
+      <text x={6} y={yAt(hi) - 5} className="fill-subtle text-[9px]">
         de-risk above upper guardrail
       </text>
-      <text x={6} y={yAt(lo) + 12} className="fill-zinc-400 text-[9px]">
+      <text x={6} y={yAt(lo) + 12} className="fill-subtle text-[9px]">
         raise contribution below lower guardrail
       </text>
     </svg>
@@ -446,7 +446,7 @@ function GlideScheduleTable() {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[560px] border-collapse font-serif text-[13px]">
         <thead>
-          <tr className="border-b border-zinc-300 text-left text-zinc-500">
+          <tr className="border-b border-border-strong text-left text-muted-foreground">
             <th className="py-2 pr-3 font-semibold">Years to goal</th>
             <th className="py-2 pr-3 text-right font-semibold">Equity</th>
             <th className="py-2 pr-3 text-right font-semibold">Bond</th>
@@ -455,17 +455,17 @@ function GlideScheduleTable() {
             <th className="py-2 text-right font-semibold">Engine μ / σ</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {EDUCATION_GLIDE_PATH.map((stage) => (
             <tr key={stage.yearsToGoal}>
-              <td className="py-2 pr-3 font-medium tabular-nums text-zinc-800">
+              <td className="py-2 pr-3 font-medium tabular-nums text-strong">
                 {stage.yearsToGoal}
               </td>
-              <td className="py-2 pr-3 text-right tabular-nums text-zinc-600">{stage.equity}%</td>
-              <td className="py-2 pr-3 text-right tabular-nums text-zinc-600">{stage.bond}%</td>
-              <td className="py-2 pr-3 text-right tabular-nums text-zinc-600">{stage.cash}%</td>
-              <td className="py-2 pr-3 tabular-nums text-zinc-600">{stage.mu}</td>
-              <td className="py-2 text-right tabular-nums text-zinc-800">
+              <td className="py-2 pr-3 text-right tabular-nums text-secondary-text">{stage.equity}%</td>
+              <td className="py-2 pr-3 text-right tabular-nums text-secondary-text">{stage.bond}%</td>
+              <td className="py-2 pr-3 text-right tabular-nums text-secondary-text">{stage.cash}%</td>
+              <td className="py-2 pr-3 tabular-nums text-secondary-text">{stage.mu}</td>
+              <td className="py-2 text-right tabular-nums text-strong">
                 {pctSmart(stage.engineMu)} / {pctSmart(stage.engineSigma)}
               </td>
             </tr>
@@ -495,31 +495,31 @@ function CashflowLadderTable() {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[480px] border-collapse font-serif text-[13px]">
         <thead>
-          <tr className="border-b border-zinc-300 text-left text-zinc-500">
+          <tr className="border-b border-border-strong text-left text-muted-foreground">
             <th className="py-2 pr-3 font-semibold">Year</th>
             <th className="py-2 pr-3 text-right font-semibold">Nominal outflow</th>
             <th className="py-2 font-semibold">Note</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {years.map((year) => {
             const isPeak = year === EDUCATION_HONEST.peakYear
             return (
-              <tr key={year} className={isPeak ? 'bg-zinc-50 font-semibold text-zinc-900' : ''}>
-                <td className="py-1.5 pr-3 tabular-nums text-zinc-700">{year}</td>
-                <td className="py-1.5 pr-3 text-right tabular-nums text-zinc-800">
+              <tr key={year} className={isPeak ? 'bg-surface-soft font-semibold text-foreground' : ''}>
+                <td className="py-1.5 pr-3 tabular-nums text-strong">{year}</td>
+                <td className="py-1.5 pr-3 text-right tabular-nums text-strong">
                   {EDUCATION_BASE_LIABILITY[year].toLocaleString('en-US')}
                 </td>
-                <td className="py-1.5 text-[12px] text-zinc-500">{LADDER_NOTES[year] ?? ''}</td>
+                <td className="py-1.5 text-[12px] text-muted-foreground">{LADDER_NOTES[year] ?? ''}</td>
               </tr>
             )
           })}
-          <tr className="border-t border-zinc-300 font-semibold text-zinc-950">
+          <tr className="border-t border-border-strong font-semibold text-foreground">
             <td className="py-2 pr-3">Total</td>
             <td className="py-2 pr-3 text-right tabular-nums">
               {EDUCATION_HONEST.realNominalLiability.toLocaleString('en-US')}
             </td>
-            <td className="py-2 text-[12px] font-normal text-zinc-500">nominal, excl. debenture</td>
+            <td className="py-2 text-[12px] font-normal text-muted-foreground">nominal, excl. debenture</td>
           </tr>
         </tbody>
       </table>
@@ -532,7 +532,7 @@ function DiscountSensitivityTable() {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] border-collapse font-serif text-[13px]">
         <thead>
-          <tr className="border-b border-zinc-300 text-left text-zinc-500">
+          <tr className="border-b border-border-strong text-left text-muted-foreground">
             <th className="py-2 pr-3 font-semibold">Scenario</th>
             <th className="py-2 pr-3 text-right font-semibold">Nominal total</th>
             <th className="py-2 pr-3 text-right font-semibold">PV @ 4.5% → FR</th>
@@ -540,20 +540,20 @@ function DiscountSensitivityTable() {
             <th className="py-2 text-right font-semibold">PV @ 2.0% → FR</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {EDUCATION_DISCOUNT_SENSITIVITY.map((row) => (
             <tr key={row.scenario}>
-              <td className="py-2 pr-3 font-medium text-zinc-800">{row.scenario}</td>
-              <td className="py-2 pr-3 text-right tabular-nums text-zinc-600">
+              <td className="py-2 pr-3 font-medium text-strong">{row.scenario}</td>
+              <td className="py-2 pr-3 text-right tabular-nums text-secondary-text">
                 {fmtM(row.nominal)}
               </td>
-              <td className="py-2 pr-3 text-right tabular-nums text-zinc-800">
+              <td className="py-2 pr-3 text-right tabular-nums text-strong">
                 {fmtM(row.pv45)} → <span className="font-semibold">{pct1(row.fr45)}</span>
               </td>
-              <td className="py-2 pr-3 text-right tabular-nums text-zinc-600">
+              <td className="py-2 pr-3 text-right tabular-nums text-secondary-text">
                 {fmtM(row.pv30)} → {pct1(row.fr30)}
               </td>
-              <td className="py-2 text-right tabular-nums text-zinc-600">
+              <td className="py-2 text-right tabular-nums text-secondary-text">
                 {fmtM(row.pv20)} → {pct1(row.fr20)}
               </td>
             </tr>
@@ -569,7 +569,7 @@ function StochasticTable() {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[560px] border-collapse font-serif text-[13px]">
         <thead>
-          <tr className="border-b border-zinc-300 text-left text-zinc-500">
+          <tr className="border-b border-border-strong text-left text-muted-foreground">
             <th className="py-2 pr-3 font-semibold">Contribution (2026–2038)</th>
             <th className="py-2 pr-3 text-right font-semibold">
               <KatexInline tex="P_{\text{succ}}" />
@@ -578,20 +578,20 @@ function StochasticTable() {
             <th className="py-2 text-right font-semibold">GC 10th pctile</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {EDUCATION_STOCHASTIC.map((row) => (
             <tr key={row.contribution}>
-              <td className="py-2 pr-3 tabular-nums text-zinc-800">
+              <td className="py-2 pr-3 tabular-nums text-strong">
                 {fmtK(row.contribution)}/yr{' '}
-                <span className="text-[12px] text-zinc-400">— {row.note}</span>
+                <span className="text-[12px] text-subtle">— {row.note}</span>
               </td>
-              <td className="py-2 pr-3 text-right font-semibold tabular-nums text-zinc-900">
+              <td className="py-2 pr-3 text-right font-semibold tabular-nums text-foreground">
                 {pct1(row.pSucc)}
               </td>
-              <td className="py-2 pr-3 text-right tabular-nums text-zinc-600">
+              <td className="py-2 pr-3 text-right tabular-nums text-secondary-text">
                 {pct1(row.gcMean)}
               </td>
-              <td className="py-2 text-right tabular-nums text-zinc-600">{pct1(row.gcP10)}</td>
+              <td className="py-2 text-right tabular-nums text-secondary-text">{pct1(row.gcP10)}</td>
             </tr>
           ))}
         </tbody>
@@ -645,18 +645,18 @@ function ContrastTable() {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] border-collapse font-serif text-[13px]">
         <thead>
-          <tr className="border-b border-zinc-300 text-left text-zinc-500">
+          <tr className="border-b border-border-strong text-left text-muted-foreground">
             <th className="py-2 pr-3 font-semibold">Dimension</th>
             <th className="py-2 pr-3 font-semibold">Conventional single-horizon DCF</th>
             <th className="py-2 font-semibold">Proposed methodology (base case)</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100 align-top">
+        <tbody className="divide-y divide-border-soft align-top">
           {rows.map(([dim, naive, proposed]) => (
             <tr key={dim}>
-              <td className="py-2 pr-3 font-medium text-zinc-800">{dim}</td>
-              <td className="py-2 pr-3 text-zinc-500">{naive}</td>
-              <td className="py-2 text-zinc-700">{proposed}</td>
+              <td className="py-2 pr-3 font-medium text-strong">{dim}</td>
+              <td className="py-2 pr-3 text-muted-foreground">{naive}</td>
+              <td className="py-2 text-strong">{proposed}</td>
             </tr>
           ))}
         </tbody>
@@ -671,7 +671,7 @@ function ContrastTable() {
 
 function ReferenceItem({ reference }: { reference: AcademicReference }) {
   return (
-    <li className="pl-7 -indent-7 font-serif text-[14px] leading-[1.6] text-zinc-700">
+    <li className="pl-7 -indent-7 font-serif text-[14px] leading-[1.6] text-strong">
       {reference.authors} ({reference.year}). {reference.title}. <em>{reference.source}</em>
       {reference.detail ? reference.detail : ''}
     </li>
@@ -687,24 +687,24 @@ function SleeveTable() {
     <div className="overflow-x-auto">
       <table className="w-full min-w-[560px] border-collapse font-serif text-[13px]">
         <thead>
-          <tr className="border-b border-zinc-300 text-left text-zinc-500">
+          <tr className="border-b border-border-strong text-left text-muted-foreground">
             <th className="py-2 pr-3 font-semibold">Sleeve</th>
             <th className="py-2 pr-3 font-semibold">Currency · window</th>
             <th className="py-2 font-semibold">Posture</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100 align-top">
+        <tbody className="divide-y divide-border-soft align-top">
           {EDUCATION_SLEEVES.map((sleeve) => (
             <tr key={sleeve.id}>
-              <td className="py-2 pr-3 font-medium text-zinc-800">
+              <td className="py-2 pr-3 font-medium text-strong">
                 {sleeve.id} — {sleeve.name}
               </td>
-              <td className="py-2 pr-3 tabular-nums text-zinc-600">
+              <td className="py-2 pr-3 tabular-nums text-secondary-text">
                 {sleeve.currency} · {sleeve.window}
               </td>
-              <td className="py-2 text-zinc-600">
+              <td className="py-2 text-secondary-text">
                 {sleeve.posture}
-                <span className="mt-0.5 block text-[12px] text-zinc-400">{sleeve.note}</span>
+                <span className="mt-0.5 block text-[12px] text-subtle">{sleeve.note}</span>
               </td>
             </tr>
           ))}
@@ -745,7 +745,7 @@ function EducationMethodologyEn() {
         current assets. This paper identifies five structural defects inherent in such conventional
         models:
       </P>
-      <ol className="mt-4 space-y-3 font-serif text-[16px] leading-[1.72] text-zinc-700">
+      <ol className="mt-4 space-y-3 font-serif text-[16px] leading-[1.72] text-strong">
         <li className="pl-6 -indent-6">
           <strong>1. Horizon truncation and cash flow mis-dating.</strong> Collapsing primary,
           secondary, and university cash flows into a single terminal date truncates the liability
@@ -1046,11 +1046,11 @@ function EducationMethodologyEn() {
         children through international primary and secondary education and elite US higher
         education. The empirical application spans the 2026 to 2045 planning horizon. Every monetary
         figure is computed deterministically by the companion script{' '}
-        <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-700">
+        <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px] text-strong">
           worked_example_cashflows.py
         </code>{' '}
         and the stochastic figures by{' '}
-        <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-700">
+        <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px] text-strong">
           monte_carlo_engine.py
         </code>{' '}
         (Python standard library only); both reproduce exactly under independent recomputation.
@@ -1108,10 +1108,10 @@ function EducationMethodologyEn() {
         }
       >
         <LiabilityLadderFigure />
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-serif text-[12px] text-zinc-500">
-          <Swatch className="bg-zinc-300" label="HKD (K-12)" />
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-serif text-[12px] text-muted-foreground">
+          <Swatch className="bg-surface-strong" label="HKD (K-12)" />
           <Swatch className="bg-zinc-500" label="USD (university)" />
-          <Swatch className="bg-zinc-900" label={`Peak ${EDUCATION_HONEST.peakYear}`} />
+          <Swatch className="bg-inverse" label={`Peak ${EDUCATION_HONEST.peakYear}`} />
         </div>
       </Figure>
       <TableCaption
@@ -1288,7 +1288,7 @@ function EducationMethodologyEn() {
       {/* ----------------------------------------------------------------- */}
       <h2
         id="references"
-        className="mt-24 scroll-mt-28 text-center font-serif text-[20px] font-normal italic leading-tight text-zinc-700 md:mt-28"
+        className="mt-24 scroll-mt-28 text-center font-serif text-[20px] font-normal italic leading-tight text-strong md:mt-28"
       >
         References
       </h2>
@@ -1314,7 +1314,7 @@ function EducationMethodologyCn() {
       <P>
         对于跨国移居家庭而言，由于存在多币种现金流错配、超长期的规划视界，以及教育领域特有的、长期超越居民消费价格指数（CPI）和保守投资组合预期收益率的通货膨胀率，这一资产负债管理挑战变得更加严峻。尽管这些结构性特征在现实中客观存在，但在现有的学术文献和商业财务规划实务中，人们仍频繁求助于简化版的单期折现现金流模型。本文指出，此类传统模型存在五个核心的结构性缺陷：
       </P>
-      <ol className="mt-4 space-y-3 font-serif text-[16px] leading-[1.72] text-zinc-700">
+      <ol className="mt-4 space-y-3 font-serif text-[16px] leading-[1.72] text-strong">
         <li className="pl-6 -indent-6">
           <strong>1. 视界截断与现金流时序错配。</strong>
           将初等、中等和高等教育阶段的现金流压缩至单一终端节点的做法截断了债务视界，导致终端节点之后发生的实质性现金流被完全排除在目标估值之外。
@@ -1565,10 +1565,10 @@ function EducationMethodologyCn() {
         caption={`2026 至 2045 年年度名义教育现金流流出（基础情景，港币；不含可退还债券）。浅色代表港币中小学现金流，中色代表美元大学现金流，深色代表 ${EDUCATION_HONEST.peakYear} 年两名子女大学阶段重叠形成的峰值。`}
       >
         <LiabilityLadderFigure />
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-serif text-[12px] text-zinc-500">
-          <Swatch className="bg-zinc-300" label="港币（K-12）" />
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-serif text-[12px] text-muted-foreground">
+          <Swatch className="bg-surface-strong" label="港币（K-12）" />
           <Swatch className="bg-zinc-500" label="美元（大学）" />
-          <Swatch className="bg-zinc-900" label={`峰值 ${EDUCATION_HONEST.peakYear}`} />
+          <Swatch className="bg-inverse" label={`峰值 ${EDUCATION_HONEST.peakYear}`} />
         </div>
       </Figure>
       <TableCaption
@@ -1688,7 +1688,7 @@ function EducationMethodologyCn() {
 
       <h2
         id="references"
-        className="mt-24 scroll-mt-28 text-center font-serif text-[20px] font-normal italic leading-tight text-zinc-700 md:mt-28"
+        className="mt-24 scroll-mt-28 text-center font-serif text-[20px] font-normal italic leading-tight text-strong md:mt-28"
       >
         参考文献
       </h2>

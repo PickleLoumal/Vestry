@@ -76,7 +76,6 @@ from vestry.presentation.schemas.subscriptions import (
 # Transactions (Daily Bookkeeping)
 from vestry.presentation.schemas.transactions import (
     AccountOption,
-    AccountsForTypeResponse,
     AllAccountsResponse,
     CategoriesListResponse,
     CategoryResponse,
@@ -104,7 +103,6 @@ __all__ = [
     "AccountResponse",
     "AccountUpdateRequest",
     "AccountUpdateResponse",
-    "AccountsForTypeResponse",
     "AllAccountsResponse",
     # Budgets
     "BudgetComparisonItem",

@@ -49,7 +49,7 @@ export function CategoriesToolbar({
           icon={Search01Icon}
           size={14}
           strokeWidth={1.7}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
         />
         <span className="sr-only">Filter by name</span>
         <input
@@ -57,7 +57,7 @@ export function CategoriesToolbar({
           onChange={(event) => onQueryChange(event.target.value)}
           placeholder="Filter by name..."
           disabled={disabled}
-          className="h-8 w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-3 text-[13px] text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-zinc-400"
+          className="h-8 w-full rounded-lg border border-border bg-background pl-8 pr-3 text-[13px] text-foreground outline-none placeholder:text-subtle focus:border-subtle"
         />
       </label>
 
@@ -109,7 +109,7 @@ export function CategoriesToolbar({
             icon={PlusSignIcon}
             size={14}
             strokeWidth={1.8}
-            className="shrink-0 text-zinc-500"
+            className="shrink-0 text-muted-foreground"
             aria-hidden
           />
           New subcategory

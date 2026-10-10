@@ -2759,6 +2759,7 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
 ) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
+        ProviderRetryPolicy,
         RuntimeToolEnd,
         RuntimeToolStart,
         RuntimeWorkUpdate,
@@ -2803,6 +2804,9 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
         async for event in ModelToolLoop(
             client=client,
             tool_registry=_tool_snapshot({"read_data": _read}),
+            provider_retry_policy=ProviderRetryPolicy(
+                max_attempts=2, base_delay_seconds=0, max_delay_seconds=0
+            ),
         ).run(
             model="deepseek-v4-pro",
             input=[{"role": "user", "content": "Read and answer."}],
@@ -2811,7 +2815,7 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
             events.append(event)
 
     assert handler_calls == 0
-    assert len(client.create_calls) == 1
+    assert len(client.create_calls) == 2
     assert not any(
         isinstance(event, RuntimeToolStart | RuntimeToolEnd | RuntimeWorkUpdate)
         for event in events

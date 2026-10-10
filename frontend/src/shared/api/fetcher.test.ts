@@ -141,6 +141,26 @@ describe('customFetch', () => {
     getSupabaseAccessTokenMock.mockReset()
   })
 
+  it('decodes the generated avatar request as binary while retaining account authentication', async () => {
+    const { profileAvatarSyncAvatarGet } = await import(
+      './generated/endpoints/device-sync/device-sync'
+    )
+    const bytes = new Uint8Array([137, 80, 78, 71, 0, 255])
+    const { calls } = captureFetch(
+      async () =>
+        new Response(bytes, {
+          headers: { 'Content-Type': 'image/png' },
+        })
+    )
+    const blob = await profileAvatarSyncAvatarGet()
+    expect(blob.type).toBe('image/png')
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes)
+    expect(calls[0].url).toBe('https://railway.test/sync/avatar')
+    expect(new Headers(calls[0].init.headers).get('Authorization')).toBe(
+      'Bearer supabase-access-token'
+    )
+  })
+
   it('cancels the real fetch when the generated suggestions caller aborts', async () => {
     const { suggestTransactionDefaultsTransactionsSuggestDefaultsPost } = await import(
       './generated/endpoints/transactions/transactions'

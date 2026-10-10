@@ -47,7 +47,6 @@ from vestry.presentation.schemas.ledger_reads import (
     LedgerRecentSpendingReadResponse,
 )
 from vestry.presentation.schemas.transactions import (
-    AccountsForTypeResponse,
     AllAccountsResponse,
     BusinessTagCountItem,
     BusinessTagsResponse,
@@ -711,82 +710,7 @@ async def delete_transaction(
 # =============================================================================
 
 
-@router.get("/accounts/for-type", dependencies=[Depends(get_current_user)])
-async def get_accounts_for_type(
-    transaction_type: Literal["expense", "income", "transfer"] = Query(
-        description="Transaction type to get accounts for"
-    ),
-) -> AccountsForTypeResponse:
-    """
-    Get accounts suitable for a transaction type.
-
-    - expense: source = asset accounts, destination = expense accounts
-    - income: source = revenue accounts, destination = asset accounts
-    - transfer: source = asset accounts, destination = asset accounts
-
-    Args:
-        transaction_type: Type of transaction.
-
-    Returns:
-        Source and destination account options.
-    """
-    try:
-        repo = _get_repo()
-        result = await repo.get_accounts_for_type(transaction_type)
-
-        return AccountsForTypeResponse(
-            source_accounts=[
-                {
-                    "id": acc["id"],
-                    "name": acc["name"],
-                    "account_type": acc["type"],
-                    "currency_code": acc["currency_code"],
-                    "current_balance": acc["current_balance"],
-                    "card_network": acc.get("card_network") or "generic",
-                    "card_last4": acc.get("card_last4"),
-                }
-                for acc in result["source_accounts"]
-            ],
-            destination_accounts=[
-                {
-                    "id": acc["id"],
-                    "name": acc["name"],
-                    "account_type": acc["type"],
-                    "currency_code": acc["currency_code"],
-                    "current_balance": acc["current_balance"],
-                    "card_network": acc.get("card_network") or "generic",
-                    "card_last4": acc.get("card_last4"),
-                }
-                for acc in result["destination_accounts"]
-            ],
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
 @router.get("/accounts/all", dependencies=[Depends(get_current_user)])
 async def get_all_accounts() -> AllAccountsResponse:
-    """
-    Get all accounts of all types.
-
-    Returns:
-        List of all accounts.
-    """
-    try:
-        repo = _get_repo()
-        accounts = await repo.get_all_accounts()
-
-        return AllAccountsResponse(
-            accounts=[
-                {
-                    "id": acc["id"],
-                    "name": acc["name"],
-                    "account_type": acc["type"],
-                    "currency_code": acc["currency_code"],
-                    "current_balance": acc["current_balance"],
-                }
-                for acc in accounts
-            ]
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    """Visible account identities for transaction pickers, independent of balances."""
+    return AllAccountsResponse(accounts=await _get_repo().get_account_identities())

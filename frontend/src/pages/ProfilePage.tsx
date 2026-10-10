@@ -1,4 +1,3 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -13,6 +12,7 @@ import {
   GROUPED_FORM_DIVIDER_CLASS,
   GROUPED_FORM_SURFACE_CLASS,
 } from '@/components/ui/grouped-form-surface'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { UserApiError } from '@/lib/userClient'
@@ -149,7 +149,7 @@ function AvatarPreview({
 
   return (
     <div className="group relative size-32 rounded-full">
-      <div className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-full border border-zinc-200 bg-zinc-50 text-3xl font-semibold text-zinc-500 transition-[filter] duration-200 group-hover:blur-[2px] group-focus-within:blur-[2px]">
+      <div className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface-soft text-3xl font-semibold text-muted-foreground transition-[filter] duration-200 group-hover:blur-[2px] group-focus-within:blur-[2px]">
         {avatarPreviewUrl && !avatarLoadFailed ? (
           <img
             src={avatarPreviewUrl}
@@ -268,16 +268,22 @@ export function ProfilePage() {
     setSavingFinancialPreferences(true)
     setFinancialError(null)
     try {
-      await updateLedger.mutateAsync({
+      const updated = await updateLedger.mutateAsync({
         ledgerId: canonicalLedger.id,
         data: { reporting_currency: normalized },
       })
-      setReportingCurrency(normalized)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['/ledgers'] }),
-        invalidateLedgerDerivedQueries(queryClient),
-        queryClient.invalidateQueries({ queryKey: ['goals'] }),
-      ])
+      setReportingCurrency(updated.reporting_currency)
+      queryClient.setQueriesData<{ items: (typeof canonicalLedger)[] }>(
+        { queryKey: ['/ledgers'] },
+        (current) =>
+          current && {
+            ...current,
+            items: current.items.map((ledger) => (ledger.id === updated.id ? updated : ledger)),
+          }
+      )
+      // Saving ends at the committed setting. Active reports refresh independently.
+      void queryClient.invalidateQueries({ queryKey: ['/ledgers'] })
+      void invalidateLedgerDerivedQueries(queryClient, { reset: true })
       toast.success('Financial preferences updated', { icon: toastIcons.save })
     } catch (err) {
       const detail =
@@ -321,7 +327,7 @@ export function ProfilePage() {
   const timezoneDisplay = getTimezoneDisplayParts(timezone)
 
   return (
-    <div ref={profileRootRef} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+    <div ref={profileRootRef} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Profile', icon: UserCircleIcon }]} />
 
       <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
@@ -351,7 +357,7 @@ export function ProfilePage() {
               <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS} w-full`}>
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <label
-                    className="text-sm font-normal text-zinc-900"
+                    className="text-sm font-normal text-foreground"
                     htmlFor="profile-display-name"
                   >
                     Display name
@@ -362,18 +368,18 @@ export function ProfilePage() {
                     onChange={(event) => setDisplayName(event.target.value)}
                     maxLength={120}
                     placeholder="Optional"
-                    className="h-8 w-full rounded-[9px] px-2.5 py-0 text-right text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 sm:w-60 sm:max-w-full sm:justify-self-end md:text-[13px]"
+                    className="h-8 w-full rounded-[9px] px-2.5 py-0 text-right text-[13px] focus-visible:border-border focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-0 sm:w-60 sm:max-w-full sm:justify-self-end md:text-[13px]"
                   />
                 </div>
 
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
-                  <label className="text-sm font-normal text-zinc-900" htmlFor="profile-username">
+                  <label className="text-sm font-normal text-foreground" htmlFor="profile-username">
                     Username
                   </label>
                   <div className="relative w-full sm:w-60 sm:max-w-full sm:justify-self-end">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-zinc-400"
+                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-subtle"
                     >
                       @
                     </span>
@@ -384,14 +390,14 @@ export function ProfilePage() {
                       required
                       minLength={1}
                       maxLength={80}
-                      className="h-8 w-full rounded-[9px] py-0 pl-7 pr-2.5 text-right text-[13px] focus-visible:border-zinc-200 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0 md:text-[13px]"
+                      className="h-8 w-full rounded-[9px] py-0 pl-7 pr-2.5 text-right text-[13px] focus-visible:border-border focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-0 md:text-[13px]"
                     />
                   </div>
                 </div>
 
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div>
-                    <label className="text-sm font-normal text-zinc-900" htmlFor="profile-timezone">
+                    <label className="text-sm font-normal text-foreground" htmlFor="profile-timezone">
                       Timezone
                     </label>
                   </div>
@@ -400,10 +406,10 @@ export function ProfilePage() {
                       type="button"
                       id="profile-timezone"
                       onClick={() => setTimezonePickerOpen(true)}
-                      className="flex h-8 w-full items-center justify-end gap-2 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-right text-[13px] text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                      className="flex h-8 w-full items-center justify-end gap-2 rounded-[9px] border border-border bg-background px-2.5 text-right text-[13px] text-foreground transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                     >
                       <span className="ml-auto flex min-w-0 items-center justify-end gap-2 leading-4">
-                        <span className="shrink-0 tabular-nums text-zinc-400">
+                        <span className="shrink-0 tabular-nums text-subtle">
                           {timezoneDisplay.offset}
                         </span>
                         <span className="truncate">{timezoneDisplay.location}</span>
@@ -412,7 +418,7 @@ export function ProfilePage() {
                         icon={ArrowDown01Icon}
                         size={13}
                         strokeWidth={1.7}
-                        className="shrink-0 text-zinc-400"
+                        className="shrink-0 text-subtle"
                         aria-hidden
                       />
                     </button>
@@ -420,7 +426,7 @@ export function ProfilePage() {
                 </div>
               </div>
 
-              {error ? <p className="w-full text-sm text-red-600">{error}</p> : null}
+              {error ? <p className="w-full text-sm text-red-ink">{error}</p> : null}
             </section>
 
             <Card data-profile-card className={`${GROUPED_FORM_SURFACE_CLASS} w-full shadow-none`}>
@@ -445,21 +451,21 @@ export function ProfilePage() {
                 </div>
 
                 {!canonicalLedger ? (
-                  <p className="text-xs leading-5 text-zinc-500">
+                  <p className="text-xs leading-5 text-muted-foreground">
                     Initialize a ledger before changing financial preferences.
                   </p>
                 ) : !reportingCurrencySupported ? (
-                  <p className="text-xs leading-5 text-red-600">
+                  <p className="text-xs leading-5 text-red-ink">
                     Enter a supported ISO 4217 currency code.
                   </p>
                 ) : null}
-                {financialError ? <p className="text-sm text-red-600">{financialError}</p> : null}
+                {financialError ? <p className="text-sm text-red-ink">{financialError}</p> : null}
               </div>
             </Card>
           </div>
         </main>
 
-        <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
+        <footer className="shrink-0 border-t border-border bg-background px-8 py-3 lg:px-16">
           <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
             <Button
               type="submit"

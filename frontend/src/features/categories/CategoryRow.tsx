@@ -144,11 +144,11 @@ export function CategoryRow({
           'pointer-events-none absolute inset-y-0 -left-[72px] -right-16 z-0 transition-colors',
           selected
             ? [
-                'bg-zinc-100 group-hover:bg-zinc-100',
+                'bg-muted group-hover:bg-muted',
                 selectedAbove ? 'rounded-t-none' : 'rounded-t-[10px]',
                 selectedBelow ? 'rounded-b-none' : 'rounded-b-[10px]',
               ]
-            : 'rounded-[10px] group-hover:bg-zinc-100/80'
+            : 'rounded-[10px] group-hover:bg-muted/80'
         )}
       />
 
@@ -182,7 +182,7 @@ export function CategoryRow({
             <button
               type="button"
               onClick={onToggleExpand}
-              className="absolute -left-8 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-zinc-500"
+              className="absolute -left-8 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-muted-foreground"
               aria-label={expanded ? 'Collapse group' : 'Expand group'}
               data-category-expand-control
             >
@@ -231,18 +231,18 @@ export function CategoryRow({
         onChange={(event) => setNotes(event.target.value)}
         onBlur={() => void commitNotes()}
         placeholder="Add label description..."
-        className="relative z-[1] min-w-0 bg-transparent text-[13px] text-zinc-500 outline-none transition-colors placeholder:text-transparent group-hover:placeholder:text-zinc-300 focus:placeholder:text-zinc-300"
+        className="relative z-[1] min-w-0 bg-transparent text-[13px] text-muted-foreground outline-none transition-colors placeholder:text-transparent group-hover:placeholder:text-disabled focus:placeholder:text-disabled"
       />
 
-      <div className="relative z-[1] text-right tabular-nums text-zinc-600">
+      <div className="relative z-[1] text-right tabular-nums text-secondary-text">
         {item.transaction_count ?? 0}
       </div>
       {showHistoryColumns ? (
         <>
-          <div className="relative z-[1] text-right text-zinc-500">
+          <div className="relative z-[1] text-right text-muted-foreground">
             {formatRelativeApplied(item.last_applied_at)}
           </div>
-          <div className="relative z-[1] text-right text-zinc-500">
+          <div className="relative z-[1] text-right text-muted-foreground">
             {formatCreated(item.created_at)}
           </div>
         </>
@@ -254,7 +254,7 @@ export function CategoryRow({
             type="button"
             variant="ghost"
             size="icon"
-            className="absolute -right-12 top-1/2 z-[1] size-7 -translate-y-1/2 rounded-none bg-transparent text-zinc-400 opacity-0 hover:bg-transparent hover:text-zinc-800 aria-expanded:bg-transparent aria-expanded:text-zinc-800 data-[state=open]:bg-transparent data-[state=open]:text-zinc-800 data-[state=open]:opacity-100 group-hover:opacity-100"
+            className="absolute -right-12 top-1/2 z-[1] size-7 -translate-y-1/2 rounded-none bg-transparent text-subtle opacity-0 hover:bg-transparent hover:text-strong aria-expanded:bg-transparent aria-expanded:text-strong data-[state=open]:bg-transparent data-[state=open]:text-strong data-[state=open]:opacity-100 group-hover:opacity-100"
             aria-label={`Actions for ${item.name}`}
           >
             <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={1.7} />
@@ -271,7 +271,7 @@ export function CategoryRow({
             aria-pressed={undefined}
             showCheck={false}
             value="E"
-            icon={<HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.7} className="text-zinc-500" />}
+            icon={<HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.7} className="text-muted-foreground" />}
             onSelect={() => {
               setActionsOpen(false)
               window.setTimeout(() => {
@@ -286,18 +286,18 @@ export function CategoryRow({
                 type="button"
                 className={cn(
                   vestrySelectionMenuOptionClassName,
-                  'h-8 hover:bg-zinc-100/90 data-[state=open]:bg-zinc-100/90'
+                  'h-8 hover:bg-muted/90 data-[state=open]:bg-muted/90'
                 )}
               >
                 <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
-                  <HugeiconsIcon icon={MoveToIcon} size={15} strokeWidth={1.7} className="text-zinc-500" />
+                  <HugeiconsIcon icon={MoveToIcon} size={15} strokeWidth={1.7} className="text-muted-foreground" />
                 </span>
                 <span className="min-w-0 flex-1 truncate">Change group</span>
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
                   size={14}
                   strokeWidth={1.75}
-                  className="shrink-0 text-zinc-400"
+                  className="shrink-0 text-subtle"
                   aria-hidden
                 />
               </button>
@@ -342,7 +342,7 @@ export function CategoryRow({
                 selected={false}
                 aria-pressed={undefined}
                 showCheck={false}
-                icon={<HugeiconsIcon icon={CubeIcon} size={15} strokeWidth={1.7} className="text-zinc-500" />}
+                icon={<HugeiconsIcon icon={CubeIcon} size={15} strokeWidth={1.7} className="text-muted-foreground" />}
                 onSelect={() => {
                   setActionsOpen(false)
                   navigate(`/transactions?category=${encodeURIComponent(item.id)}`)
@@ -357,7 +357,7 @@ export function CategoryRow({
             selected={false}
             aria-pressed={undefined}
             showCheck={false}
-            className="text-red-600 hover:bg-red-50"
+            className="text-red-ink hover:bg-red-soft"
             icon={<HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.7} />}
             onSelect={() => {
               setActionsOpen(false)

@@ -33,8 +33,8 @@ Data home: `~/Library/Application Support/Vestry` (packaged) or
   with an installation key stored in the permission-restricted app data
   directory; the renderer can never read them back.
 - **Supabase = auth/license**: login and access verification use Supabase Auth;
-  beta feedback is sent to Vestry's hosted FastAPI service
-  when configured in `config/app-config.json`; the 30-day local session
+  manual feedback is sent directly from the renderer to Sentry;
+  the 30-day local session
   cookie plus the 14-day license grace window keep the app usable offline.
 - **AGPL-3.0**: see repo-root `LICENSE` and `THIRD_PARTY_NOTICES.md`
   (OpenBB is AGPL — the project license follows it).
@@ -56,6 +56,20 @@ cd ../frontend && npm run build:desktop
 ```
 
 Run the complete development app from the repository root:
+
+Configure the renderer project's public DSN in `frontend/.env.local` before
+testing feedback:
+
+```dotenv
+VITE_SENTRY_DSN=<vestry-renderer public DSN>
+VITE_SENTRY_ENVIRONMENT=development
+```
+
+Vite reads this file for the renderer. The repository-root `SENTRY_AUTH_TOKEN`
+is only for management/API access and does not configure event ingestion.
+Desktop/sidecar DSNs in `desktop/config/app-config.json` configure their own
+processes, not the renderer. Do not use either of those DSNs for renderer
+feedback. Release CI supplies and validates `VITE_SENTRY_DSN` separately.
 
 ```bash
 just vestry

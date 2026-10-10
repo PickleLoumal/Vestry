@@ -29,8 +29,8 @@ const MONEY_OPTS = { minimumFractionDigits: 2 } as const
 /** Match Overview KPI sparkline favorable / liability colors. */
 const BAR_UNDER_FILL = '#2F7D45'
 const BAR_OVER_FILL = '#B45A66'
-const BAR_EMPTY_FILL = '#e4e4e7'
-const AVG_LINE_STROKE = '#a1a1aa'
+const BAR_EMPTY_FILL = 'var(--border)'
+const AVG_LINE_STROKE = 'var(--muted-foreground)'
 
 function formatOneDecimalPercent(value: number): string {
   if (!Number.isFinite(value)) return '0.0%'
@@ -73,33 +73,33 @@ function HistoryTooltip({ active, payload }: HistoryTooltipProps) {
   const { point } = row
 
   return (
-    <div className="min-w-44 rounded-xl border border-zinc-200 bg-white/95 px-3 py-2.5 shadow-lg backdrop-blur">
-      <p className="mb-2 text-xs font-medium text-zinc-700">
+    <div className="min-w-44 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
+      <p className="mb-2 text-xs font-medium text-strong">
         {point.longLabel}
         {point.isCurrentMonth ? ' · MTD' : ''}
       </p>
       {point.availability === 'loading' ? (
-        <p className="text-xs text-zinc-500">Loading…</p>
+        <p className="text-xs text-muted-foreground">Loading…</p>
       ) : point.availability === 'error' ? (
-        <p className="text-xs text-zinc-500">Could not load</p>
+        <p className="text-xs text-muted-foreground">Could not load</p>
       ) : point.availability === 'unavailable' || !row.hasData ? (
-        <p className="text-xs text-zinc-500">No plan</p>
+        <p className="text-xs text-muted-foreground">No plan</p>
       ) : (
         <div className="space-y-1.5">
           {point.budgetAssumed ? (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-muted-foreground">
               No saved plan · budget assumed {NO_PLAN_BUDGET_AMOUNT.toLocaleString()}
             </p>
           ) : null}
           <div className="flex items-center justify-between gap-5 text-xs">
-            <span className="flex items-center gap-2 text-zinc-500">
+            <span className="flex items-center gap-2 text-muted-foreground">
               <span
                 className="size-2 rounded-sm"
                 style={{ backgroundColor: row.over ? BAR_OVER_FILL : BAR_UNDER_FILL }}
               />
               Spent
             </span>
-            <span className="font-medium tabular-nums text-zinc-800">
+            <span className="font-medium tabular-nums text-strong">
               <MoneyParts
                 amount={point.spent ?? 0}
                 currency={point.currency}
@@ -108,11 +108,11 @@ function HistoryTooltip({ active, payload }: HistoryTooltipProps) {
             </span>
           </div>
           <div className="flex items-center justify-between gap-5 text-xs">
-            <span className="text-zinc-500">Utilization</span>
+            <span className="text-muted-foreground">Utilization</span>
             <span
               className={cn(
                 'font-medium tabular-nums',
-                row.over ? 'text-red-600/80' : 'text-emerald-700/80'
+                row.over ? 'text-red-ink/80' : 'text-emerald-ink/80'
               )}
             >
               {formatOneDecimalPercent(point.utilizationPct ?? 0)}
@@ -120,8 +120,8 @@ function HistoryTooltip({ active, payload }: HistoryTooltipProps) {
           </div>
           {point.totalAmount != null ? (
             <div className="flex items-center justify-between gap-5 text-xs">
-              <span className="text-zinc-500">Budget</span>
-              <span className="font-medium tabular-nums text-zinc-800">
+              <span className="text-muted-foreground">Budget</span>
+              <span className="font-medium tabular-nums text-strong">
                 <MoneyParts
                   amount={point.totalAmount}
                   currency={point.currency}
@@ -179,7 +179,7 @@ export function HistoryBarShape({
       tabIndex={0}
       focusable="true"
       aria-label={label}
-      className="cursor-pointer outline-none focus-visible:stroke-zinc-950 focus-visible:stroke-2"
+      className="cursor-pointer outline-none focus-visible:stroke-foreground focus-visible:stroke-2"
       onClick={selectMonth}
       onKeyDown={handleKeyDown}
     >
@@ -201,7 +201,7 @@ function UtilizationChart({
 }) {
   if (rows.length === 0) {
     return (
-      <div className="flex h-[300px] items-center justify-center border-y border-zinc-100 text-sm text-zinc-400">
+      <div className="flex h-[300px] items-center justify-center border-y border-border-soft text-sm text-subtle">
         Budget history will appear after you save a monthly plan.
       </div>
     )
@@ -216,22 +216,22 @@ function UtilizationChart({
     >
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ top: 16, right: 4, bottom: 4, left: -18 }}>
-          <CartesianGrid vertical={false} stroke="#f1f1f3" />
+          <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
           <XAxis
             dataKey="label"
             axisLine={false}
             tickLine={false}
             minTickGap={16}
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
           />
           <YAxis
             axisLine={false}
             tickLine={false}
             domain={[0, yMax]}
             tickFormatter={compactMoney}
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
           />
-          <Tooltip cursor={{ fill: '#f7f7f8' }} content={<HistoryTooltip />} />
+          <Tooltip cursor={{ fill: 'var(--muted)' }} content={<HistoryTooltip />} />
           {averageSpent != null ? (
             <ReferenceLine
               y={averageSpent}
@@ -242,7 +242,7 @@ function UtilizationChart({
               label={{
                 value: `Avg ${compactMoney(averageSpent)}${currency ? ` ${currency}` : ''}`,
                 position: 'insideTopRight',
-                fill: '#a1a1aa',
+                fill: 'var(--muted-foreground)',
                 fontSize: 10,
               }}
             />
@@ -350,10 +350,10 @@ export function BudgetUtilizationHistory({
         {isLoading && points.every((point) => point.availability === 'loading') ? (
           <Skeleton className="h-[320px] w-full rounded-lg" />
         ) : isError ? (
-          <p className="text-sm text-zinc-500">Could not load budget history.</p>
+          <p className="text-sm text-muted-foreground">Could not load budget history.</p>
         ) : (
           <div className="flex min-w-0 flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-subtle">
               <span className="flex items-center gap-1.5">
                 <span className="size-2 rounded-sm" style={{ backgroundColor: BAR_UNDER_FILL }} />
                 Under budget

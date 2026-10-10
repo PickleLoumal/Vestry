@@ -37,9 +37,9 @@ const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
   signDisplay: 'never',
 }
 
-const KPI_FAVORABLE_TEXT = 'text-[#2F7D45]'
-const KPI_LIABILITY_TEXT = 'text-[#B45A66]'
-const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const KPI_FAVORABLE_TEXT = 'text-green-ink'
+const KPI_LIABILITY_TEXT = 'text-rose-ink'
+const KPI_TICK_EMPTY_FILL = 'color-mix(in srgb, var(--progress-track) 70%, transparent)'
 const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
 const KPI_TICK_PROJECTED_MARKER_FILL = '#8b7cf0'
 const KPI_TICK_DEFICIT_FILL = '#dc2626'
@@ -202,7 +202,7 @@ function KpiMomRow({
   if (mom.mode === 'dash') {
     return (
       <Skeleton
-        className={cn('rounded-md bg-zinc-200/80', compact ? 'h-2.5 w-14' : 'h-3 w-16')}
+        className={cn('rounded-md bg-surface-pressed/80', compact ? 'h-2.5 w-14' : 'h-3 w-16')}
         aria-label="Comparison unavailable"
       />
     )
@@ -591,7 +591,7 @@ function MonthlyPaceHoverDetails({
         open ? 'block' : 'hidden'
       )}
     >
-      <p className="font-medium text-[13px] leading-4 tracking-[-0.01em] text-zinc-900">
+      <p className="font-medium text-[13px] leading-4 tracking-[-0.01em] text-foreground">
         Monthly budget
       </p>
 
@@ -605,12 +605,12 @@ function MonthlyPaceHoverDetails({
             }
             deficitOverPace={pace.status === 'deficit'}
           />
-          <p className="vestry-type-money text-zinc-950">{budgetUsedLabel}</p>
+          <p className="vestry-type-money text-foreground">{budgetUsedLabel}</p>
           {pacePosition ? (
             <p
               className={cn(
                 'ml-auto flex items-baseline gap-1.5 whitespace-nowrap text-[11px] tabular-nums',
-                pace.status === 'reserve' ? 'text-emerald-600' : 'text-rose-600'
+                pace.status === 'reserve' ? 'text-emerald-ink' : 'text-rose-ink'
               )}
             >
               <span>{Math.abs(pace.delta_pct).toFixed(1)}%</span>
@@ -627,7 +627,7 @@ function MonthlyPaceHoverDetails({
               key={label}
               className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-3"
             >
-              <span className="flex min-w-0 items-center gap-2 text-zinc-600">
+              <span className="flex min-w-0 items-center gap-2 text-secondary-text">
                 <span
                   className="size-2 shrink-0 rounded-full"
                   style={{ backgroundColor: color }}
@@ -635,7 +635,7 @@ function MonthlyPaceHoverDetails({
                 />
                 {label}
               </span>
-              <span className="text-right text-zinc-900 tabular-nums">
+              <span className="text-right text-foreground tabular-nums">
                 {amount == null ? (
                   '—'
                 ) : (
@@ -646,7 +646,7 @@ function MonthlyPaceHoverDetails({
                   />
                 )}
               </span>
-              <span className="w-11 text-right text-zinc-400 tabular-nums">
+              <span className="w-11 text-right text-subtle tabular-nums">
                 {percentage == null ? '—' : `${percentage.toFixed(1)}%`}
               </span>
             </div>
@@ -654,8 +654,8 @@ function MonthlyPaceHoverDetails({
         </div>
 
         <div className="flex items-center justify-between gap-4">
-          <span className="text-zinc-500">Daily budget</span>
-          <span className="text-right text-zinc-900 tabular-nums">
+          <span className="text-muted-foreground">Daily budget</span>
+          <span className="text-right text-foreground tabular-nums">
             <MoneyParts
               amount={line.dailyBudget}
               currency={line.currency}
@@ -714,7 +714,7 @@ function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
         aria-label="Show monthly pace details"
         aria-expanded={open}
         aria-controls={detailsId}
-        className="electron-no-drag w-full cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+        className="electron-no-drag w-full cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
       >
         <KpiTickStrip
           ratio={block.tickExpense}
@@ -789,7 +789,7 @@ function ToolbarDailyBudgetRing({
         cy={cx}
         r={radius}
         fill="none"
-        className="text-zinc-200"
+        className="text-progress-track"
         stroke="currentColor"
         strokeWidth={stroke}
       />
@@ -798,7 +798,7 @@ function ToolbarDailyBudgetRing({
         cy={cx}
         r={radius}
         fill="none"
-        className="text-zinc-600"
+        className="text-secondary-text"
         stroke="currentColor"
         strokeWidth={stroke}
         strokeLinecap="round"
@@ -879,7 +879,7 @@ export function ExpenseKpiToolbarPanel({
           />
         </div>
 
-        <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
+        <div className="h-4 w-px shrink-0 bg-surface-pressed/70" aria-hidden />
 
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="shrink-0 text-[11px] leading-none text-muted-foreground">
@@ -906,7 +906,7 @@ export function ExpenseKpiToolbarPanel({
           <MonthlyPaceHoverDisclosure block={block} />
         </div>
 
-        <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
+        <div className="h-4 w-px shrink-0 bg-surface-pressed/70" aria-hidden />
 
         <div className="flex shrink-0 flex-nowrap items-center gap-x-1 text-[11px]">
           <KpiMomRow mom={block.momExpense} compact animatePct />
@@ -968,7 +968,7 @@ export function OverviewKpiRow({
         {KPI_LOADING_CARD_KEYS.map((key) => (
           <OverviewKpiCard
             key={key}
-            label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+            label={<Skeleton className="h-3 w-24 rounded-md bg-surface-pressed/80" />}
           >
             <Skeleton className="h-12 w-full rounded-lg" />
           </OverviewKpiCard>
@@ -1040,7 +1040,7 @@ export function OverviewKpiRow({
             key={c.title}
             to={href}
             aria-label={`Open ${c.title} trend`}
-            className="group min-w-0 rounded-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            className="group min-w-0 rounded-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           >
             <FlowTrendKpiCard
               title={c.title}
@@ -1066,7 +1066,7 @@ export function OverviewKpiRow({
               trend={c.trend}
               invertTrend={c.invertTrend}
               revealSignature={`${c.route}:${period.start_date}:${period.end_date}`}
-              className="transition-colors group-hover:bg-zinc-50/40"
+              className="transition-colors group-hover:bg-surface-soft/40"
             />
           </Link>
         )

@@ -44,7 +44,7 @@ export function AccountNetworkMark({
         icon={CreditCardIcon}
         size={iconSize}
         strokeWidth={1.7}
-        className={cn('shrink-0', muted ? 'text-zinc-300' : 'text-zinc-700', className)}
+        className={cn('shrink-0', muted ? 'text-disabled' : 'text-strong', className)}
         aria-hidden
       />
     )

@@ -491,3 +491,14 @@ async def test_termination_still_kills_when_process_discovery_fails(
             await asyncio.to_thread(process.process.wait)
         await process.finish_output(0.1)
         process.close_streams()
+
+
+@pytest.mark.asyncio
+async def test_explicit_output_budget_can_expand_above_concise_default(service):
+    command = "python3 -c 'print(" + '\"HEAD\" + \"x\" * 12000 + \"TAIL\"' + ")'"
+    concise = await execute(service, command)
+    expanded = await execute(service, command, max_output_tokens=5000)
+    assert concise.status == expanded.status == "succeeded"
+    assert concise.stdout.omitted_bytes > 0
+    assert expanded.stdout.omitted_bytes == 0
+    assert expanded.stdout.text == "HEAD" + "x" * 12000 + "TAIL\n"

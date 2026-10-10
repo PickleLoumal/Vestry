@@ -168,17 +168,12 @@ class TransactionDefaultsSuggestionService:
         if transaction_type == "transfer":
             return validate_bookkeeping_defaults_result(result)
         account_rows, category_rows = await asyncio.gather(
-            self._repository.get_accounts_for_type(transaction_type),
+            self._repository.get_account_identities(),
             self._repository.get_categories(),
-        )
-        side = (
-            "destination_accounts"
-            if transaction_type == "income"
-            else "source_accounts"
         )
         accounts = {
             str(row["id"]): row
-            for row in account_rows[side]
+            for row in account_rows
             if row.get("id") and row.get("name")
         }
         categories = {
@@ -187,7 +182,6 @@ class TransactionDefaultsSuggestionService:
             if row.get("id")
             and row.get("name")
             and row.get("type") == transaction_type
-            and row.get("is_leaf") is not False
             and not (
                 transaction_type == "expense" and row.get("is_budgetable") is False
             )

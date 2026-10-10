@@ -134,7 +134,7 @@ function ChecklistRow({
     <li>
       <button
         type="button"
-        className="group -mx-3 flex h-9 w-[calc(100%+1.5rem)] items-center gap-3 rounded-[8px] px-3 text-left text-[14px] font-normal tracking-[-0.01em] outline-none transition-colors hover:bg-zinc-100/90 focus-visible:bg-zinc-100/90 focus-visible:ring-2 focus-visible:ring-zinc-300"
+        className="group -mx-3 flex h-9 w-[calc(100%+1.5rem)] items-center gap-3 rounded-[8px] px-3 text-left text-[14px] font-normal tracking-[-0.01em] outline-none transition-colors hover:bg-muted/90 focus-visible:bg-muted/90 focus-visible:ring-2 focus-visible:ring-border-strong"
         onClick={onToggle}
         onMouseEnter={complete ? undefined : onPreview}
         onFocus={complete ? undefined : onPreview}
@@ -151,12 +151,12 @@ function ChecklistRow({
               transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
             >
               {complete ? (
-                <span className="flex size-4 items-center justify-center rounded-full bg-zinc-900">
+                <span className="flex size-4 items-center justify-center rounded-full bg-inverse">
                   <HugeiconsIcon
                     icon={Tick02Icon}
                     size={10}
                     strokeWidth={2.3}
-                    className="text-white"
+                    className="text-inverse-foreground"
                   />
                 </span>
               ) : (
@@ -164,7 +164,7 @@ function ChecklistRow({
                   icon={CircleIcon}
                   size={16}
                   strokeWidth={1.5}
-                  className="text-zinc-200 transition-colors group-hover:text-zinc-300"
+                  className="text-disabled transition-colors group-hover:text-disabled"
                 />
               )}
             </motion.span>
@@ -172,11 +172,11 @@ function ChecklistRow({
         </span>
         <span className="min-w-0 leading-5">
           <span className="relative inline-block max-w-full">
-            <span className={`transition-colors ${complete ? 'text-zinc-400' : 'text-zinc-900'}`}>
+            <span className={`transition-colors ${complete ? 'text-subtle' : 'text-foreground'}`}>
               {item.title}
             </span>
             <motion.span
-              className="pointer-events-none absolute left-0 top-1/2 h-px bg-zinc-300"
+              className="pointer-events-none absolute left-0 top-1/2 h-px bg-surface-strong"
               initial={false}
               animate={{ width: complete ? '100%' : '0%' }}
               transition={{
@@ -210,31 +210,31 @@ function ChecklistPreview({
       transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
     >
       <aside
-        className="rounded-[18px] bg-white p-4 text-zinc-950 shadow-[0_0_0_1px_rgba(0,0,0,0.045),0_22px_60px_-28px_rgba(0,0,0,0.28)]"
+        className="rounded-[18px] bg-background p-4 text-foreground shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.045),0_22px_60px_-28px_rgba(0,0,0,calc(0.28*var(--shadow-strength)))]"
         aria-label={`${item.title} preview`}
       >
         <div
           className="flex h-32 items-center justify-center rounded-[14px] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.48)]"
           style={{ backgroundImage: NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND }}
         >
-          <span className="flex size-10 items-center justify-center rounded-[12px] border border-white/60 bg-white/[0.45] shadow-[0_8px_24px_-14px_rgba(39,39,42,0.28),inset_0_1px_0_rgba(255,255,255,0.72)] backdrop-blur-md">
+          <span className="flex size-10 items-center justify-center rounded-[12px] border border-white/60 bg-background/[0.45] shadow-[0_8px_24px_-14px_rgba(39,39,42,0.28),inset_0_1px_0_rgba(255,255,255,0.72)] backdrop-blur-md">
             <HugeiconsIcon
               icon={item.previewIcon}
               size={22}
               strokeWidth={1.35}
-              className="text-zinc-400"
+              className="text-subtle"
               aria-hidden
             />
           </span>
         </div>
-        <h2 className="mt-4 text-[14px] font-semibold leading-5 tracking-[-0.01em] text-zinc-950">
+        <h2 className="mt-4 text-[14px] font-semibold leading-5 tracking-[-0.01em] text-foreground">
           {item.title}
         </h2>
-        <p className="mt-2 text-[13px] leading-5 text-zinc-500">{item.description}</p>
+        <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{item.description}</p>
         <Link
           to={item.href}
           onClick={onStart}
-          className="relative mt-4 inline-flex h-7 items-center rounded-[7px] bg-zinc-950 px-2 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.16)] outline-none transition-[background-color,scale] after:absolute after:-inset-1.5 after:content-[''] hover:bg-zinc-800 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-zinc-400/60"
+          className="relative mt-4 inline-flex h-7 items-center rounded-[7px] bg-inverse px-2 text-[13px] font-medium text-inverse-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))] outline-none transition-[background-color,scale] after:absolute after:-inset-1.5 after:content-[''] hover:bg-inverse active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-subtle/60"
         >
           {item.action}
         </Link>
@@ -326,7 +326,7 @@ export function GettingStartedChecklist({ className, userId }: GettingStartedChe
     <Popover open={previewItem !== null}>
       <PopoverAnchor asChild>
         <div
-          className={cn('relative w-full font-sans text-zinc-950', className)}
+          className={cn('relative w-full font-sans text-foreground', className)}
           onMouseEnter={cancelPreviewClose}
           onMouseLeave={schedulePreviewClose}
         >
@@ -342,11 +342,11 @@ export function GettingStartedChecklist({ className, userId }: GettingStartedChe
                       radius={8}
                       strokeWidth={2.5}
                       trackClassName="stroke-sky-100"
-                      indicatorClassName="stroke-sky-500"
+                      indicatorClassName="stroke-sky-ink"
                     />
                     <button
                       type="button"
-                      className="-mr-1 -mt-1 flex size-7 items-center justify-center rounded-[8px] text-zinc-500 outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                      className="-mr-1 -mt-1 flex size-7 items-center justify-center rounded-[8px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                       onClick={() => {
                         setIsExpanded(false)
                         setPreviewItem(null)
@@ -367,11 +367,11 @@ export function GettingStartedChecklist({ className, userId }: GettingStartedChe
                   <div className="mt-3">
                     <h2
                       id={titleId}
-                      className="text-[14px] font-semibold leading-5 tracking-[-0.01em] text-zinc-950"
+                      className="text-[14px] font-semibold leading-5 tracking-[-0.01em] text-foreground"
                     >
                       Getting Started
                     </h2>
-                    <p className="text-[14px] font-normal leading-5 tracking-[-0.01em] text-zinc-500">
+                    <p className="text-[14px] font-normal leading-5 tracking-[-0.01em] text-muted-foreground">
                       {completedItems.size}/{CHECKLIST_ITEMS.length} steps completed
                     </p>
                   </div>
@@ -379,7 +379,7 @@ export function GettingStartedChecklist({ className, userId }: GettingStartedChe
               ) : (
                 <button
                   type="button"
-                  className="flex h-7 w-full items-center gap-2 rounded-[8px] text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  className="flex h-7 w-full items-center gap-2 rounded-[8px] text-left outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                   onClick={() => {
                     setIsExpanded(true)
                     setPreviewItem(null)
@@ -395,15 +395,15 @@ export function GettingStartedChecklist({ className, userId }: GettingStartedChe
                     radius={6}
                     strokeWidth={2}
                     trackClassName="stroke-sky-100"
-                    indicatorClassName="stroke-sky-500"
+                    indicatorClassName="stroke-sky-ink"
                   />
                   <span
                     id={titleId}
-                    className="mr-auto truncate text-[14px] font-semibold leading-5 tracking-[-0.01em] text-zinc-950"
+                    className="mr-auto truncate text-[14px] font-semibold leading-5 tracking-[-0.01em] text-foreground"
                   >
                     Getting Started
                   </span>
-                  <span className="flex size-5 shrink-0 items-center justify-center text-zinc-500">
+                  <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
                     <HugeiconsIcon
                       icon={ArrowDown01Icon}
                       size={18}
@@ -446,7 +446,7 @@ export function GettingStartedChecklist({ className, userId }: GettingStartedChe
                     </ol>
                     <button
                       type="button"
-                      className="-mx-3 flex h-8 w-[calc(100%+1.5rem)] items-center justify-center rounded-[12px] text-[12px] font-normal text-zinc-400 outline-none transition-colors hover:bg-zinc-100/70 hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-zinc-300"
+                      className="-mx-3 flex h-8 w-[calc(100%+1.5rem)] items-center justify-center rounded-[12px] text-[12px] font-normal text-subtle outline-none transition-colors hover:bg-muted/70 hover:text-secondary-text focus-visible:ring-2 focus-visible:ring-border-strong"
                       onClick={skipChecklist}
                       onMouseEnter={() => setPreviewItem(null)}
                       onFocus={() => setPreviewItem(null)}

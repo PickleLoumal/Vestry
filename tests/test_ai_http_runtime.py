@@ -131,7 +131,7 @@ async def test_cloud_generic_and_transaction_consumers_use_same_deepseek_wire_an
         assert "continuation_state" not in generic.json()
     assert len(provider["requests"]) == 2
     assert all(
-        request["model"] == "deepseek-v4-flash-vision-exp"
+        request["model"] == "deepseek-flash"
         for request in provider["requests"]
     )
     assert all(

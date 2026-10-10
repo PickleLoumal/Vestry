@@ -65,7 +65,7 @@ const UtilizationRing = ({ pct, over }: { pct: number; over: boolean }) => {
       aria-hidden
       role="presentation"
     >
-      <circle cx={8} cy={8} r={radius} fill="none" strokeWidth={2} className="stroke-zinc-100" />
+      <circle cx={8} cy={8} r={radius} fill="none" strokeWidth={2} className="stroke-progress-track" />
       <circle
         cx={8}
         cy={8}
@@ -73,7 +73,7 @@ const UtilizationRing = ({ pct, over }: { pct: number; over: boolean }) => {
         fill="none"
         strokeWidth={2}
         strokeLinecap="round"
-        className={over ? 'stroke-rose-500' : 'stroke-zinc-900'}
+        className={over ? 'stroke-rose-ink' : 'stroke-foreground'}
         strokeDasharray={circumference}
         strokeDashoffset={circumference * (1 - progress)}
       />
@@ -147,7 +147,7 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
         {
           label: 'Remaining',
           value: (
-            <span className={row.remaining < 0 ? 'text-rose-600' : 'text-emerald-700'}>
+            <span className={row.remaining < 0 ? 'text-rose-ink' : 'text-emerald-ink'}>
               <Money
                 amount={row.remaining}
                 currency={row.currency}
@@ -205,9 +205,9 @@ const RowStatsPopover = ({
         <button
           type="button"
           className={cn(
-            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300',
-            'transition-colors hover:text-zinc-600',
-            open ? 'text-zinc-600' : null
+            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-disabled',
+            'transition-colors hover:text-secondary-text',
+            open ? 'text-secondary-text' : null
           )}
           onPointerEnter={openPanel}
           onPointerLeave={scheduleClose}
@@ -227,17 +227,17 @@ const RowStatsPopover = ({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-56 bg-white p-0 text-zinc-900',
+          'w-56 bg-background p-0 text-foreground',
           vestrySelectionMenuRadiusClassName,
-          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+          'shadow-[0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))]',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'
         )}
         onPointerEnter={clearCloseTimer}
         onPointerLeave={scheduleClose}
       >
         <div className="flex flex-col px-3 py-2.5">
-          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-            <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">
+          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgb(var(--surface-edge-rgb)/0.06)]">
+            <span className="min-w-0 truncate text-[11px] font-medium text-foreground">
               {row.label}
             </span>
           </div>
@@ -245,10 +245,10 @@ const RowStatsPopover = ({
             {groups.map((group) => (
               <section key={group.title} className="py-1.5">
                 <div className="flex items-center gap-2 pb-1">
-                  <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
+                  <p className="shrink-0 text-[10px] font-medium tracking-normal text-subtle">
                     {group.title}
                   </p>
-                  <div className="h-px min-w-0 flex-1 bg-zinc-100" />
+                  <div className="h-px min-w-0 flex-1 bg-muted" />
                 </div>
                 <dl className="flex flex-col">
                   {group.rows.map((entry) => (
@@ -256,8 +256,8 @@ const RowStatsPopover = ({
                       key={entry.label}
                       className="flex items-baseline justify-between gap-3 py-0.5"
                     >
-                      <dt className="text-[11px] text-zinc-400">{entry.label}</dt>
-                      <dd className="text-right text-[11px] tabular-nums text-zinc-700">
+                      <dt className="text-[11px] text-subtle">{entry.label}</dt>
+                      <dd className="text-right text-[11px] tabular-nums text-strong">
                         {entry.value}
                       </dd>
                     </div>
@@ -299,9 +299,9 @@ export function BudgetScopeTable({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[11px] font-medium text-zinc-400">{mixLabel}</span>
+        <span className="text-[11px] font-medium text-subtle">{mixLabel}</span>
         <span
-          className="text-[11px] tabular-nums text-zinc-400 transition-opacity duration-150"
+          className="text-[11px] tabular-nums text-subtle transition-opacity duration-150"
           title={highlightedShareTitle ? `${highlightedShareTitle} share` : undefined}
         >
           {highlightedShareLabel}
@@ -330,7 +330,7 @@ export function BudgetScopeTable({
           <col className="w-[7rem]" />
         </colgroup>
         <thead>
-          <tr className="text-[11px] font-normal text-zinc-400">
+          <tr className="text-[11px] font-normal text-subtle">
             <th scope="col" className="py-1.5 pl-3 pr-3 text-left align-middle font-normal">
               Allocation
             </th>
@@ -356,12 +356,12 @@ export function BudgetScopeTable({
                 key={row.key}
                 className={cn(
                   'transition-colors duration-150 [&>td:first-child]:rounded-l-[10px] [&>td:last-child]:rounded-r-[10px]',
-                  highlightedKey === row.key ? 'bg-zinc-50' : null
+                  highlightedKey === row.key ? 'bg-surface-soft' : null
                 )}
                 onMouseEnter={() => setHighlightedKey(row.key)}
                 onMouseLeave={() => setHighlightedKey(null)}
               >
-                <td className="py-2.5 pl-3 pr-3 align-middle text-zinc-900">
+                <td className="py-2.5 pl-3 pr-3 align-middle text-foreground">
                   <span className="flex min-w-0 items-center gap-2">
                     <span
                       className="size-2.5 shrink-0 rounded-[3px]"
@@ -380,22 +380,22 @@ export function BudgetScopeTable({
                       value={row.budgetInput}
                       onChange={(event) => row.onBudgetInputChange?.(event.target.value)}
                       placeholder="0.00"
-                      className="ml-auto box-border h-6 w-32 max-w-full rounded-md bg-transparent px-1.5 py-0 text-right text-[12px] leading-5 tabular-nums text-zinc-900 outline-none transition-[background-color,box-shadow] duration-150 ease-out placeholder:text-zinc-300 hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]"
+                      className="ml-auto box-border h-6 w-32 max-w-full rounded-md bg-transparent px-1.5 py-0 text-right text-[12px] leading-5 tabular-nums text-foreground outline-none transition-[background-color,box-shadow] duration-150 ease-out placeholder:text-disabled hover:bg-background hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.08),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] focus:bg-background focus:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.12),0_0_0_3px_rgb(var(--surface-edge-rgb)/0.05)]"
                       aria-label={row.inputLabel}
                     />
                   ) : (
-                    <span className="tabular-nums text-zinc-900">
+                    <span className="tabular-nums text-foreground">
                       <Money amount={row.budget} currency={row.currency} />
                     </span>
                   )}
                 </td>
-                <td className="px-3 py-2.5 text-right align-middle tabular-nums text-zinc-500">
+                <td className="px-3 py-2.5 text-right align-middle tabular-nums text-muted-foreground">
                   <Money amount={row.spent} currency={row.currency} />
                 </td>
                 <td
                   className={cn(
                     'px-3 py-2.5 text-right align-middle tabular-nums',
-                    row.remaining < 0 ? 'text-rose-600' : 'text-emerald-700'
+                    row.remaining < 0 ? 'text-rose-ink' : 'text-emerald-ink'
                   )}
                 >
                   <Money
@@ -407,7 +407,7 @@ export function BudgetScopeTable({
                 <td className="px-3 py-2.5 align-middle">
                   <div className="flex items-center justify-end gap-2">
                     <UtilizationRing pct={row.utilizationPct} over={over} />
-                    <span className="tabular-nums text-zinc-700">
+                    <span className="tabular-nums text-strong">
                       {formatPercent(row.utilizationPct)}
                     </span>
                   </div>

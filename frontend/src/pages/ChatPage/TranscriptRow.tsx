@@ -39,14 +39,14 @@ interface TranscriptRowProps {
 const MESSAGE_COLLAPSE_MAX_HEIGHT_PX = 240
 
 const userMessageToolbarButtonClass =
-  'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700'
+  'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50 text-subtle hover:bg-muted hover:text-strong'
 
 const userMessageBubbleClass =
   'vestry-user-message-bubble w-fit max-w-[77%] min-w-0 overflow-hidden break-words rounded-2xl px-3 py-2 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 function CollapsibleMessageBody({
   children,
-  fadeFromClassName = 'from-zinc-50',
+  fadeFromClassName = 'from-surface-soft',
   maxHeightPx = MESSAGE_COLLAPSE_MAX_HEIGHT_PX,
 }: {
   children: ReactNode
@@ -109,7 +109,7 @@ function CollapsibleMessageBody({
       {overflows ? (
         <button
           type="button"
-          className="mt-2 inline-flex items-center gap-0.5 text-[13px] font-medium text-zinc-500 transition-colors hover:text-zinc-800"
+          className="mt-2 inline-flex items-center gap-0.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-strong"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
@@ -242,7 +242,7 @@ function UserMessageImage({
 }) {
   const imageUrl = useChatAttachmentImageUrl(image)
   if (!imageUrl) {
-    return <div className="size-20 rounded-[10px] bg-zinc-100" aria-label={image.name} />
+    return <div className="size-20 rounded-[10px] bg-muted" aria-label={image.name} />
   }
   return (
     <ImagePreviewDialog
@@ -256,7 +256,7 @@ function UserMessageImage({
       disableOpenAnimation={imageCount > 1}
       triggerContent={
         <div
-          className="size-20 cursor-pointer rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+          className="size-20 cursor-pointer rounded-[10px] border border-foreground/[0.12] focus:outline-none focus-visible:ring-1 focus-visible:ring-subtle"
           // biome-ignore lint/a11y/useSemanticElements: recovered Codex image trigger is a focusable role=button div
           role="button"
           tabIndex={0}
@@ -396,7 +396,7 @@ export const TranscriptRow = memo(function TranscriptRow({
 
   return (
     <div className="py-1">
-      <div className="max-w-5xl rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-[14px] leading-7 text-zinc-700">
+      <div className="max-w-5xl rounded-2xl border border-border bg-surface-soft px-4 py-3 text-[14px] leading-7 text-strong">
         <CollapsibleMessageBody key={msg.content}>
           <div className="whitespace-pre-wrap">{msg.content}</div>
         </CollapsibleMessageBody>

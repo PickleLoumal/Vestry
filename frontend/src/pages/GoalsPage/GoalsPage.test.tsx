@@ -18,7 +18,7 @@ const apiMocks = vi.hoisted(() => ({
   useReviseGoalDefinition: vi.fn(),
   useTransitionGoalLifecycle: vi.fn(),
   useGoalFundingHistory: vi.fn(),
-  useAccountsForType: vi.fn(),
+  useTransactionAccounts: vi.fn(),
 }))
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast: toastMocks }))
@@ -36,7 +36,7 @@ vi.mock('@/components/goals/api', () => ({
   useSetGoalFundingBalanceInclusion: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }))
 vi.mock('@/components/transactions/api', () => ({
-  useAccountsForType: apiMocks.useAccountsForType,
+  useTransactionAccounts: apiMocks.useTransactionAccounts,
 }))
 vi.mock('@/components/goals/GoalFundingActions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/goals/GoalFundingActions')>()
@@ -257,7 +257,7 @@ const series = {
 
 describe('Goals library', () => {
   beforeEach(() => {
-    apiMocks.useAccountsForType.mockReturnValue({
+    apiMocks.useTransactionAccounts.mockReturnValue({
       data: { source_accounts: [], destination_accounts: [] },
       isLoading: false,
       isError: false,
@@ -547,7 +547,7 @@ describe('Goals library', () => {
     { isLoading: true, isError: false },
     { isLoading: false, isError: true },
   ])('does not submit while funding accounts are unavailable (%j)', async (status) => {
-    apiMocks.useAccountsForType.mockReturnValue({ ...status, refetch: vi.fn() })
+    apiMocks.useTransactionAccounts.mockReturnValue({ ...status, refetch: vi.fn() })
     render(
       <MemoryRouter>
         <GoalCreatePage />
@@ -748,8 +748,8 @@ describe('Goals library', () => {
       'overflow-x-auto',
       'rounded-2xl',
       'border',
-      'border-zinc-200/80',
-      'bg-white'
+      'border-border/80',
+      'bg-background'
     )
     expect(metricTable?.parentElement).not.toHaveClass('p-4')
     expect(screen.getByRole('status')).toHaveTextContent('Updating')
@@ -758,13 +758,13 @@ describe('Goals library', () => {
     expect(line).toHaveAttribute('data-animation-active', 'false')
     expect(line).toHaveAttribute('data-active-dot-radius', '4')
     expect(line).toHaveAttribute('data-active-dot-fill', '#2e9bf4')
-    expect(line).toHaveAttribute('data-active-dot-stroke', '#ffffff')
+    expect(line).toHaveAttribute('data-active-dot-stroke', 'var(--background)')
     expect(line).toHaveAttribute('data-active-dot-stroke-width', '2')
     expect(line).toHaveAttribute('data-stroke', '#2e9bf4')
     const tooltip = document.querySelector('[data-chart-tooltip]')
     expect(tooltip).toHaveAttribute('data-animation-duration', '0')
     expect(tooltip).toHaveAttribute('data-animation-active', 'false')
-    expect(tooltip).toHaveAttribute('data-cursor-stroke', 'rgba(24, 24, 27, 0.1)')
+    expect(tooltip).toHaveAttribute('data-cursor-stroke', 'var(--border)')
     expect(tooltip).toHaveAttribute('data-cursor-stroke-width', '1')
     expect(tooltip).toHaveAttribute('data-offset', '6')
     expect(document.querySelector('[data-baseline="20"]')).toBeInTheDocument()
@@ -790,8 +790,8 @@ describe('Goals library', () => {
     const baselineValueCell = screen
       .getByRole('button', { name: 'Show Savings rate analytics from baseline' })
       .closest('td')
-    expect(currentValueCell).toHaveClass('text-zinc-900')
-    expect(baselineValueCell).toHaveClass('text-zinc-900')
+    expect(currentValueCell).toHaveClass('text-foreground')
+    expect(baselineValueCell).toHaveClass('text-foreground')
     expect(within(currentValueCell as HTMLElement).getByRole('button')).toHaveClass('py-2')
     expect(within(baselineValueCell as HTMLElement).getByRole('button')).toHaveClass('py-2')
     expect(screen.getByRole('button', { name: 'Show Savings rate analytics' })).toHaveClass('py-2')
@@ -1072,7 +1072,7 @@ describe('goal metric chart tooltip', () => {
     expect(screen.getByText('Savings rate')).toBeInTheDocument()
     expect(screen.getByText('23.46%')).toBeInTheDocument()
     expect(screen.queryByText('Aug 9')).not.toBeInTheDocument()
-    expect(container.firstChild).toHaveClass('bg-white', 'ring-1', 'rounded-md')
+    expect(container.firstChild).toHaveClass('bg-background', 'ring-1', 'rounded-md')
     const marker = container.querySelector('[aria-hidden="true"]')
     expect(marker).toHaveClass('size-1.5')
     expect(marker).toHaveStyle({ backgroundColor: '#2e9bf4' })

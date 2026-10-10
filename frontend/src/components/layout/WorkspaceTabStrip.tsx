@@ -49,10 +49,10 @@ const AnimatedWorkspaceTab = forwardRef<
         tabIndex={active ? 0 : -1}
         data-workspace-tab={tab.id}
         className={cn(
-          'electron-no-drag flex h-9 w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-300',
+          'electron-no-drag flex h-9 w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-border-strong',
           active
-            ? cn(APP_LAYOUT_TOOLBAR_SURFACE_CLASS, 'text-zinc-900')
-            : 'rounded-[10px] text-zinc-500 hover:bg-zinc-200/35 hover:text-zinc-900'
+            ? cn(APP_LAYOUT_TOOLBAR_SURFACE_CLASS, 'text-foreground')
+            : 'rounded-[10px] text-muted-foreground hover:bg-surface-pressed/35 hover:text-foreground'
         )}
         onClick={onSelect}
         onKeyDown={onKeyDown}
@@ -64,7 +64,7 @@ const AnimatedWorkspaceTab = forwardRef<
         type="button"
         tabIndex={-1}
         aria-label={`Close ${tab.label} tab`}
-        className="electron-no-drag absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-zinc-400 opacity-0 outline-none transition-[background-color,color,opacity] hover:bg-zinc-200/60 hover:text-zinc-800 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-300 group-hover/tab:opacity-100"
+        className="electron-no-drag absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-subtle opacity-0 outline-none transition-[background-color,color,opacity] hover:bg-surface-pressed/60 hover:text-strong focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-border-strong group-hover/tab:opacity-100"
         onClick={onClose}
       >
         <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={1.8} aria-hidden />
@@ -129,7 +129,7 @@ export function WorkspaceTabStrip({
         layoutScroll
         role="tablist"
         aria-label="Workspace tabs"
-        className="scrollbar-hide flex min-w-0 items-center gap-1 overflow-x-auto py-0.5"
+        className="scrollbar-hide flex min-w-0 items-center gap-1 overflow-x-auto -mx-1 px-1 py-0.5"
       >
         <AnimatePresence initial={false} mode="popLayout">
           {tabs.map((tab) => (
@@ -152,7 +152,7 @@ export function WorkspaceTabStrip({
         type="button"
         aria-label="New workspace tab"
         title="New tab"
-        className="electron-no-drag flex size-8 shrink-0 items-center justify-center rounded-[9px] text-zinc-500 outline-none transition-colors hover:bg-zinc-200/40 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-300"
+        className="electron-no-drag flex size-8 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground outline-none transition-colors hover:bg-surface-pressed/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-border-strong"
         onClick={() => focusTab(onCreateTab(), tabRefs.current)}
       >
         <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.7} aria-hidden />

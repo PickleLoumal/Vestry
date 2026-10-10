@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import time
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -31,7 +32,11 @@ def access_directory() -> Path | None:
 
 
 def device_token_allowed(method: str, path: str) -> bool:
-    if method == "GET" and path == "/sync/reference":
+    if method == "GET" and path in {
+        "/sync/reference",
+        "/sync/transactions",
+        "/sync/avatar",
+    }:
         return True
     if path == "/transactions" and method == "POST":
         return True
@@ -141,9 +146,35 @@ def install_mobile_listener(app) -> None:
             listener.listen(128)
             listener.setblocking(False)
             task = asyncio.create_task(server.serve(sockets=[listener]))
+            advertisement = None
             try:
+                if sys.platform == "darwin":
+                    from cryptography import x509
+                    from cryptography.hazmat.primitives import hashes
+
+                    from vestry.desktop.bonjour import (
+                        BonjourAdvertisement,
+                        service_name,
+                    )
+
+                    certificate = x509.load_pem_x509_certificate(
+                        (directory / "certificate.pem").read_bytes()
+                    )
+                    try:
+                        advertisement = BonjourAdvertisement(
+                            name=service_name(
+                                certificate.fingerprint(hashes.SHA256()).hex()
+                            ),
+                            port=config["port"],
+                        )
+                    except OSError:
+                        from vestry.logging import get_logger
+
+                        get_logger(__name__).exception("mobile_bonjour_unavailable")
                 yield
             finally:
+                if advertisement is not None:
+                    advertisement.close()
                 server.should_exit = True
                 try:
                     async with asyncio.timeout(10):

@@ -10,7 +10,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const transactionApiMocks = vi.hoisted(() => ({
-  useAccountsForType: vi.fn(),
+  useTransactionAccounts: vi.fn(),
   useBookkeepingSuggestions: vi.fn(),
   refetchSuggestions: vi.fn(),
   useCreateTransaction: vi.fn(),
@@ -34,7 +34,7 @@ const toastMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('./api', () => ({
-  useAccountsForType: transactionApiMocks.useAccountsForType,
+  useTransactionAccounts: transactionApiMocks.useTransactionAccounts,
   useBookkeepingSuggestions: transactionApiMocks.useBookkeepingSuggestions,
   useCreateTransaction: transactionApiMocks.useCreateTransaction,
   useUpdateTransaction: transactionApiMocks.useUpdateTransaction,
@@ -87,7 +87,6 @@ const ACCOUNTS_DATA = {
       name: 'HSBC Checking',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 12345.67,
       card_network: 'visa',
       card_last4: '3197',
     },
@@ -96,7 +95,6 @@ const ACCOUNTS_DATA = {
       name: 'HKD Savings',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 5000,
       card_network: 'mastercard',
       card_last4: '4444',
     },
@@ -105,7 +103,6 @@ const ACCOUNTS_DATA = {
       name: 'CNY UnionPay',
       type: 'asset',
       currency_code: 'CNY',
-      current_balance: 2888,
       card_network: 'unionpay',
       card_last4: '1785',
     },
@@ -114,7 +111,6 @@ const ACCOUNTS_DATA = {
       name: 'US Wallet',
       type: 'asset',
       currency_code: 'USD',
-      current_balance: 800,
     },
   ],
   destination_accounts: [
@@ -123,14 +119,12 @@ const ACCOUNTS_DATA = {
       name: 'HSBC Checking',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 12345.67,
     },
     {
       id: 'acc-hkd-savings',
       name: 'HKD Savings',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 5000,
       card_network: 'mastercard',
       card_last4: '4444',
     },
@@ -139,7 +133,6 @@ const ACCOUNTS_DATA = {
       name: 'US Wallet',
       type: 'asset',
       currency_code: 'USD',
-      current_balance: 800,
     },
   ],
 }
@@ -292,7 +285,7 @@ describe('AccountTransactionCreateForm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     transactionApiMocks.refetchSuggestions.mockReset()
-    transactionApiMocks.useAccountsForType.mockReturnValue({
+    transactionApiMocks.useTransactionAccounts.mockReturnValue({
       data: ACCOUNTS_DATA,
       isLoading: false,
     })
@@ -393,15 +386,15 @@ describe('AccountTransactionCreateForm', () => {
       'rounded-[16px]',
       'border-0',
       'bg-gradient-to-b',
-      'from-zinc-50/80',
-      'to-white'
+      'from-surface-soft/80',
+      'to-background'
     )
     expect(descriptionEditor).not.toHaveClass('h-16', 'shrink-0', 'min-h-24', 'border-zinc-200')
     expect(descriptionEditor.parentElement).toHaveClass('flex-1', 'flex-col')
     expect(screen.getByText('Quick suggestions')).toHaveClass('text-[13px]')
     expect(screen.getByTestId('vestry-intelligence-logo')).toHaveAttribute('data-matching', 'false')
     expect(screen.getByTestId('vestry-intelligence-logo').querySelector('svg')).toHaveClass(
-      'text-zinc-400'
+      'text-subtle'
     )
     expect(screen.queryByText('Vestry Intelligence')).not.toBeInTheDocument()
     expect(screen.queryByText('Details')).not.toBeInTheDocument()
@@ -410,7 +403,7 @@ describe('AccountTransactionCreateForm', () => {
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Coffee with client')
     await choosePickerOption(/^Account:/, 'HSBC Checking')
 
-    expect(document.querySelector('[data-card-network="visa"]')).not.toBeNull()
+    expect(document.querySelector('[data-card-thumbnail]')).not.toBeNull()
     expect(screen.getByText('•••• 3197')).toBeInTheDocument()
     await choosePickerOption(/^Ledger tag:/, 'Daily')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
@@ -705,7 +698,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(selectedDayButton).not.toHaveClass('bg-primary')
     expect(selectedDayHighlight).toHaveClass('size-7', 'bg-primary', 'text-primary-foreground')
     expect(todayButton).toHaveAttribute('data-today', 'true')
-    expect(todayHighlight).toHaveClass('size-7', 'bg-zinc-100', 'font-medium', 'text-zinc-900')
+    expect(todayHighlight).toHaveClass('size-7', 'bg-muted', 'font-medium', 'text-foreground')
     await user.click(screen.getByRole('button', { name: 'Save date' }))
 
     const customLabel = new Intl.DateTimeFormat('en-US', {
@@ -740,7 +733,6 @@ describe('AccountTransactionCreateForm', () => {
           name: 'Japan trip account',
           type: 'asset',
           currency_code: 'HKD',
-          current_balance: 12500,
         },
       ],
       lockType: true,
@@ -780,9 +772,9 @@ describe('AccountTransactionCreateForm', () => {
     const unionpayRow = screen.getByRole('button', { name: /CNY UnionPay/ })
     const genericRow = screen.getByRole('button', { name: /US Wallet/ })
 
-    expect(visaRow.querySelector('[data-card-network="visa"]')).toBeInTheDocument()
-    expect(mastercardRow.querySelector('[data-card-network="mastercard"]')).toBeInTheDocument()
-    expect(unionpayRow.querySelector('[data-card-network="unionpay"]')).toBeInTheDocument()
+    expect(visaRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
+    expect(mastercardRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
+    expect(unionpayRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
     expect(genericRow).toHaveTextContent('US Wallet')
     expect(visaRow).toHaveTextContent('•••• 3197')
     expect(mastercardRow).toHaveTextContent('•••• 4444')
@@ -795,7 +787,7 @@ describe('AccountTransactionCreateForm', () => {
       id: `account-${index}`,
       name: `Account ${index + 1}`,
     }))
-    transactionApiMocks.useAccountsForType.mockReturnValue({
+    transactionApiMocks.useTransactionAccounts.mockReturnValue({
       data: {
         // biome-ignore lint/style/useNamingConvention: Mirrors the backend account-picker contract.
         source_accounts: sourceAccounts,
@@ -1176,7 +1168,7 @@ describe('AccountTransactionCreateForm', () => {
   })
 
   it.each(['expense', 'income'] as const)(
-    'requires account, category and ledger tag together for %s',
+    'requires account and category, with a budget tag only for expense (%s)',
     async (type) => {
       const user = userEvent.setup()
       renderForm({ initialType: type })
@@ -1184,7 +1176,7 @@ describe('AccountTransactionCreateForm', () => {
       await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Required fields')
       const submit = screen.getByRole('button', { name: 'Add transaction' })
       await user.click(submit)
-      for (const name of [/^Account:/, /^Category:/, /^Ledger tag:/]) {
+      for (const name of [/^Account:/, /^Category:/, ...(type === 'expense' ? [/^Ledger tag:/] : [])]) {
         expect(screen.getByRole('button', { name })).toHaveAttribute('aria-invalid', 'true')
       }
       expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
@@ -1210,24 +1202,29 @@ describe('AccountTransactionCreateForm', () => {
         'aria-invalid',
         'false'
       )
-      await user.click(submit)
-      expect(screen.getByRole('alert')).toHaveTextContent('Choose a ledger tag.')
-      expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
-      await user.click(screen.getByRole('button', { name: /^Ledger tag:/ }))
-      expect(screen.queryByText('No tag')).not.toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Daily' }))
-      expect(screen.getByRole('button', { name: /^Ledger tag:/ })).toHaveAttribute(
-        'aria-invalid',
-        'false'
-      )
-      await user.click(submit)
+      if (type === 'expense') {
+        await user.click(submit)
+        expect(screen.getByRole('alert')).toHaveTextContent('Choose a ledger tag.')
+        expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+        await user.click(screen.getByRole('button', { name: /^Ledger tag:/ }))
+        expect(screen.queryByText('No tag')).not.toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: 'Daily' }))
+        expect(screen.getByRole('button', { name: /^Ledger tag:/ })).toHaveAttribute(
+          'aria-invalid',
+          'false'
+        )
+        await user.click(submit)
+      } else {
+        await choosePickerOption(/^Ledger tag:/, 'No tag')
+        await user.click(submit)
+      }
       await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
       expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           type,
           source_account_id: 'acc-hkd',
           category_id: type === 'expense' ? 'cat-coffee' : 'cat-salary',
-          tags: ['Daily Expenses'],
+          tags: type === 'expense' ? ['Daily Expenses'] : [],
         })
       )
     }

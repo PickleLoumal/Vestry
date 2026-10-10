@@ -26,7 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -132,6 +132,26 @@ class LedgerMutationFrontierModel(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+class TransactionSyncRevisionModel(Base):
+    """Latest change index only; facts remain in Journal and its read view."""
+
+    __tablename__ = "transaction_sync_revisions"
+    __table_args__ = (
+        Index(
+            "ix_transaction_sync_revision", "ledger_id", "revision", "transaction_id"
+        ),
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True
+    )
+    revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class MissionLedgerEventOutboxModel(Base):
@@ -414,23 +434,14 @@ class CreditCardStatementModel(Base):
             name="ux_credit_card_statements_account_closing_date",
         ),
         CheckConstraint(
-            "statement_balance >= 0 AND minimum_payment_due >= 0 "
-            "AND minimum_payment_due <= statement_balance",
-            name="ck_credit_card_statements_amounts_valid",
-        ),
-        CheckConstraint(
-            "paid_amount >= 0 AND cash_paid_amount >= 0 "
-            "AND statement_credit_amount >= 0",
-            name="ck_credit_card_statements_payment_amounts_non_negative",
+            "confirmed_minimum_payment_due IS NULL OR "
+            "(confirmed_balance IS NOT NULL AND confirmed_minimum_payment_due >= 0 "
+            "AND confirmed_minimum_payment_due <= greatest(confirmed_balance, 0))",
+            name="ck_credit_card_statements_confirmed_amounts_valid",
         ),
         CheckConstraint(
             "due_date > closing_date",
             name="ck_credit_card_statements_due_after_close",
-        ),
-        CheckConstraint(
-            "status IN "
-            "('open', 'closed', 'unpaid', 'partially_paid', 'paid', 'overdue')",
-            name="ck_credit_card_statements_status_valid",
         ),
         CheckConstraint(
             "reminder_disposition IN ('active', 'user_suppressed')",
@@ -439,15 +450,6 @@ class CreditCardStatementModel(Base):
     )
 
     def __init__(self, **kwargs):
-        kwargs.setdefault("new_charges", Decimal("0"))
-        kwargs.setdefault("payments_credits", Decimal("0"))
-        kwargs.setdefault("paid_amount", Decimal("0"))
-        kwargs.setdefault("cash_paid_amount", kwargs.get("paid_amount", Decimal("0")))
-        kwargs.setdefault("statement_credit_amount", Decimal("0"))
-        kwargs.setdefault("balance_correction_amount", Decimal("0"))
-        kwargs.setdefault("status", "closed")
-        kwargs.setdefault("source", "derived")
-        kwargs.setdefault("is_confirmed", False)
         kwargs.setdefault("carry_forward_disabled", False)
         kwargs.setdefault("reminder_disposition", "active")
         super().__init__(**kwargs)
@@ -470,66 +472,10 @@ class CreditCardStatementModel(Base):
     cycle_start_date: Mapped[date] = mapped_column(Date, nullable=False)
     closing_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    previous_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    confirmed_previous_balance: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     confirmed_balance: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     confirmed_minimum_payment_due: Mapped[Decimal | None] = mapped_column(
         Numeric(24, 4)
-    )
-    new_charges: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    payments_credits: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    statement_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    minimum_payment_due: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    paid_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    cash_paid_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    statement_credit_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    balance_correction_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    status: Mapped[str] = mapped_column(
-        String(32),
-        nullable=False,
-        default="closed",
-        server_default="closed",
-    )
-    source: Mapped[str] = mapped_column(
-        String(32),
-        nullable=False,
-        default="derived",
-        server_default="derived",
-    )
-    is_confirmed: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default="false",
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     carry_forward_disabled: Mapped[bool] = mapped_column(
@@ -855,6 +801,7 @@ class JournalEntryModel(Base):
         DateTime(timezone=True), nullable=True
     )
     status_change_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mutation_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -2671,152 +2618,4 @@ class LandingAccessRequestModel(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
-    )
-
-
-# --- Authenticated beta feedback and notification outbox ---------------------
-
-
-class BetaFeedbackModel(Base):
-    """User-authored feedback stored by Vestry's hosted API."""
-
-    __tablename__ = "beta_feedback"
-    __table_args__ = (
-        UniqueConstraint(
-            "owner_user_id",
-            "idempotency_key",
-            name="uq_beta_feedback_owner_idempotency",
-        ),
-        CheckConstraint(
-            "category IN ('bug', 'idea', 'question', 'ai_response', 'other')",
-            name="ck_beta_feedback_category",
-        ),
-        CheckConstraint(
-            "source IN ('help_menu', 'settings', 'thumbs_down')",
-            name="ck_beta_feedback_source",
-        ),
-        CheckConstraint(
-            "reasons <@ ARRAY['incorrect', 'unclear', 'missing_context', "
-            "'tool_data_problem', 'other']::varchar[] AND cardinality(reasons) <= 5",
-            name="ck_beta_feedback_reasons",
-        ),
-        CheckConstraint(
-            "status IN ('new', 'acknowledged', 'investigating', 'resolved', 'closed')",
-            name="ck_beta_feedback_status",
-        ),
-        Index("ix_beta_feedback_owner_created", "owner_user_id", "created_at"),
-        Index("ix_beta_feedback_status_created", "status", "created_at"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    idempotency_key: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False
-    )
-    short_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
-    category: Mapped[str] = mapped_column(String(32), nullable=False)
-    source: Mapped[str] = mapped_column(String(32), nullable=False)
-    reasons: Mapped[list[str]] = mapped_column(
-        ARRAY(String(32)), nullable=False, default=list, server_default=text("'{}'")
-    )
-    context: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
-    message: Mapped[str] = mapped_column(Text, nullable=False)
-    allow_contact: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false"
-    )
-    diagnostics_included: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false"
-    )
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="new", server_default="new"
-    )
-    app_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    build_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    platform: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    architecture: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    locale: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    installation_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-    resolved_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    delete_after: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-
-
-class BetaFeedbackDiagnosticsModel(Base):
-    """Explicitly consented, allowlisted diagnostics for one feedback item."""
-
-    __tablename__ = "beta_feedback_diagnostics"
-    __table_args__ = (
-        CheckConstraint(
-            "schema_version = 1", name="ck_beta_feedback_diagnostics_version"
-        ),
-    )
-
-    feedback_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("beta_feedback.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    schema_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default="1"
-    )
-    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-
-
-class BetaFeedbackNotificationOutboxModel(Base):
-    """Durable Slack-delivery state written in the feedback transaction."""
-
-    __tablename__ = "beta_feedback_notification_outbox"
-    __table_args__ = (
-        CheckConstraint(
-            "state IN ('pending', 'processing', 'delivered', 'failed')",
-            name="ck_beta_feedback_outbox_state",
-        ),
-        CheckConstraint("attempts >= 0", name="ck_beta_feedback_outbox_attempts"),
-        Index(
-            "ix_beta_feedback_outbox_due",
-            "state",
-            "next_attempt_at",
-            postgresql_where=text(
-                "attempts < 8 AND state IN ('pending', 'processing')"
-            ),
-        ),
-    )
-
-    feedback_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("beta_feedback.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    state: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="pending", server_default="pending"
-    )
-    attempts: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    next_attempt_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-    delivered_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    lease_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

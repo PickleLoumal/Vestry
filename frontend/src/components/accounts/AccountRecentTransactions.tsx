@@ -45,17 +45,17 @@ export function AccountRecentTransactions({ accountId }: { accountId: string }) 
               {[0, 1, 2].map((slot) => (
                 <div key={slot} className="account-card-drawer-row">
                   <div className="flex flex-col gap-2">
-                    <span className="h-3 w-28 rounded bg-black/5" />
-                    <span className="h-2 w-16 rounded bg-black/5" />
+                    <span className="h-3 w-28 rounded bg-foreground/5" />
+                    <span className="h-2 w-16 rounded bg-foreground/5" />
                   </div>
-                  <span className="h-3 w-16 rounded bg-black/5" />
+                  <span className="h-3 w-16 rounded bg-foreground/5" />
                 </div>
               ))}
             </div>
           </>
         ) : isError ? (
           <div className="account-card-drawer-row">
-            <span role="alert" className="text-black/50">
+            <span role="alert" className="text-foreground/50">
               Unable to load transactions.
             </span>
             <button
@@ -68,7 +68,7 @@ export function AccountRecentTransactions({ accountId }: { accountId: string }) 
             </button>
           </div>
         ) : !data?.transactions.length ? (
-          <div className="account-card-drawer-row text-black/50">No transactions yet.</div>
+          <div className="account-card-drawer-row text-foreground/50">No transactions yet.</div>
         ) : (
           <ul className="account-card-recent-rows m-0 list-none p-0">
             {data.transactions.map((transaction) => {
@@ -82,7 +82,7 @@ export function AccountRecentTransactions({ accountId }: { accountId: string }) 
                     >
                       {transaction.description || transaction.category_name || 'Transaction'}
                     </div>
-                    <time dateTime={transaction.date} className="vestry-type-small text-black/50">
+                    <time dateTime={transaction.date} className="vestry-type-small text-foreground/50">
                       {transaction.date.slice(0, 10)}
                     </time>
                   </div>

@@ -135,7 +135,7 @@ function OptionDescription({
         <span
           ref={descriptionRef}
           className={cn(
-            'vestry-type-small block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-[12px] text-zinc-400',
+            'vestry-type-small block min-w-0 max-w-full overflow-hidden whitespace-nowrap text-[12px] text-subtle',
             isOverflowing &&
               '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
           )}
@@ -148,7 +148,7 @@ function OptionDescription({
         <TooltipContent
           side="top"
           align="end"
-          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[12px] leading-snug text-zinc-600"
+          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[12px] leading-snug text-secondary-text"
         >
           <EvidenceMarkdownInline markdown={description} liveEvidence={liveEvidence} />
         </TooltipContent>
@@ -166,7 +166,7 @@ function OptionCaption({
 }) {
   return (
     <span className="flex min-w-0 max-w-full items-center gap-2 align-middle">
-      <span className="shrink-0 text-zinc-800">
+      <span className="shrink-0 text-strong">
         <EvidenceMarkdownInline markdown={opt.label} liveEvidence={liveEvidence} />
       </span>
       {opt.description ? (
@@ -183,8 +183,8 @@ function OptionLetterTile({ active, letter }: { active: boolean; letter: string 
       className={cn(
         'vestry-type-small box-border flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border text-[12px] font-semibold tabular-nums transition-colors',
         active
-          ? 'border-zinc-900 bg-zinc-900 text-white'
-          : 'border-zinc-200 bg-transparent text-zinc-600'
+          ? 'border-foreground bg-inverse text-inverse-foreground'
+          : 'border-border bg-transparent text-secondary-text'
       )}
       aria-hidden
     >
@@ -281,7 +281,7 @@ export function AskQuestionCard({
     return (
       <div
         className={cn(
-          'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 text-center text-[12px] text-zinc-500',
+          'rounded-[20px] border border-border/50 bg-background px-4 py-3 text-center text-[12px] text-muted-foreground',
           className
         )}
       >
@@ -321,30 +321,30 @@ export function AskQuestionCard({
     return (
       <section
         aria-label="Answers"
-        className={cn('rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3', className)}
+        className={cn('rounded-[20px] border border-border/50 bg-background px-4 py-3', className)}
       >
-        <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
+        <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate text-[12px] font-medium text-zinc-600">Answers</span>
+          <span className="truncate text-[12px] font-medium text-secondary-text">Answers</span>
         </div>
 
         <div className="mt-3 space-y-3">
           {answeredQuestions.map((item) => (
             <div key={item.key} className="space-y-1">
-              <p className="vestry-type-small m-0 text-[12px] font-medium text-zinc-500">
+              <p className="vestry-type-small m-0 text-[12px] font-medium text-muted-foreground">
                 <EvidenceMarkdownInline markdown={item.header} liveEvidence={liveEvidence} />
               </p>
               <div className="flex items-start gap-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
-                  <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-zinc-400">
+                  <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-subtle">
                     {item.index + 1}.
                   </span>
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="m-0 text-[13px] font-medium leading-snug text-zinc-900">
+                  <p className="m-0 text-[13px] font-medium leading-snug text-foreground">
                     <EvidenceMarkdownInline markdown={item.question} liveEvidence={liveEvidence} />
                   </p>
-                  <p className="mt-1 text-[12px] leading-snug text-zinc-600">
+                  <p className="mt-1 text-[12px] leading-snug text-secondary-text">
                     {item.answer === ASK_USER_QUESTION_SKIPPED_ANSWER ? (
                       'Skipped'
                     ) : (
@@ -523,37 +523,37 @@ export function AskQuestionCard({
       aria-label="questions"
       tabIndex={-1}
       className={cn(
-        'rounded-[20px] border border-zinc-200/50 bg-white px-4 py-3 outline-none transition-opacity duration-200',
+        'rounded-[20px] border border-border/50 bg-background px-4 py-3 outline-none transition-opacity duration-200',
         (disabled || busy) && 'pointer-events-none opacity-60',
         className
       )}
       onKeyDownCapture={handleCardKeyDownCapture}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
+        <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
           <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate text-[12px] font-medium text-zinc-600">Questions</span>
+          <span className="truncate text-[12px] font-medium text-secondary-text">Questions</span>
         </div>
         <div className="flex items-center gap-0">
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="h-7 w-7 text-zinc-500"
+            className="h-7 w-7 text-muted-foreground"
             disabled={blocked || safeIndex <= 0}
             onClick={goPrev}
             aria-label="previous question"
           >
             <ChevronUp className="size-3" />
           </Button>
-          <span className="vestry-type-small min-w-[2.75rem] px-0.5 text-center text-[12px] tabular-nums text-zinc-500">
+          <span className="vestry-type-small min-w-[2.75rem] px-0.5 text-center text-[12px] tabular-nums text-muted-foreground">
             {safeIndex + 1} of {total}
           </span>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
-            className="h-7 w-7 text-zinc-500"
+            className="h-7 w-7 text-muted-foreground"
             disabled={blocked || safeIndex >= total - 1}
             onClick={goNext}
             aria-label="next question"
@@ -564,16 +564,16 @@ export function AskQuestionCard({
       </div>
 
       <div className="mt-2 space-y-1">
-        <p className="vestry-type-small m-0 py-[3px] text-[12px] font-medium text-zinc-400">
+        <p className="vestry-type-small m-0 py-[3px] text-[12px] font-medium text-subtle">
           <EvidenceMarkdownInline markdown={q.header} liveEvidence={liveEvidence} />
         </p>
         <p className="m-0 flex items-center gap-2.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
-            <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-zinc-400">
+            <span className="block translate-y-px text-[12px] font-medium tabular-nums leading-none text-subtle">
               {safeIndex + 1}.
             </span>
           </span>
-          <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-zinc-900">
+          <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-foreground">
             <EvidenceMarkdownInline markdown={q.question} liveEvidence={liveEvidence} />
           </span>
         </p>
@@ -593,7 +593,7 @@ export function AskQuestionCard({
                 key={opt.label}
                 className={cn(
                   '-mx-px flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-px py-1 transition-colors',
-                  'hover:bg-zinc-50/80'
+                  'hover:bg-surface-soft/80'
                 )}
               >
                 <OptionLetterSlot>
@@ -623,7 +623,7 @@ export function AskQuestionCard({
                 key={opt.label}
                 className={cn(
                   '-mx-px flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-px py-1 transition-colors',
-                  'hover:bg-zinc-50/80'
+                  'hover:bg-surface-soft/80'
                 )}
               >
                 <OptionLetterSlot>
@@ -652,7 +652,7 @@ export function AskQuestionCard({
           <div
             className={cn(
               '-mx-px flex w-full cursor-text items-center gap-2.5 rounded-sm px-px py-1 transition-colors',
-              'hover:bg-zinc-50/80'
+              'hover:bg-surface-soft/80'
             )}
             onClick={(e) => {
               if (blocked) {
@@ -698,7 +698,7 @@ export function AskQuestionCard({
             <input
               id={otherCustomInputId}
               type="text"
-              className="vestry-type-normal min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[14px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-[14px] placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
+              className="vestry-type-normal min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[14px] leading-tight text-foreground outline-none ring-0 placeholder:text-[14px] placeholder:text-subtle focus:ring-0 disabled:opacity-50"
               placeholder="other..."
               value={otherText[activeSelectionKey] ?? ''}
               disabled={blocked}
@@ -726,13 +726,13 @@ export function AskQuestionCard({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+          className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-muted-foreground hover:text-strong"
           disabled={blocked}
           onClick={() => void handleSkip()}
         >
           <span className="flex items-center gap-1.5">
             Skip
-            <span className="font-normal text-zinc-400">esc</span>
+            <span className="font-normal text-subtle">esc</span>
           </span>
         </Button>
         <Button

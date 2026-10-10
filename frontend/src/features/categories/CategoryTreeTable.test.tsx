@@ -62,8 +62,8 @@ describe('CategoryTreeTable', () => {
     expect(screen.queryByLabelText('Drag Housing')).not.toBeInTheDocument()
     expect(screen.getAllByPlaceholderText('Add label description...')[0]).toHaveClass(
       'placeholder:text-transparent',
-      'group-hover:placeholder:text-zinc-300',
-      'focus:placeholder:text-zinc-300'
+      'group-hover:placeholder:text-disabled',
+      'focus:placeholder:text-disabled'
     )
     expect(container.querySelector('[data-category-marker="group"]')).toBeInTheDocument()
     expect(container.querySelector('[data-category-marker="label"]')).toBeInTheDocument()
@@ -113,9 +113,9 @@ describe('CategoryTreeTable', () => {
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Select Housing')).toHaveClass('opacity-100')
     expect(screen.getByLabelText('Select Rent')).toHaveClass(
-      'data-[state=checked]:border-zinc-900',
-      'data-[state=checked]:bg-zinc-900',
-      'focus-visible:ring-zinc-400/40'
+      'data-[state=checked]:border-foreground',
+      'data-[state=checked]:bg-inverse',
+      'focus-visible:ring-subtle/40'
     )
     expect(screen.getByLabelText('Select Rent').querySelector('svg')).toHaveAttribute(
       'stroke-width',
@@ -131,13 +131,13 @@ describe('CategoryTreeTable', () => {
     expect(screen.getByDisplayValue('Housing')).not.toHaveAttribute('size')
     expect(screen.getByDisplayValue('Housing')).toHaveClass(
       'flex-none',
-      'hover:bg-white',
-      'focus:bg-white',
+      'hover:bg-background',
+      'focus:bg-background',
       'h-6',
       'leading-5',
       'rounded-md'
     )
-    expect(screen.getByDisplayValue('Housing')).not.toHaveClass('group-hover:bg-white')
+    expect(screen.getByDisplayValue('Housing')).not.toHaveClass('group-hover:bg-background')
     for (const input of container.querySelectorAll('[data-category-name-input]')) {
       expect(input).toHaveClass('box-border', 'h-6', 'flex-none', 'leading-5', '[field-sizing:content]')
     }
@@ -156,7 +156,7 @@ describe('CategoryTreeTable', () => {
       '-left-[72px]',
       '-right-16',
       'rounded-[10px]',
-      'group-hover:bg-zinc-100/80'
+      'group-hover:bg-muted/80'
     )
     expect(
       screen
@@ -173,14 +173,14 @@ describe('CategoryTreeTable', () => {
       .closest('[data-category-row]')
       ?.querySelector('[data-category-row-background]')
     expect(rentSelection).toHaveClass(
-      'bg-zinc-100',
-      'group-hover:bg-zinc-100',
+      'bg-muted',
+      'group-hover:bg-muted',
       'rounded-t-[10px]',
       'rounded-b-none'
     )
     expect(utilitiesSelection).toHaveClass(
-      'bg-zinc-100',
-      'group-hover:bg-zinc-100',
+      'bg-muted',
+      'group-hover:bg-muted',
       'rounded-t-none',
       'rounded-b-[10px]'
     )
@@ -190,7 +190,7 @@ describe('CategoryTreeTable', () => {
       .closest('[data-category-row]')
       ?.querySelector('button[aria-label="Change color"]')
     expect(selectedMarkerButton).toBeEnabled()
-    expect(selectedMarkerButton).not.toHaveClass('bg-zinc-100', 'group-hover:bg-zinc-100')
+    expect(selectedMarkerButton).not.toHaveClass('bg-muted', 'group-hover:bg-muted')
     expect(screen.getByLabelText('Actions for Housing')).toHaveClass(
       'absolute',
       '-right-12',
@@ -219,7 +219,7 @@ describe('CategoryTreeTable', () => {
       '-left-8'
     )
     expect(screen.getByRole('button', { name: 'Collapse group' })).not.toHaveClass(
-      'hover:bg-zinc-100',
+      'hover:bg-muted',
       'rounded'
     )
     expect(

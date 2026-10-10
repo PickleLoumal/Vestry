@@ -1467,6 +1467,13 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "exclude_from_budget": item.get("exclude_from_budget"),
                 "subscription_id": item.get("subscription_id"),
                 "subscription_name": item.get("subscription_name"),
+                "installment_kind": item.get("installment_kind"),
+                "installment_plan_id": item.get("installment_plan_id"),
+                "installment_source_plan_ids": item.get(
+                    "installment_source_plan_ids", []
+                ),
+                "installment_payment_number": item.get("installment_payment_number"),
+                "installment_payments_total": item.get("installment_payments_total"),
                 "record": records.get(record_key_by_position.get(position, "")),
                 "currency": item.get("currency"),
                 **(
@@ -1649,79 +1656,48 @@ def project_accounts_read_for_model(output: Any) -> Any:
 
 
 def project_card_statement_for_model(output: Any) -> Any:
-    """Project statement identity and status without exposing bare money fields."""
-
+    """All cycle records share the canonical statement identity and evidence."""
     if not isinstance(output, dict):
         return output
     locators = _locator_index(_materialized_evidence(output))
-    cards: list[dict[str, Any]] = []
-    for position, card in enumerate(output.get("cards") or []):
-        if not isinstance(card, dict):
-            continue
-        forecast = card.get("forecast")
-        forecast_meta = forecast if isinstance(forecast, dict) else {}
-        pending = card.get("pending_statement")
-        pending_meta = pending if isinstance(pending, dict) else {}
-        cards.append(
-            {
-                "account_id": card.get("account_id"),
-                "account_name": card.get("account_name"),
-                "card_network": card.get("card_network"),
-                "card_last4": card.get("card_last4"),
-                "currency": card.get("currency"),
-                "forecast": {
-                    **{
-                        field: locators.get(f"cards.{position}.forecast.{field}")
-                        for field in (
-                            "previous_balance",
-                            "payments_credits",
-                            "statement_balance",
-                            "paid_amount",
-                            "excluded_carry_amount",
-                            "balance_correction_amount",
-                        )
-                    },
-                    "cycle_start": forecast_meta.get("cycle_start"),
-                    "cycle_end": forecast_meta.get("cycle_end"),
-                    "due_date": forecast_meta.get("due_date"),
-                    "source": forecast_meta.get("source"),
-                    "remaining_balance_including_carry": locators.get(
-                        f"cards.{position}.forecast.statement_amount"
-                    ),
-                    "new_charges": locators.get(
-                        f"cards.{position}.forecast.new_charges"
-                    ),
-                },
-                "pending_statement": (
-                    {
-                        **{
-                            field: locators.get(
-                                f"cards.{position}.pending_statement.{field}"
-                            )
-                            for field in ("statement_balance", "paid_amount")
-                        },
-                        "statement_id": pending_meta.get("id"),
-                        "due_date": pending_meta.get("due_date"),
-                        "closing_date": pending_meta.get("closing_date"),
-                        "status": pending_meta.get("status"),
-                        "source": pending_meta.get("source"),
-                        "is_confirmed": pending_meta.get("is_confirmed"),
-                        "remaining_due": locators.get(
-                            f"cards.{position}.pending_statement.remaining_due"
-                        ),
-                    }
-                    if pending_meta
-                    else None
-                ),
-            }
-        )
+    amount_fields = {
+        "previous_balance",
+        "new_charges",
+        "payments_credits",
+        "statement_balance",
+        "paid_amount",
+        "cash_paid_amount",
+        "remaining_due",
+        "minimum_payment_due",
+        "excluded_carry_amount",
+        "planned_payment_amount",
+        "balance_correction_amount",
+    }
     return {
         "tool_name": output.get("tool_name"),
-        "summary_text": (
-            output.get("summary_text") or "Credit-card statement data was retrieved."
-        ),
+        "summary_text": output.get("summary_text")
+        or "Complete credit-card statement history retrieved.",
         "count": locators.get("count"),
-        "cards": cards,
+        "cards": [
+            {
+                **{key: value for key, value in card.items() if key != "statements"},
+                "statements": [
+                    {
+                        key: (
+                            locators.get(f"cards.{i}.statements.{j}.{key}")
+                            if key
+                            in amount_fields | {"obligation_state", "reminder_state"}
+                            else value
+                        )
+                        for key, value in statement.items()
+                        if key != "manually_closed"
+                    }
+                    | {"reminders_enabled": not statement["manually_closed"]}
+                    for j, statement in enumerate(card["statements"])
+                ],
+            }
+            for i, card in enumerate(output.get("cards") or [])
+        ],
     }
 
 
@@ -1766,9 +1742,8 @@ def project_credit_card_payment_options_for_model(output: Any) -> Any:
                     "minimum_payment_due": locators.get(
                         f"{prefix}.minimum_payment_due"
                     ),
-                    "effective_paid_amount": locators.get(
-                        f"{prefix}.effective_paid_amount"
-                    ),
+                    "paid_amount": locators.get(f"{prefix}.paid_amount"),
+                    "cash_paid_amount": locators.get(f"{prefix}.cash_paid_amount"),
                 }
             )
         cards.append(

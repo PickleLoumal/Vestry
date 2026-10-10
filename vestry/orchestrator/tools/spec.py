@@ -755,17 +755,16 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_card_statement_read",
         description=(
-            "Read recorded credit-card bills and the open cycle as of today. "
-            "Omit account_id for all cards. pending_statement contains the billed "
-            "amount, paid amount and remaining due. is_confirmed=false means a "
-            "derived ledger record, not bank confirmation. Settled and manually "
-            "reminder-suppressed statements are omitted from this actionable field. "
-            "forecast contains the open cycle's current balance and recorded "
-            "movements. It does not include charges that have not posted yet. "
-            "Its remaining balance includes carry; it is not new debt or an "
-            "additional confirmed cash repayment. Do not add it to older bills. "
-            "The saved result retains carry, corrections and settlement components "
-            "for reconciliation when a separate forecast scenario is requested."
+            "Read complete credit-card statement history and the open cycle as of today. "
+            "Includes settled and manually closed statements, cash_paid_amount, settlement paid_amount, "
+            "remaining_due, cycle boundaries, reminder state and per-statement carry_forward_disabled. "
+            "All amounts come from the canonical statement projection. An open cycle is a forecast. "
+            "is_confirmed=false means ledger-derived, not a bank-confirmed bill. "
+            "Closing-day activity belongs to the cycle ending that day; the following cycle "
+            "starts after that boundary. Do not sum overlapping carried balances. "
+            "Carry-forward controls change later payment plans only, not statement balances, "
+            "remaining_due, paid or card balance. Restore carry forward reverses the plan exclusion; "
+            "Reopen statement removes manual-close reminder suppression. Neither records a payment. Use propose_credit_card_statement_control to prepare either control for approval."
         ),
         parameters={
             "type": "object",
@@ -784,10 +783,13 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "Select a recorded statement and asset funding account for "
             "propose_credit_card_payment. Omit account_id for all cards. "
             "These are payment choices, not additive cash obligations: both old "
-            "closed bills and the open cycle may contain carried balances. "
+            "naturally closed bills and the open cycle may contain carried balances. Manually closed statements are excluded; read their history with ledger_card_statement_read and reopen through propose_credit_card_statement_control before proposing payment. "
             "remaining_due deducts applied payments but does not remove carry "
             "overlap between statements. For payment-window totals, use "
             "ledger_upcoming_payments_read, which removes that overlap. "
+            "paid_amount includes credits and balance corrections; "
+            "cash_paid_amount is post-closing cash paid in card currency and "
+            "is the amount that counts toward minimum_payment_due. "
             "is_confirmed distinguishes issuer confirmation from derived ledger "
             "bills. Reminder suppression does not erase debt."
         ),
@@ -1810,11 +1812,8 @@ def _ledger_read_tool_def(
                 if name == "ledger_credit_card_payment_options_read"
                 else "4"
                 if name == "ledger_installments_read"
-                else "3"
-                if name
-                in {
-                    "ledger_card_statement_read",
-                }
+                else "4"
+                if name == "ledger_card_statement_read"
                 else "2"
                 if name
                 in {
@@ -1913,7 +1912,8 @@ def _proposal_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version={
-                "propose_category_change": "2",
+                "propose_account_change": "2",
+                "propose_category_change": "3",
                 "propose_credit_card_payment": "4",
                 "propose_goal_definition_change": "2",
                 "propose_goal_lifecycle_transition": "2",
@@ -1923,7 +1923,7 @@ def _proposal_tool_def(
                 "propose_installment": "5",
                 "propose_subscription_change": "6",
                 "propose_transaction": "4",
-                "propose_transactions": "4",
+                "propose_transactions": "6",
             }.get(name, "1"),
             permission_class="write",
             open_input_schema_paths=(),
@@ -1934,6 +1934,7 @@ def _proposal_tool_def(
                 "proposal_group_id",
             ),
         ),
+        evidence=_evidence_spec_for_tool(name),
     )
 
 

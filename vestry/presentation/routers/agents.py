@@ -23,6 +23,13 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, BinaryIO, Literal
 from urllib.parse import quote
 
+from asyncpg.exceptions import (
+    CannotConnectNowError,
+    DeadlockDetectedError,
+    PostgresConnectionError,
+    SerializationError,
+    TooManyConnectionsError,
+)
 from fastapi import (
     APIRouter,
     Depends,
@@ -36,10 +43,10 @@ from fastapi import (
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from vestry.analysis_runtime import (
-    ProcessError,
     AnalysisWorkspaceError,
     AnalysisWorkspaceResourceLimitError,
     AnalysisWorkspaceService,
+    ProcessError,
     analysis_session_scope_id,
 )
 from vestry.application.services.analysis import AnalysisService
@@ -101,9 +108,9 @@ from vestry.presentation.dependencies import (
     get_analysis_workspace_service,
     get_current_user,
     get_market_data_engine,
-    get_runtime_store,
     get_model_preferences_repository,
     get_proposal_service,
+    get_runtime_store,
     get_session_manager,
     get_session_read_state_store,
     get_tool_definition_registry,
@@ -430,7 +437,7 @@ async def _build_ws_session_state(
     beside the one canonical event transcript. Legacy history is materialized
     once by migration and never selected at runtime.
     """
-    history_rows = await analysis_service.get_turn_history(
+    history_rows = await analysis_service.get_turn_sidecars(
         list(visible_turn_ids),
         user_id=actor,
     )
@@ -534,26 +541,58 @@ async def _bootstrap_ws_send_loop(
         ready.set()
         raise
     except Exception as exc:
-        ready.set()
         logger.warning(
             "ws_session_bootstrap_failed",
             session_id=session_id,
             error=str(exc),
         )
-        await websocket.send_json(
-            {
-                "id": subscribe_request_id,
-                "error": {
-                    "code": -32603,
-                    "message": "Chat session bootstrap failed",
-                },
-            }
-        )
-        await websocket.close(code=1011)
+        await _reject_ws_subscription(websocket, subscribe_request_id, exc)
+        ready.set()
         return
 
     ready.set()
     await _ws_send_loop(websocket, subscriber, after_seq=after_seq)
+
+
+def _bootstrap_error_retryable(exc: BaseException) -> bool:
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(
+            cause,
+            (
+                ConnectionError,
+                TimeoutError,
+                PostgresConnectionError,
+                CannotConnectNowError,
+                DeadlockDetectedError,
+                SerializationError,
+                TooManyConnectionsError,
+            ),
+        ):
+            return True
+        cause = cause.__cause__
+    return False
+
+
+async def _reject_ws_subscription(
+    websocket: WebSocket,
+    request_id: str | int,
+    exc: BaseException,
+) -> None:
+    await websocket.send_json(
+        {
+            "id": request_id,
+            "error": {
+                "code": -32603,
+                "message": "Chat session bootstrap failed",
+                "data": {
+                    "code": "CHAT_BOOTSTRAP_FAILED",
+                    "retryable": _bootstrap_error_retryable(exc),
+                },
+            },
+        }
+    )
+    await websocket.close(code=1011)
 
 
 @router.websocket("/ws")
@@ -584,6 +623,7 @@ async def agents_ws(
     subscriber = None
     send_task: asyncio.Task[None] | None = None
     bootstrap_ready = asyncio.Event()
+    first_request = None
     try:
         # The first request binds this resident socket to one session.
         first_raw = await websocket.receive_text()
@@ -701,8 +741,10 @@ async def agents_ws(
                 continue
             if not _ws_request_may_bypass_replay(request):
                 await bootstrap_ready.wait()
-                if send_task.done() and (error := send_task.exception()) is not None:
-                    raise error
+                if send_task.done():
+                    if (error := send_task.exception()) is not None:
+                        raise error
+                    break
             await _process_ws_request(
                 actor_handle,
                 subscriber,
@@ -715,6 +757,11 @@ async def agents_ws(
         pass
     except Exception as exc:
         logger.warning("agents_ws_failed", error=str(exc))
+        if (
+            isinstance(first_request, SubscribeRequestModel)
+            and not bootstrap_ready.is_set()
+        ):
+            await _reject_ws_subscription(websocket, first_request.id, exc)
     finally:
         if send_task is not None and not send_task.done():
             send_task.cancel()

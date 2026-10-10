@@ -4,6 +4,8 @@
  * always feature-detect via `window.vestryDesktop`.
  */
 
+import type { DiagnosticUser } from '../../../packages/telemetry/sentry'
+
 export interface DesktopBackendStatus {
   state: 'stopped' | 'starting' | 'ready' | 'failed'
   apiPort: number | null
@@ -114,17 +116,12 @@ export interface DesktopMenuBarSnapshot {
 }
 
 export interface VestryDesktopApi {
+  setThemeSource?(theme: 'light' | 'dark' | 'system'): Promise<void>
   getAppInfo(): Promise<{
     version: string
     platform: string
     architecture: string
     packaged: boolean
-    feedback: {
-      enabled: boolean
-      apiUrl: string | null
-      maxQueuedItems: number
-      queueTtlDays: number
-    }
     privacy: {
       supabaseRegion: string
       supabaseRetention: string
@@ -134,7 +131,7 @@ export interface VestryDesktopApi {
     }
   }>
   getPerformanceSnapshot(): Promise<DesktopPerformanceSnapshot>
-  setTelemetryUser(user: { id: string; username: string } | null): Promise<void>
+  setTelemetryUser(user: DiagnosticUser | null): Promise<void>
   getTelemetryPreferences(): Promise<{
     productAnalytics: boolean
     crashReports: boolean

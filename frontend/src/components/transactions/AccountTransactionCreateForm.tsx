@@ -47,6 +47,7 @@ import {
   ledgerBusinessTagCoveredByOptions,
   longBusinessTagLabel,
   shortBusinessTagLabel,
+  transactionRequiresBudgetTag,
 } from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
@@ -92,7 +93,7 @@ import {
   invalidateLedgerDerivedQueries,
   undoCreatedTransaction,
   undoUpdatedTransaction,
-  useAccountsForType,
+  useTransactionAccounts,
   useBookkeepingSuggestions,
   useCreateTransaction,
   useUpdateTransaction,
@@ -209,16 +210,19 @@ function updateDecimalInput(value: string, update: (next: string) => void) {
   if (normalized === '' || /^\d*\.?\d*$/.test(normalized)) update(normalized)
 }
 
+// These labels describe calendar dates, so UTC construction/formatting avoids
+// dependence on the device's timezone while sharing the ICU formatters.
+const chipDateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
+const chipDateYearFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })
+const menuDateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+
 function formatDateChipLabel(value: string, timeZone: string): string {
   const todayKey = getLocalDateKey(new Date(), timeZone)
   if (value === todayKey) return 'Today'
   const [year, month, day] = value.split('-').map(Number)
   if (!year || !month || !day) return 'Date'
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: year === Number(todayKey.slice(0, 4)) ? undefined : 'numeric',
-  }).format(new Date(year, month - 1, day))
+  const formatter = year === Number(todayKey.slice(0, 4)) ? chipDateFormat : chipDateYearFormat
+  return formatter.format(new Date(Date.UTC(year, month - 1, day)))
 }
 
 function parseLocalDateKey(value: string): Date | undefined {
@@ -278,11 +282,7 @@ function getRelativeLocalDateKey(dayOffset: number, timeZone: string): string {
 function formatDateMenuLabel(value: string): string {
   const date = parseLocalDateKey(value)
   if (!date) return value
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(date)
+  return menuDateFormat.format(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())))
 }
 
 function getPreviousMonthStart(): Date {
@@ -338,10 +338,10 @@ function DetailsChipSlot({
   )
 }
 
-const ACCOUNT_MASK_CLASS = 'shrink-0 font-light tracking-[0.035em] text-zinc-400/75 tabular-nums'
+const ACCOUNT_MASK_CLASS = 'shrink-0 font-light tracking-[0.035em] text-subtle/75 tabular-nums'
 
 const SUGGESTION_PILL_LAYOUT =
-  'inline-flex h-[26px] max-w-[18rem] shrink-0 items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-2.5'
+  'inline-flex h-[26px] max-w-[18rem] shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border-strong bg-background px-2.5'
 
 function SuggestionSkeleton({ label, width }: { label: string; width: string }) {
   return (
@@ -375,7 +375,7 @@ function SuggestionCandidate({
       disabled={disabled}
       className={cn(
         SUGGESTION_PILL_LAYOUT,
-        "relative text-[12px] font-normal text-zinc-600 transition-[color,background-color,border-color,transform] duration-150 ease-out after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-[''] hover:border-zinc-400 hover:bg-zinc-50/70 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+        "relative text-[12px] font-normal text-secondary-text transition-[color,background-color,border-color,transform] duration-150 ease-out after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-[''] hover:border-subtle hover:bg-surface-soft/70 hover:text-foreground active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
       )}
     >
       {children}
@@ -406,7 +406,7 @@ function TitleSuggestionPill({
   return (
     <span
       data-testid="transaction-title-suggestion"
-      className="inline-flex h-[26px] min-w-0 max-w-[16rem] items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-medium text-zinc-700"
+      className="inline-flex h-[26px] min-w-0 max-w-[16rem] items-center gap-1 rounded-full border border-dashed border-border-strong bg-background pl-2.5 pr-1 text-[12px] font-medium text-strong"
     >
       <span className="min-w-0 truncate">{title}</span>
       <ConfidenceMeter
@@ -423,7 +423,7 @@ function TitleSuggestionPill({
           title={`Use suggested title: ${title}`}
           disabled={disabled}
           onClick={onAccept}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40"
+          className="grid size-5 place-items-center rounded-full text-subtle transition-[background-color,color,transform] hover:bg-muted hover:text-foreground active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:pointer-events-none disabled:opacity-40"
         >
           <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
         </button>
@@ -433,7 +433,7 @@ function TitleSuggestionPill({
           title="Dismiss suggested title"
           disabled={disabled}
           onClick={onDismiss}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40"
+          className="grid size-5 place-items-center rounded-full text-subtle transition-[background-color,color,transform] hover:bg-muted hover:text-foreground active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:pointer-events-none disabled:opacity-40"
         >
           <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
         </button>
@@ -500,7 +500,7 @@ export function TransactionActionPicker<T extends string>({
             {previousValue ? (
               <del
                 title={previousValue}
-                className="min-w-0 truncate text-zinc-400 decoration-zinc-300"
+                className="min-w-0 truncate text-subtle decoration-disabled"
               >
                 {previousValue}
               </del>
@@ -539,7 +539,7 @@ export function TransactionActionPicker<T extends string>({
                 icon={option.icon}
                 size={15}
                 strokeWidth={1.7}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
             }
@@ -669,13 +669,13 @@ function AccountPillIdentity({
     <>
       <AccountCardThumbnail account={account} width={20} />
       {previousValue ? (
-        <del title={previousValue} className="min-w-0 truncate text-zinc-400 decoration-zinc-300">
+        <del title={previousValue} className="min-w-0 truncate text-subtle decoration-disabled">
           {previousValue}
         </del>
       ) : null}
       <span
         className={cn(
-          'text-left font-medium text-zinc-800',
+          'text-left font-medium text-strong',
           expanded ? 'whitespace-nowrap' : 'min-w-0 truncate'
         )}
       >
@@ -789,7 +789,7 @@ function TransferMoneyPanel({
   const changeReceivedAmount = crossCurrency ? onReceivedAmountChange : onAmountChange
 
   return (
-    <div data-testid="transfer-money-panel" className="bg-white">
+    <div data-testid="transfer-money-panel" className="bg-background">
       <section className="px-4 py-6">
         <AnimatedAmountInput
           field
@@ -812,7 +812,7 @@ function TransferMoneyPanel({
         data-testid="transfer-money-divider"
         className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-4"
       >
-        <div className="flex min-w-0 items-center justify-end gap-1.5 text-[12px] font-normal text-zinc-500">
+        <div className="flex min-w-0 items-center justify-end gap-1.5 text-[12px] font-normal text-muted-foreground">
           <AccountPicker
             invalid={sourceInvalid}
             label="From account"
@@ -832,18 +832,18 @@ function TransferMoneyPanel({
           title="Swap source and destination accounts"
           disabled={disabled || !canSwap}
           onClick={onSwap}
-          className="relative inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full border-0 bg-zinc-100 px-2.5 text-[11px] font-normal tabular-nums text-zinc-500 transition-[color,background-color,transform] duration-150 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] hover:bg-zinc-200 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-default disabled:text-zinc-300 disabled:opacity-100"
+          className="relative inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-full border-0 bg-muted px-2.5 text-[11px] font-normal tabular-nums text-muted-foreground transition-[color,background-color,transform] duration-150 after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] hover:bg-surface-pressed hover:text-foreground active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:cursor-default disabled:text-disabled disabled:opacity-100"
         >
           <HugeiconsIcon
             icon={ArrowLeftRightIcon}
             size={13}
             strokeWidth={1.5}
-            className="text-zinc-400"
+            className="text-subtle"
             aria-hidden
           />
           {exchangeRateLabel ? <span>{exchangeRateLabel}</span> : null}
         </button>
-        <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
+        <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-muted-foreground">
           <AccountPicker
             invalid={destinationInvalid}
             label="To account"
@@ -938,11 +938,11 @@ export function TagPicker({
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search ledger tags…"
           aria-label="Search ledger tags"
-          className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-zinc-900 outline-none placeholder:text-zinc-400 focus-visible:outline-none"
+          className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-foreground outline-none placeholder:text-subtle focus-visible:outline-none"
         />
-        <div className="mb-1 h-px shrink-0 bg-zinc-200/80" aria-hidden />
+        <div className="mb-1 h-px shrink-0 bg-surface-pressed/80" aria-hidden />
         {filteredTags.length === 0 ? (
-          <p className="px-0.5 py-3 text-[12px] text-zinc-400">No tags found.</p>
+          <p className="px-0.5 py-3 text-[12px] text-subtle">No tags found.</p>
         ) : (
           filteredTags.map((tag) => {
             const optionLabel = tag ? shortBusinessTagLabel(tag) : 'No tag'
@@ -954,7 +954,7 @@ export function TagPicker({
                     icon={HashtagIcon}
                     size={14}
                     strokeWidth={1.7}
-                    className="text-zinc-400"
+                    className="text-subtle"
                     aria-hidden
                   />
                 }
@@ -1066,11 +1066,11 @@ export function DatePickerChip({
                 icon={Calendar03Icon}
                 size={15}
                 strokeWidth={1.8}
-                className="text-zinc-800"
+                className="text-strong"
                 aria-hidden
               />
             }
-            label={<span className="font-medium text-zinc-900">Custom…</span>}
+            label={<span className="font-medium text-foreground">Custom…</span>}
             selected={false}
             showCheck={false}
             onSelect={openCustomPicker}
@@ -1083,7 +1083,7 @@ export function DatePickerChip({
                   icon={Calendar03Icon}
                   size={15}
                   strokeWidth={1.7}
-                  className="text-zinc-500"
+                  className="text-muted-foreground"
                   aria-hidden
                 />
               }
@@ -1101,8 +1101,8 @@ export function DatePickerChip({
           className="max-h-[calc(100vh-2rem)] max-w-[56rem] gap-0 overflow-y-auto rounded-[22px] p-0 tracking-[-0.01em] [font-family:var(--font-family-sans)]"
           overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
         >
-          <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-5">
-            <DialogTitle className="text-[18px] font-medium tracking-[-0.02em] text-zinc-900">
+          <div className="flex items-center justify-between border-b border-border-soft px-6 py-5">
+            <DialogTitle className="text-[18px] font-medium tracking-[-0.02em] text-foreground">
               Set transaction date
             </DialogTitle>
             <DialogClose asChild>
@@ -1111,7 +1111,7 @@ export function DatePickerChip({
                 variant="ghost"
                 size="icon"
                 aria-label="Close custom date picker"
-                className="rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+                className="rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <HugeiconsIcon icon={Cancel01Icon} size={18} strokeWidth={1.7} aria-hidden />
               </Button>
@@ -1119,8 +1119,8 @@ export function DatePickerChip({
           </div>
 
           <div className="px-6 pb-6 pt-5 sm:px-8 sm:pb-7">
-            <DialogDescription className="text-[14px] text-zinc-500">
-              <span className="font-medium text-zinc-800">Transaction date</span>
+            <DialogDescription className="text-[14px] text-muted-foreground">
+              <span className="font-medium text-strong">Transaction date</span>
               {' — '}Choose when this transaction occurred
             </DialogDescription>
             <label htmlFor="custom-transaction-date" className="sr-only">
@@ -1137,15 +1137,15 @@ export function DatePickerChip({
               aria-invalid={draftIsInvalid}
               aria-describedby="custom-transaction-date-hint"
               className={cn(
-                'mt-4 h-11 w-full rounded-xl border bg-white px-3 text-[13px] tabular-nums text-zinc-800 outline-none focus-visible:ring-2',
+                'mt-4 h-11 w-full rounded-xl border bg-background px-3 text-[13px] tabular-nums text-strong outline-none focus-visible:ring-2',
                 draftIsInvalid
-                  ? 'border-red-300 focus-visible:ring-red-300/35'
-                  : 'border-zinc-200 focus-visible:ring-zinc-400/35'
+                  ? 'border-red-edge focus-visible:ring-red-edge/35'
+                  : 'border-border focus-visible:ring-subtle/35'
               )}
             />
             <p
               id="custom-transaction-date-hint"
-              className={cn('mt-2 text-[11px]', draftIsInvalid ? 'text-red-500' : 'text-zinc-400')}
+              className={cn('mt-2 text-[11px]', draftIsInvalid ? 'text-red-ink' : 'text-subtle')}
             >
               {draftIsInvalid
                 ? 'Enter a real date in YYYY-MM-DD or DD-MM-YYYY order.'
@@ -1170,9 +1170,9 @@ export function DatePickerChip({
                   months: 'relative grid w-full grid-cols-2 gap-10',
                   month: 'flex w-full flex-col gap-4',
                   month_caption: 'flex h-[--cell-size] w-full items-center justify-start',
-                  caption_label: 'select-none text-[15px] font-medium text-zinc-800',
+                  caption_label: 'select-none text-[15px] font-medium text-strong',
                   table: 'w-full border-collapse',
-                  weekday: 'flex-1 select-none text-[12px] font-normal text-zinc-400',
+                  weekday: 'flex-1 select-none text-[12px] font-normal text-subtle',
                   nav: 'absolute right-0 top-0 z-10 flex items-center gap-1',
                 }}
               />
@@ -1188,7 +1188,7 @@ export function DatePickerChip({
                 type="button"
                 onClick={saveCustomDate}
                 disabled={!parsedDraftDate}
-                className="rounded-full bg-zinc-900 px-4 text-white hover:bg-zinc-800"
+                className="rounded-full bg-inverse px-4 text-inverse-foreground hover:bg-inverse"
               >
                 Save date
               </Button>
@@ -1339,7 +1339,7 @@ export function AccountTransactionCreateForm({
   const suggestionsReady =
     suggestionInputKey !== '' && suggestionInputKey === requestedSuggestionInputKey
 
-  const accountsQuery = useAccountsForType(type)
+  const accountsQuery = useTransactionAccounts()
   const suggestionsQuery = useBookkeepingSuggestions({
     query: trimmedDescription,
     amount: suggestionAmount,
@@ -1479,7 +1479,7 @@ export function AccountTransactionCreateForm({
   const sourceInvalid = !selectedSourceAccount
   const categoryInvalid =
     type !== 'transfer' && !categoryRows.some((category) => category.id === categoryId)
-  const tagInvalid = type !== 'transfer' && !formTag.trim()
+  const tagInvalid = transactionRequiresBudgetTag(type) && !formTag.trim()
   const destinationInvalid =
     type === 'transfer' && (!selectedDestinationAccount || destinationAccountId === sourceAccountId)
   const hasNoAccounts = !accountsLoading && !accountsError && sourceAccounts.length === 0
@@ -1899,7 +1899,7 @@ export function AccountTransactionCreateForm({
               <TagPicker
                 invalid={submitAttempted && tagInvalid}
                 value={formTag}
-                options={tagOptions}
+                options={transactionRequiresBudgetTag(type) ? tagOptions : ['', ...tagOptions]}
                 onValueChange={(value) => {
                   setTagTouched(true)
                   setFormTag(value)
@@ -1933,13 +1933,13 @@ export function AccountTransactionCreateForm({
       role={formStatus.role}
       data-testid="transaction-form-status"
       className={cn(
-        'flex min-w-0 items-center gap-2 rounded-full px-3.5 py-2.5 text-[12px] leading-snug text-zinc-600 shadow-[0_8px_24px_-18px_rgba(0,0,0,0.45)] backdrop-blur-[2px]',
+        'flex min-w-0 items-center gap-2 rounded-full px-3.5 py-2.5 text-[12px] leading-snug text-secondary-text shadow-[0_8px_24px_-18px_rgba(0,0,0,calc(0.45*var(--shadow-strength)))] backdrop-blur-[2px]',
         // Dialog: absolutely positioned against DialogContent (fixed), below the card.
         // Stays inside the Radix content subtree so the modal focus trap and
         // body pointer-events lock do not swallow clicks.
         formStatus.role === 'alert'
-          ? 'bg-gradient-to-r from-red-100/95 via-red-50/95 to-white/95'
-          : 'bg-zinc-100/95',
+          ? 'bg-gradient-to-r from-red-soft/95 via-red-soft/95 to-background/95'
+          : 'bg-muted/95',
         isPanel ? 'mt-3 w-full' : 'absolute inset-x-0 top-full mt-3'
       )}
     >
@@ -1947,7 +1947,7 @@ export function AccountTransactionCreateForm({
         icon={Alert02Icon}
         size={14}
         strokeWidth={1.8}
-        className={cn('shrink-0', formStatus.role === 'alert' ? 'text-red-500' : 'text-zinc-500')}
+        className={cn('shrink-0', formStatus.role === 'alert' ? 'text-red-ink' : 'text-muted-foreground')}
         aria-hidden
       />
       <span className="min-w-0 flex-1 truncate">{formStatus.message}</span>
@@ -1955,7 +1955,7 @@ export function AccountTransactionCreateForm({
         <button
           type="button"
           onClick={() => void accountsQuery.refetch()}
-          className="shrink-0 font-medium text-zinc-800 underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35"
+          className="shrink-0 font-medium text-strong underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35"
         >
           Retry
         </button>
@@ -1965,7 +1965,7 @@ export function AccountTransactionCreateForm({
           to="/accounts"
           aria-label="Go to accounts"
           onClick={onCancel}
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface-pressed/70 hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35"
         >
           <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} aria-hidden />
         </Link>
@@ -1992,7 +1992,7 @@ export function AccountTransactionCreateForm({
           panel={isPanel}
           header={
             <>
-              <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
+              <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
                 <TypePicker
                   value={type}
                   onValueChange={selectType}
@@ -2000,7 +2000,7 @@ export function AccountTransactionCreateForm({
                 />
                 {isPanel ? (
                   <>
-                    <h2 className="truncate text-[15px] font-medium leading-normal tracking-[-0.015em] text-zinc-900">
+                    <h2 className="truncate text-[15px] font-medium leading-normal tracking-[-0.015em] text-foreground">
                       {headerTitle}
                     </h2>
                     <p className="sr-only">
@@ -2015,7 +2015,7 @@ export function AccountTransactionCreateForm({
                       icon={ArrowRight01Icon}
                       size={12}
                       strokeWidth={1.8}
-                      className="shrink-0 text-zinc-300"
+                      className="shrink-0 text-disabled"
                       aria-hidden
                     />
                     {suggestedTitle ? (
@@ -2034,7 +2034,7 @@ export function AccountTransactionCreateForm({
                         />
                       </>
                     ) : (
-                      <DialogTitle className="truncate text-[13px] font-medium leading-normal tracking-normal text-zinc-800">
+                      <DialogTitle className="truncate text-[13px] font-medium leading-normal tracking-normal text-strong">
                         {headerTitle}
                       </DialogTitle>
                     )}
@@ -2052,7 +2052,7 @@ export function AccountTransactionCreateForm({
                   onClick={onCancel}
                   aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
                   disabled={transactionPending}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-subtle transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-strong active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
                 </button>
@@ -2069,19 +2069,19 @@ export function AccountTransactionCreateForm({
                     !suggestionInputKey || suggestionsQuery.isFetching || transactionPending
                   }
                   aria-busy={suggestionsMatching}
-                  className="inline-flex items-center gap-1.5 rounded-md text-zinc-500 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md text-muted-foreground hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span
                     data-testid="vestry-intelligence-logo"
                     data-matching={suggestionsMatching ? 'true' : 'false'}
-                    className="relative inline-flex size-4 shrink-0 items-center justify-center overflow-visible text-zinc-400"
+                    className="relative inline-flex size-4 shrink-0 items-center justify-center overflow-visible text-subtle"
                     aria-hidden
                   >
                     <HugeiconsIcon
                       icon={BulbChargingIcon}
                       size={16}
                       strokeWidth={1.7}
-                      className="text-zinc-400"
+                      className="text-subtle"
                     />
                     {suggestionsMatching && !prefersReducedMotion ? (
                       <motion.span
@@ -2099,7 +2099,7 @@ export function AccountTransactionCreateForm({
                           icon={BulbChargingIcon}
                           size={16}
                           strokeWidth={1.7}
-                          className="text-zinc-800 [&_path:first-child]:opacity-0"
+                          className="text-strong [&_path:first-child]:opacity-0"
                         />
                       </motion.span>
                     ) : null}
@@ -2115,15 +2115,15 @@ export function AccountTransactionCreateForm({
                       Quick suggestions
                     </Shimmer>
                   ) : (
-                    <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
+                    <span className="text-[13px] font-normal text-muted-foreground">Quick suggestions</span>
                   )}
                 </button>
                 {suggestionsReady && suggestionsQuery.isError ? (
-                  <output className="inline-flex items-center gap-1 text-[12px] text-zinc-400">
+                  <output className="inline-flex items-center gap-1 text-[12px] text-subtle">
                     Suggestions unavailable
                     <button
                       type="button"
-                      className="rounded-full px-1.5 py-0.5 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                      className="rounded-full px-1.5 py-0.5 text-secondary-text hover:bg-muted hover:text-foreground"
                       onClick={requestSuggestions}
                     >
                       Retry
@@ -2237,7 +2237,7 @@ export function AccountTransactionCreateForm({
               required
               className={cn(
                 'shrink-0',
-                submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
+                submitAttempted && amountInvalid && 'border-red-edge focus-within:border-red-edge'
               )}
             />
           )}
@@ -2255,10 +2255,10 @@ export function AccountTransactionCreateForm({
             className={cn(
               TRANSACTION_DESCRIPTION_CLASS,
               'transition-[opacity] disabled:opacity-50',
-              'focus:from-zinc-50/90 focus:to-white',
+              'focus:from-surface-soft/90 focus:to-background',
               submitAttempted &&
                 descriptionInvalid &&
-                'from-red-50/60 to-white focus:from-red-50/70 focus:to-white',
+                'from-red-soft/60 to-background focus:from-red-soft/70 focus:to-background',
               type === 'transfer' ? 'mt-4' : 'mt-6'
             )}
           />

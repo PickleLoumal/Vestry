@@ -10,7 +10,6 @@ export interface AccountOption {
   name: string
   type: string
   currency_code: string
-  current_balance: number
   card_network?: string | null
   card_last4?: string | null
 }
@@ -137,7 +136,7 @@ export interface TransactionCategoryBreakdownResponse {
   currency?: string
 }
 
-export interface AccountsForTypeResponse {
+export interface TransactionAccounts {
   source_accounts: AccountOption[]
   destination_accounts: AccountOption[]
 }
@@ -187,7 +186,7 @@ export interface CategoriesListResponse {
 
 export interface TransactionCreateResponse {
   success: boolean
-  transaction?: TransactionResponse | null
+  transaction?: Omit<TransactionResponse, 'amount_base' | 'reporting_currency'> | null
   message: string
 }
 

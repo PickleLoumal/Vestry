@@ -209,6 +209,9 @@ def test_calendar_month_ranges_are_not_financial_quantities():
         "2026年7月到9月",
         "2026年7、8、9月",
         "2026年7月1日至8月31日",
+        "6 月 13/20/21 日",
+        "6月13/20/21日",
+        "6月1/15号",
         "每月 2 日",
         "每月18–23日",  # noqa: RUF001
         "每月1、15号",
@@ -278,3 +281,39 @@ def test_explicit_currencies_use_the_shared_iso_catalog_and_exact_source() -> No
 def test_existing_lowercase_currency_aliases_remain_explicit(text, currency):
     (draft,) = user_quantity_evidence(text)
     assert draft.quantity.currency == currency
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    [
+        "7t",
+        "12abc",
+        "42_name",
+        "R2D2",
+        "账单文件(20250701-20260701)",
+        "导出（20250701_20260701）",
+    ],
+)
+def test_identifier_digits_do_not_become_financial_quantities(identifier):
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    values = parse_visible_quantities(f"{identifier}，支出100 CNY，共3笔。")
+    assert [v.decimal_value for v in values] == [100, 3]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["7USD", "7months", "7k", "预算20250701", "100 CNY", "7%", "20251301-20261401"],
+)
+def test_identifier_filter_keeps_real_quantities(text):
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    assert parse_visible_quantities(text)
+
+
+def test_slash_separated_prices_are_not_calendar_day_lists():
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    assert parse_visible_quantities("6月账单金额13/20/21 CNY")
+    assert parse_visible_quantities("6月13/20/21日元")
+    assert parse_visible_quantities("6月13/20/999日")

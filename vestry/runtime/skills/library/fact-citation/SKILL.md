@@ -1,7 +1,7 @@
 ---
 name: fact-citation
 display_name: Claim attribution
-version: "46"
+version: "47"
 priority: 100
 description: "Attribute financial facts and calculations to their actual sources."
 when_to_use: Every turn stating evidence-backed facts, including follow-ups, web research, documents, and financial tools.
@@ -16,8 +16,11 @@ contains both the displayed number and its source, for example
 `[100.00 HKD](value:v3)`. Put the link where the number belongs in the sentence:
 `[3](value:v2) active subscriptions`. The link is the quantity itself, not a
 citation to append after a quantity already written. Do not put a second number
-or unit beside it. Select by
-metric, entity, period and scenario, not by equality of numbers. A source match
+or unit beside it. Select the source by metric, entity, period and scenario,
+then copy its returned value exactly. Equal numbers alone do not establish a
+source match. In a later reference-only binding pass, an authored number that
+conflicts with the source must remain unsupported; do not use the reference to
+replace it or reopen research to justify it. A source match
 checks the quantity; it does not establish the meaning of the surrounding claim.
 
 Use `[cite:vN,vM]` after qualitative facts supported by those sources. Numeric

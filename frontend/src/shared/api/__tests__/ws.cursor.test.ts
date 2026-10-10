@@ -105,7 +105,64 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('reports permanent bootstrap failure and stops reconnecting until explicit retry', async () => {
+    vi.useFakeTimers()
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ id: subscribeRequests(socket)[0].id, error: {
+      code: -32603, message: 'Chat session bootstrap failed',
+      data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: false },
+    } })
+    await flush()
+    expect(onBootstrapError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }), false,
+    )
+    expect(client.getStatus()).toBe('closed')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    await client.connect('s1')
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    client.close()
+  })
+
+  it('keeps backoff across sockets that open but fail bootstrap', async () => {
+    vi.useFakeTimers()
+    const client = new ChatWsClient()
+    const fail = async () => {
+      const socket = lastSocket()!
+      socket.open()
+      socket.receive({ id: subscribeRequests(socket)[0].id, error: {
+        code: -32603, message: 'Chat session bootstrap failed',
+        data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: true },
+      } })
+      await flush()
+      socket.close()
+      await flush()
+    }
+    await client.connect('s1')
+    await fail()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    await fail()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(FakeWebSocket.instances).toHaveLength(3)
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ id: subscribeRequests(socket)[0].id, result: {} })
+    await flush()
+    socket.close()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(FakeWebSocket.instances).toHaveLength(4)
+    client.close()
   })
 
   it('subscribes with after_seq=0 on a first cold connect', async () => {

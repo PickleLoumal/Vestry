@@ -136,7 +136,11 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const applyRefreshSuccess = useCallback((data: UserMe) => {
     setActiveProfileTimezone(data.authenticated ? data.timezone : null)
-    setTelemetryUser(data.authenticated ? { id: data.id, username: data.username } : null)
+    setTelemetryUser(
+      data.authenticated
+        ? { id: data.id, username: data.username, name: data.displayName ?? undefined }
+        : null
+    )
     setMe(data)
     setStatus(data.authenticated ? 'authed' : 'unauthed')
     setError(null)
@@ -320,10 +324,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         )
         bumpAuthEpoch()
         if (mountedRef.current) {
-          setActiveProfileTimezone(data.timezone)
-          setTelemetryUser(data.authenticated ? { id: data.id, username: data.username } : null)
-          setMe(data)
-          setStatus('authed')
+          applyRefreshSuccess(data)
         }
         return data
       } catch (err) {
@@ -333,7 +334,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         throw err
       }
     },
-    [bumpAuthEpoch]
+    [bumpAuthEpoch, applyRefreshSuccess]
   )
 
   const uploadAvatar = useCallback(
@@ -345,10 +346,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         const data = toUserMe(await userClient.postForm<UserMeResponse>('/auth/me/avatar', body))
         bumpAuthEpoch()
         if (mountedRef.current) {
-          setActiveProfileTimezone(data.timezone)
-          setTelemetryUser(data.authenticated ? { id: data.id, username: data.username } : null)
-          setMe(data)
-          setStatus('authed')
+          applyRefreshSuccess(data)
         }
         return data
       } catch (err) {
@@ -358,7 +356,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         throw err
       }
     },
-    [bumpAuthEpoch]
+    [bumpAuthEpoch, applyRefreshSuccess]
   )
 
   const value = useMemo(

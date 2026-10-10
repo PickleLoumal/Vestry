@@ -1,112 +1,75 @@
 ---
 title: Overview
-description: Read net worth, cash flow, spending, budget pace, and recent activity from one workspace.
+description: Read financial KPIs, current-month budget pace, recent transactions, and upcoming payments.
 ---
 
-Open **Overview** from the Core ledger section of the sidebar. It is the fastest way to assess the current position, but it is a summary—not a substitute for checking the underlying account or transaction.
+Open **Overview** from the **Core ledger** section of the sidebar.
 
 ## What the Overview shows
 
-The page combines:
+- **Net wealth**, **Cash**, **Income**, and **Expenses** cards, with comparisons and small trend charts. Select a card to open its detail page.
+- Current-month budget usage and pace.
+- Expert and Automation previews.
+- Recent transactions within the selected date range.
+- An **Upcoming payments** calendar and list for subscriptions and installments.
 
-- key financial indicators;
-- net-worth movement;
-- assets and liabilities;
-- income, spending, and net cash flow;
-- spending composition and recent changes;
-- monthly budget usage and pace;
-- recent account and transaction activity;
-- a Vestry Intelligence dock for follow-up questions.
+Consolidated values use your reporting currency. Check **Settings → Profile** for reporting currency and timezone; the timezone affects date boundaries. Read [Currency](/docs/ledger/currency) before changing your reporting convention after financial history exists.
 
-Values are consolidated into your reporting currency where required. Native account balances remain in their own currencies.
+## Choose a period
 
-Read [Currency](/docs/ledger/currency) to distinguish native money, actual settlement, and converted reporting values.
+Use the page's period selector, including custom dates, to change the four KPI cards and recent transactions. Opening a KPI detail carries that period, including custom start and end dates.
 
-## Read the page in order
+Net wealth and Cash describe financial positions; Income and Expenses describe activity within the period. Position values are not reconstructed by subtracting expenses from income. Comparisons use the preceding equal-length range.
 
-### Check the reporting context
+Other blocks have their own scope:
 
-Confirm that your profile timezone and reporting currency are correct. The timezone determines date boundaries; the reporting currency determines consolidated presentation.
+| Block | Date scope |
+| --- | --- |
+| KPI totals, comparisons, and small trends | Selected Overview period |
+| Recent activity | Selected Overview period |
+| Budget usage and pace | Current month in your profile timezone |
+| Upcoming payments | Calendar month and date chosen in that panel |
+| Expert and Automation previews | Available run results and their recency |
 
-Treat reporting currency as a ledger-wide reporting convention rather than a cosmetic display preference. Review [Native and reporting currency](/docs/ledger/currency/native-and-reporting) before changing it after budgets or financial history exist.
+Changing the Overview period does not change stored records or move every block to that period. For month-to-month comparisons, use complete calendar months or equivalent elapsed days.
 
-### Read the headline position
+## Read the financial cards
 
-Start with net worth and its period change. Net worth is assets minus liabilities. A positive change can come from income, market or currency movement, balance corrections, or a reduction in debt.
+**Net wealth** is assets minus liabilities. A change can reflect posted activity, balance corrections, or currency effects. **Cash** shows liquid assets. **Income** and **Expenses** summarize the selected period; transfers between your own accounts should not become income or spending merely because money moved.
 
-### Compare income, spending, and cash flow
-
-Income and spending describe economic activity for the selected period. Net cash flow is the remaining movement after those flows. Transfers between owned accounts should not be counted as income or spending.
-
-### Review wealth and spending trends
-
-Use the wealth trajectory to see how account values change over time. Use the spending view to find categories or periods that explain a cash-flow change.
-
-### Check budget pace
-
-Compare used budget with the time already elapsed in the month. A high utilization early in the month deserves investigation even when the absolute amount is within budget.
-
-### Open recent activity
-
-Select an item to inspect the underlying transaction or account. Verify source records before making a correction.
-
-Recent activity belongs to the spending workspace rather than acting as a second independent transaction total. The expert and Automation preview is ordered by the most recent verified work, so recency changes presentation without changing the selected period or its ledger calculations.
-
-## Change the period
-
-Use the period controls available in the overview or chart to change the displayed range. A period change affects trend and activity comparisons; it does not change stored records.
-
-The selected range is one canonical read contract. Position metrics use actual ledger snapshots, flow metrics use date-clipped buckets, and comparisons use the immediately preceding equal-length range. Net worth and liquid cash are not reconstructed from income minus expense. Headline KPIs, trends, detail routes, recent activity, and the Automation preview should therefore agree on the same period before you compare them.
-
-When comparing months:
-
-- use full calendar periods where possible;
-- compare equivalent elapsed days for an in-progress month;
-- account for annual, quarterly, or irregular charges;
-- remember that transactions are assigned to dates in your profile timezone.
+Select **Net wealth**, **Cash**, **Income**, or **Expenses** for a larger trend and detail view. Confirm its date scope before comparing values, then use **Overview** to return. For account balances and liabilities, open [Accounts](/docs/ledger/accounts); for individual records, open [Transactions](/docs/ledger/transactions).
 
 ## Understand budget pace
 
-Budget pace combines the selected month, your saved budget plan, and posted activity.
+Compare the current month's spending with its saved budget and the time elapsed in the month. High utilization early in the month deserves investigation even if spending is still below the total budget.
 
-If no plan appears:
+If no plan appears, open [Budgeting](/docs/ledger/budgeting), select the current month, and review or create its plan. A plan for another month will not populate the current-month Overview budget block.
 
-1. open **Budgeting**;
-2. select the month;
-3. enter the global monthly budget;
-4. add category or business-tag allocations;
-5. choose whether to save only that month or from that month forward;
-6. return to Overview and refresh.
+## Inspect recent activity and upcoming payments
 
-## Use Vestry Intelligence from Overview
+Select a recent transaction to inspect its details before making a correction. An empty list can mean that no transactions fall within the selected range. Check dates and timezone, and distinguish an empty result from a loading or error state.
 
-Use the embedded Vestry Intelligence control for questions about the visible position. Good prompts include:
+Use **Upcoming payments** to inspect subscription and installment dates. Its calendar has separate month and date controls. Select a payment to inspect the related subscription or installment. Scheduled payments are not proof that a transaction has already been posted.
 
-Explain the three largest drivers of my net-worth change this month. Separate posted activity from balance or currency effects.
+## Ask about Overview in Chat
 
-My spending pace is ahead of the month. Identify which categories caused it and compare equivalent days last month. Do not change the ledger.
+Open **New chat** from the sidebar, or return to an existing Chat. Include the metric or panel, its date range, and the amount or empty state you see. Overview does not have an embedded Chat control.
+
+For example:
+
+> My Overview Income card is empty for October 1–10. Check whether I have posted income in that range and explain what is missing. Do not change the ledger.
+
+> Explain the three largest drivers of my net-worth change this month. Separate posted activity from balance or currency effects.
 
 ## When a number looks wrong
 
-Trace the value through the owning surface:
-
 | Symptom | Check first |
 | --- | --- |
-| Net worth is too high or low | Account balances, liability direction, duplicate accounts |
-| Income or expense is inflated | Transfers recorded as income/expense, duplicate imports |
-| A category is wrong | Transaction category and category hierarchy |
-| Budget usage is missing | Effective month, global budget, allocation scope |
-| Trend jumps on one date | Opening balances, reconciliation, large transfer, currency |
-| Recent activity is missing | Transaction date, period, timezone, filters |
+| Net wealth is too high or low | Account balances, liability direction, duplicate accounts |
+| Income or Expenses is inflated | Transfers recorded as income/expense, duplicate imports |
+| Budget usage is missing | Current month's saved budget and allocation scope |
+| A trend jumps | Opening balances, reconciliation, large movements, currency |
+| Recent activity is empty | Transaction dates, selected period, timezone |
+| Upcoming payments is empty | Saved subscriptions/installments and the calendar selection |
 
-Fix the source, not the chart. Overview is derived from ledger records. Correct the account, transaction, budget, or profile setting that owns the value; the summary will follow.
-
-## Compare complete calendar months
-
-For a month-to-month spending question, state the exact calendar months in Vestry Intelligence, for example “Compare July and August spending by category.” Inspect each month's boundaries and reporting currency before interpreting the difference. A rolling 30-day range and a calendar month are different scopes.
-
-Account activity, income, expense, and net-worth trends share the ledger's financial records. Transfers between your accounts should not appear as new income or spending merely because money moved.
-
-## Open a KPI detail
-
-Select **Net wealth**, **Cash**, **Income**, or **Expenses** to open its Quant detail. The link carries the selected period, including custom start and end dates. Confirm that scope before comparing values, then use the detail page's **Overview** link to return. Historical position snapshots and activity flows have different meanings; retain the displayed account and date scope.
+A missing or unavailable value is not necessarily zero. Check the relevant account, transaction, budget, or schedule before changing it. Chat text alone does not establish that a ledger record has been saved; inspect the resulting record and complete any required proposal approval.

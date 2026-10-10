@@ -87,46 +87,46 @@ export function RootFatalErrorScreen({
 
   return (
     <main
-      className="electron-no-drag relative grid min-h-dvh place-items-center overflow-hidden bg-[#FBFBFC] px-6 py-12 font-sans text-zinc-950 antialiased"
+      className="electron-no-drag relative grid min-h-dvh place-items-center overflow-hidden bg-surface-soft px-6 py-12 font-sans text-foreground antialiased"
       // Recovery must remain interactive even if the failed tree left a modal's body lock behind.
       style={{ pointerEvents: 'auto' }}
       data-testid="root-fatal-error"
     >
       <section className="relative flex w-full min-w-0 max-w-2xl flex-col items-center text-center">
-        <HugeiconsIcon icon={Alert02Icon} size={32} strokeWidth={1.5} className="text-zinc-400" />
-        <h1 className="mt-3 text-[20px] font-medium tracking-[-0.02em] text-zinc-900 text-balance">
+        <HugeiconsIcon icon={Alert02Icon} size={32} strokeWidth={1.5} className="text-subtle" />
+        <h1 className="mt-3 text-[20px] font-medium tracking-[-0.02em] text-foreground text-balance">
           Something interrupted this view.
         </h1>
-        <p className="mt-3 text-[13px] leading-5 tracking-tight text-zinc-500">
+        <p className="mt-3 text-[13px] leading-5 tracking-tight text-muted-foreground">
           {phase} failed. Review the details below, then reload Vestry to try again.
         </p>
-        <div className="mt-5 w-full min-w-0 rounded-xl border border-zinc-200 bg-white p-4 text-left text-[13px]">
-          <p className="whitespace-pre-wrap break-words font-mono text-zinc-900" role="alert">
+        <div className="mt-5 w-full min-w-0 rounded-xl border border-border bg-background p-4 text-left text-[13px]">
+          <p className="whitespace-pre-wrap break-words font-mono text-foreground" role="alert">
             {errorMessage(error)}
           </p>
-          <dl className="mt-4 space-y-2 break-words text-zinc-600">
+          <dl className="mt-4 space-y-2 break-words text-secondary-text">
             <div>
-              <dt className="font-medium text-zinc-900">Page</dt>
+              <dt className="font-medium text-foreground">Page</dt>
               <dd>{window.location.pathname}</dd>
             </div>
             {component ? (
               <div>
-                <dt className="font-medium text-zinc-900">Component</dt>
+                <dt className="font-medium text-foreground">Component</dt>
                 <dd className="font-mono">{component}</dd>
               </div>
             ) : null}
             {location ? (
               <div>
-                <dt className="font-medium text-zinc-900">Reported location</dt>
+                <dt className="font-medium text-foreground">Reported location</dt>
                 <dd className="font-mono">{location}</dd>
               </div>
             ) : null}
           </dl>
           <details className="mt-4">
-            <summary className="cursor-pointer font-medium text-zinc-900">
+            <summary className="cursor-pointer font-medium text-foreground">
               Diagnostic details
             </summary>
-            <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-5 text-zinc-600">
+            <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-5 text-secondary-text">
               {diagnostics}
             </pre>
           </details>

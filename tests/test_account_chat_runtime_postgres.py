@@ -78,11 +78,15 @@ class ScriptedProvider:
                 )
             elif self.turn == 2:
                 for index, (name, args) in enumerate(self.calls):
+                    version = "2" if name == "propose_account_change" else "1"
                     yield ResponseToolCall(
                         call_id=f"account-{index}",
                         tool_name="use_tool",
                         arguments=json.dumps(
-                            {"tool_ref": f"{name}@1", "arguments": args}
+                            {
+                                "tool_ref": f"{name}@{version}",
+                                "arguments": args,
+                            }
                         ),
                     )
             else:
@@ -129,7 +133,14 @@ async def chat_case(monkeypatch):
                         )
                     )
 
-                    async def run(calls, *, live_query=None, effort=None):
+                    async def run(
+                        calls,
+                        *,
+                        live_query=None,
+                        effort=None,
+                        provider_client=None,
+                        expected_rejections=0,
+                    ):
                         runtime_registry = registry.with_runtime_handlers(
                             {
                                 **registry.handlers,
@@ -152,7 +163,7 @@ async def chat_case(monkeypatch):
                                 ),
                             }
                         )
-                        client = ScriptedProvider(calls)
+                        client = provider_client or ScriptedProvider(calls)
                         model = "account-contract-replay"
                         instructions = None
                         if live_query:
@@ -202,6 +213,11 @@ async def chat_case(monkeypatch):
                             )
                         ]
                         assert len(results) == len(calls)
+                        rejected = [r for r in results if r.get("error")]
+                        assert len(rejected) == expected_rejections, rejected
+                        for result in rejected:
+                            assert result["error_code"] == "tool_input_contract_invalid"
+                        results = [r for r in results if not r.get("error")]
                         groups = []
                         for result in results:
                             assert "proposal_group" in result, result
@@ -640,6 +656,62 @@ async def test_runtime_clears_fields_without_overwriting_omitted_values(chat_cas
     assert actual["credit_card"]["statement_day"] == 14
 
 
+async def test_missing_card_dates_can_be_completed_then_approved(chat_case):
+    db, _owner, run, repo = chat_case
+    fields = {
+        "name": "Repairable card",
+        "account_type": "credit_card",
+        "currency_code": "HKD",
+    }
+    calls = [("propose_account_change", {"action": "create", "fields": fields})]
+
+    class AskForDates(ScriptedProvider):
+        async def create(self, **kwargs):
+            if self.turn != 2:
+                return await super().create(**kwargs)
+            self.turn += 1
+            # The provider receives useful repair instructions through use_tool.
+            supplied = json.dumps(kwargs["input"])
+            assert "$.fields.credit_card.statement_day" in supplied
+            assert "$.fields.credit_card.payment_due_day" in supplied
+            assert "temporarily unavailable" not in supplied
+            assert not [
+                a for a in await repo.list_accounts() if a["name"] == fields["name"]
+            ]
+
+            async def stream():
+                for event in assistant_message_events(
+                    "What are this card's statement day and payment due day?"
+                ):
+                    yield event
+                yield ResponseCompleted(response_id="ask-card-dates", usage={})
+
+            return stream()
+
+    assert (
+        await run(calls, provider_client=AskForDates(calls), expected_rejections=1)
+        == []
+    )
+    # User supplies the missing facts; the next invocation uses the same path.
+    fields = {**fields, "credit_card": {"statement_day": 14, "payment_due_day": 8}}
+    groups = await run(
+        [("propose_account_change", {"action": "create", "fields": fields})]
+    )
+    assert len(groups) == 1 and groups[0].status == "approved"
+    cards = [a for a in await repo.list_accounts() if a["name"] == "Repairable card"]
+    assert len(cards) == 1
+    profile = await db.scalar(
+        select(CreditCardProfileModel).where(
+            CreditCardProfileModel.account_id == UUID(cards[0]["id"])
+        )
+    )
+    assert profile.statement_day == 14 and profile.payment_due_day == 8
+    foreign = LedgerAccountRepository(
+        owner_user_id=str(uuid4()), market_data_provider=PROVIDER
+    )
+    assert await foreign.get_account_by_id(cards[0]["id"]) is None
+
+
 @pytest.mark.parametrize("profile_fields", [None, {}, {"statement_day": 14}])
 async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
     chat_case, profile_fields
@@ -702,3 +774,92 @@ async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
             "count": 1,
         }
     ]
+
+
+@pytest.mark.parametrize("setup", ["create", "update", "undated", "legacy"])
+async def test_zero_opening_balance_keeps_later_backdated_postings(chat_case, setup):
+    from vestry.application.services.transaction_write import LedgerTransactionModule
+    from vestry.ledger.services.account_balance import compute_account_balance_series
+
+    db, owner, _run, repo = chat_case
+    opening_date = date(2026, 6, 22)
+    account = await repo.create_account(
+        name="Zero opening regression",
+        currency_code="HKD",
+        opening_balance=Decimal("0"),
+        opening_balance_as_of=opening_date if setup in {"create", "legacy"} else None,
+    )
+    if setup == "update":
+        await repo.update_account(
+            account["id"],
+            opening_balance=Decimal("0"),
+            opening_balance_as_of=opening_date,
+        )
+    stored = await db.get(AccountModel, UUID(account["id"]))
+    if setup == "legacy":
+        # Existing day-end snapshots retain their original meaning.
+        stored.opening_balance_recorded_at = None
+        await db.flush()
+    elif setup != "undated":
+        assert stored.opening_balance_recorded_at is not None
+    module = LedgerTransactionModule(owner_user_id=owner, market_data_provider=PROVIDER)
+    for kind, amount, day in [
+        ("expense", "303.07", opening_date),
+        ("income", "118.87", date(2026, 6, 23)),
+    ]:
+        await module.create(
+            {
+                "type": kind,
+                "amount": amount,
+                "currency": "HKD",
+                "date": day,
+                "source_account_id": account["id"],
+                "description": "Synthetic regression",
+            }
+        )
+    expected = Decimal("118.87") if setup == "legacy" else Decimal("-184.20")
+    current = await repo.get_account_by_id(account["id"])
+    assert Decimal(str(current["current_balance"])) == expected
+    series = await compute_account_balance_series(
+        session=db,
+        ledger_id=stored.ledger_id,
+        accounts=[stored],
+        as_of_dates=[date(2026, 6, 23)],
+    )
+    assert series[date(2026, 6, 23)][stored.id] == expected
+
+
+@pytest.mark.parametrize("nested", [False, True])
+async def test_category_batch_approval_writes_all_reviewed_categories(
+    chat_case, nested
+):
+    from vestry.agents.ledger.tools import create_ledger_proposal_tools
+    from vestry.ledger.repositories.category import LedgerCategoryRepository
+
+    _db, owner, _run, _repo = chat_case
+    categories = LedgerCategoryRepository(owner_user_id=owner)
+    parent = await categories.create(name="Parent") if nested else None
+    service = create_default_proposal_service(market_data_provider=PROVIDER)
+    _, handlers = create_ledger_proposal_tools(service, market_data_provider=PROVIDER)
+    result = await handlers["propose_category_change"](
+        {
+            "changes": [
+                {
+                    "action": "create",
+                    "name": name,
+                    "parent_id": parent["id"] if parent else None,
+                }
+                for name in ["Dining", "Travel", "Peer payments"]
+            ]
+        },
+        session_id="batch-regression",
+        actor=owner,
+    )
+    group = result["proposal_group"]
+    assert len(await categories.list_categories()) == int(nested)
+    approved = await service.approve_all(
+        group["group_id"], actor=owner, expected_version=group["version"]
+    )
+    assert approved.status == "approved", approved
+    assert len(approved.items) == 3
+    assert len(await categories.list_categories()) == 3 + int(nested)

@@ -41,11 +41,11 @@ function FundingPlanSummary({
   fundingAccountLast4: string | null
 }) {
   return (
-    <div className="rounded-xl bg-zinc-50 px-4 py-3.5">
+    <div className="rounded-xl bg-surface-soft px-4 py-3.5">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="vestry-type-normal text-zinc-500">Target balance</p>
-          <div className="vestry-type-normal mt-2 font-normal text-zinc-950">
+          <p className="vestry-type-normal text-muted-foreground">Target balance</p>
+          <div className="vestry-type-normal mt-2 font-normal text-foreground">
             {plan.targetAmount === null ? (
               'Open-ended'
             ) : (
@@ -58,7 +58,7 @@ function FundingPlanSummary({
           </div>
         </div>
           <div className="min-w-0 text-right">
-            <p className="vestry-type-normal text-zinc-500">Funding account</p>
+            <p className="vestry-type-normal text-muted-foreground">Funding account</p>
             <div className="vestry-type-normal mt-2">
               {fundingAccountId ? (
                 <AccountMentionPill
@@ -71,9 +71,9 @@ function FundingPlanSummary({
                   }}
                 />
               ) : (
-                <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                <span className="inline-flex items-center gap-1.5 text-subtle">
                   <span className="opacity-45 grayscale">
-                    <AccountCardThumbnail account={{ id: 'no-account', name: '', card_network: 'generic' }} width={24} artId={null} color="graphite" />
+                    <AccountCardThumbnail account={{ id: 'no-account', name: '', card_network: 'generic' }} width={24} artId={null} />
                   </span>
                   {fundingAccountName ?? 'No account'}
                 </span>
@@ -94,7 +94,7 @@ type DefinitionDraft = {
 }
 
 const inlineEditClassName =
-  'box-border h-7 rounded-md bg-transparent px-1.5 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)] disabled:opacity-50'
+  'box-border h-7 rounded-md bg-transparent px-1.5 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-background hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.08),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] focus:bg-background focus:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.12),0_0_0_3px_rgb(var(--surface-edge-rgb)/0.05)] disabled:opacity-50'
 
 function DefinitionCard({
   model,
@@ -133,11 +133,11 @@ function DefinitionCard({
               disabled={disabled}
               className={cn(
                 inlineEditClassName,
-                '-ml-1.5 min-w-0 flex-1 text-[20px] leading-6 font-bold tracking-[-0.02em] text-zinc-950'
+                '-ml-1.5 min-w-0 flex-1 text-[20px] leading-6 font-bold tracking-[-0.02em] text-foreground'
               )}
             />
           ) : (
-            <h3 title={model.title} className="min-w-0 flex-1 truncate text-[20px] leading-6 font-bold tracking-[-0.02em] text-zinc-950">
+            <h3 title={model.title} className="min-w-0 flex-1 truncate text-[20px] leading-6 font-bold tracking-[-0.02em] text-foreground">
               {model.title}
             </h3>
           )}
@@ -151,18 +151,18 @@ function DefinitionCard({
             disabled={disabled}
             className={cn(
               inlineEditClassName,
-              'vestry-type-normal -ml-1.5 mt-3 w-full text-zinc-500'
+              'vestry-type-normal -ml-1.5 mt-3 w-full text-muted-foreground'
             )}
           />
         ) : model.purpose ? (
-          <p className="vestry-type-normal mt-3 text-zinc-500">{model.purpose}</p>
+          <p className="vestry-type-normal mt-3 text-muted-foreground">{model.purpose}</p>
         ) : null}
       </div>
 
       {model.factors.length > 0 ? (
         <div>
-          <div className="overflow-hidden rounded-xl bg-zinc-50">
-            <div className="vestry-type-normal grid grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 px-4 py-3 text-zinc-500">
+          <div className="overflow-hidden rounded-xl bg-surface-soft">
+            <div className="vestry-type-normal grid grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 px-4 py-3 text-muted-foreground">
               <span>Factors</span>
               <span className="text-right">Current</span>
               <span className="text-right">Target</span>
@@ -171,7 +171,7 @@ function DefinitionCard({
               <div
                 key={factor.key}
                 className={cn(
-                  'grid min-h-12 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 border-t border-zinc-200/60 px-4 py-3'
+                  'grid min-h-12 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 border-t border-border/60 px-4 py-3'
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2">
@@ -189,26 +189,26 @@ function DefinitionCard({
                       disabled={disabled}
                       className={cn(
                         inlineEditClassName,
-                        'vestry-type-normal min-w-0 flex-1 text-zinc-900'
+                        'vestry-type-normal min-w-0 flex-1 text-foreground'
                       )}
                     />
                   ) : (
-                    <p className="vestry-type-normal truncate text-zinc-900">{factor.label}</p>
+                    <p className="vestry-type-normal truncate text-foreground">{factor.label}</p>
                   )}
                   {!factor.enabled ? (
-                    <span className="vestry-type-xs rounded-full bg-zinc-200/70 px-2 py-0.5 text-zinc-500">
+                    <span className="vestry-type-xs rounded-full bg-surface-pressed/70 px-2 py-0.5 text-muted-foreground">
                       Off
                     </span>
                   ) : null}
                 </div>
-                <div className="vestry-type-normal whitespace-nowrap text-right font-normal text-zinc-900">
+                <div className="vestry-type-normal whitespace-nowrap text-right font-normal text-foreground">
                   {factor.enabled ? (
                     formatGoalValue(factor.currentValue, factor.unit)
                   ) : (
-                    <span className="text-zinc-400">Not assessed</span>
+                    <span className="text-subtle">Not assessed</span>
                   )}
                 </div>
-                <div className="vestry-type-normal whitespace-nowrap text-right font-normal text-zinc-900">
+                <div className="vestry-type-normal whitespace-nowrap text-right font-normal text-foreground">
                   {factor.enabled ? (
                     <>
                       {isEditing ? (
@@ -222,7 +222,7 @@ function DefinitionCard({
                           disabled={disabled}
                           className={cn(
                             inlineEditClassName,
-                            'vestry-type-normal ml-0.5 w-20 text-right text-zinc-900'
+                            'vestry-type-normal ml-0.5 w-20 text-right text-foreground'
                           )}
                         />
                       ) : (
@@ -230,7 +230,7 @@ function DefinitionCard({
                       )}
                     </>
                   ) : (
-                    <span className="text-zinc-400">—</span>
+                    <span className="text-subtle">—</span>
                   )}
                 </div>
               </div>
@@ -238,16 +238,16 @@ function DefinitionCard({
           </div>
         </div>
       ) : model.fundingPlan ? (
-        <p className="rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
+        <p className="rounded-xl bg-surface-soft px-3 py-2 text-xs text-muted-foreground">
           Funding-only Goal. No factor health applies.
         </p>
       ) : null}
 
       {model.fundingPlan ? (
         isEditing ? (
-          <div className="rounded-xl bg-zinc-50 px-4 py-3.5">
+          <div className="rounded-xl bg-surface-soft px-4 py-3.5">
             <div className="flex items-center justify-between gap-4">
-              <p className="vestry-type-normal text-zinc-900">Target balance</p>
+              <p className="vestry-type-normal text-foreground">Target balance</p>
               <div className="flex shrink-0 items-center gap-2">
                 <input
                   aria-label="Goal target balance"
@@ -264,10 +264,10 @@ function DefinitionCard({
                   disabled={disabled}
                   className={cn(
                     inlineEditClassName,
-                    'vestry-type-normal w-28 text-right font-normal text-zinc-900'
+                    'vestry-type-normal w-28 text-right font-normal text-foreground'
                   )}
                 />
-                <span className="vestry-type-small text-zinc-400">
+                <span className="vestry-type-small text-subtle">
                   {String(draft?.funding_plan?.currency ?? model.fundingPlan.currency)}
                 </span>
               </div>
@@ -290,22 +290,22 @@ function DefinitionCard({
 function LifecycleCard({ model }: { model: LifecycleModel }) {
   return (
     <div>
-      <p className="text-[11px] font-medium text-zinc-400">Goal lifecycle transition</p>
-      <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-zinc-900">{model.title}</h3>
-      <div className="mt-5 flex items-center gap-3 rounded-xl bg-zinc-50 px-4 py-4 text-sm">
-        <span className="capitalize text-zinc-500">{goalLabel(model.fromState)}</span>
+      <p className="text-[11px] font-medium text-subtle">Goal lifecycle transition</p>
+      <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-foreground">{model.title}</h3>
+      <div className="mt-5 flex items-center gap-3 rounded-xl bg-surface-soft px-4 py-4 text-sm">
+        <span className="capitalize text-muted-foreground">{goalLabel(model.fromState)}</span>
         <HugeiconsIcon
           icon={ArrowRight01Icon}
           size={14}
           strokeWidth={1.7}
-          className="text-zinc-300"
+          className="text-disabled"
           aria-hidden
         />
-        <span className="font-medium capitalize text-zinc-950">
+        <span className="font-medium capitalize text-foreground">
           {goalLabel(model.lifecycleState)}
         </span>
       </div>
-      {model.reason ? <p className="mt-3 text-sm leading-6 text-zinc-600">{model.reason}</p> : null}
+      {model.reason ? <p className="mt-3 text-sm leading-6 text-secondary-text">{model.reason}</p> : null}
     </div>
   )
 }
@@ -320,12 +320,12 @@ function BindingCard({ model }: { model: BindingModel }) {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-[11px] font-medium text-zinc-400">
+        <p className="text-[11px] font-medium text-subtle">
           Goal funding binding · {model.action}
           {model.goalId ? ` · ${model.goalId}` : ''}
         </p>
-        <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-zinc-900">{model.title}</h3>
-        <p className="mt-2 text-xs text-zinc-500">
+        <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-foreground">{model.title}</h3>
+        <p className="mt-2 text-xs text-muted-foreground">
           {[
             model.expectedLifecycleState && goalLabel(model.expectedLifecycleState),
             model.expectedDefinitionRevisionId &&
@@ -337,36 +337,36 @@ function BindingCard({ model }: { model: BindingModel }) {
             .join(' · ')}
         </p>
       </div>
-      <div className="grid gap-4 rounded-xl border border-zinc-200 px-4 py-4 sm:grid-cols-2">
+      <div className="grid gap-4 rounded-xl border border-border px-4 py-4 sm:grid-cols-2">
         <div>
-          <p className="text-[11px] font-medium text-zinc-400">
+          <p className="text-[11px] font-medium text-subtle">
             {model.stateTiming === 'after_approval'
               ? 'Funding state after approval'
               : 'Funding state before approval'}
           </p>
-          <p className="mt-1 text-sm font-medium text-zinc-900">
+          <p className="mt-1 text-sm font-medium text-foreground">
             {model.currentBindingRevision === null
               ? 'Unbound'
               : `Binding revision ${model.currentBindingRevision}`}
           </p>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-muted-foreground">
             Plan currency {model.planCurrency ?? 'unavailable'}
           </p>
-          <p className="mt-2 text-sm tabular-nums text-zinc-700">
+          <p className="mt-2 text-sm tabular-nums text-strong">
             {model.stateTiming === 'after_approval' && model.currentBindingRevision === null
               ? 'No Goal funding balance'
               : `Balance ${formatGoalValue(model.currentFundingAmount, model.planCurrency)}`}
           </p>
         </div>
         <div className="sm:text-right">
-          <p className="text-[11px] font-medium text-zinc-400">
+          <p className="text-[11px] font-medium text-subtle">
             {model.stateTiming === 'after_approval' ? 'Applied binding' : 'Selected binding'}
           </p>
-          <p className="mt-1 text-sm font-medium text-zinc-900">{selectedAccount}</p>
+          <p className="mt-1 text-sm font-medium text-foreground">{selectedAccount}</p>
           {model.selectedAccountId && model.selectedAccountId !== model.selectedAccountName ? (
-            <p className="mt-1 break-all text-[11px] text-zinc-400">{model.selectedAccountId}</p>
+            <p className="mt-1 break-all text-[11px] text-subtle">{model.selectedAccountId}</p>
           ) : null}
-          <p className="mt-1 text-xs capitalize text-zinc-500">
+          <p className="mt-1 text-xs capitalize text-muted-foreground">
             {[model.fundingMode && goalLabel(model.fundingMode), model.selectedAccountCurrency]
               .filter(Boolean)
               .join(' · ') || 'Binding will be removed'}
@@ -376,18 +376,18 @@ function BindingCard({ model }: { model: BindingModel }) {
       {model.blockers.length > 0 ? (
         <div
           role="alert"
-          className="space-y-1 rounded-xl bg-rose-50 px-4 py-3 text-xs text-rose-700"
+          className="space-y-1 rounded-xl bg-rose-soft px-4 py-3 text-xs text-rose-ink"
         >
           {model.blockers.map((blocker) => (
             <p key={blocker}>{blocker}</p>
           ))}
         </div>
       ) : !model.canExecute ? (
-        <p role="alert" className="text-xs text-rose-700">
+        <p role="alert" className="text-xs text-rose-ink">
           This binding command cannot execute against the frozen Goal state.
         </p>
       ) : null}
-      {model.reason ? <p className="text-sm leading-6 text-zinc-600">{model.reason}</p> : null}
+      {model.reason ? <p className="text-sm leading-6 text-secondary-text">{model.reason}</p> : null}
     </div>
   )
 }
@@ -395,9 +395,9 @@ function BindingCard({ model }: { model: BindingModel }) {
 function AccountIdentity({ label, name, id }: { label: string; name: string; id: string | null }) {
   return (
     <div>
-      <p className="text-[11px] text-zinc-400">{label}</p>
-      <p className="mt-1 text-sm font-medium text-zinc-900">{name}</p>
-      {id ? <p className="mt-1 break-all text-[11px] text-zinc-400">{id}</p> : null}
+      <p className="text-[11px] text-subtle">{label}</p>
+      <p className="mt-1 text-sm font-medium text-foreground">{name}</p>
+      {id ? <p className="mt-1 break-all text-[11px] text-subtle">{id}</p> : null}
     </div>
   )
 }
@@ -411,12 +411,12 @@ function FundsCard({ model }: { model: FundsModel }) {
     funds.direction === 'contribution' ? funds.destinationCurrency : funds.sourceCurrency
   return (
     <div>
-      <p className="text-[11px] font-medium text-zinc-400">
+      <p className="text-[11px] font-medium text-subtle">
         Goal funding · {funds.direction}
         {model.goalId ? ` · ${model.goalId}` : ''}
       </p>
-      <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-zinc-900">{funds.title}</h3>
-      <p className="mt-2 text-xs text-zinc-500">
+      <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-foreground">{funds.title}</h3>
+      <p className="mt-2 text-xs text-muted-foreground">
         {[
           funds.lifecycleState && goalLabel(funds.lifecycleState),
           funds.definitionRevisionId && `Definition ${funds.definitionRevisionId}`,
@@ -426,23 +426,23 @@ function FundsCard({ model }: { model: FundsModel }) {
           .join(' · ')}
       </p>
       {funds.fundingAccountId || funds.fundingAmount !== null ? (
-        <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3 rounded-xl border border-zinc-200 px-4 py-3 text-xs">
-          <span className="break-all text-zinc-500">
+        <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3 rounded-xl border border-border px-4 py-3 text-xs">
+          <span className="break-all text-muted-foreground">
             Funding account {funds.fundingAccountId ?? '—'}
           </span>
-          <span className="font-medium tabular-nums text-zinc-900">
+          <span className="font-medium tabular-nums text-foreground">
             Balance {formatGoalValue(funds.fundingAmount, fundingCurrency)}
           </span>
         </div>
       ) : null}
-      <div className="mt-5 grid gap-3 rounded-xl bg-zinc-50 px-4 py-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+      <div className="mt-5 grid gap-3 rounded-xl bg-surface-soft px-4 py-4 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
         <div>
           <AccountIdentity label="From" name={funds.source} id={funds.sourceId} />
-          <p className="mt-2 text-sm tabular-nums text-zinc-600">
+          <p className="mt-2 text-sm tabular-nums text-secondary-text">
             {formatGoalValue(funds.amount, funds.sourceCurrency)}
           </p>
           {funds.sourceAvailableBalance !== null ? (
-            <p className="mt-1 text-[11px] text-zinc-400">
+            <p className="mt-1 text-[11px] text-subtle">
               Available {formatGoalValue(funds.sourceAvailableBalance, funds.sourceCurrency)}
             </p>
           ) : null}
@@ -451,19 +451,19 @@ function FundsCard({ model }: { model: FundsModel }) {
           icon={ArrowRight01Icon}
           size={14}
           strokeWidth={1.7}
-          className="hidden text-zinc-300 sm:block"
+          className="hidden text-disabled sm:block"
           aria-hidden
         />
         <div className="sm:text-right">
           <AccountIdentity label="To" name={funds.destination} id={funds.destinationId} />
-          <p className="mt-2 text-sm tabular-nums text-zinc-600">
+          <p className="mt-2 text-sm tabular-nums text-secondary-text">
             {formatGoalValue(destinationAmount, funds.destinationCurrency)}
           </p>
         </div>
       </div>
       {funds.isCrossCurrency ? (
-        <div className="mt-3 rounded-xl border border-zinc-200 px-4 py-3 text-xs text-zinc-500">
-          <p className="font-medium text-zinc-700">Frozen system quote</p>
+        <div className="mt-3 rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground">
+          <p className="font-medium text-strong">Frozen system quote</p>
           <p className="mt-1">
             {funds.systemFxRate !== null
               ? `1 ${funds.sourceCurrency ?? ''} = ${funds.systemFxRate} ${funds.destinationCurrency ?? ''}`
@@ -478,12 +478,12 @@ function FundsCard({ model }: { model: FundsModel }) {
               .join(' · ')}
           </p>
           {funds.requiresSettlementConfirmation ? (
-            <p className="mt-2 font-medium text-amber-700">Settlement confirmation required</p>
+            <p className="mt-2 font-medium text-amber-ink">Settlement confirmation required</p>
           ) : null}
         </div>
       ) : null}
       {funds.executedRate !== null || funds.feeAmount !== null ? (
-        <p className="mt-3 text-xs text-zinc-500">
+        <p className="mt-3 text-xs text-muted-foreground">
           {funds.executedRate !== null
             ? `Approved FX rate 1 ${funds.sourceCurrency ?? ''} = ${funds.executedRate} ${funds.destinationCurrency ?? ''}`
             : ''}
@@ -501,11 +501,11 @@ function ArchiveCard({ model }: { model: ArchiveModel }) {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-[11px] font-medium text-zinc-400">
+        <p className="text-[11px] font-medium text-subtle">
           Goal archive{model.goalId ? ` · ${model.goalId}` : ''}
         </p>
-        <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-zinc-900">{model.title}</h3>
-        <p className="mt-2 text-xs text-zinc-500">
+        <h3 className="mt-1.5 text-xl font-semibold tracking-tight text-foreground">{model.title}</h3>
+        <p className="mt-2 text-xs text-muted-foreground">
           {[
             model.lifecycleState && goalLabel(model.lifecycleState),
             model.definitionRevisionId && `Definition ${model.definitionRevisionId}`,
@@ -516,36 +516,36 @@ function ArchiveCard({ model }: { model: ArchiveModel }) {
             .join(' · ')}
         </p>
       </div>
-      <div className="rounded-xl border border-zinc-200 px-4 py-3 text-xs">
+      <div className="rounded-xl border border-border px-4 py-3 text-xs">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
-            <p className="text-[11px] font-medium text-zinc-400">Funding binding</p>
-            <p className="mt-1 capitalize text-zinc-700">{goalLabel(model.fundingMode)}</p>
+            <p className="text-[11px] font-medium text-subtle">Funding binding</p>
+            <p className="mt-1 capitalize text-strong">{goalLabel(model.fundingMode)}</p>
           </div>
-          <p className="font-medium tabular-nums text-zinc-900">
+          <p className="font-medium tabular-nums text-foreground">
             {formatGoalValue(model.currentAmount, model.currency)}
           </p>
         </div>
         {model.fundingAccountId ? (
-          <p className="mt-2 break-all text-[11px] text-zinc-400">{model.fundingAccountId}</p>
+          <p className="mt-2 break-all text-[11px] text-subtle">{model.fundingAccountId}</p>
         ) : null}
       </div>
       {model.blockers.length > 0 ? (
-        <div role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-xs text-rose-700">
+        <div role="alert" className="rounded-xl bg-rose-soft px-4 py-3 text-xs text-rose-ink">
           {model.blockers.map((blocker) => (
             <p key={blocker}>{blocker}</p>
           ))}
         </div>
       ) : null}
       <div className="space-y-3">
-        <p className="text-[11px] font-medium text-zinc-400">Return legs</p>
+        <p className="text-[11px] font-medium text-subtle">Return legs</p>
         {model.returnLegs.length === 0 ? (
-          <p className="rounded-xl bg-zinc-50 px-4 py-3 text-xs text-zinc-500">
+          <p className="rounded-xl bg-surface-soft px-4 py-3 text-xs text-muted-foreground">
             No funds need to be returned.
           </p>
         ) : (
           model.returnLegs.map((leg) => (
-            <div key={leg.sourceId} className="rounded-xl border border-zinc-200 px-4 py-4">
+            <div key={leg.sourceId} className="rounded-xl border border-border px-4 py-4">
               <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                 <div>
                   <AccountIdentity
@@ -553,16 +553,16 @@ function ArchiveCard({ model }: { model: ArchiveModel }) {
                     name={leg.originalAccountName}
                     id={leg.originalAccountId}
                   />
-                  <p className="mt-2 text-sm tabular-nums text-zinc-600">
+                  <p className="mt-2 text-sm tabular-nums text-secondary-text">
                     {formatGoalValue(leg.sourceAmount, leg.sourceCurrency)}
                   </p>
-                  <p className="mt-1 break-all text-[11px] text-zinc-400">{leg.sourceId}</p>
+                  <p className="mt-1 break-all text-[11px] text-subtle">{leg.sourceId}</p>
                 </div>
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
                   size={14}
                   strokeWidth={1.7}
-                  className="hidden text-zinc-300 sm:block"
+                  className="hidden text-disabled sm:block"
                   aria-hidden
                 />
                 <div className="sm:text-right">
@@ -574,7 +574,7 @@ function ArchiveCard({ model }: { model: ArchiveModel }) {
                     }
                     id={leg.destinationAccountId}
                   />
-                  <p className="mt-2 text-sm tabular-nums text-zinc-600">
+                  <p className="mt-2 text-sm tabular-nums text-secondary-text">
                     {formatGoalValue(
                       leg.settledAmount ?? leg.estimatedSettledAmount,
                       leg.destinationCurrency
@@ -583,7 +583,7 @@ function ArchiveCard({ model }: { model: ArchiveModel }) {
                 </div>
               </div>
               {leg.isCrossCurrency ? (
-                <div className="mt-3 border-t border-zinc-100 pt-3 text-xs text-zinc-500">
+                <div className="mt-3 border-t border-border-soft pt-3 text-xs text-muted-foreground">
                   <p>
                     System quote 1 {leg.sourceCurrency ?? ''} = {leg.systemFxRate ?? '—'}{' '}
                     {leg.destinationCurrency ?? ''}
@@ -600,7 +600,7 @@ function ArchiveCard({ model }: { model: ArchiveModel }) {
                     </p>
                   ) : null}
                   {leg.requiresSettlementConfirmation ? (
-                    <p className="mt-2 font-medium text-amber-700">
+                    <p className="mt-2 font-medium text-amber-ink">
                       Settlement confirmation required
                     </p>
                   ) : null}
@@ -611,7 +611,7 @@ function ArchiveCard({ model }: { model: ArchiveModel }) {
         )}
       </div>
       {!model.canArchive && model.blockers.length === 0 ? (
-        <p role="alert" className="text-xs text-rose-700">
+        <p role="alert" className="text-xs text-rose-ink">
           This Goal cannot be archived with the current funding state.
         </p>
       ) : null}
@@ -653,8 +653,8 @@ export const renderGoalCard = (
     return (
       <div className="space-y-5">
         <div>
-          <p className="text-[11px] font-medium text-zinc-400">Edit proposal</p>
-          <h3 className="mt-1.5 text-lg font-semibold text-zinc-900">
+          <p className="text-[11px] font-medium text-subtle">Edit proposal</p>
+          <h3 className="mt-1.5 text-lg font-semibold text-foreground">
             {item.current_revision.summary}
           </h3>
         </div>
@@ -663,7 +663,7 @@ export const renderGoalCard = (
             const value = draftValues[field.key] ?? initialDraftValueForField(item, field)
             return (
               <div key={field.key} className="space-y-1.5">
-                <span className="text-xs font-medium text-zinc-600">{field.label}</span>
+                <span className="text-xs font-medium text-secondary-text">{field.label}</span>
                 {renderDraftInput(
                   field,
                   value,
@@ -674,7 +674,7 @@ export const renderGoalCard = (
             )
           })}
         </div>
-        <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
+        <div className="flex justify-end gap-2 border-t border-border-soft pt-4">
           <Button
             type="button"
             variant="ghost"
@@ -734,8 +734,8 @@ export const renderGoalCard = (
       {model.mode === 'funds' ? <FundsCard model={model} /> : null}
       {model.mode === 'archive' ? <ArchiveCard model={model} /> : null}
       {model.mode === 'unsupported' ? (
-        <div role="alert" className="text-sm text-zinc-600">
-          <p className="font-medium text-zinc-900">{model.title}</p>
+        <div role="alert" className="text-sm text-secondary-text">
+          <p className="font-medium text-foreground">{model.title}</p>
           <p className="mt-1">Unsupported Goal command: {model.actionType}</p>
         </div>
       ) : null}
@@ -744,7 +744,7 @@ export const renderGoalCard = (
           type="button"
           variant="ghost"
           size="icon-xs"
-          className="absolute right-0 top-0 size-7 text-zinc-500"
+          className="absolute right-0 top-0 size-7 text-muted-foreground"
           aria-label="Edit Goal proposal"
           onClick={() => startEdit(item)}
         >

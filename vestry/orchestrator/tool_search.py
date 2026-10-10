@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections import Counter
@@ -40,6 +41,7 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
         # registry and execution snapshot, but their schemas are discovered
         # only for the task that needs them.
         "propose_credit_card_payment",
+        "propose_credit_card_statement_control",
         "propose_account_reconciliation",
         "propose_account_change",
         "bookkeeping_suggest_defaults",
@@ -60,6 +62,7 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
 )
 
 _TOKEN_RE = re.compile(r"[\w.-]+", re.UNICODE)
+_SEARCH_RESULT_BYTES = 16_000
 
 
 def apply_catalog_exposure_policy(tool_defs: Iterable[ToolDef]) -> tuple[ToolDef, ...]:
@@ -122,8 +125,11 @@ class CapabilitySearchIndex:
             for tool_def in self._documents
             if namespace is None or tool_def.catalog.namespace == namespace
         ]
-        if exact:
-            exact_match = self.registry.resolve_ref(exact) or self.registry.get(exact)
+        known_name = exact or query
+        exact_match = self.registry.resolve_ref(known_name) or self.registry.get(
+            known_name
+        )
+        if exact or exact_match is not None:
             if exact_match is None or exact_match not in candidates:
                 return [], "none"
             return [(1.0, exact_match)], "exact"
@@ -198,10 +204,22 @@ class CapabilitySearchHandler:
             offset=offset,
             limit=limit,
         )
-        results = [
-            tool_search_result_payload(tool_def, score=score)
-            for score, tool_def in matches
-        ]
+        # Keep every returned capability callable with its complete schema.
+        # Page the candidate list, rather than truncating individual schemas or
+        # making the model consume an unbounded catalog for a broad query.
+        results = []
+        result_bytes = 0
+        for score, tool_def in matches:
+            payload = tool_search_result_payload(tool_def, score=score)
+            size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+            if results and result_bytes + size > _SEARCH_RESULT_BYTES:
+                break
+            results.append(payload)
+            result_bytes += size
+        has_more = confidence != "exact" and (
+            len(results) < len(matches) or len(matches) == limit
+        )
+        matches = matches[: len(results)]
         grants = [
             {
                 "tool_ref": tool_def.tool_ref,
@@ -227,7 +245,7 @@ class CapabilitySearchHandler:
             "catalog_revision": self._discovery_catalog_revision,
             "confidence": confidence,
             "status": status,
-            "next_offset": offset + len(results) if len(results) == limit else None,
+            "next_offset": offset + len(results) if has_more else None,
         }
 
 

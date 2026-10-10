@@ -56,11 +56,14 @@ from vestry.orchestrator.tools.spec import (
     _tool_search_def,
     _use_tool_def,
 )
+from vestry.orchestrator.tools.transaction_batch import make_transaction_batch_tool
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_mission import make_financial_mission_tool_defs
-
-from vestry.orchestrator.tools_web import make_web_search_tool_def
+from vestry.orchestrator.tools_web import (
+    make_web_fetch_tool_def,
+    make_web_search_tool_def,
+)
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
@@ -97,6 +100,7 @@ def create_tool_registry(
     proposal_tools, proposal_handlers = create_ledger_proposal_tools(
         proposal_service,
         market_data_provider=market_data_provider,
+        analysis_workspace_service=analysis_workspace_service,
     )
 
     custom_tool_handlers: dict[str, ToolHandler] = {
@@ -118,7 +122,9 @@ def create_tool_registry(
     )
 
     tool_defs: list[ToolDef] = [
+        make_transaction_batch_tool(analysis_workspace_service, market_data_provider),
         make_web_search_tool_def(web_search_client),
+        make_web_fetch_tool_def(),
         _tool_result_fetch_def(),
     ]
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
@@ -196,6 +202,7 @@ def create_tool_registry(
 
     if memory_tools is not None:
         from vestry.memories.tools import memory_tools as native_memory_tools
+
         for definition in native_memory_tools(memory_tools):
             tool_defs.append(definition)
             custom_tool_handlers[definition.name] = definition.custom_handler

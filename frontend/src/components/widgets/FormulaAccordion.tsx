@@ -24,7 +24,7 @@ const FormulaMarkup = ({ label, expression }: { label: string; expression: strin
   return (
     <div
       aria-label={`${label}: ${expression}`}
-      className="overflow-x-auto text-[13px] text-zinc-700 [&_.katex-error]:text-red-700"
+      className="overflow-x-auto text-[13px] text-strong [&_.katex-error]:text-red-ink"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX emits inert markup from the formula expression.
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -36,12 +36,12 @@ export const FormulaAccordion = ({ formulas }: { formulas: Record<string, string
   const entries = Object.entries(formulas)
 
   return (
-    <div className="mt-6 border-t border-zinc-100 pt-4">
+    <div className="mt-6 border-t border-border-soft pt-4">
       <button
         type="button"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((current) => !current)}
-        className="flex items-center gap-2 text-[11px] text-zinc-400 transition-colors hover:text-zinc-600"
+        className="flex items-center gap-2 text-[11px] text-subtle transition-colors hover:text-secondary-text"
       >
         <svg
           aria-hidden="true"
@@ -53,7 +53,7 @@ export const FormulaAccordion = ({ formulas }: { formulas: Record<string, string
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
         </svg>
         Calculation Transparency
-        <span className="text-zinc-300">({entries.length})</span>
+        <span className="text-disabled">({entries.length})</span>
       </button>
 
       {isOpen ? (
@@ -62,7 +62,7 @@ export const FormulaAccordion = ({ formulas }: { formulas: Record<string, string
             const label = humanizeFormulaName(name)
             return (
               <div key={name} className="flex flex-col">
-                <span className="mb-0.5 text-[10px] tracking-tight text-zinc-400">{label}</span>
+                <span className="mb-0.5 text-[10px] tracking-tight text-subtle">{label}</span>
                 <FormulaMarkup label={label} expression={expression} />
               </div>
             )

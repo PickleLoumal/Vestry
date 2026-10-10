@@ -34,7 +34,6 @@ interface AiParseInputProps {
   selectedTag?: string
   onParsed?: (parsed: TransactionParseResponse) => void
   onSaveSuccess?: () => void
-  darkMode?: boolean
   className?: string
   /** Associate with a <label htmlFor={id}> for accessibility */
   inputId?: string
@@ -44,7 +43,6 @@ export function AiParseInput({
   selectedTag = 'all',
   onParsed,
   onSaveSuccess,
-  darkMode = false,
   className,
   inputId,
 }: AiParseInputProps) {
@@ -172,14 +170,14 @@ export function AiParseInput({
         <div
           className={cn(
             'absolute bottom-full left-0 right-0 mb-2',
-            'flex flex-wrap items-center gap-3 rounded-xl border border-transparent px-4 py-3 shadow-[0_2px_8px_rgba(0,0,0,0.05),0_0_1px_rgba(0,0,0,0.1)]',
-            darkMode ? 'bg-zinc-800/80 text-zinc-100' : 'bg-white'
+            'flex flex-wrap items-center gap-3 rounded-xl border border-transparent px-4 py-3 shadow-[0_2px_8px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_0_1px_rgba(0,0,0,calc(0.1*var(--shadow-strength)))]',
+            'bg-background'
           )}
         >
           <span
             className={cn(
               'min-w-0 flex-1 font-normal text-[13px] leading-snug tracking-[-0.01em] text-pretty',
-              darkMode ? 'text-zinc-300' : 'text-zinc-600'
+              'text-secondary-text'
             )}
           >
             {lastParsed.description} · HK$ {lastParsed.amount.toFixed(2)}
@@ -195,7 +193,7 @@ export function AiParseInput({
               disabled={isPending}
               className={cn(
                 'text-[11px] font-medium transition-colors',
-                darkMode ? 'text-zinc-400 hover:text-zinc-100' : 'text-zinc-500 hover:text-zinc-900'
+                'text-muted-foreground hover:text-foreground'
               )}
             >
               编辑
@@ -206,9 +204,7 @@ export function AiParseInput({
               disabled={isPending || !canSaveParsedDirectly(lastParsed)}
               className={cn(
                 'rounded-full px-4 py-2 text-[11px] font-medium transition-colors',
-                darkMode
-                  ? 'bg-white text-zinc-900 hover:bg-zinc-100'
-                  : 'bg-zinc-900 text-white hover:bg-black'
+                'bg-inverse text-inverse-foreground hover:bg-inverse/90'
               )}
             >
               {saveLabel}
@@ -219,9 +215,7 @@ export function AiParseInput({
               disabled={isPending}
               className={cn(
                 'inline-flex min-h-8 min-w-8 items-center justify-center text-base font-medium leading-none transition-colors',
-                darkMode
-                  ? 'text-zinc-500 hover:text-zinc-300'
-                  : 'text-zinc-400 hover:text-zinc-600'
+                'text-subtle hover:text-secondary-text'
               )}
               aria-label="Dismiss preview"
             >
@@ -235,12 +229,12 @@ export function AiParseInput({
         <div
           className={cn(
             'relative flex flex-col rounded-[22px] p-2 pl-5',
-            'shadow-[0_2px_8px_rgba(0,0,0,0.05),0_0_1px_rgba(0,0,0,0.1)]',
+            'shadow-[0_2px_8px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_0_1px_rgba(0,0,0,calc(0.1*var(--shadow-strength)))]',
             'transition-shadow duration-150',
             isPending
-              ? 'bg-zinc-50/50'
-              : 'focus-within:shadow-[0_4px_12px_rgba(0,0,0,0.08),0_0_1px_rgba(0,0,0,0.1)]',
-            darkMode ? 'bg-zinc-800/60' : 'bg-white'
+              ? 'bg-surface-soft/50'
+              : 'focus-within:shadow-[0_4px_12px_rgba(0,0,0,calc(0.08*var(--shadow-strength))),0_0_1px_rgba(0,0,0,calc(0.1*var(--shadow-strength)))]',
+            'bg-background'
           )}
         >
           <input
@@ -256,9 +250,7 @@ export function AiParseInput({
             className={cn(
               'w-full resize-none bg-transparent py-2.5 pr-2 outline-none',
               'font-sans text-[16px] font-normal tracking-[-0.01em]',
-              darkMode
-                ? 'text-zinc-100 placeholder:text-zinc-500'
-                : 'text-zinc-900 placeholder:text-zinc-400',
+              'text-foreground placeholder:text-subtle',
               'disabled:cursor-not-allowed disabled:opacity-50'
             )}
             aria-label={inputId ? undefined : placeholder}
@@ -271,10 +263,8 @@ export function AiParseInput({
               className={cn(
                 'flex size-7 items-center justify-center rounded-full transition-colors duration-150',
                 text.trim() && !isPending
-                  ? darkMode
-                    ? 'bg-white text-zinc-900 hover:bg-zinc-100'
-                    : 'bg-zinc-900 text-white hover:bg-zinc-700'
-                  : 'cursor-not-allowed bg-zinc-200 text-zinc-400'
+                  ? 'bg-inverse text-inverse-foreground hover:bg-inverse/90'
+                  : 'cursor-not-allowed bg-surface-pressed text-subtle'
               )}
               aria-label={sendAria}
             >
@@ -285,7 +275,7 @@ export function AiParseInput({
       </div>
 
       {hasError && (
-        <p className="mt-2 text-[11px] text-red-600" role="alert">
+        <p className="mt-2 text-[11px] text-red-ink" role="alert">
           {errorMsg}
         </p>
       )}

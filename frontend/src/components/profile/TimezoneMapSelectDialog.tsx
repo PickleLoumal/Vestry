@@ -112,10 +112,10 @@ export function TimezoneMapSelectDialog({
               <button
                 type="button"
                 aria-label="Closest city"
-                className="flex h-8 w-full max-w-[320px] items-center justify-between gap-2 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-left text-[13px] text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                className="flex h-8 w-full max-w-[320px] items-center justify-between gap-2 rounded-[9px] border border-border bg-background px-2.5 text-left text-[13px] text-foreground transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
               >
                 <span className="flex min-w-0 items-center gap-2 leading-4">
-                  <span className="shrink-0 tabular-nums text-zinc-400">
+                  <span className="shrink-0 tabular-nums text-subtle">
                     {draftDisplay.offset}
                   </span>
                   <span className="truncate">{draftDisplay.location}</span>
@@ -124,7 +124,7 @@ export function TimezoneMapSelectDialog({
                   icon={ArrowDown01Icon}
                   size={13}
                   strokeWidth={1.7}
-                  className="shrink-0 text-zinc-400"
+                  className="shrink-0 text-subtle"
                   aria-hidden
                 />
               </button>
@@ -156,7 +156,7 @@ export function TimezoneMapSelectDialog({
                           label={
                             <span className="flex min-w-0 items-center gap-1.5">
                               <span className="truncate">{display.location}</span>
-                              <span className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                              <span className="shrink-0 text-[11px] text-subtle tabular-nums">
                                 {display.offset}
                               </span>
                             </span>
@@ -171,14 +171,14 @@ export function TimezoneMapSelectDialog({
                       )
                     })
                   ) : (
-                    <p className="px-2 py-3 text-[12px] text-zinc-400">No time zones found.</p>
+                    <p className="px-2 py-3 text-[12px] text-subtle">No time zones found.</p>
                   )}
                 </div>
               </div>
             </VestrySelectionMenuContent>
           </Popover>
 
-          <div className="relative mt-3 overflow-hidden before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-6 before:bg-gradient-to-r before:from-white before:to-transparent after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-6 after:bg-gradient-to-l after:from-white after:to-transparent [&_svg]:ml-[-6%] [&_svg]:h-auto [&_svg]:w-[112%] [&_svg]:max-w-none">
+          <div className="relative mt-3 overflow-hidden before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-6 before:bg-gradient-to-r before:from-background before:to-transparent after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-6 after:bg-gradient-to-l after:from-background after:to-transparent [&_svg]:ml-[-6%] [&_svg]:h-auto [&_svg]:w-[112%] [&_svg]:max-w-none">
             <WorldMap timeZoneName={draftValue} onChange={setDraftValue} />
           </div>
         </div>

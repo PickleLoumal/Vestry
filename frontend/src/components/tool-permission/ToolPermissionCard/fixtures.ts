@@ -1,4 +1,4 @@
-import type { AccountsForTypeResponse, CategoryOption } from '@/components/transactions/types'
+import type { TransactionAccounts, CategoryOption } from '@/components/transactions/types'
 import type { BusinessTagsPayload } from '@/shared/businessTags'
 import type { ProposalGroupView } from '../proposals/types'
 
@@ -1144,29 +1144,26 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
   }
 }
 
-export const TOOL_PERMISSION_ACCOUNTS_DATA: AccountsForTypeResponse = {
+export const TOOL_PERMISSION_ACCOUNTS_DATA: TransactionAccounts = {
   source_accounts: [
-    { id: 'acct_1', name: '工商银行', type: 'asset', currency_code: 'CNY', current_balance: 12800 },
+    { id: 'acct_1', name: '工商银行', type: 'asset', currency_code: 'CNY' },
     {
       id: 'acct_income',
       name: '汇丰One',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 56000,
     },
     {
       id: 'acct_expense',
       name: '汇丰One',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 56000,
     },
     {
       id: 'acct_unionpay',
       name: '汇丰One',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 56000,
       card_network: 'unionpay',
       card_last4: '3197',
     },
@@ -1175,33 +1172,29 @@ export const TOOL_PERMISSION_ACCOUNTS_DATA: AccountsForTypeResponse = {
       name: '花呗',
       type: 'liability',
       currency_code: 'CNY',
-      current_balance: -3068.06,
     },
     {
       id: 'aaaaaaaa-1111-1111-1111-111111111111',
       name: '汇丰One',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 56000,
     },
     {
       id: 'aaaaaaaa-2222-2222-2222-222222222222',
       name: '信用卡',
       type: 'liability',
       currency_code: 'HKD',
-      current_balance: -4200,
       card_network: 'visa',
       card_last4: '4821',
     },
   ],
   destination_accounts: [
-    { id: 'acct_1', name: '工商银行', type: 'asset', currency_code: 'CNY', current_balance: 12800 },
+    { id: 'acct_1', name: '工商银行', type: 'asset', currency_code: 'CNY' },
     {
       id: 'acct_expense',
       name: '汇丰One',
       type: 'asset',
       currency_code: 'HKD',
-      current_balance: 56000,
     },
   ],
 }

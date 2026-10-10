@@ -85,7 +85,9 @@ class WikiOrganization(BaseModel):
 
 class WikiCatalog(BaseModel):
     pages: list[WikiPage]
-    state: Literal["empty", "ready", "updating", "failed", "migration_needed"]
+    state: Literal[
+        "empty", "ready", "waiting", "updating", "failed", "migration_needed"
+    ]
     updated_at: str | None = None
     learn_from_conversations: bool = True
     use_in_answers: bool = True

@@ -549,7 +549,7 @@ export function PluginDetailPage() {
                       <Switch
                         checked={skillEnabled[skill.name] ?? true}
                         aria-label={`${skillEnabled[skill.name] === false ? 'Enable' : 'Disable'} ${skill.name}`}
-                        className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-zinc-200"
+                        className="data-[state=checked]:bg-[#5856d6] data-[state=unchecked]:bg-surface-pressed"
                         onCheckedChange={(checked) =>
                           setSkillEnabled((current) => ({ ...current, [skill.name]: checked }))
                         }

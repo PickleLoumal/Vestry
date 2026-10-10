@@ -61,7 +61,7 @@ export function CurrencyFlag({
       data-currency-flag-variant={variant}
       data-currency-flag-appearance={appearance}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-100 font-semibold text-zinc-500 ring-1 ring-black/[0.06]',
+        'inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted font-semibold text-muted-foreground ring-1 ring-black/[0.06]',
         variant === 'small'
           ? 'size-3.5 text-[6px] shadow-[inset_0_1px_1px_rgba(255,255,255,0.8),0_1px_2px_rgba(24,24,27,0.08)]'
           : 'size-8 text-[10px] shadow-[inset_0_1px_2px_rgba(255,255,255,0.85),0_1px_4px_rgba(24,24,27,0.08)]',

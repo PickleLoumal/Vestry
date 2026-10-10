@@ -30,14 +30,12 @@ struct MoneyInput: Equatable {
             .replacingOccurrences(of: "。", with: ".")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty,
+              normalized.range(of: "^[0-9]+(?:\\.[0-9]{1,2})?$", options: .regularExpression) != nil,
               let decimal = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
               decimal > 0
         else { return nil }
 
-        var source = decimal
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &source, 2, .bankers)
-        let minorUnits = rounded * 100
+        let minorUnits = decimal * 100
         guard minorUnits >= 1, minorUnits <= Decimal(Int64.max) else { return nil }
         return NSDecimalNumber(decimal: minorUnits).int64Value
     }

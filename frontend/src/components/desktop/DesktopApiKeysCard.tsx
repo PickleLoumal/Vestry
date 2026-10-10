@@ -140,7 +140,7 @@ export function DesktopApiKeysCard({
               id: `api-key-error-${provider}`,
               description,
               position: 'top-center',
-              classNames: { icon: 'self-start !mt-0.5 !text-red-500' },
+              classNames: { icon: 'self-start !mt-0.5 !text-red-ink' },
             }
           )
         }
@@ -234,7 +234,7 @@ export function DesktopApiKeysCard({
             <div key={field.name} className="grid gap-2">
               <label
                 className={cn(
-                  'font-normal text-zinc-900',
+                  'font-normal text-foreground',
                   onboarding ? 'onboarding-label' : 'text-sm'
                 )}
                 htmlFor={`desktop-key-${field.name}`}
@@ -280,24 +280,24 @@ export function DesktopApiKeysCard({
                   className={cn(
                     'pr-10',
                     onboarding &&
-                      'h-8 rounded-lg pl-9 text-[13px] transition-[border-color,box-shadow] focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200 focus-visible:ring-offset-0'
+                      'h-8 rounded-lg pl-9 text-[13px] transition-[border-color,box-shadow] focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border focus-visible:ring-offset-0'
                   )}
                   placeholder={isSet ? '••••••••' : 'Paste key'}
                   disabled={isSaving || Boolean(verifying[field.name])}
                 />
                 {verifying[field.name] ? (
-                  <span className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-zinc-400">
+                  <span className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-subtle">
                     <span
                       role="status"
                       aria-label="Verifying key"
-                      className="size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
+                      className="size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-border-strong border-t-secondary-text motion-reduce:animate-none"
                     />
                   </span>
                 ) : fieldErrors[field.name] ? (
                   <span
                     role="img"
                     aria-label="Key verification failed"
-                    className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-red-500"
+                    className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-red-ink"
                   >
                     <HugeiconsIcon
                       icon={CancelCircleIcon}
@@ -310,7 +310,7 @@ export function DesktopApiKeysCard({
                 ) : showSavedIcon ? (
                   <span
                     aria-label={verifiedKeys[field.name] ? 'Verified and saved' : 'Saved'}
-                    className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-zinc-500"
+                    className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-muted-foreground"
                   >
                     <HugeiconsIcon icon={Tick02Icon} size={17} strokeWidth={1.9} aria-hidden />
                   </span>
@@ -340,7 +340,7 @@ export function DesktopApiKeysCard({
                 <button
                   type="button"
                   className={cn(
-                    'w-fit text-zinc-500 hover:text-zinc-900',
+                    'w-fit text-muted-foreground hover:text-foreground',
                     onboarding ? 'onboarding-detail' : 'text-sm'
                   )}
                   disabled={isSaving}
@@ -353,11 +353,11 @@ export function DesktopApiKeysCard({
           )
         })}
 
-        {message ? <p className="text-sm text-zinc-700">{message}</p> : null}
+        {message ? <p className="text-sm text-strong">{message}</p> : null}
         {error ? (
           <p
             role="alert"
-            className={cn('text-red-600', onboarding ? 'onboarding-detail' : 'text-sm')}
+            className={cn('text-red-ink', onboarding ? 'onboarding-detail' : 'text-sm')}
           >
             {error}
           </p>

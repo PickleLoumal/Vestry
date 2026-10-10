@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -300,13 +300,17 @@ async def test_patched_approval_executes_exact_persisted_revision_payload() -> N
 
 
 @pytest.mark.asyncio
-async def test_expiration_advances_version_and_supersedes_current_revision() -> None:
-    now = datetime(2026, 8, 7, tzinfo=timezone.utc)
-    service = ProposalService(
-        store=InMemoryProposalStore(),
-        executors={},
-        ttl=timedelta(minutes=1),
-    )
+@pytest.mark.parametrize("approve_one", [False, True])
+async def test_pending_proposals_remain_approvable_after_review_delay(
+    approve_one,
+) -> None:
+    now = datetime(2026, 8, 7, tzinfo=UTC)
+    store = InMemoryProposalStore()
+
+    async def execute(_payload):
+        return {"ok": True}
+
+    service = ProposalService(store=store, executors={"create_subscription": execute})
     document = await service.create_single_item_group(
         session_id="s1",
         actor="a1",
@@ -316,17 +320,33 @@ async def test_expiration_advances_version_and_supersedes_current_revision() -> 
         payload={},
         now=now,
     )
-    expired = await service.get_group_document(
-        document.group_id,
-        actor="a1",
-        now=now + timedelta(minutes=2),
-    )
-
-    assert expired is not None
-    assert expired.status == "expired"
-    assert expired.version == document.version + 1
-    assert expired.items[0].status == "superseded"
-    assert expired.require_current_revision(expired.items[0]).status == "superseded"
+    assert document.expires_at is None
+    # Existing pending drafts may still carry a timestamp from an older version.
+    store._groups[document.group_id]["expires_at"] = now + timedelta(minutes=15)
+    later = now + timedelta(days=30)
+    read = await service.get_group_document(document.group_id, actor="a1")
+    assert read.status == "pending"
+    assert read.version == document.version
+    assert await service.get_pending_session_ids(["s1"], actor="a1") == {"s1"}
+    assert (await service.get_session_summary("s1", actor="a1"))[0][
+        "status"
+    ] == "pending"
+    if approve_one:
+        approved = await service.approve_item(
+            document.group_id,
+            document.items[0].item_id,
+            actor="a1",
+            expected_version=document.version,
+            now=later,
+        )
+    else:
+        approved = await service.approve_all(
+            document.group_id,
+            actor="a1",
+            expected_version=document.version,
+            now=later,
+        )
+    assert approved.status == "approved"
 
 
 @pytest.mark.asyncio
@@ -361,10 +381,50 @@ async def test_pending_session_ids_tracks_live_group_status() -> None:
 
     await service.approve_all(doc.group_id, actor="a1", expected_version=doc.version)
 
-    assert await service.get_pending_session_ids(
-        ["needs-input-session"],
-        actor="a1",
-    ) == set()
+    assert (
+        await service.get_pending_session_ids(
+            ["needs-input-session"],
+            actor="a1",
+        )
+        == set()
+    )
+
+
+@pytest.mark.asyncio
+async def test_live_summary_is_actor_scoped_compact_and_tracks_approval():
+    async def write(_payload):
+        return {"success": True, "large_receipt": "x" * 10000}
+
+    service = ProposalService(
+        store=InMemoryProposalStore(), executors={"create_transaction": write}
+    )
+    doc = await service.create_group_transaction_batch(
+        session_id="chat",
+        actor="owner",
+        title="100 transactions",
+        summary="",
+        entries=[
+            {
+                "action_type": "create_transaction",
+                "payload": {"amount": 10},
+                "details": {},
+                "summary": "row",
+                "impact_snapshot": {},
+            }
+            for _ in range(100)
+        ],
+    )
+    assert await service.get_session_summary("chat", actor="other") == []
+    assert await service.get_session_summary("other", actor="owner") == []
+    before = await service.get_session_summary("chat", actor="owner")
+    assert before[0]["status"] == "pending"
+    await service.approve_all(doc.group_id, actor="owner", expected_version=doc.version)
+    after = await service.get_session_summary("chat", actor="owner")
+    assert after[0]["status"] == "approved"
+    assert after[0]["approved"] == 100
+    assert after[0]["version"] == 2
+    assert len(json.dumps(after)) < 600
+    assert "large_receipt" not in json.dumps(after)
 
 
 @pytest.mark.asyncio
@@ -747,9 +807,11 @@ async def test_approve_all_rolls_back_every_write_and_retries_once() -> None:
     assert store.ledger_session.transactions == [10.0, 20.0]
     assert execution_count == 4
     assert all(
-        str(approved.require_revision(item.current_revision_id).payload.get(
-            "idempotency_key"
-        )).startswith(f"proposal:transaction:{created.group_id}:")
+        str(
+            approved.require_revision(item.current_revision_id).payload.get(
+                "idempotency_key"
+            )
+        ).startswith(f"proposal:transaction:{created.group_id}:")
         for item in approved.items
     )
 

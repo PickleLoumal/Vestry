@@ -143,18 +143,9 @@ async def _create_reconciliation_payment_case(
         cycle_start_date=closing_date - timedelta(days=30),
         closing_date=closing_date,
         due_date=closing_date + timedelta(days=25),
-        previous_balance=Decimal("0"),
-        new_charges=statement_balance,
-        payments_credits=Decimal("0"),
-        statement_balance=statement_balance,
+        confirmed_previous_balance=Decimal("0"),
         confirmed_balance=statement_balance,
-        minimum_payment_due=statement_balance / Decimal("10"),
         confirmed_minimum_payment_due=statement_balance / Decimal("10"),
-        paid_amount=Decimal("0"),
-        cash_paid_amount=Decimal("0"),
-        status="unpaid",
-        source="confirmed",
-        is_confirmed=True,
     )
     db.add(statement)
     await db.flush()
@@ -309,18 +300,9 @@ async def test_cross_currency_statement_payment_records_sent_and_received_money(
                     cycle_start_date=closing_date - timedelta(days=30),
                     closing_date=closing_date,
                     due_date=closing_date + timedelta(days=25),
-                    previous_balance=Decimal("0.00"),
-                    new_charges=Decimal("1000.00"),
-                    payments_credits=Decimal("0.00"),
-                    statement_balance=Decimal("1000.00"),
+                    confirmed_previous_balance=Decimal("0.00"),
                     confirmed_balance=Decimal("1000.00"),
-                    minimum_payment_due=Decimal("100.00"),
                     confirmed_minimum_payment_due=Decimal("100.00"),
-                    paid_amount=Decimal("0.00"),
-                    cash_paid_amount=Decimal("0.00"),
-                    status="unpaid",
-                    source="confirmed",
-                    is_confirmed=True,
                 )
                 db.add(statement)
                 await db.flush()
@@ -436,17 +418,9 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                     cycle_start_date=closing_date - timedelta(days=30),
                     closing_date=closing_date,
                     due_date=closing_date + timedelta(days=25),
-                    previous_balance=Decimal("0.00"),
-                    new_charges=Decimal("1000.00"),
-                    payments_credits=Decimal("0.00"),
-                    statement_balance=Decimal("1000.00"),
+                    confirmed_previous_balance=Decimal("0.00"),
                     confirmed_balance=Decimal("1000.00"),
-                    minimum_payment_due=Decimal("100.00"),
                     confirmed_minimum_payment_due=Decimal("100.00"),
-                    paid_amount=Decimal("0.00"),
-                    status="unpaid",
-                    source="confirmed",
-                    is_confirmed=True,
                 )
                 db.add(statement)
                 await db.flush()
@@ -546,7 +520,6 @@ async def test_installment_card_payment_keeps_unpaid_debt_without_correction() -
                     installment_remaining=Decimal("200.00"),
                 )
                 row = await db.get(CreditCardStatementModel, uuid.UUID(statement_id))
-                row.minimum_payment_due = Decimal("1000")
                 row.confirmed_minimum_payment_due = Decimal("1000")
 
             service = CreditCardPaymentService(
@@ -585,7 +558,7 @@ async def test_installment_card_payment_keeps_unpaid_debt_without_correction() -
             assert retried["statement"]["statement_balance"] == 1000.0
             assert retried["statement"]["minimum_payment_due"] == 1000.0
             assert retried["statement"]["balance_correction_amount"] == 0.0
-            assert retried["statement"]["signed_remainder"] == 200.0
+            assert retried["statement"]["remaining_due"] == 200.0
             assert retried["statement"]["is_confirmed"] is True
             assert retried["statement"]["source"] == "confirmed"
             assert account is not None
@@ -916,8 +889,8 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                     uuid.UUID(statement_id),
                 )
                 assert statement is not None
-                assert statement.cash_paid_amount == Decimal("1000.00")
-                assert statement.paid_amount == Decimal("1000.00")
+                assert second["statement"]["cash_paid_amount"] == Decimal("1000.00")
+                assert second["statement"]["paid_amount"] == Decimal("1000.00")
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
@@ -988,9 +961,7 @@ async def test_kwd_overpayment_preserves_card_credit_and_installment_exposure() 
             assert Decimal(str(result["statement"]["statement_balance"])) == Decimal(
                 "1.000"
             )
-            assert Decimal(str(result["statement"]["signed_remainder"])) == Decimal(
-                "-0.123"
-            )
+            assert Decimal(str(result["statement"]["remaining_due"])) == Decimal("0")
             assert account is not None
             assert Decimal(str(account["current_balance"])) == Decimal("-0.077")
             assert reconciliations == []
@@ -1061,19 +1032,9 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                     cycle_start_date=closing_date - timedelta(days=30),
                     closing_date=closing_date,
                     due_date=closing_date + timedelta(days=25),
-                    previous_balance=Decimal("0.000"),
-                    new_charges=Decimal("1.234"),
-                    payments_credits=Decimal("0.000"),
-                    statement_balance=Decimal("1.234"),
+                    confirmed_previous_balance=Decimal("0.000"),
                     confirmed_balance=Decimal("1.234"),
-                    minimum_payment_due=Decimal("0.100"),
                     confirmed_minimum_payment_due=Decimal("0.100"),
-                    paid_amount=Decimal("0.000"),
-                    cash_paid_amount=Decimal("0.000"),
-                    statement_credit_amount=Decimal("0.000"),
-                    status="unpaid",
-                    source="confirmed",
-                    is_confirmed=True,
                 )
                 db.add(statement)
                 await db.flush()
@@ -1120,12 +1081,10 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
             assert persisted_transaction is not None
             assert persisted_payment.amount == Decimal("0.123")
             assert persisted_transaction.amount == Decimal("0.123")
-            assert persisted_statement.cash_paid_amount == Decimal("0.123")
-            assert (
-                persisted_statement.statement_balance
-                - persisted_statement.cash_paid_amount
-                == Decimal("1.111")
-            )
+            assert refreshed["cash_paid_amount"] == Decimal("0.123")
+            assert refreshed["statement_balance"] - refreshed[
+                "cash_paid_amount"
+            ] == Decimal("1.111")
             assert Decimal(str(result["statement"]["remaining_due"])) == Decimal(
                 "1.111"
             )
@@ -1201,10 +1160,11 @@ async def test_clf_confirmed_statement_persists_four_minor_units() -> None:
                 )
 
             assert persisted is not None
-            assert persisted.previous_balance == Decimal("0.0001")
-            assert persisted.new_charges == Decimal("12.3456")
-            assert persisted.statement_balance == Decimal("12.3456")
-            assert persisted.minimum_payment_due == Decimal("1.2345")
+            assert persisted.confirmed_previous_balance == Decimal("0.0001")
+            # Bank confirmation does not create spending.
+            assert created["new_charges"] == 0
+            assert persisted.confirmed_balance == Decimal("12.3456")
+            assert persisted.confirmed_minimum_payment_due == Decimal("1.2345")
             assert Decimal(str(created["statement_balance"])) == Decimal("12.3456")
         finally:
             if ledger_id is not None:
@@ -1334,14 +1294,8 @@ async def test_statement_day_change_preserves_closed_and_replaces_open() -> None
                     cycle_start_date=date(2026, 4, 16),
                     closing_date=date(2026, 5, 16),
                     due_date=date(2026, 6, 8),
-                    previous_balance=Decimal("0.00"),
-                    new_charges=Decimal("400.00"),
-                    payments_credits=Decimal("0.00"),
-                    statement_balance=Decimal("400.00"),
-                    minimum_payment_due=Decimal("100.00"),
-                    paid_amount=Decimal("0.00"),
-                    status="unpaid",
-                    source="derived",
+                    confirmed_previous_balance=Decimal("0.00"),
+                    confirmed_balance=Decimal("400.00"),
                 )
                 superseded_open = CreditCardStatementModel(
                     account_id=card.id,
@@ -1349,14 +1303,6 @@ async def test_statement_day_change_preserves_closed_and_replaces_open() -> None
                     cycle_start_date=date(2026, 5, 16),
                     closing_date=date(2026, 6, 16),
                     due_date=date(2026, 7, 8),
-                    previous_balance=Decimal("400.00"),
-                    new_charges=Decimal("0.00"),
-                    payments_credits=Decimal("0.00"),
-                    statement_balance=Decimal("400.00"),
-                    minimum_payment_due=Decimal("100.00"),
-                    paid_amount=Decimal("0.00"),
-                    status="open",
-                    source="derived",
                 )
                 db.add_all([closed, superseded_open])
                 await db.flush()
@@ -1421,9 +1367,10 @@ async def test_overdue_status_persists_through_real_statement_constraint() -> No
                 is_open=False,
                 paid_amount=Decimal("0.00"),
             )
-            status = CreditCardStatementRepository._derived_status(
+            status = CreditCardStatementRepository._status_for_draft(
                 draft,
                 date.today(),
+                currency="HKD",
             )
 
             async with session_scope() as db:
@@ -1443,14 +1390,6 @@ async def test_overdue_status_persists_through_real_statement_constraint() -> No
                     cycle_start_date=draft.cycle.cycle_start,
                     closing_date=closing_date,
                     due_date=due_date,
-                    previous_balance=draft.previous_balance,
-                    new_charges=draft.new_charges,
-                    payments_credits=draft.payments_credits,
-                    statement_balance=draft.statement_balance,
-                    minimum_payment_due=draft.minimum_payment_due,
-                    paid_amount=draft.paid_amount,
-                    status=status,
-                    source="derived",
                 )
                 db.add(statement)
                 await db.flush()
@@ -1461,16 +1400,16 @@ async def test_overdue_status_persists_through_real_statement_constraint() -> No
 
             assert status == "overdue"
             assert persisted is not None
-            assert persisted.status == "overdue"
+            assert not hasattr(persisted, "status")
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
 
 
-@pytest.mark.parametrize("legacy_state", [None, "reopened", "closed"])
+@pytest.mark.parametrize("initial_manual_state", [None, "reopened", "closed"])
 async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
     monkeypatch,
-    legacy_state,
+    initial_manual_state,
 ) -> None:
     from datetime import datetime
 
@@ -1540,16 +1479,15 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
                 idempotency_key=f"close-reopen-{uuid.uuid4()}",
             )
             tx_id = payment["transaction"]["id"]
-            if legacy_state:
-                # Persisted shape left by the old close -> reopen bug.
+            if initial_manual_state:
+                # Start with each recorded manual-close state.
                 async with session_scope() as db:
                     row = await db.get(
                         CreditCardStatementModel, uuid.UUID(statement_id)
                     )
-                    row.status = "partially_paid"
-                    row.cash_paid_amount = Decimal("0")
-                    row.payments_credits = Decimal("0")
-                    row.manual_close_date = today if legacy_state == "closed" else None
+                    row.manual_close_date = (
+                        today if initial_manual_state == "closed" else None
+                    )
             for closed in (False, True, False, True):
                 await repo.update_manual_close(
                     account_id=card_id,
@@ -1663,7 +1601,13 @@ async def test_zero_due_can_record_an_actual_custom_payment(currency, amount):
             assert retry["transaction"]["id"] == posted["transaction"]["id"]
             assert posted["statement"]["remaining_due"] == 0
             assert posted["statement"]["cash_paid_amount"] == Decimal(amount)
-            assert posted["statement"]["carry_forward_balance"] == Decimal(amount)
+            assert posted["statement"]["closing_balance_display"] == 0
+            assert (
+                await LedgerAccountRepository(
+                    owner_user_id=owner,
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+                ).get_account_by_id(card)
+            )["current_balance"] == Decimal(amount)
             assert posted["statement"]["full_payment_available"] is False
             async with session_scope() as db:
                 assert (

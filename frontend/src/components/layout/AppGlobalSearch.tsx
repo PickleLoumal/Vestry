@@ -54,11 +54,11 @@ type AppSearchGroup = {
 type InstallmentSearchProgress = NonNullable<GlobalSearchItem['installment_progress']>
 
 const COMMAND_GROUP_CLASS_NAME =
-  'mt-1.5 overflow-visible px-0 py-0 first:mt-0 [&_[cmdk-group-heading]]:px-0 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[13px] [&_[cmdk-group-heading]]:font-normal [&_[cmdk-group-heading]]:leading-4 [&_[cmdk-group-heading]]:tracking-[-0.01em] [&_[cmdk-group-heading]]:text-zinc-400'
+  'mt-1.5 overflow-visible px-0 py-0 first:mt-0 [&_[cmdk-group-heading]]:px-0 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[13px] [&_[cmdk-group-heading]]:font-normal [&_[cmdk-group-heading]]:leading-4 [&_[cmdk-group-heading]]:tracking-[-0.01em] [&_[cmdk-group-heading]]:text-subtle'
 const COMMAND_ITEM_CLASS_NAME =
-  '-mx-2 h-8 w-[calc(100%+1rem)] gap-2 rounded-[10px] px-2 py-0 text-[13px] font-normal tracking-[-0.01em] text-zinc-900 data-[selected=true]:bg-zinc-100/90 data-[selected=true]:text-zinc-900'
+  '-mx-2 h-8 w-[calc(100%+1rem)] gap-2 rounded-[10px] px-2 py-0 text-[13px] font-normal tracking-[-0.01em] text-foreground data-[selected=true]:bg-muted/90 data-[selected=true]:text-foreground'
 const COMMAND_SHORTCUT_CLASS_NAME =
-  'ml-auto rounded-md bg-zinc-200 px-1.5 py-0.5 font-sans text-[11px] leading-4 tracking-normal text-zinc-500'
+  'ml-auto rounded-md bg-surface-pressed px-1.5 py-0.5 font-sans text-[11px] leading-4 tracking-normal text-muted-foreground'
 
 const ENTITY_PRESENTATION = new Map<
   GlobalSearchEntity,
@@ -78,7 +78,7 @@ function InstallmentSearchMeta({ progress }: { progress: InstallmentSearchProgre
   const moneyOptions = currencyMoneyOptions(progress.currency)
   return (
     <span
-      className="flex max-w-[64%] shrink-0 items-center gap-1 overflow-hidden text-[11px] tracking-[-0.01em] text-zinc-500 tabular-nums"
+      className="flex max-w-[64%] shrink-0 items-center gap-1 overflow-hidden text-[11px] tracking-[-0.01em] text-muted-foreground tabular-nums"
       aria-label={`${progress.paid_amount} ${progress.currency} paid, ${progress.remaining_amount} ${progress.currency} remaining`}
     >
       <MoneyParts
@@ -321,10 +321,10 @@ export function AppGlobalSearch({
         type="button"
         onClick={() => handleOpenChange(true)}
         className={cn(
-          'electron-no-drag pointer-events-auto flex items-center text-left text-[13px] tracking-[-0.01em] transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+          'electron-no-drag pointer-events-auto flex items-center text-left text-[13px] tracking-[-0.01em] transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
           triggerAppearance === 'icon'
             ? 'sidebar-icon-button'
-            : 'h-8 gap-2 rounded-full border border-zinc-200/80 bg-white text-zinc-400 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:text-zinc-600',
+            : 'h-8 gap-2 rounded-full border border-border/80 bg-background text-subtle shadow-[0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] hover:text-secondary-text',
           triggerAppearance === 'field' && (collapsed ? 'w-8 justify-center px-0' : 'w-full px-3')
         )}
         aria-label="Search Vestry"
@@ -335,7 +335,7 @@ export function AppGlobalSearch({
         {collapsed || triggerAppearance === 'icon' ? null : (
           <>
             <span className="min-w-0 flex-1 truncate">Search Vestry</span>
-            <kbd className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-sans text-[11px] leading-4 text-zinc-400">
+            <kbd className="rounded-md bg-muted px-1.5 py-0.5 font-sans text-[11px] leading-4 text-subtle">
               ⌘K
             </kbd>
           </>
@@ -357,7 +357,7 @@ export function AppGlobalSearch({
           <Command
             shouldFilter={false}
             loop
-            className="rounded-none bg-white [&_[cmdk-input-wrapper]]:border-0"
+            className="rounded-none bg-background [&_[cmdk-input-wrapper]]:border-0"
           >
             <CommandInput
               ref={inputRef}
@@ -365,7 +365,7 @@ export function AppGlobalSearch({
               value={query}
               onValueChange={setQuery}
               placeholder="Search Vestry"
-              className="h-10 py-0 text-[13px] tracking-[-0.01em] placeholder:text-zinc-400"
+              className="h-10 py-0 text-[13px] tracking-[-0.01em] placeholder:text-subtle"
             />
             <CommandList className="max-h-[min(56vh,520px)] px-3 pb-1 pt-1">
               {query.trim() ? null : (
@@ -380,7 +380,7 @@ export function AppGlobalSearch({
                       icon={TransactionIcon}
                       size={14}
                       strokeWidth={1.7}
-                      className="shrink-0 text-zinc-500"
+                      className="shrink-0 text-muted-foreground"
                       aria-hidden
                     />
                     <span className="min-w-0 flex-1 truncate">New transaction</span>
@@ -396,7 +396,7 @@ export function AppGlobalSearch({
                       icon={PencilEdit02Icon}
                       size={14}
                       strokeWidth={1.7}
-                      className="shrink-0 text-zinc-500"
+                      className="shrink-0 text-muted-foreground"
                       aria-hidden
                     />
                     <span className="min-w-0 flex-1 truncate">New chat</span>
@@ -404,7 +404,7 @@ export function AppGlobalSearch({
                   </CommandItem>
                 </CommandGroup>
               )}
-              <CommandEmpty className="flex h-16 items-center justify-center py-0 text-[13px] tracking-[-0.01em] text-zinc-400">
+              <CommandEmpty className="flex h-16 items-center justify-center py-0 text-[13px] tracking-[-0.01em] text-subtle">
                 {searchQuery.isError
                   ? 'Search is unavailable.'
                   : query.trim() !== debouncedQuery || searchQuery.isFetching
@@ -412,7 +412,7 @@ export function AppGlobalSearch({
                     : 'No results found.'}
               </CommandEmpty>
               {searchQuery.data?.unavailable_entities.includes('memory') && (
-                <p role="status" className="px-0 py-2 text-[12px] text-zinc-400">
+                <p role="status" className="px-0 py-2 text-[12px] text-subtle">
                   Memory search is unavailable.
                 </p>
               )}
@@ -455,7 +455,7 @@ export function AppGlobalSearch({
                               icon={presentation.icon}
                               size={14}
                               strokeWidth={1.7}
-                              className="shrink-0 text-zinc-500"
+                              className="shrink-0 text-muted-foreground"
                               aria-hidden
                             />
                           )}
@@ -463,7 +463,7 @@ export function AppGlobalSearch({
                           {installmentProgress ? (
                             <InstallmentSearchMeta progress={installmentProgress} />
                           ) : item.amount != null || item.subtitle ? (
-                            <span className="flex max-w-[56%] shrink-0 items-center gap-1.5 overflow-hidden text-[12px] tracking-[-0.01em] text-zinc-400">
+                            <span className="flex max-w-[56%] shrink-0 items-center gap-1.5 overflow-hidden text-[12px] tracking-[-0.01em] text-subtle">
                               {item.amount != null && item.currency ? (
                                 <MoneyParts
                                   amount={item.amount}

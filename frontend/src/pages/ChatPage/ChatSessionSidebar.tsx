@@ -166,6 +166,11 @@ export const CHAT_SESSION_TAG_FILTERS = [
     label: 'Card payment',
     kinds: ['credit_card_payment'],
   },
+  {
+    value: 'credit-card-statement',
+    label: 'Card statement',
+    kinds: ['credit_card_statement_control'],
+  },
 ] as const
 
 const PROPOSAL_KIND_LABELS = new Map<string, string>(
@@ -275,7 +280,7 @@ function CollapsibleSessionGroup({
         aria-controls={contentId}
         onClick={onToggle}
         className={cn(
-          'sidebar-section-title sidebar-section-toggle flex h-7 w-full items-center gap-1.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
+          'sidebar-section-title sidebar-section-toggle flex h-7 w-full items-center gap-1.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-subtle',
           embedded ? 'px-2.5' : 'px-6',
           index > 0 ? 'mt-2' : embedded ? 'mt-0' : 'mt-2.5'
         )}
@@ -327,7 +332,7 @@ function SessionGroupShowMore({
       aria-label={`Show ${expanded ? 'fewer' : 'more'} chats in ${groupLabel}`}
       onClick={onClick}
       className={cn(
-        'sidebar-group-more flex h-7 w-full items-center rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
+        'sidebar-group-more flex h-7 w-full items-center rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-subtle',
         sessionRowPaddingClass(embedded)
       )}
     >
@@ -354,7 +359,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
       side="right"
       align="start"
       sideOffset={8}
-      className="pointer-events-none w-64 rounded-[12px] border-transparent bg-white p-3 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
+      className="pointer-events-none w-64 rounded-[12px] border-transparent bg-background p-3 text-foreground shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
       onOpenAutoFocus={(event) => event.preventDefault()}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
@@ -363,7 +368,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
           {displayLabel(session)}
         </p>
         {relativeTime ? (
-          <span className="shrink-0 text-[11px] leading-snug tabular-nums text-zinc-400">
+          <span className="shrink-0 text-[11px] leading-snug tabular-nums text-subtle">
             {relativeTime}
           </span>
         ) : null}
@@ -377,12 +382,12 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
                 icon={WorkflowCircle06Icon}
                 size={16}
                 strokeWidth={1.5}
-                className="mt-0.5 shrink-0 text-zinc-400"
+                className="mt-0.5 shrink-0 text-subtle"
                 aria-hidden
               />
               <div className="min-w-0">
-                <p className="text-[10px] font-medium leading-4 text-zinc-400">Automation</p>
-                <p className="truncate text-[12px] leading-4 text-zinc-700">
+                <p className="text-[10px] font-medium leading-4 text-subtle">Automation</p>
+                <p className="truncate text-[12px] leading-4 text-strong">
                   {session.automationName ?? 'Automation'}
                   {session.automationDeleted ? ' · Source deleted' : ''}
                 </p>
@@ -396,14 +401,14 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
                 icon={HashtagIcon}
                 size={16}
                 strokeWidth={1.5}
-                className="mt-0.5 shrink-0 text-zinc-400"
+                className="mt-0.5 shrink-0 text-subtle"
                 aria-hidden
               />
               <div className="flex min-w-0 flex-1 flex-wrap gap-1">
                 {tagLabels.map((label) => (
                   <span
                     key={label}
-                    className="rounded-[5px] bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-zinc-600"
+                    className="rounded-[5px] bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-4 text-secondary-text"
                   >
                     {label}
                   </span>
@@ -509,7 +514,7 @@ function AutomationSessionIndicator({
       role="img"
       aria-label="Automation session"
       title={title}
-      className="flex size-4 shrink-0 items-center justify-center text-zinc-400"
+      className="flex size-4 shrink-0 items-center justify-center text-subtle"
     >
       <HugeiconsIcon icon={WorkflowCircle06Icon} size={14} strokeWidth={1.6} aria-hidden />
     </span>
@@ -591,7 +596,7 @@ function SessionStatus({ session, isRunning }: { session: SessionInfo; isRunning
             <output
               aria-label="Needs approval"
               title="Needs approval"
-              className="flex items-center text-amber-600"
+              className="flex items-center text-amber-ink"
             >
               <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.6} aria-hidden />
             </output>
@@ -1270,7 +1275,7 @@ export function ChatSessionSidebar({
             <input
               ref={renameInputRef}
               type="text"
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-[450] leading-5 tracking-normal text-zinc-900 outline-none [font-family:inherit] focus:outline-none focus:ring-0"
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-[450] leading-5 tracking-normal text-foreground outline-none [font-family:inherit] focus:outline-none focus:ring-0"
               value={renameDraft}
               maxLength={200}
               aria-label="Session name"
@@ -1308,7 +1313,7 @@ export function ChatSessionSidebar({
                 className="flex w-full items-center gap-1"
               >
                 <span className="flex-1" aria-hidden>
-                  <span className="block h-2.5 w-[58%] max-w-40 animate-pulse rounded-full bg-zinc-200/70 motion-reduce:animate-none" />
+                  <span className="block h-2.5 w-[58%] max-w-40 animate-pulse rounded-full bg-surface-pressed/70 motion-reduce:animate-none" />
                 </span>
                 <SessionStatus session={session} isRunning={isRunning} />
               </div>
@@ -1327,7 +1332,7 @@ export function ChatSessionSidebar({
                   ? (session.proposalKinds ?? []).slice(0, 2).map((kind) => (
                       <span
                         key={kind}
-                        className="shrink-0 rounded-[5px] bg-zinc-100 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-[-0.01em] text-zinc-500"
+                        className="shrink-0 rounded-[5px] bg-muted px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-[-0.01em] text-muted-foreground"
                       >
                         {proposalKindLabel(kind)}
                       </span>
@@ -1336,7 +1341,7 @@ export function ChatSessionSidebar({
 
                 {!embedded && session.automationId ? (
                   <span
-                    className="shrink-0 rounded-[5px] bg-stone-100 px-1.5 py-0.5 text-[9px] font-medium leading-none text-stone-600"
+                    className="shrink-0 rounded-[5px] bg-warm-100 px-1.5 py-0.5 text-[9px] font-medium leading-none text-warm-600"
                     title={
                       session.automationDeleted
                         ? `Source deleted: ${session.automationName ?? 'Automation'}`
@@ -1460,7 +1465,7 @@ export function ChatSessionSidebar({
       onKeyDown={embedded ? undefined : handleSidebarNavigationKey}
       className={cn(
         'vestry-sidebar flex min-h-0 flex-col',
-        embedded ? 'flex-1 bg-transparent' : 'h-full bg-white'
+        embedded ? 'flex-1 bg-transparent' : 'h-full bg-background'
       )}
     >
       {!embedded || header ? (
@@ -1531,7 +1536,7 @@ export function ChatSessionSidebar({
                   key={width}
                   className={cn('flex h-8 items-center', embedded ? 'mx-2.5' : 'mx-6')}
                 >
-                  <Skeleton className={cn('h-2.5 rounded-full bg-zinc-200/60', width)} />
+                  <Skeleton className={cn('h-2.5 rounded-full bg-surface-pressed/60', width)} />
                 </div>
               ))
             ) : sessionLoadError && sessions.length === 0 ? (
@@ -1565,7 +1570,7 @@ export function ChatSessionSidebar({
               </div>
             ) : filteredSessions.length === 0 ? (
               <div className={cn('py-8 text-center', embedded ? 'px-2.5' : 'px-6 py-12')}>
-                <p className="text-[12px] font-normal text-zinc-500">
+                <p className="text-[12px] font-normal text-muted-foreground">
                   {searchQuery || dateFilter !== 'all' || tagFilter !== 'all'
                     ? 'No chats match these filters'
                     : 'No sessions found'}
@@ -1642,13 +1647,13 @@ export function ChatSessionSidebar({
             }}
           >
             <DropdownMenuItem
-              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-muted/90')}
               onSelect={() => void onSessionSelect(webContextMenu.session.id)}
             >
               Open chat
             </DropdownMenuItem>
             <DropdownMenuItem
-              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-muted/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() => beginRename(webContextMenu.session)}
             >
@@ -1656,7 +1661,7 @@ export function ChatSessionSidebar({
             </DropdownMenuItem>
             <VestrySelectionMenuSeparator />
             <DropdownMenuItem
-              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-muted/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() =>
                 void updateSessionOrganization(webContextMenu.session, {
@@ -1667,7 +1672,7 @@ export function ChatSessionSidebar({
               {webContextMenu.session.isPinned ? 'Unpin' : 'Pin'}
             </DropdownMenuItem>
             <DropdownMenuItem
-              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-muted/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() =>
                 void updateSessionOrganization(webContextMenu.session, { is_archived: true })
@@ -1677,7 +1682,7 @@ export function ChatSessionSidebar({
             </DropdownMenuItem>
             <VestrySelectionMenuSeparator />
             <DropdownMenuItem
-              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-muted/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() => void removeSession(webContextMenu.session.id)}
             >

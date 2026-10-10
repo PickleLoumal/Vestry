@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import socket
+import ssl
+import sys
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -138,6 +141,9 @@ def test_pairing_qr_is_private_and_does_not_issue_another_grant(pairing):
     "method,path,allowed",
     [
         ("GET", "/sync/reference", True),
+        ("GET", "/sync/avatar", True),
+        ("GET", "/sync/transactions", True),
+        ("POST", "/sync/transactions", False),
         ("POST", "/transactions", True),
         ("PUT", "/transactions/" + str(uuid4()), True),
         ("DELETE", "/transactions/" + str(uuid4()), True),
@@ -172,7 +178,10 @@ def _paired_app(monkeypatch, info):
     app = FastAPI()
     app.include_router(mobile_sync.router, prefix="/sync")
     install_desktop_startup_guard(app)
-    return app, snapshot
+    return app, {
+        **snapshot,
+        "profile": {"username": "owner", "display_name": None, "avatar_url": None},
+    }
 
 
 def test_pairing_crosses_desktop_guard_without_exposing_electron_cookie(
@@ -214,8 +223,100 @@ def test_mobile_boundary_ignores_cookies(pairing, monkeypatch):
     )
 
 
+def test_profile_updates_without_a_ledger_revision_change(pairing, monkeypatch):
+    info, _ = pairing
+    app, expected = _paired_app(monkeypatch, info)
+    client = TestClient(MobileListenerBoundary(app))
+    headers = {"Authorization": "Bearer " + info["access_token"]}
+    initial = client.get("/sync/reference", headers=headers).json()
+    profile = auth.ProfileService.get_by_auth_user_id.return_value
+    profile.display_name = "Updated name"
+    profile.avatar_url = f"/uploads/avatars/{info['actor']}.png?v=updated"
+    updated = client.get(
+        "/sync/reference",
+        params={"ledger_id": expected["ledger_id"], "known_revision": 3},
+        headers=headers,
+    ).json()
+    assert initial["revision"] == updated["revision"] == 3
+    assert updated["unchanged"] is True
+    assert updated["profile"] == {
+        "username": "owner",
+        "display_name": "Updated name",
+        "avatar_url": profile.avatar_url,
+    }
+    profile.avatar_url = None
+    cleared = client.get("/sync/reference", headers=headers).json()
+    assert cleared["profile"]["avatar_url"] is None
+
+
+def test_paired_avatar_serves_the_current_profile_file(pairing, monkeypatch, tmp_path):
+    info, _ = pairing
+    app, _ = _paired_app(monkeypatch, info)
+    avatar_dir = tmp_path / "uploads" / "avatars"
+    avatar_dir.mkdir(parents=True)
+    filename = f"{info['actor']}.png"
+    (avatar_dir / filename).write_bytes(b"profile-image")
+    monkeypatch.setattr(
+        mobile_sync.settings, "user_avatar_upload_root", str(avatar_dir.parent)
+    )
+    profile = auth.ProfileService.get_by_auth_user_id.return_value
+    profile.avatar_url = f"/uploads/avatars/{filename}?v=1"
+    client = TestClient(MobileListenerBoundary(app))
+    assert client.get("/sync/avatar").status_code == 401
+    headers = {"Authorization": "Bearer " + info["access_token"]}
+    result = client.get("/sync/avatar", headers=headers)
+    assert result.status_code == 200
+    assert result.content == b"profile-image"
+    assert result.headers["content-type"] == "image/png"
+    assert "etag" in result.headers
+    profile.avatar_url = None
+    assert client.get("/sync/avatar", headers=headers).status_code == 404
+
+
+async def test_desktop_factory_owns_real_paired_tls_listener(pairing, monkeypatch):
+    import httpx
+
+    from vestry.desktop import serve
+
+    info, home = pairing
+    app, expected = _paired_app(monkeypatch, info)
+    presentation = ModuleType("vestry.presentation.app")
+    presentation.app = app
+    monkeypatch.setitem(sys.modules, "vestry.presentation.app", presentation)
+    monkeypatch.setattr(serve, "_init_sentry", lambda: None)
+    monkeypatch.setattr(serve, "_start_parent_pipe_watchdog", lambda: None)
+    monkeypatch.setenv(serve._NO_SPA_ENV, "1")
+    with socket.socket() as temporary:
+        temporary.bind(("127.0.0.1", 0))
+        port = temporary.getsockname()[1]
+    directory = home / "mobile-access"
+    (directory / "listener.json").write_text(
+        json.dumps({"host": "127.0.0.1", "port": port})
+    )
+    tls = ssl.create_default_context(cafile=str(directory / "certificate.pem"))
+    tls.check_hostname = False  # The paired self-signed identity has no DNS SAN.
+    desktop = serve.create_desktop_app()
+    assert desktop is app
+    async with (
+        desktop.router.lifespan_context(desktop),
+        httpx.AsyncClient(
+            base_url=f"https://127.0.0.1:{port}", verify=tls, trust_env=False
+        ) as client,
+    ):
+        assert (await client.get("/sync/reference")).status_code == 401
+        result = await client.get(
+            "/sync/reference",
+            headers={"Authorization": "Bearer " + info["access_token"]},
+        )
+        assert result.status_code == 200
+        assert result.json() == expected
+    # Listener closes with the desktop lifespan, leaving no separate server.
+    with socket.socket() as probe:
+        assert probe.connect_ex(("127.0.0.1", port)) != 0
+
+
 @pytest.mark.asyncio
-async def test_reference_snapshot_retries_changes_and_includes_all_tag_kinds(
+async def test_reference_snapshot_uses_one_read_and_includes_all_tag_kinds(
     monkeypatch,
 ):
     ledger_id = str(uuid4())
@@ -247,7 +348,7 @@ async def test_reference_snapshot_retries_changes_and_includes_all_tag_kinds(
             list_categories=AsyncMock(return_value=categories)
         ),
     )
-    revisions = AsyncMock(side_effect=[1, 2, 2, 2])
+    revisions = AsyncMock(return_value=2)
     monkeypatch.setattr(
         mobile_reference,
         "LedgerRevisionService",
@@ -262,9 +363,9 @@ async def test_reference_snapshot_retries_changes_and_includes_all_tag_kinds(
             )
         )
 
-    monkeypatch.setattr(mobile_reference, "session_scope", scope)
+    monkeypatch.setattr(mobile_reference, "ledger_read_snapshot_scope", scope)
     response = await mobile_reference.MobileReferenceService(
-        actor="owner", timezone="Asia/Hong_Kong"
+        actor="owner", timezone="Asia/Hong_Kong", market_data_provider=SimpleNamespace()
     ).snapshot()
     assert response["revision"] == 2
     assert response["categories"] == categories
@@ -280,7 +381,8 @@ async def test_reference_snapshot_retries_changes_and_includes_all_tag_kinds(
         next(c for c in response["currencies"] if c["code"] == "KWD")["minor_units"]
         == 3
     )
-    assert account_repo.list_accounts.await_count == 4
+    assert account_repo.list_accounts.await_count == 2
+    assert revisions.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -291,10 +393,17 @@ async def test_stale_device_write_conflicts_under_aggregate_lock(
     ledger_id, transaction_id, journal_id = uuid4(), uuid4(), uuid4()
     session = SimpleNamespace(
         get=AsyncMock(
-            return_value=SimpleNamespace(id=transaction_id, ledger_id=ledger_id)
+            return_value=SimpleNamespace(
+                id=transaction_id,
+                ledger_id=ledger_id,
+                supersedes_journal_entry_id=None,
+                mutation_fingerprint=None,
+            )
         )
     )
-    module = LedgerTransactionModule(str(ledger_id), owner_user_id="owner")
+    module = LedgerTransactionModule(
+        str(ledger_id), owner_user_id="owner", market_data_provider=SimpleNamespace()
+    )
     monkeypatch.setattr(
         module,
         "_load_current_transaction",
@@ -316,7 +425,7 @@ async def test_stale_device_write_conflicts_under_aggregate_lock(
                 session=session,
                 ledger_id=ledger_id,
             )
-    assert session.get.call_args.kwargs["with_for_update"] is True
+    assert session.get.call_args_list[0].kwargs["with_for_update"] is True
 
 
 def test_paired_mutations_require_compare_revision(pairing, monkeypatch):

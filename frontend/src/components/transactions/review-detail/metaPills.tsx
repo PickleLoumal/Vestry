@@ -6,11 +6,12 @@ import { type ButtonHTMLAttributes, type ReactNode, forwardRef } from 'react'
 
 /** Empty meta control: dashed “add” affordance. */
 export const META_PILL_EMPTY =
-  'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400 hover:text-zinc-800'
+  'border border-dashed border-border-strong text-muted-foreground hover:border-subtle hover:text-strong'
 /** Filled meta control: solid outline + still editable (matches CurrencyPicker pill). */
-export const META_PILL_FILLED = 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
+export const META_PILL_FILLED =
+  'border-[0.5px] border-border/70 dark:border-border-strong text-strong hover:bg-surface-soft'
 export const META_PILL_BASE =
-  'inline-flex h-6 items-center gap-1.5 rounded-full bg-white px-2.5 text-[12px] font-medium transition-[background-color,border-color,color,transform] active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40'
+  'inline-flex h-6 items-center gap-1.5 rounded-full bg-background px-2.5 text-[12px] font-medium transition-[background-color,border-color,color,transform] active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40'
 
 export function metaPillClassName(filled: boolean, className?: string) {
   return cn(META_PILL_BASE, filled ? META_PILL_FILLED : META_PILL_EMPTY, className)
@@ -71,12 +72,12 @@ export const MetaFilledPill = forwardRef<
   >
     {leading}
     <span className="min-w-0 truncate">{label}</span>
-    {meta ? <span className="shrink-0 tabular-nums text-[11px] text-zinc-400">{meta}</span> : null}
+    {meta ? <span className="shrink-0 tabular-nums text-[11px] text-subtle">{meta}</span> : null}
     <HugeiconsIcon
       icon={ArrowDown01Icon}
       size={11}
       strokeWidth={1.7}
-      className="shrink-0 text-zinc-700"
+      className="shrink-0 text-strong"
       aria-hidden
     />
   </button>
@@ -107,7 +108,7 @@ export function MetaSuggestionPill({
   return (
     <span
       className={cn(
-        'inline-flex h-6 min-w-0 shrink-0 items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-normal tracking-normal text-zinc-700',
+        'inline-flex h-6 min-w-0 shrink-0 items-center gap-1 rounded-full border border-dashed border-border-strong bg-background pl-2.5 pr-1 text-[12px] font-normal tracking-normal text-strong',
         className
       )}
     >
@@ -119,7 +120,7 @@ export function MetaSuggestionPill({
           title={confirmLabel}
           disabled={disabled}
           onClick={onConfirm}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
+          className="grid size-5 place-items-center rounded-full text-subtle transition-[background-color,color,transform] hover:bg-muted hover:text-foreground active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
         >
           <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} aria-hidden />
         </button>
@@ -129,7 +130,7 @@ export function MetaSuggestionPill({
           title={dismissLabel}
           disabled={disabled}
           onClick={onDismiss}
-          className="grid size-5 place-items-center rounded-full text-zinc-400 transition-[background-color,color,transform] hover:bg-zinc-100 hover:text-zinc-900 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
+          className="grid size-5 place-items-center rounded-full text-subtle transition-[background-color,color,transform] hover:bg-muted hover:text-foreground active:scale-[0.94] disabled:pointer-events-none disabled:opacity-40"
         >
           <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} aria-hidden />
         </button>
@@ -157,14 +158,14 @@ export function MetaStaticPill({
     <span
       data-testid={testId}
       className={cn(
-        'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] font-medium text-zinc-700',
+        'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border-[0.5px] border-border/70 dark:border-border-strong bg-background px-2.5 text-[12px] font-medium text-strong',
         className
       )}
     >
       {leading}
       <span className="min-w-0 truncate">{label}</span>
       {meta ? (
-        <span className="shrink-0 tabular-nums text-[11px] text-zinc-400">{meta}</span>
+        <span className="shrink-0 tabular-nums text-[11px] text-subtle">{meta}</span>
       ) : null}
     </span>
   )

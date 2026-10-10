@@ -42,7 +42,7 @@ export function AutomationCreateMenu({
           variant="outline"
           size="sm"
           className={cn(
-            'h-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] border-zinc-200 bg-white px-2.5 text-[12px]',
+            'h-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] border-border bg-background px-2.5 text-[12px]',
             triggerClassName
           )}
         >

@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 const ZOOM_RAMP = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
 
 const previewControlClassName =
-  'electron-no-drag pointer-events-auto flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full bg-white/95 px-3 text-zinc-950 shadow-md ring-1 ring-black/5 backdrop-blur-sm transition-transform hover:bg-zinc-100 hover:ring-zinc-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50'
+  'electron-no-drag pointer-events-auto flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full bg-background/95 px-3 text-foreground shadow-md ring-1 ring-black/5 backdrop-blur-sm transition-transform hover:bg-muted hover:ring-border-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-border-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-50'
 
 function ClosePreviewIcon({ className }: { className?: string }) {
   return (
@@ -363,10 +363,10 @@ export function ImagePreviewDialog({
           </div>
 
           <div className="z-10 mt-5 flex max-w-[min(48rem,calc(100vw-2rem))] flex-col items-center gap-3 text-white">
-            <div className="flex items-center gap-1 rounded-full bg-white/95 p-1 text-zinc-950 shadow-md ring-1 ring-black/5 backdrop-blur-sm">
+            <div className="flex items-center gap-1 rounded-full bg-background/95 p-1 text-foreground shadow-md ring-1 ring-black/5 backdrop-blur-sm">
               <button
                 type="button"
-                className="electron-no-drag flex size-9 cursor-pointer items-center justify-center rounded-full bg-zinc-950/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
+                className="electron-no-drag flex size-9 cursor-pointer items-center justify-center rounded-full bg-zinc-950/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label="Zoom out image"
                 disabled={!canZoomOut}
                 onClick={() => {
@@ -382,7 +382,7 @@ export function ImagePreviewDialog({
               </div>
               <button
                 type="button"
-                className="electron-no-drag flex size-9 cursor-pointer items-center justify-center rounded-full bg-zinc-950/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
+                className="electron-no-drag flex size-9 cursor-pointer items-center justify-center rounded-full bg-zinc-950/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label="Zoom in image"
                 disabled={!canZoomIn}
                 onClick={() => {

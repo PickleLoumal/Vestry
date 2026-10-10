@@ -59,14 +59,14 @@ function PerformanceMetric({
 }) {
   return (
     <div
-      className="flex shrink-0 items-baseline gap-1.5 border-l border-zinc-200/70 px-3 first:border-l-0"
+      className="flex shrink-0 items-baseline gap-1.5 border-l border-border/70 px-3 first:border-l-0"
       title={title}
     >
-      <dt className="whitespace-nowrap text-[10px] font-normal text-zinc-400">{label}</dt>
+      <dt className="whitespace-nowrap text-[10px] font-normal text-subtle">{label}</dt>
       <dd
         className={cn(
-          'whitespace-nowrap text-[11px] font-normal tabular-nums tracking-[-0.01em] text-zinc-700',
-          attention && 'text-orange-600'
+          'whitespace-nowrap text-[11px] font-normal tabular-nums tracking-[-0.01em] text-strong',
+          attention && 'text-orange-ink'
         )}
       >
         {value}
@@ -223,7 +223,7 @@ export function PerformanceMonitor() {
   return (
     <aside
       aria-label="Development performance monitor"
-      className="electron-no-drag mt-1 flex h-8 w-full shrink-0 items-center overflow-hidden rounded-[9px] border border-zinc-200/80 bg-white/80 shadow-[0_1px_2px_rgba(0,0,0,0.025)] backdrop-blur-xl"
+      className="electron-no-drag mt-1 flex h-8 w-full shrink-0 items-center overflow-hidden rounded-[9px] border border-border/80 bg-background/80 shadow-[0_1px_2px_rgba(0,0,0,calc(0.025*var(--shadow-strength)))] backdrop-blur-xl"
     >
       <div className="flex shrink-0 items-center gap-2 px-3">
         <span
@@ -233,10 +233,10 @@ export function PerformanceMonitor() {
           )}
           aria-hidden
         />
-        <span className="whitespace-nowrap text-[10px] font-normal text-zinc-600">
+        <span className="whitespace-nowrap text-[10px] font-normal text-secondary-text">
           Local performance
         </span>
-        <span className="text-[9px] tabular-nums text-zinc-300">2s</span>
+        <span className="text-[9px] tabular-nums text-disabled">2s</span>
       </div>
 
       <dl className="scrollbar-hide flex min-w-0 flex-1 items-center overflow-x-auto">
@@ -301,7 +301,7 @@ export function PerformanceMonitor() {
       <button
         type="button"
         aria-label="Close performance monitor"
-        className="flex h-full w-8 shrink-0 items-center justify-center text-[14px] text-zinc-300 transition-colors hover:bg-zinc-50 hover:text-zinc-600"
+        className="flex h-full w-8 shrink-0 items-center justify-center text-[14px] text-disabled transition-colors hover:bg-surface-soft hover:text-secondary-text"
         onClick={() => {
           window.localStorage.removeItem('vestry:perf-monitor')
           setEnabled(false)

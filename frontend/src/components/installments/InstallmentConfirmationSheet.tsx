@@ -32,9 +32,9 @@ function formatDate(value?: string | null): string {
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-6 border-b border-zinc-100 py-3 last:border-b-0">
-      <span className="text-[11px] font-medium tracking-tight text-zinc-500">{label}</span>
-      <span className="max-w-[62%] text-right text-sm text-zinc-900">{value}</span>
+    <div className="flex items-start justify-between gap-6 border-b border-border-soft py-3 last:border-b-0">
+      <span className="text-[11px] font-medium tracking-tight text-muted-foreground">{label}</span>
+      <span className="max-w-[62%] text-right text-sm text-foreground">{value}</span>
     </div>
   )
 }
@@ -80,14 +80,14 @@ export function InstallmentConfirmationSheet({
           </DialogDescription>
         </DialogHeader>
 
-        <Card className="bg-white shadow-none">
+        <Card className="bg-background shadow-none">
           <CardHeader className="space-y-5 pb-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="max-w-3xl space-y-3">
-                <CardTitle className="text-3xl font-semibold tracking-tight text-zinc-900">
+                <CardTitle className="text-3xl font-semibold tracking-tight text-foreground">
                   Contract preview
                 </CardTitle>
-                <p className="text-sm text-zinc-500">
+                <p className="text-sm text-muted-foreground">
                   These figures come from the backend contract and are the values that will be
                   persisted.
                 </p>
@@ -115,9 +115,9 @@ export function InstallmentConfirmationSheet({
               </Alert>
             )}
 
-            <Alert className="border-zinc-200 bg-zinc-50 text-zinc-900">
+            <Alert className="border-border bg-surface-soft text-foreground">
               <AlertTitle>Amount interpretation</AlertTitle>
-              <AlertDescription className="text-zinc-600">
+              <AlertDescription className="text-secondary-text">
                 {summary.amount_basis === 'repayment_total'
                   ? 'The supplied amount is the final repayment total and already includes every fee.'
                   : summary.amount_basis === 'principal_total'
@@ -136,9 +136,9 @@ export function InstallmentConfirmationSheet({
                 ['Regular payment', summary.regular_payment_amount],
                 ['Final payment', summary.final_payment_amount],
               ].map(([label, amount]) => (
-                <div key={String(label)} className="rounded-2xl border border-zinc-100 p-4">
-                  <p className="text-[11px] font-medium text-zinc-500">{label}</p>
-                  <p className="mt-2 text-xl font-semibold text-zinc-900 tabular-nums">
+                <div key={String(label)} className="rounded-2xl border border-border-soft p-4">
+                  <p className="text-[11px] font-medium text-muted-foreground">{label}</p>
+                  <p className="mt-2 text-xl font-semibold text-foreground tabular-nums">
                     {formatMoney(amount, summary.currency)}
                   </p>
                 </div>
@@ -148,10 +148,10 @@ export function InstallmentConfirmationSheet({
             <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr]">
               <section className="space-y-4">
                 <div>
-                  <h3 className="text-lg font-semibold text-zinc-900">Contract</h3>
-                  <p className="text-sm text-zinc-500">Source semantics and posting policy.</p>
+                  <h3 className="text-lg font-semibold text-foreground">Contract</h3>
+                  <p className="text-sm text-muted-foreground">Source semantics and posting policy.</p>
                 </div>
-                <div className="rounded-2xl border border-zinc-100 px-5">
+                <div className="rounded-2xl border border-border-soft px-5">
                   <SummaryRow label="Name" value={summary.name} />
                   <SummaryRow label="Account" value={accountLabel ?? summary.account_id} />
                   <SummaryRow label="Category" value={categoryLabel ?? 'Uncategorized'} />
@@ -183,32 +183,32 @@ export function InstallmentConfirmationSheet({
 
               <section className="space-y-4">
                 <div>
-                  <h3 className="text-lg font-semibold text-zinc-900">Authoritative schedule</h3>
-                  <p className="text-sm text-zinc-500">
+                  <h3 className="text-lg font-semibold text-foreground">Authoritative schedule</h3>
+                  <p className="text-sm text-muted-foreground">
                     Principal and fee are shown separately; the final period absorbs rounding.
                   </p>
                 </div>
-                <div className="space-y-2 rounded-2xl border border-zinc-100 p-4">
+                <div className="space-y-2 rounded-2xl border border-border-soft p-4">
                   {schedule.map((entry) => (
                     <div
                       key={entry.sequence}
-                      className="grid grid-cols-[auto_1fr_auto] items-center gap-4 rounded-xl bg-zinc-50 p-4"
+                      className="grid grid-cols-[auto_1fr_auto] items-center gap-4 rounded-xl bg-surface-soft p-4"
                     >
                       <Badge variant="outline">{entry.sequence}</Badge>
                       <div>
-                        <p className="text-sm font-medium text-zinc-900">
+                        <p className="text-sm font-medium text-foreground">
                           {formatDate(entry.due_date)}
                         </p>
-                        <p className="text-xs text-zinc-500">
+                        <p className="text-xs text-muted-foreground">
                           Principal {formatMoney(entry.principal, entry.currency)} · Fee{' '}
                           {formatMoney(entry.fee, entry.currency)}
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="font-semibold text-zinc-900 tabular-nums">
+                        <p className="font-semibold text-foreground tabular-nums">
                           {formatMoney(entry.total, entry.currency)}
                         </p>
-                        <p className="text-xs text-zinc-500">
+                        <p className="text-xs text-muted-foreground">
                           {entry.progress.replaceAll('_', ' ')}
                         </p>
                       </div>

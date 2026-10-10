@@ -78,14 +78,14 @@ export function TransactionChangeProposal({
           minorClassName={key === 'amount' ? 'text-[1em]' : undefined}
           currencyClassName={key === 'amount' ? 'text-[14px] font-normal' : undefined}
           lineThrough={removed}
-          className={removed ? 'text-zinc-400' : undefined}
+          className={removed ? 'text-subtle' : undefined}
         />
       )
     }
     const text = displayKey[key]
       ? String(labels[displayKey[key]] || '—')
       : formatCellValue(key, row[key])
-    return removed ? <del className="text-zinc-400 decoration-zinc-300">{text}</del> : text
+    return removed ? <del className="text-subtle decoration-disabled">{text}</del> : text
   }
   const change = (key: string) => (
     <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-2 gap-y-1 break-words">
@@ -178,7 +178,7 @@ export function TransactionChangeProposal({
         </div>
         {otherChanges.map((field) => (
           <div key={field.key} className="flex items-baseline gap-2 text-[13px]">
-            <span className="text-zinc-500">{field.label}</span>
+            <span className="text-muted-foreground">{field.label}</span>
             {change(field.key)}
           </div>
         ))}

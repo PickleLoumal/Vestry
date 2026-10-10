@@ -129,14 +129,14 @@ export function AutomationDetailPage() {
 
   if (automation.isLoading) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+      <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
         <AccountsWorkspaceHeader
           breadcrumbs={[
             { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
             { label: 'Automation' },
           ]}
         />
-        <main className="vestry-page-container flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-zinc-500">
+        <main className="vestry-page-container flex min-h-0 flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
           Loading automation…
         </main>
       </div>
@@ -144,7 +144,7 @@ export function AutomationDetailPage() {
   }
   if (!automation.data) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+      <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
         <AccountsWorkspaceHeader
           breadcrumbs={[
             { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
@@ -152,7 +152,7 @@ export function AutomationDetailPage() {
           ]}
         />
         <main className="vestry-page-container flex min-h-0 flex-1 flex-col items-center justify-center p-6">
-          <p className="text-sm text-red-600">Automation could not be loaded.</p>
+          <p className="text-sm text-red-ink">Automation could not be loaded.</p>
           <Button asChild variant="outline" className="mt-4">
             <Link to="/automations">Back to automations</Link>
           </Button>
@@ -222,7 +222,7 @@ export function AutomationDetailPage() {
   }
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[
           { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
@@ -231,7 +231,7 @@ export function AutomationDetailPage() {
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="hidden w-[390px] shrink-0 overflow-y-auto border-r border-zinc-200 px-4 pb-10 pt-4 lg:block xl:w-[420px]">
+        <aside className="hidden w-[390px] shrink-0 overflow-y-auto border-r border-border px-4 pb-10 pt-4 lg:block xl:w-[420px]">
           <AutomationRoster
             compact
             automations={automations.data ?? [item]}
@@ -253,7 +253,7 @@ export function AutomationDetailPage() {
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[1220px] px-6 pb-16 pt-5 md:px-10 lg:px-7 xl:px-10">
             <div className="flex items-center justify-between gap-4">
-              <span className="text-[12px] font-medium capitalize text-blue-600">
+              <span className="text-[12px] font-medium capitalize text-blue-ink">
                 {item.status}
               </span>
               <div className="flex items-center gap-1">
@@ -263,7 +263,7 @@ export function AutomationDetailPage() {
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
+                      className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-muted-foreground"
                       aria-label={`Actions for ${item.name}`}
                     >
                       <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.7} />
@@ -314,7 +314,7 @@ export function AutomationDetailPage() {
                   onClick={() =>
                     void performStatusAction(item.status === 'paused' ? 'resume' : 'pause')
                   }
-                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
+                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-muted-foreground"
                   aria-label={item.status === 'paused' ? 'Resume' : 'Pause'}
                 >
                   <HugeiconsIcon
@@ -328,7 +328,7 @@ export function AutomationDetailPage() {
                   variant="ghost"
                   size="icon-xs"
                   onClick={() => navigate('/automations')}
-                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
+                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-muted-foreground"
                   aria-label="Close automation details"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={1.7} />
@@ -336,14 +336,14 @@ export function AutomationDetailPage() {
               </div>
             </div>
 
-            <h1 className="mt-2 text-[17px] font-medium tracking-[-0.02em] text-zinc-950">
+            <h1 className="mt-2 text-[17px] font-medium tracking-[-0.02em] text-foreground">
               {item.name}
             </h1>
 
             <section className="mt-6" aria-labelledby="runner-instruction-heading">
               <h2
                 id="runner-instruction-heading"
-                className="mb-2 px-1 text-[13px] font-normal text-zinc-400"
+                className="mb-2 px-1 text-[13px] font-normal text-subtle"
               >
                 Instruction
               </h2>
@@ -359,7 +359,7 @@ export function AutomationDetailPage() {
                 }}
                 className={cn(
                   GROUPED_FORM_SURFACE_CLASS,
-                  'min-h-[140px] w-full resize-y overflow-auto px-5 py-5 text-[13px] leading-6 text-zinc-800 shadow-none outline-none transition-colors placeholder:text-zinc-400 hover:border-black/[0.1] focus:border-black/[0.14]'
+                  'min-h-[140px] w-full resize-y overflow-auto px-5 py-5 text-[13px] leading-6 text-strong shadow-none outline-none transition-colors placeholder:text-subtle hover:border-black/[0.1] focus:border-black/[0.14]'
                 )}
               />
             </section>
@@ -372,7 +372,7 @@ export function AutomationDetailPage() {
                   aria-expanded={memoryOpen}
                   aria-controls="automation-memory-panel"
                   onClick={() => setMemoryOpen((open) => !open)}
-                  className="group flex min-w-0 items-center gap-1 text-[13px] font-normal text-zinc-400 transition-colors hover:text-zinc-700"
+                  className="group flex min-w-0 items-center gap-1 text-[13px] font-normal text-subtle transition-colors hover:text-strong"
                 >
                   <span>Automation memory</span>
                   <ChevronRight
@@ -391,7 +391,7 @@ export function AutomationDetailPage() {
                   size="sm"
                   onClick={() => setResetOpen(true)}
                   disabled={resetMemory.isPending}
-                  className="h-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] px-2 text-[11px] font-normal text-zinc-400 hover:text-zinc-900"
+                  className="h-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] px-2 text-[11px] font-normal text-subtle hover:text-foreground"
                 >
                   <HugeiconsIcon icon={RefreshIcon} size={12} strokeWidth={1.7} />
                   Reset
@@ -403,32 +403,32 @@ export function AutomationDetailPage() {
                   className={cn(GROUPED_FORM_SURFACE_CLASS, 'min-h-[120px] px-5 py-4')}
                 >
                   {memory.isLoading ? (
-                    <p className="text-[12px] text-zinc-400">Loading memory…</p>
+                    <p className="text-[12px] text-subtle">Loading memory…</p>
                   ) : memory.data?.content ? (
-                    <div className="max-w-none text-[12px] leading-5 text-zinc-700">
+                    <div className="max-w-none text-[12px] leading-5 text-strong">
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
                           h1: ({ children }) => (
-                            <h3 className="text-[13px] font-medium text-zinc-900">{children}</h3>
+                            <h3 className="text-[13px] font-medium text-foreground">{children}</h3>
                           ),
                           h2: ({ children }) => (
-                            <p className="mt-3 text-[11px] text-zinc-400">{children}</p>
+                            <p className="mt-3 text-[11px] text-subtle">{children}</p>
                           ),
                           ul: ({ children }) => (
-                            <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-zinc-400">
+                            <ul className="mt-3 list-disc space-y-1.5 pl-5 marker:text-subtle">
                               {children}
                             </ul>
                           ),
                           li: ({ children }) => <li className="pl-0.5">{children}</li>,
-                          hr: () => <hr className="my-4 border-zinc-100" />,
+                          hr: () => <hr className="my-4 border-border-soft" />,
                         }}
                       >
                         {memory.data.content}
                       </ReactMarkdown>
                     </div>
                   ) : (
-                    <p className="text-[12px] text-zinc-400">No memory has been recorded yet.</p>
+                    <p className="text-[12px] text-subtle">No memory has been recorded yet.</p>
                   )}
                 </div>
               ) : null}
@@ -436,14 +436,14 @@ export function AutomationDetailPage() {
 
             <section className="mt-7" aria-labelledby="details-heading">
               <div className="mb-2 flex items-center justify-between px-1">
-                <h2 id="details-heading" className="text-[13px] font-normal text-zinc-400">
+                <h2 id="details-heading" className="text-[13px] font-normal text-subtle">
                   Details
                 </h2>
                 <HugeiconsIcon
                   icon={InformationCircleIcon}
                   size={14}
                   strokeWidth={1.6}
-                  className="text-zinc-400"
+                  className="text-subtle"
                 />
               </div>
               <AutomationModelRows
@@ -464,20 +464,20 @@ export function AutomationDetailPage() {
             <section className="mt-7" aria-labelledby="frequency-heading">
               <h2
                 id="frequency-heading"
-                className="mb-2 px-1 text-[13px] font-normal text-zinc-400"
+                className="mb-2 px-1 text-[13px] font-normal text-subtle"
               >
                 Triggers
               </h2>
               <div className={GROUPED_FORM_SURFACE_CLASS}>
-                <div className="flex h-[46px] items-center justify-between border-b border-zinc-100 px-4 text-[12px]">
-                  <span className="text-zinc-700">Condition</span>
-                  <span className="max-w-[70%] truncate text-right text-zinc-500">
+                <div className="flex h-[46px] items-center justify-between border-b border-border-soft px-4 text-[12px]">
+                  <span className="text-strong">Condition</span>
+                  <span className="max-w-[70%] truncate text-right text-muted-foreground">
                     {triggerPreview || 'Validating trigger…'}
                   </span>
                 </div>
                 {primarySchedule ? (
-                  <label className="flex h-[46px] w-full items-center justify-between px-4 text-[12px] hover:bg-zinc-50">
-                    <span className="text-zinc-700">Repeat</span>
+                  <label className="flex h-[46px] w-full items-center justify-between px-4 text-[12px] hover:bg-surface-soft">
+                    <span className="text-strong">Repeat</span>
                     <select
                       value={
                         primarySchedule.kind === 'cron'
@@ -502,7 +502,7 @@ export function AutomationDetailPage() {
                           },
                         })
                       }}
-                      className="max-w-[70%] cursor-pointer bg-transparent text-right text-zinc-900 outline-none"
+                      className="max-w-[70%] cursor-pointer bg-transparent text-right text-foreground outline-none"
                       aria-label="Repeat schedule"
                     >
                       {primarySchedule?.kind === 'cron' &&
@@ -532,8 +532,8 @@ export function AutomationDetailPage() {
                   </label>
                 ) : null}
                 {scheduleTime ? (
-                  <label className="flex h-[46px] items-center justify-between border-t border-zinc-100 px-4 text-[12px] hover:bg-zinc-50">
-                    <span className="text-zinc-700">At</span>
+                  <label className="flex h-[46px] items-center justify-between border-t border-border-soft px-4 text-[12px] hover:bg-surface-soft">
+                    <span className="text-strong">At</span>
                     <input
                       type="time"
                       defaultValue={scheduleTime}
@@ -572,14 +572,14 @@ export function AutomationDetailPage() {
                           },
                         })
                       }}
-                      className="bg-transparent text-zinc-900 outline-none"
+                      className="bg-transparent text-foreground outline-none"
                       aria-label="Schedule time"
                     />
                   </label>
                 ) : null}
-                <div className="flex h-[46px] items-center justify-between border-t border-zinc-100 px-4 text-[12px]">
-                  <span className="text-zinc-700">Next run</span>
-                  <span className="text-zinc-900">
+                <div className="flex h-[46px] items-center justify-between border-t border-border-soft px-4 text-[12px]">
+                  <span className="text-strong">Next run</span>
+                  <span className="text-foreground">
                     {formatDate(item.next_run_at, profileTimezone)}
                   </span>
                 </div>
@@ -588,7 +588,7 @@ export function AutomationDetailPage() {
 
             <section className="mt-10" aria-labelledby="runs-heading">
               <div className="flex items-center justify-between px-1">
-                <h2 id="runs-heading" className="text-[13px] font-normal text-zinc-400">
+                <h2 id="runs-heading" className="text-[13px] font-normal text-subtle">
                   Previous runs
                 </h2>
                 <button
@@ -608,7 +608,7 @@ export function AutomationDetailPage() {
                       })
                     }
                   }}
-                  className="-my-1.5 inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-1.5 text-[12px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-40"
+                  className="-my-1.5 inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-1.5 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:pointer-events-none disabled:opacity-40"
                 >
                   <HugeiconsIcon
                     icon={CheckmarkCircle04Icon}
@@ -621,9 +621,9 @@ export function AutomationDetailPage() {
               </div>
               <div className="mt-3">
                 {runs.isLoading ? (
-                  <p className="px-2 py-4 text-[12px] text-zinc-400">Loading runs…</p>
+                  <p className="px-2 py-4 text-[12px] text-subtle">Loading runs…</p>
                 ) : runs.isError ? (
-                  <div role="alert" className="px-2 py-4 text-[12px] text-zinc-500">
+                  <div role="alert" className="px-2 py-4 text-[12px] text-muted-foreground">
                     <p>Could not load previous runs.</p>
                     <button
                       type="button"
@@ -641,17 +641,17 @@ export function AutomationDetailPage() {
                         type="button"
                         onClick={() => void openPreviousRun(run)}
                         disabled={!run.attempts.at(-1)?.session_id}
-                        className="group flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[12px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-default disabled:opacity-60"
+                        className="group flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[12px] text-muted-foreground hover:bg-surface-soft hover:text-foreground disabled:cursor-default disabled:opacity-60"
                       >
                         <UnreadIndicator
                           isUnread={run.read_state?.is_unread ?? false}
                           label="Unread run"
                         />
-                        <span className="truncate text-zinc-600 group-hover:text-zinc-900">
+                        <span className="truncate text-secondary-text group-hover:text-foreground">
                           {item.name}
                         </span>
-                        <span className="truncate text-zinc-300">Vestry</span>
-                        <span className="ml-auto shrink-0 text-zinc-300">
+                        <span className="truncate text-disabled">Vestry</span>
+                        <span className="ml-auto shrink-0 text-disabled">
                           {shortAge(run.updated_at)}
                         </span>
                       </button>
@@ -663,12 +663,12 @@ export function AutomationDetailPage() {
                       icon={WorkHistoryIcon}
                       size={20}
                       strokeWidth={1.6}
-                      className="text-zinc-500"
+                      className="text-muted-foreground"
                       aria-hidden
                     />
                     <div className="flex max-w-sm flex-col gap-1.5">
-                      <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No runs yet</p>
-                      <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                      <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">No runs yet</p>
+                      <p className="text-[13px] tracking-[-0.01em] text-subtle">
                         Run this automation to start building its history.
                       </p>
                     </div>
@@ -676,13 +676,13 @@ export function AutomationDetailPage() {
                       type="button"
                       onClick={() => void performStatusAction('run')}
                       disabled={runNow.isPending}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50"
+                      className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:pointer-events-none disabled:opacity-50"
                     >
                       <HugeiconsIcon
                         icon={PlayIcon}
                         size={14}
                         strokeWidth={1.8}
-                        className="shrink-0 text-zinc-500"
+                        className="shrink-0 text-muted-foreground"
                         aria-hidden
                       />
                       Run now

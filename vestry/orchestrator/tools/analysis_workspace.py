@@ -36,6 +36,7 @@ from vestry.analysis_runtime import (
 )
 from vestry.analysis_runtime.contracts import (
     ANALYSIS_VARIABLE_PATTERN,
+    DEFAULT_ANALYSIS_OUTPUT_TOKENS,
     DEFAULT_ANALYSIS_SHELL,
     AnalysisStructuredOutput,
     materialize_analysis_values,
@@ -87,8 +88,8 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "61"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "44"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "62"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "45"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -476,7 +477,7 @@ async def _prepare_analysis_exec(
             )
             + ' > "$VESTRY_RESULTS_PATH"'
         )
-        command = f"{command} && {publish}" if command else publish
+        command = f"(\n{command}\n) && {publish}" if command else publish
         values = arguments.get("values", [])
         names = {value["key"] for value in values}
         names.update(item if isinstance(item, str) else item["name"] for item in inputs)
@@ -588,7 +589,9 @@ async def _prepare_analysis_exec(
             for item in context.attribution_run.freeze().evidence
         ),
         yield_time_ms=int(arguments.get("yield_time_ms", 10_000)),
-        max_output_tokens=int(arguments.get("max_output_tokens", 10_000)),
+        max_output_tokens=int(
+            arguments.get("max_output_tokens", DEFAULT_ANALYSIS_OUTPUT_TOKENS)
+        ),
     )
     return PreparedToolArguments(
         handler_arguments={
@@ -625,7 +628,9 @@ def _prepare_analysis_write(
         session_id=int(arguments["session_id"]),
         chars=chars,
         yield_time_ms=yield_time_ms,
-        max_output_tokens=int(arguments.get("max_output_tokens", 10_000)),
+        max_output_tokens=int(
+            arguments.get("max_output_tokens", DEFAULT_ANALYSIS_OUTPUT_TOKENS)
+        ),
         terminate=terminate,
     )
     return PreparedToolArguments(
@@ -1187,7 +1192,7 @@ def _exec_schema() -> dict[str, Any]:
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 262_144,
-                "default": 10_000,
+                "default": DEFAULT_ANALYSIS_OUTPUT_TOKENS,
             },
         },
         "anyOf": [
@@ -1221,7 +1226,7 @@ def _write_schema() -> dict[str, Any]:
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 262_144,
-                "default": 10_000,
+                "default": DEFAULT_ANALYSIS_OUTPUT_TOKENS,
             },
             "terminate": {
                 "type": "boolean",
@@ -1320,7 +1325,10 @@ def make_analysis_tool_defs(
             "CLIs with cmd in the Chat session's persistent analysis workspace. "
             "The host "
             "reads bound source values and computes exact Decimal results. Stdout/stderr "
-            "are diagnostics, not published values. "
+            "are diagnostics, not published values. Return compact summaries; save large "
+            "tables in workspace artifacts instead of printing them. Output is bounded "
+            "by max_output_tokens (default 2000); omitted_bytes reports truncation. "
+            "Request a larger limit explicitly when needed. "
             "Complete example (replace example refs with actual tool refs): "
             '{"values":[{"key":"change_percent",'
             '"unit":"percent","expression":"(v1-v2)/v2*100"}]}. '

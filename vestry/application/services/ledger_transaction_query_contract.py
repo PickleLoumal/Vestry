@@ -271,6 +271,11 @@ class LedgerTransactionQueryItem(BaseModel):
     tags: list[str] = Field(default_factory=list)
     subscription_id: str | None = None
     subscription_name: str | None = None
+    installment_kind: Literal["charge", "fee", "adjustment"] | None = None
+    installment_plan_id: str | None = None
+    installment_source_plan_ids: list[str] = Field(default_factory=list)
+    installment_payment_number: int | None = Field(default=None, ge=1)
+    installment_payments_total: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def validate_source_record(self) -> LedgerTransactionQueryItem:

@@ -70,17 +70,17 @@ const renderSankeyMoneyTspans = (amount: number, currency: string, firstDx?: num
 
   return (
     <>
-      <tspan className="fill-zinc-500 tabular-nums" dx={firstDx}>
+      <tspan className="fill-muted-foreground tabular-nums" dx={firstDx}>
         {parts.sign}
         {parts.integer}
       </tspan>
       {parts.fraction ? (
-        <tspan className="fill-zinc-500 tabular-nums" fontSize="0.78em">
+        <tspan className="fill-muted-foreground tabular-nums" fontSize="0.78em">
           {parts.fraction}
         </tspan>
       ) : null}
       {parts.currency ? (
-        <tspan className="fill-zinc-500 tabular-nums" fontSize="0.78em" fontWeight={400}>
+        <tspan className="fill-muted-foreground tabular-nums" fontSize="0.78em" fontWeight={400}>
           {' '}
           {parts.currency}
         </tspan>
@@ -113,7 +113,7 @@ type SankeyDatum = {
   links: { source: number; target: number; value: number }[]
 }
 
-const BUFFER_TINT = '#e4e4e7'
+const BUFFER_TINT = 'var(--progress-track)'
 
 export const buildBudgetAllocationSankeyData = (
   rows: BudgetPlanAllocationRow[],
@@ -292,7 +292,7 @@ const SankeyNode = ({
           y={y + height / 2 - 7}
           textAnchor="start"
           dominantBaseline="central"
-          className="fill-zinc-500"
+          className="fill-muted-foreground"
           fontSize={12}
           fontWeight={500}
         >
@@ -303,7 +303,7 @@ const SankeyNode = ({
           y={y + height / 2 + 10}
           textAnchor="start"
           dominantBaseline="central"
-          className="fill-zinc-400 tabular-nums"
+          className="fill-subtle tabular-nums"
           fontSize={11}
         >
           {renderSankeyMoneyTspans(value, currency)}
@@ -342,7 +342,7 @@ const SankeyNode = ({
         fillOpacity={0.95}
       />
       <text x={x - 12} y={y + height / 2} textAnchor="end" dominantBaseline="central" fontSize={12}>
-        <tspan className="fill-zinc-600" fontWeight={500}>
+        <tspan className="fill-secondary-text" fontWeight={500}>
           {name}
         </tspan>
         {renderSankeyMoneyTspans(value, currency, 8)}

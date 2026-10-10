@@ -1,9 +1,9 @@
+import { ComputerIcon } from '@/components/common/computerIcon'
 import {
   AiBrowserIcon,
   Analytics01Icon,
   Archive03Icon,
   Book03Icon,
-  ComputerIcon,
   FileImportIcon,
   Key01Icon,
   Knowledge02Icon,
@@ -82,7 +82,7 @@ export function buildSettingsSections(showDesktopSettings: boolean): SettingsNav
           text: 'Profile',
           href: '/settings/profile',
           icon: UserCircleIcon,
-          keywords: ['reporting currency', 'personal details', 'account settings'],
+          keywords: ['reporting currency', 'personal details', 'account settings', 'appearance', 'theme', 'dark mode', 'light mode'],
         },
         {
           text: 'Privacy and diagnostics',

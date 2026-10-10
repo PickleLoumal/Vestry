@@ -14,7 +14,7 @@ export function Badge({ children, dark = false, className }: BadgeProps) {
         'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[10px] font-mono tracking-tight backdrop-blur-sm',
         dark
           ? 'border border-white/10 bg-white/5 text-white/70'
-          : 'border border-zinc-200 bg-zinc-100 text-zinc-700',
+          : 'border border-border bg-muted text-strong',
         className
       )}
     >

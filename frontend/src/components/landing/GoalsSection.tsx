@@ -24,7 +24,7 @@ const GOAL_TRAITS = [
 
 export function GoalsSection() {
   return (
-    <section id="goals" className="bg-white px-6 md:px-12 py-20 md:py-28">
+    <section id="goals" className="bg-background px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
           title="Goals, measured from your books."
@@ -51,10 +51,10 @@ export function GoalsSection() {
           {GOAL_TRAITS.map((trait, i) => (
             <ScrollReveal key={trait.title} delay={0.06 * i}>
               <div className="rule-top pt-6">
-                <h3 className="text-[15px] font-medium tracking-tight text-zinc-900 mb-2">
+                <h3 className="text-[15px] font-medium tracking-tight text-foreground mb-2">
                   {trait.title}
                 </h3>
-                <p className="text-[13px] text-zinc-600 leading-[1.65] tracking-[-0.005em]">
+                <p className="text-[13px] text-secondary-text leading-[1.65] tracking-[-0.005em]">
                   {trait.body}
                 </p>
               </div>

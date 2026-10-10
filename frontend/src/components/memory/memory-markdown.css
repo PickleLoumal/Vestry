@@ -1,0 +1,24 @@
+/* Typography owns document layout; these cover GFM and math extensions. */
+.memory-markdown :where(h5, h6) {
+  margin-block: 1.5em 0.5em;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.memory-markdown h6 {
+  color: var(--color-muted-foreground);
+}
+
+.memory-markdown .task-list-item {
+  list-style: none;
+}
+
+.memory-markdown .task-list-item > input {
+  margin-inline: -1.25em 0.5em;
+}
+
+.memory-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.25em;
+}

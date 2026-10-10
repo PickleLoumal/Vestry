@@ -513,13 +513,13 @@ export const renderSubscriptionCard = (
           <div className="flex items-start gap-1.5">
             {billing ? (
               <span className="invisible flex h-12 flex-col items-center justify-center text-center">
-                <span className="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-white shadow-sm">
+                <span className="rounded-md bg-inverse px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-inverse-foreground shadow-sm">
                   {billing.month}
                 </span>
-                <span className="mt-1 text-sm font-semibold leading-none tabular-nums text-zinc-900">
+                <span className="mt-1 text-sm font-semibold leading-none tabular-nums text-foreground">
                   {billing.day}
                 </span>
-                <span className="mt-1.5 text-[8px] leading-none text-zinc-400">
+                <span className="mt-1.5 text-[8px] leading-none text-subtle">
                   {billing.weekday}
                 </span>
               </span>
@@ -538,8 +538,8 @@ export const renderSubscriptionCard = (
             ) : (
               <h3
                 className={cn(
-                  'truncate text-[13px] font-medium leading-snug text-zinc-500',
-                  isDelete && 'text-zinc-400 line-through decoration-zinc-300'
+                  'truncate text-[13px] font-medium leading-snug text-muted-foreground',
+                  isDelete && 'text-subtle line-through decoration-disabled'
                 )}
               >
                 {name}
@@ -547,7 +547,7 @@ export const renderSubscriptionCard = (
             )}
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               {hero.before ? (
-                <span className="text-base tabular-nums text-zinc-400 line-through decoration-zinc-300">
+                <span className="text-base tabular-nums text-subtle line-through decoration-disabled">
                   {hero.before}
                 </span>
               ) : null}
@@ -556,9 +556,9 @@ export const renderSubscriptionCard = (
               ) : (
                 <span
                   className={cn(
-                    'vestry-type-money inline-flex items-baseline gap-1.5 text-zinc-900',
+                    'vestry-type-money inline-flex items-baseline gap-1.5 text-foreground',
                     OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME,
-                    isDelete && 'text-zinc-400'
+                    isDelete && 'text-subtle'
                   )}
                 >
                   <SubscriptionHeroAmount value={hero.after} lineThrough={isDelete} />
@@ -566,14 +566,14 @@ export const renderSubscriptionCard = (
               )}
               {isEditing && currencyEdit ? currencyEdit : null}
               {hero.cadence && hero.after ? (
-                <span className="text-sm text-zinc-400">{hero.cadence}</span>
+                <span className="text-sm text-subtle">{hero.cadence}</span>
               ) : null}
             </div>
           </div>
 
           {statusChange ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="muted" size="sm" className="bg-amber-50 px-2 py-0.5 text-amber-700">
+              <Badge variant="muted" size="sm" className="bg-amber-soft px-2 py-0.5 text-amber-ink">
                 {statusChange}
               </Badge>
             </div>
@@ -583,7 +583,7 @@ export const renderSubscriptionCard = (
         {/* Bottom meta — set 1.5cm below the middle; no divider of its own */}
         {showBottom ? (
           <div
-            className="mt-[1.5cm] flex flex-col divide-y divide-zinc-100"
+            className="mt-[1.5cm] flex flex-col divide-y divide-border-soft"
             data-landing-divider-group="subscription-meta"
           >
             {bottomRows.map((row) => {
@@ -641,7 +641,7 @@ export const renderSubscriptionCard = (
                       <Badge
                         variant="muted"
                         size="sm"
-                        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700"
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-soft text-emerald-ink"
                         aria-label="Auto-post enabled"
                         title="Automatically posts due charges"
                       >
@@ -669,7 +669,7 @@ export const renderSubscriptionCard = (
                       icon={HashtagIcon}
                       size={14}
                       strokeWidth={1.7}
-                      className="shrink-0 text-zinc-400"
+                      className="shrink-0 text-subtle"
                       aria-hidden
                     />
                     <span>{row.after}</span>
@@ -683,19 +683,19 @@ export const renderSubscriptionCard = (
                   data-landing-before-first-divider={row.key === 'frequency' ? 'true' : undefined}
                   data-landing-first-divider-row={row.key === 'next_due_date' ? 'true' : undefined}
                 >
-                  <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
+                  <span className="w-40 shrink-0 text-[13px] font-normal text-muted-foreground sm:w-44">
                     {row.label}
                   </span>
                   <div className="flex min-w-0 flex-1 items-baseline justify-end gap-2 text-right">
                     {row.before && !rowEdit ? (
-                      <span className="truncate text-sm text-zinc-400 line-through decoration-zinc-300">
+                      <span className="truncate text-sm text-subtle line-through decoration-disabled">
                         {row.before}
                       </span>
                     ) : null}
                     {rowEdit ?? (
                       <span
                         className={cn(
-                          'min-w-0 flex-1 text-right text-sm text-zinc-900',
+                          'min-w-0 flex-1 text-right text-sm text-foreground',
                           row.key === 'amount' && 'tabular-nums font-medium',
                           row.key.endsWith('_date') && 'tabular-nums'
                         )}
@@ -709,7 +709,7 @@ export const renderSubscriptionCard = (
             })}
             {editingExtraFields.map((field) => (
               <div key={field.key} className="flex flex-row items-baseline gap-4 py-3">
-                <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
+                <span className="w-40 shrink-0 text-[13px] font-normal text-muted-foreground sm:w-44">
                   {field.label}
                 </span>
                 <div className="flex min-w-0 flex-1 items-center justify-end text-right">
@@ -724,8 +724,8 @@ export const renderSubscriptionCard = (
               </div>
             ))}
             {isDelete ? (
-              <div className="flex items-start gap-2 text-[12px] leading-relaxed text-zinc-500">
-                <Trash2 className="mt-0.5 size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+              <div className="flex items-start gap-2 text-[12px] leading-relaxed text-muted-foreground">
+                <Trash2 className="mt-0.5 size-3.5 shrink-0 text-subtle" aria-hidden="true" />
                 <span>
                   {guardrail ??
                     'Approval removes this subscription plan. Past transactions and journal entries are kept.'}
@@ -735,8 +735,8 @@ export const renderSubscriptionCard = (
           </div>
         ) : null}
         {isEditing ? (
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-100 pt-4">
-            <div className="text-[13px] font-medium text-rose-500">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-border-soft pt-4">
+            <div className="text-[13px] font-medium text-rose-ink">
               {missingRequiredTag ? 'Please select a tag before saving.' : ''}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -744,7 +744,7 @@ export const renderSubscriptionCard = (
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-muted-foreground hover:text-strong"
                 disabled={savingEdit}
                 onClick={cancelEdit}
               >
@@ -769,7 +769,7 @@ export const renderSubscriptionCard = (
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 gap-1.5 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2 text-[12px] font-normal text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900"
+              className="h-7 gap-1.5 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2 text-[12px] font-normal text-muted-foreground hover:bg-surface-soft hover:text-foreground"
               aria-label="Edit subscription"
               onClick={() => startEdit(item)}
             >

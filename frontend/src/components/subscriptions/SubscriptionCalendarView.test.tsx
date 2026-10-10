@@ -6,6 +6,7 @@ import type {
 } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SubscriptionCalendar } from './SubscriptionCalendar'
 import { SubscriptionCalendarView } from './SubscriptionCalendarView'
 import { useSubscriptionOccurrences } from './api'
 
@@ -80,6 +81,32 @@ function setOccurrences(items: SubscriptionOccurrenceResponse[]) {
 }
 
 describe('SubscriptionCalendarView', () => {
+  it('preserves icon nodes through selection and refreshed occurrence maps so fan transitions can run', () => {
+    const day = new Date(2026, 4, 24)
+    const subscriptions = [buildSubscription(), buildSubscription({ id: 'sub_2', name: 'iCloud' })]
+    const view = (selected?: Date) => (
+      <SubscriptionCalendar
+        month={new Date(2026, 4, 1)}
+        today={day}
+        selected={selected}
+        onMonthChange={vi.fn()}
+        onSelect={vi.fn()}
+        subscriptionsByDate={new Map([['2026-05-24', subscriptions]])}
+      />
+    )
+    const { container, rerender } = render(view())
+    const icons = container.querySelector('[data-calendar-icons="2"]')
+    const firstIcon = icons?.firstElementChild
+    expect(firstIcon).not.toBeNull()
+    rerender(view(day))
+    expect(container.querySelector('[data-calendar-icons="2"]')).toBe(icons)
+    expect(icons?.firstElementChild).toBe(firstIcon)
+    expect(icons?.closest('button')).toHaveAttribute('data-selected-single', 'true')
+    rerender(view())
+    expect(container.querySelector('[data-calendar-icons="2"]')).toBe(icons)
+    expect(icons?.closest('button')).not.toHaveAttribute('data-selected-single')
+  })
+
   beforeEach(() => setOccurrences([]))
 
   it('distinguishes failed date loading from an empty billing day', () => {

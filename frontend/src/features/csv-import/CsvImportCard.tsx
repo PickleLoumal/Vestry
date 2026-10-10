@@ -76,15 +76,15 @@ function FileHeader({ session }: { session: CsvImportSession }) {
         icon={File02Icon}
         size={17}
         strokeWidth={1.6}
-        className="mt-0.5 shrink-0 text-zinc-500"
+        className="mt-0.5 shrink-0 text-muted-foreground"
         aria-hidden
       />
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-zinc-950">
+        <h3 className="truncate text-[13px] font-medium tracking-[-0.01em] text-foreground">
           {session.filename}
         </h3>
         {metadata.length > 0 ? (
-          <p className="mt-0.5 text-[10px] leading-4 text-zinc-500">{metadata.join(' · ')}</p>
+          <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">{metadata.join(' · ')}</p>
         ) : null}
       </div>
     </header>
@@ -109,19 +109,19 @@ function ImportCounts({ session }: { session: CsvImportSession }) {
   ]
 
   return (
-    <dl className="mt-4 grid grid-cols-2 border-y border-zinc-100 py-3 sm:grid-cols-4">
+    <dl className="mt-4 grid grid-cols-2 border-y border-border-soft py-3 sm:grid-cols-4">
       {items.map((item, index) => (
         <div
           key={item.label}
           className={cn(
             'px-3 first:pl-0 last:pr-0',
-            index % 2 !== 0 && 'border-l border-zinc-100',
-            index >= 2 && 'mt-3 border-t border-zinc-100 pt-3 sm:mt-0 sm:border-t-0 sm:pt-0',
-            index > 0 && 'sm:border-l sm:border-zinc-100'
+            index % 2 !== 0 && 'border-l border-border-soft',
+            index >= 2 && 'mt-3 border-t border-border-soft pt-3 sm:mt-0 sm:border-t-0 sm:pt-0',
+            index > 0 && 'sm:border-l sm:border-border-soft'
           )}
         >
-          <dt className="text-[9px] leading-4 text-zinc-500">{item.label}</dt>
-          <dd className="mt-0.5 text-[14px] font-medium tabular-nums tracking-[-0.02em] text-zinc-900">
+          <dt className="text-[9px] leading-4 text-muted-foreground">{item.label}</dt>
+          <dd className="mt-0.5 text-[14px] font-medium tabular-nums tracking-[-0.02em] text-foreground">
             {item.value.toLocaleString()}
           </dd>
         </div>
@@ -136,7 +136,7 @@ function ImportFailure({ session }: { session: CsvImportSession }) {
   return (
     <div
       role="alert"
-      className="mt-3 flex items-start gap-2 border-l-2 border-red-200 bg-red-50/60 px-3 py-2 text-[10px] leading-4 text-red-700"
+      className="mt-3 flex items-start gap-2 border-l-2 border-red-edge bg-red-soft/60 px-3 py-2 text-[10px] leading-4 text-red-ink"
     >
       <HugeiconsIcon
         icon={AlertCircleIcon}
@@ -156,7 +156,7 @@ function ImportReceipt({ session }: { session: CsvImportSession }) {
 
   return (
     <section
-      className="mt-4 border-t border-zinc-100 pt-4"
+      className="mt-4 border-t border-border-soft pt-4"
       aria-labelledby="csv-import-receipt-title"
     >
       <div className="flex items-start justify-between gap-4">
@@ -165,21 +165,21 @@ function ImportReceipt({ session }: { session: CsvImportSession }) {
             icon={ReceiptTextIcon}
             size={15}
             strokeWidth={1.7}
-            className="mt-0.5 shrink-0 text-[#504B04]"
+            className="mt-0.5 shrink-0 text-yellow-ink"
             aria-hidden
           />
           <div className="min-w-0">
-            <h4 id="csv-import-receipt-title" className="text-[11px] font-medium text-zinc-900">
+            <h4 id="csv-import-receipt-title" className="text-[11px] font-medium text-foreground">
               Import receipt
             </h4>
-            <p className="mt-0.5 text-[10px] leading-4 text-zinc-500">
+            <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">
               {hasCommittedCount
                 ? `${committed.toLocaleString()} ${committed === 1 ? 'transaction' : 'transactions'} imported`
                 : 'Import complete'}
             </p>
           </div>
         </div>
-        <Button asChild variant="ghost" size="sm" className="text-zinc-700">
+        <Button asChild variant="ghost" size="sm" className="text-strong">
           <a href="/transactions">
             View transactions
             <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
@@ -188,17 +188,17 @@ function ImportReceipt({ session }: { session: CsvImportSession }) {
       </div>
 
       {session.reconciliation_accounts?.length ? (
-        <div className="mt-3 flex items-start gap-2.5 border-t border-zinc-100 pt-3">
+        <div className="mt-3 flex items-start gap-2.5 border-t border-border-soft pt-3">
           <HugeiconsIcon
             icon={AlertCircleIcon}
             size={14}
             strokeWidth={1.7}
-            className="mt-0.5 shrink-0 text-amber-700"
+            className="mt-0.5 shrink-0 text-amber-ink"
             aria-hidden
           />
           <div className="min-w-0">
-            <p className="text-[10px] font-medium text-zinc-800">Reconcile the opening balance</p>
-            <p className="mt-0.5 text-[9px] leading-4 text-zinc-500">
+            <p className="text-[10px] font-medium text-strong">Reconcile the opening balance</p>
+            <p className="mt-0.5 text-[9px] leading-4 text-muted-foreground">
               Confirm the current balance for each new account.
             </p>
             <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
@@ -206,7 +206,7 @@ function ImportReceipt({ session }: { session: CsvImportSession }) {
                 <a
                   key={account.account_id}
                   href={`/accounts/${encodeURIComponent(account.account_id)}`}
-                  className="rounded-sm text-[10px] font-medium text-amber-800 underline decoration-amber-300 underline-offset-2 hover:text-amber-950 hover:decoration-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
+                  className="rounded-sm text-[10px] font-medium text-amber-ink underline decoration-amber-300 underline-offset-2 hover:text-amber-ink hover:decoration-amber-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-edge/60"
                 >
                   Reconcile {account.name}
                 </a>
@@ -233,7 +233,7 @@ function CardActions({ status, onOpenWorkspace, onRetry, actionPending }: CardAc
   if (!showWorkspaceAction && !showRetry) return null
 
   return (
-    <footer className="flex items-center justify-end gap-1.5 border-t border-zinc-100 px-5 py-3 sm:px-6">
+    <footer className="flex items-center justify-end gap-1.5 border-t border-border-soft px-5 py-3 sm:px-6">
       {showRetry && onRetry ? (
         <Button
           type="button"
@@ -266,7 +266,7 @@ export function CsvImportCard({
   return (
     <article
       className={cn(
-        'overflow-hidden rounded-[18px] border border-zinc-200 bg-white shadow-[0_8px_30px_rgba(24,24,27,0.045)]',
+        'overflow-hidden rounded-[18px] border border-border bg-background shadow-[0_8px_30px_rgba(24,24,27,calc(0.045*var(--shadow-strength)))]',
         className
       )}
       aria-label={`CSV import for ${session.filename}`}
@@ -276,10 +276,10 @@ export function CsvImportCard({
         <CsvImportJourney
           status={session.status}
           entitySetup={session.entity_setup}
-          className="mt-4 border-t border-zinc-100 pt-4"
+          className="mt-4 border-t border-border-soft pt-4"
         />
         <ImportCounts session={session} />
-        <p className="mt-3 text-[9px] leading-4 text-zinc-400">{aiSummary(session)}</p>
+        <p className="mt-3 text-[9px] leading-4 text-subtle">{aiSummary(session)}</p>
         <ImportFailure session={session} />
         {session.status === 'committed' ? <ImportReceipt session={session} /> : null}
       </div>

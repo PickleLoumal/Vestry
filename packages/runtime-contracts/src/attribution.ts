@@ -350,7 +350,7 @@ export const InlineNodeSchema = z.discriminatedUnion('type', [
 export type InlineNode = z.infer<typeof InlineNodeSchema>
 
 export const TableCellSchema = z
-  .object({ cell_id: Id, inlines: z.array(InlineNodeSchema) })
+  .object({ cell_id: Id, inlines: z.array(InlineNodeSchema), alignment: z.enum(["left", "center", "right"]).nullable().optional() })
   .strict()
 
 export type AnswerBlock =
@@ -373,7 +373,7 @@ export type AnswerBlock =
       block_id: string
       ordered: boolean
       start: number | null
-      items: Array<{ item_id: string; blocks: AnswerBlock[] }>
+      items: Array<{ item_id: string; blocks: AnswerBlock[]; checked?: boolean | null }>
     }
   | { type: 'blockquote'; block_id: string; blocks: AnswerBlock[] }
 
@@ -424,7 +424,7 @@ export const AnswerBlockSchema: z.ZodType<AnswerBlock, z.ZodTypeDef, unknown> = 
         block_id: Id,
         ordered: z.boolean(),
         start: z.number().int().min(1).nullable().optional().default(null),
-        items: z.array(z.object({ item_id: Id, blocks: z.array(AnswerBlockSchema) }).strict()),
+        items: z.array(z.object({ item_id: Id, blocks: z.array(AnswerBlockSchema), checked: z.boolean().nullable().optional() }).strict()),
       })
       .strict(),
     z

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createContext, useContext } from 'react'
 import { Subject } from 'rxjs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { Engine, type Canvas, type IRender } from '@univerjs/engine-render'
+import { Engine, SHEET_VIEWPORT_KEY, type Canvas, type IRender } from '@univerjs/engine-render'
 import type { ICellData } from '@univerjs/presets'
 import type { WorkbookCellPickerProps } from './WorkbookCellPicker'
 import { TRANSACTION_FIELDS } from '@/components/tool-permission/ToolPermissionCard/shared/fieldConfig'
@@ -11,11 +11,17 @@ import type { LedgerSheet } from './model'
 
 const harness = vi.hoisted(() => ({
   create: vi.fn(),
+  theme: 'light',
+  freezeColumns: false,
+  toggleDarkMode: vi.fn(),
   pickerRender: vi.fn(),
+  rowRead: vi.fn(),
+  geometryRead: vi.fn(),
   registerComponent: vi.fn(),
   attachPopup: vi.fn(),
   events: new Map<string, (event: unknown) => void>(),
 }))
+vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: harness.theme }) }))
 const AppContext = createContext('missing')
 vi.mock('./WorkbookCellPicker', async (original) => ({
   ...(await original<typeof import('./WorkbookCellPicker')>()),
@@ -74,6 +80,10 @@ let observers: Set<{ callback: ResizeObserverCallback; targets: Set<Element> }>
 const styles = readFileSync('src/components/ledger-spreadsheet/ledger-workbook.css', 'utf8')
 
 beforeEach(() => {
+  harness.theme = 'light'
+  harness.freezeColumns = false
+  harness.create.mockClear()
+  harness.toggleDarkMode.mockClear()
   harness.events.clear()
   harness.pickerRender.mockClear()
   harness.registerComponent.mockClear()
@@ -126,6 +136,7 @@ beforeEach(() => {
     values[0].forEach((cell, i) => {
       rows[row][col + i] = cell
     })
+    harness.events.get('mutation')?.({ type: 2 })
     harness.events.get('SheetValueChanged')?.({})
   })
   style = document.createElement('style')
@@ -165,23 +176,29 @@ beforeEach(() => {
     },
     get viewBound() {
       return {
-        left: scrollX + 40,
+        left: scrollX + (harness.freezeColumns ? 440 : 40),
         top: scrollY + 58,
         right: scrollX + (engine.width - 12) / zoom,
         bottom: scrollY + (engine.height - 12) / zoom,
       }
     },
   }
+  const frozenView = {
+    isActive: true,
+    viewportScrollX: 0,
+    get viewportScrollY() { return scrollY },
+    get viewBound() { return { left: 40, top: scrollY + 58, right: 440, bottom: scrollY + engine.height - 12 } },
+  }
   const sheet = {
     getRowVisible: () => rowVisible,
     getColVisible: () => true,
-    getFreeze: () => ({ startRow: 1, startColumn: -1, xSplit: 0, ySplit: 1 }),
+    getFreeze: () => ({ startRow: 1, startColumn: harness.freezeColumns ? 2 : -1, xSplit: harness.freezeColumns ? 2 : 0, ySplit: 1 }),
   }
   const worksheet = {
     getSheetId: () => sheetId,
     getSheet: () => sheet,
     getRange: (row: number, col: number, _height = 1, rangeWidth = 1) => ({
-      getValues: () => [rows[row]?.slice(col, col + rangeWidth).map((cell) => cell.v) ?? []],
+      getValues: () => { harness.rowRead(); return [rows[row]?.slice(col, col + rangeWidth).map((cell) => cell.v) ?? []] },
       getCellDatas: () => [rows[row].slice(col, col + rangeWidth)],
       setValues: (values: ICellData[][]) => write(row, col, values),
       activate: vi.fn(),
@@ -191,7 +208,7 @@ beforeEach(() => {
   }
   const skeleton = {
     getVisibleRanges: () => new Map([['main', bounds]]),
-    getCellWithCoordByIndex: (row: number, col: number) => ({
+    getCellWithCoordByIndex: (row: number, col: number) => (harness.geometryRead(), {
       startX: col * 200 + 40,
       endX: col * 200 + 240,
       startY: row * 32 + 26,
@@ -204,7 +221,7 @@ beforeEach(() => {
       afterRender$: painted,
       makeDirty: vi.fn(),
       getAncestorScale: () => ({ scaleX: zoom, scaleY: zoom }),
-      getViewport: () => view,
+      getViewport: (key: string) => key === SHEET_VIEWPORT_KEY.VIEW_MAIN_LEFT ? frozenView : view,
     },
     with: () => ({ getCurrentSkeleton: () => skeleton }),
   } as unknown as IRender
@@ -214,6 +231,11 @@ beforeEach(() => {
       __getInjector: () => ({ get: () => ({ getRenderById: () => renderer }) }),
     },
     univerAPI: {
+      onCommandExecuted: (callback: (command: unknown) => void) => {
+        harness.events.set('mutation', callback)
+        return { dispose: () => harness.events.delete('mutation') }
+      },
+      toggleDarkMode: harness.toggleDarkMode,
       createWorkbook: () => ({
         getId: () => 'workbook',
         getActiveSheet: () => worksheet,
@@ -275,7 +297,7 @@ it('mounts the shared controls before clicking and preserves providers and workb
   const button = screen.getByRole('button', { name: 'app-provider:category_id:lunch' })
   expect(button).toBeVisible()
   expect(button.closest('.vestry-workbook-cell-picker')).toHaveStyle({
-    left: '41px',
+    left: `${categoryCol * 200 + 41}px`,
     top: '59px',
     width: '198px',
     height: '30px',
@@ -334,16 +356,20 @@ it('updates controls only from painted geometry and clips to the native viewport
   mount()
   const button = screen.getByRole('button')
   const cell = button.closest('.vestry-workbook-cell-picker')!
-  const layer = cell.parentElement!
+  const content = cell.parentElement!
+  const pane = content.parentElement!
+  const layer = pane.parentElement!
   expect(layer.parentElement).toBe(host)
   expect(layer).toHaveStyle({ position: 'absolute', overflow: 'hidden', pointerEvents: 'none' })
   scrollX += 20
   resize(200)
   act(() => begin.next(1))
-  expect(cell).toHaveStyle({ left: '41px' })
+  expect(cell).toHaveStyle({ left: `${categoryCol * 200 + 41}px` })
   expect(layer).toHaveStyle({ width: '800px' })
   act(() => painted.next({} as Canvas))
-  expect(cell).toHaveStyle({ left: '21px', clipPath: 'inset(0px 32px 0px 20px)' })
+  expect(cell).toHaveStyle({ left: `${categoryCol * 200 + 41}px`, clipPath: '' })
+  expect(content).toHaveStyle({ transform: `translate(${-scrollX - 41}px, -59px)` })
+  expect(pane).toHaveStyle({ left: '41px', top: '59px', width: '146px' })
   expect(layer).toHaveStyle({ width: '200px' })
   expect(screen.getByRole('button')).toBe(button)
 })
@@ -362,4 +388,164 @@ it('virtualizes filtered rows and other sheets and scales with native zoom', () 
   sheetId = 'plain-csv'
   frame()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+
+it('changes the existing workbook theme without recreating it or losing edits', () => {
+  const props = { initialData: {}, sheets, lookup: {}, editable: true, onReady: vi.fn() }
+  const view = render(<LedgerWorkbook {...props} />)
+  expect(harness.create).toHaveBeenCalledWith(expect.objectContaining({ darkMode: false }))
+  write(1, 2, [{ v: 240, f: '=120+120', s: { ht: 3 } }].map(cell => [cell]))
+  harness.theme = 'dark'
+  view.rerender(<LedgerWorkbook {...props} />)
+  expect(harness.toggleDarkMode).toHaveBeenLastCalledWith(true)
+  harness.theme = 'light'
+  view.rerender(<LedgerWorkbook {...props} />)
+  expect(harness.toggleDarkMode).toHaveBeenLastCalledWith(false)
+  expect(harness.create).toHaveBeenCalledOnce()
+  expect(rows[1][2]).toEqual({ v: 240, f: '=120+120', s: { ht: 3 } })
+})
+
+// Audit only: deterministic operation counts, not browser frame timings.
+it("reuses visible row content and styles on repaint and reads only newly visible rows", () => {
+	const originalItems = sheets[0].items;
+	const template = rows[1];
+	sheets[0].items = Array.from({ length: 100 }, (_, i) => ({
+		item_id: `audit-${i}`,
+		status: "pending",
+	})) as LedgerSheet["items"];
+	rows = [
+		rows[0],
+		...sheets[0].items.map((item) => {
+			const values = template.map((cell) => ({ ...cell }));
+			values[idCol] = { v: item.item_id };
+			return values;
+		}),
+	];
+	width = 2600;
+	height = 1210;
+	scrollX = 0;
+	bounds = {
+		startRow: 1,
+		endRow: 36,
+		startColumn: 0,
+		endColumn: fields.length - 1,
+	};
+	try {
+		mount();
+		const controls = host.querySelectorAll(
+			".vestry-workbook-cell-picker",
+		).length;
+		harness.rowRead.mockClear();
+		harness.geometryRead.mockClear();
+		harness.pickerRender.mockClear();
+		const observer = new MutationObserver(() => {});
+		for (const element of host.querySelectorAll(".vestry-workbook-cell-picker"))
+			observer.observe(element, { attributes: true });
+		for (let i = 0; i < 30; i++) frame();
+		expect(harness.rowRead).not.toHaveBeenCalled();
+		expect(observer.takeRecords()).toHaveLength(0);
+		observer.disconnect();
+		console.log(
+			"AUDIT_STATIC",
+			JSON.stringify({
+				frames: 30,
+				visibleRows: 36,
+				controls,
+				rowReads: harness.rowRead.mock.calls.length,
+				geometryReads: harness.geometryRead.mock.calls.length,
+				mockedPickerRenders: harness.pickerRender.mock.calls.length,
+			}),
+		);
+		harness.rowRead.mockClear();
+		harness.geometryRead.mockClear();
+		harness.pickerRender.mockClear();
+		bounds = { ...bounds, startRow: 2, endRow: 37 };
+		scrollY = 32;
+		frame();
+		console.log(
+			"AUDIT_SCROLL",
+			JSON.stringify({
+				frames: 1,
+				rowReads: harness.rowRead.mock.calls.length,
+				geometryReads: harness.geometryRead.mock.calls.length,
+				controls: host.querySelectorAll(".vestry-workbook-cell-picker").length,
+			}),
+		);
+		expect(harness.rowRead).toHaveBeenCalledTimes(1);
+	} finally {
+		sheets[0].items = originalItems;
+	}
+});
+
+it("refreshes cached values after native mutations, including formula and undo results", () => {
+	mount();
+	for (const label of ["Travel / Lunch", "Food / Lunch"]) {
+		rows[1][categoryCol] = { v: label };
+		harness.events.get("mutation")?.({ type: 2 });
+		frame();
+		expect(screen.getByRole("button")).toHaveTextContent(
+			label === "Travel / Lunch" ? "new-category" : "lunch",
+		);
+	}
+	rows[2][categoryCol] = { v: "Travel / Lunch" };
+	[rows[1], rows[2]] = [rows[2], rows[1]];
+	harness.events.get("mutation")?.({ type: 2 });
+	frame();
+	expect(screen.getByRole("button")).toHaveTextContent("new-category");
+});
+
+
+it('scrolls existing controls with one pane transform and no per-cell layout writes', () => {
+  width = 3200
+  height = 1210
+  scrollX = 0
+  bounds = { startRow: 1, endRow: 2, startColumn: 0, endColumn: fields.length - 1 }
+  mount()
+  const cells = Array.from(host.querySelectorAll('.vestry-workbook-cell-picker'))
+  const observer = new MutationObserver(() => {})
+  for (const cell of cells) observer.observe(cell, { attributes: true })
+  const pane = host.querySelector('.vestry-workbook-viewport-content')!
+  const paneObserver = new MutationObserver(() => {})
+  paneObserver.observe(pane, { attributes: true })
+  const beforeRenders = harness.pickerRender.mock.calls.length
+  for (let step = 1; step <= 20; step++) {
+    scrollY = step / 2
+    frame()
+  }
+  expect(observer.takeRecords()).toHaveLength(0)
+  expect(paneObserver.takeRecords()).toHaveLength(20)
+  expect(harness.pickerRender).toHaveBeenCalledTimes(beforeRenders)
+  expect(Array.from(host.querySelectorAll('.vestry-workbook-cell-picker'))).toEqual(cells)
+  expect(pane).toHaveStyle({ transform: 'translate(-41px, -69px)' })
+  observer.disconnect()
+  paneObserver.disconnect()
+})
+
+
+it('moves frozen and scrolling panes independently without changing control identity', () => {
+  harness.freezeColumns = true
+  width = 2600
+  scrollX = 0
+  bounds = { startRow: 1, endRow: 2, startColumn: 0, endColumn: fields.length - 1 }
+  mount()
+  const buttons = screen.getAllByRole('button')
+  const typeCell = buttons.find((button) => button.textContent?.includes(':type:'))!.closest('.vestry-workbook-cell-picker')!
+  const categoryCell = buttons.find((button) => button.textContent?.includes(':category_id:'))!.closest('.vestry-workbook-cell-picker')!
+  const frozenContent = typeCell.parentElement!
+  const scrollingContent = categoryCell.parentElement!
+  expect(frozenContent).not.toBe(scrollingContent)
+  expect(host.querySelectorAll('.vestry-workbook-viewport')).toHaveLength(2)
+  scrollX = 100
+  scrollY = 5
+  frame()
+  expect(frozenContent).toHaveStyle({ transform: 'translate(-41px, -64px)' })
+  expect(scrollingContent).toHaveStyle({ transform: 'translate(-541px, -64px)' })
+  expect(screen.getAllByRole('button')).toEqual(buttons)
+  // Removing a freeze reparents existing portal hosts instead of remounting controls.
+  harness.freezeColumns = false
+  frame()
+  expect(host.querySelectorAll('.vestry-workbook-viewport')).toHaveLength(1)
+  expect(typeCell.parentElement).toBe(categoryCell.parentElement)
+  expect(new Set(screen.getAllByRole('button'))).toEqual(new Set(buttons))
 })

@@ -51,10 +51,10 @@ export function CsvImportTransactionTypeSelect({
           aria-expanded={open}
           data-testid={`csv-row-${row.id}-transaction-type`}
           className={cn(
-            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-white py-0 pl-2.5 pr-2 text-[12px] font-medium outline-none transition-[border-color,background-color,color] focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:pointer-events-none disabled:opacity-40',
+            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-background py-0 pl-2.5 pr-2 text-[12px] font-medium outline-none transition-[border-color,background-color,color] focus-visible:ring-2 focus-visible:ring-border disabled:pointer-events-none disabled:opacity-40',
             filled
-              ? 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
-              : 'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400'
+              ? 'border-[0.5px] border-black/[0.08] text-strong hover:bg-surface-soft'
+              : 'border border-dashed border-border-strong text-muted-foreground hover:border-subtle'
           )}
         >
           <span className="whitespace-nowrap">{displayLabel}</span>
@@ -62,7 +62,7 @@ export function CsvImportTransactionTypeSelect({
             icon={ArrowDown01Icon}
             size={11}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-700"
+            className="shrink-0 text-strong"
             aria-hidden
           />
         </button>

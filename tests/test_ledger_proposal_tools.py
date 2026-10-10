@@ -157,7 +157,7 @@ def _payment_options_result(
     statement_balance: str = "1000.00",
     remaining_due: str = "900.00",
     minimum_payment_due: str = "200.00",
-    effective_paid_amount: str = "100.00",
+    paid_amount: str = "100.00",
     snapshot_fingerprint: str = "a" * 64,
 ) -> dict[str, object]:
     scope = _payment_options_scope()
@@ -183,12 +183,11 @@ def _payment_options_result(
                         "statement_balance": Decimal(statement_balance),
                         "remaining_due": Decimal(remaining_due),
                         "minimum_payment_due": Decimal(minimum_payment_due),
-                        "effective_paid_amount": Decimal(effective_paid_amount),
+                        "paid_amount": Decimal(paid_amount),
+                        "cash_paid_amount": Decimal(paid_amount),
                         "cycle_state": "naturally_closed",
                         "obligation_state": (
-                            "unpaid"
-                            if Decimal(effective_paid_amount) == 0
-                            else "partially_paid"
+                            "unpaid" if Decimal(paid_amount) == 0 else "partially_paid"
                         ),
                         "payment_attribution_basis": "posting_date",
                         "reminder_state": "actionable",
@@ -553,11 +552,29 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
     assert revision["payload"]["approved_payment_amount"] == "900.00"
     assert revision["payload"]["expected_snapshot_fingerprint"] == "a" * 64
     assert revision["details"]["payment_attribution_basis"] == ("posting_date")
+    from vestry.attribution.references import model_evidence_cell
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    for entry in _attach_evidence("propose_credit_card_payment", result)["evidence"]:
+        cell = model_evidence_cell("v1", entry)
+        assert cell["payment_kind"] == "exact"
+        assert cell["proposal_status"] == "pending"
+        assert (
+            cell["obligation_state_before"] == revision["details"]["obligation_state"]
+        )
+        assert "obligation_state" not in cell
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "custom_amount", "payment_kind"),
+    [("minimum", None, "under"), ("custom", "1200", "over")],
+)
 async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy(
     monkeypatch,
+    mode,
+    custom_amount,
+    payment_kind,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -567,7 +584,7 @@ async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy
         async def credit_card_payment_options(self, **_kwargs):
             return _payment_options_result(
                 remaining_due="1000.00",
-                effective_paid_amount="0.00",
+                paid_amount="0.00",
                 snapshot_fingerprint="b" * 64,
             )
 
@@ -581,19 +598,28 @@ async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
-    await handlers["propose_credit_card_payment"](
+    result = await handlers["propose_credit_card_payment"](
         {
             "account_id": "card-1",
             "statement_id": "statement-1",
             "as_of": "2026-06-10",
             "scope_fingerprint": _payment_options_scope()["scope_fingerprint"],
-            "mode": "minimum",
+            "mode": mode,
+            "custom_amount": custom_amount,
             "funding_account_id": "cash-1",
             "payment_date": "2026-06-10",
         },
         session_id="session-card-payment",
         actor="dev-token",
     )
+    from vestry.attribution.references import model_evidence_cell
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    for entry in _attach_evidence("propose_credit_card_payment", result)["evidence"]:
+        cell = model_evidence_cell("v1", entry)
+        assert cell["payment_kind"] == payment_kind
+        assert cell["proposal_status"] == "pending"
+        assert "obligation_state" not in cell
 
 
 @pytest.mark.asyncio
@@ -1018,7 +1044,7 @@ async def test_subscription_change_update_rejects_empty_category_id(
             return {"id": subscription_id, "name": "App", "active": True}
 
     class FakeTransactionRepo:
-        async def get_all_accounts(self) -> list[dict[str, object]]:
+        async def get_account_identities(self) -> list[dict[str, object]]:
             return []
 
         async def get_categories(self) -> list[dict[str, object]]:
@@ -1318,7 +1344,7 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
         return None
 
     class FakeTransactionRepo:
-        async def get_all_accounts(self) -> list[dict[str, object]]:
+        async def get_account_identities(self) -> list[dict[str, object]]:
             return [
                 {
                     "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -2539,7 +2565,7 @@ def installment_reference_repo(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespa
     from vestry.agents.ledger import tools as ledger_tools
 
     repo = SimpleNamespace(
-        get_all_accounts=AsyncMock(
+        get_account_identities=AsyncMock(
             return_value=[
                 {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "Visa Testing"}
             ]
@@ -2655,7 +2681,7 @@ async def test_propose_installment_rejects_invalid_inputs_before_persisting(
         )
         == set()
     )
-    installment_reference_repo.get_all_accounts.assert_awaited_once()
+    installment_reference_repo.get_account_identities.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -2728,7 +2754,7 @@ async def test_propose_installment_creates_single_item_group(
     assert "origin" not in details
     assert details["account_display"] == "Visa Testing"
     assert details["category_display"] == "Lifestyle"
-    installment_reference_repo.get_all_accounts.assert_awaited_once()
+    installment_reference_repo.get_account_identities.assert_awaited_once()
     installment_reference_repo.get_categories.assert_awaited_once()
 
 
@@ -2967,7 +2993,7 @@ async def test_propose_installment_resolves_account_and_category_labels(
     category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
 
     class FakeRepo:
-        async def get_all_accounts(self) -> list[dict[str, str]]:
+        async def get_account_identities(self) -> list[dict[str, str]]:
             return [{"id": account_id, "name": "花呗"}]
 
         async def get_categories(self) -> list[dict[str, str]]:
@@ -3078,7 +3104,7 @@ async def test_resolver_does_not_fill_empty_account_and_category_from_habit(
     class FakeRepo:
         _ledger_id: str | None = None
 
-        async def get_all_accounts(self) -> list[dict[str, str]]:
+        async def get_account_identities(self) -> list[dict[str, str]]:
             return [{"id": acc_id, "name": "HSBC"}]
 
         async def get_categories(self) -> list[dict[str, str]]:
@@ -3116,7 +3142,7 @@ async def test_habit_does_not_override_ai_account_hint(
     class FakeRepo:
         _ledger_id: str | None = None
 
-        async def get_all_accounts(self) -> list[dict[str, str]]:
+        async def get_account_identities(self) -> list[dict[str, str]]:
             return [{"id": acc_id, "name": "HSBC"}]
 
         async def get_categories(self) -> list[dict[str, str]]:
@@ -3157,7 +3183,7 @@ async def test_propose_subscription_change_create_details_include_display_names(
     category_uuid = "11111111-2222-3333-4444-555555555555"
 
     class FakeTransactionRepo:
-        async def get_all_accounts(self) -> list[dict[str, object]]:
+        async def get_account_identities(self) -> list[dict[str, object]]:
             return [{"id": account_uuid, "name": "信用卡"}]
 
         async def get_categories(self) -> list[dict[str, object]]:
@@ -3254,7 +3280,7 @@ async def test_propose_subscription_change_update_details_include_display_names(
             }
 
     class FakeTransactionRepo:
-        async def get_all_accounts(self) -> list[dict[str, object]]:
+        async def get_account_identities(self) -> list[dict[str, object]]:
             return [
                 {"id": old_account, "name": "汇丰One"},
                 {"id": new_account, "name": "信用卡"},
@@ -3338,7 +3364,7 @@ async def test_propose_subscription_change_create_details_resolve_uuid_inputs(
     category_uuid = "11111111-2222-3333-4444-555555555555"
 
     class FakeTransactionRepo:
-        async def get_all_accounts(self) -> list[dict[str, object]]:
+        async def get_account_identities(self) -> list[dict[str, object]]:
             return [{"id": account_uuid, "name": "信用卡"}]
 
         async def get_categories(self) -> list[dict[str, object]]:

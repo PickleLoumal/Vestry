@@ -14,20 +14,17 @@ export const normalizedTagValues = (value: unknown): string[] => {
   return []
 }
 
-export const itemRequiresBudgetTag = (item: ProposalItemView, tagOptions: string[]): boolean => {
-  if (
-    (item.action_type !== 'create_transaction' && item.action_type !== 'create_installment') ||
-    item.status !== 'pending'
-  ) {
-    return false
-  }
-  const type = String(item.current_revision.payload.type ?? '')
-    .trim()
-    .toLowerCase()
-  if (item.action_type === 'create_transaction' && type === 'transfer') {
-    return false
-  }
-  return !normalizedTagValues(item.current_revision.payload.tags).some((tag) =>
+export const proposalMissingBudgetTag = (
+  actionType: ProposalItemView['action_type'],
+  payload: Record<string, unknown>,
+  tagOptions: string[]
+): boolean => {
+  if (actionType !== 'create_installment') return false
+  return !normalizedTagValues(payload.tags).some((tag) =>
     ledgerBusinessTagCoveredByOptions(tag, tagOptions)
   )
 }
+
+export const itemRequiresBudgetTag = (item: ProposalItemView, tagOptions: string[]): boolean =>
+  item.status === 'pending' &&
+  proposalMissingBudgetTag(item.action_type, item.current_revision.payload, tagOptions)

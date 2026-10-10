@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 export function AccountMaskedLast4({ last4 }: { last4?: string | null }) {
   if (!last4) return null
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 font-normal text-zinc-400">
+    <span className="inline-flex shrink-0 items-center gap-1.5 font-normal text-subtle">
       <span aria-hidden="true" className="inline-flex items-center gap-[3px]">
         {[0, 1, 2, 3].map((dot) => (
           <span key={dot} className="size-[2px] rounded-full bg-current" />

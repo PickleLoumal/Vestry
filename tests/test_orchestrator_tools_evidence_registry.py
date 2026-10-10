@@ -63,7 +63,10 @@ def test_tool_evidence_configs_reference_registered_tools(empty_registry) -> Non
     }
     registered_names = {tool.name for tool in empty_registry.tool_defs}
 
-    assert set(TOOL_EVIDENCE_CONFIGS) <= registered_names - proposal_names
+    assert set(TOOL_EVIDENCE_CONFIGS) <= registered_names
+    for name in proposal_names & set(TOOL_EVIDENCE_CONFIGS):
+        assert empty_registry.get_tool_def(name).results.model_view == "interaction_ref"
+        assert TOOL_EVIDENCE_CONFIGS[name].extractors
     # Search lives in the proposal factory, but owns no proposal interaction.
     search = empty_registry.get_tool_def("subscription_search")
     assert search.display.capability_kind == "search"

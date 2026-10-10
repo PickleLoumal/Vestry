@@ -33,12 +33,16 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>连接您配对的电脑，同步账户、分类、标签和流水。</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_vestry-ledger._tcp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>扫描电脑上的 Vestry 二维码，绑定并同步您的账本。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>使用 Face ID 保护您的 Vestry 流水。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>连接您配对的电脑，同步账户、分类、标签和流水。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>选择收据图片并保存到本机流水。</string>
 	<key>UIApplicationSceneManifest</key>

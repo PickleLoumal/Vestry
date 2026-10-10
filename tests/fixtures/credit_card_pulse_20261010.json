@@ -1,0 +1,250 @@
+{
+  "source_sha256": "4a338cac4d141c02a5977bd2ceadc5f73a572ef9fa988db0dbdeb02696e98370",
+  "transactions": [
+    {
+      "date": "2026-06-13",
+      "type": "expense",
+      "amount": "282.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-282.0000"
+    },
+    {
+      "date": "2026-06-20",
+      "type": "expense",
+      "amount": "366.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-366.0000"
+    },
+    {
+      "date": "2026-06-21",
+      "type": "expense",
+      "amount": "282.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-282.0000"
+    },
+    {
+      "date": "2026-07-21",
+      "type": "transfer",
+      "amount": "1083.7300",
+      "currency": "HKD",
+      "entry_kind": "fx_exchange",
+      "source_type": "credit_card_payment",
+      "card_amount": "930.0000"
+    },
+    {
+      "date": "2026-08-30",
+      "type": "expense",
+      "amount": "120.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-120.0000"
+    },
+    {
+      "date": "2026-09-12",
+      "type": "expense",
+      "amount": "190.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-190.0000"
+    },
+    {
+      "date": "2026-09-12",
+      "type": "expense",
+      "amount": "184.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-184.0000"
+    },
+    {
+      "date": "2026-09-18",
+      "type": "expense",
+      "amount": "144.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-144.0000"
+    },
+    {
+      "date": "2026-09-19",
+      "type": "expense",
+      "amount": "367.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-367.0000"
+    },
+    {
+      "date": "2026-09-22",
+      "type": "transfer",
+      "amount": "136.7900",
+      "currency": "HKD",
+      "entry_kind": "fx_exchange",
+      "source_type": "credit_card_payment",
+      "card_amount": "116.0000"
+    },
+    {
+      "date": "2026-10-01",
+      "type": "expense",
+      "amount": "131.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-131.0000"
+    },
+    {
+      "date": "2026-10-01",
+      "type": "expense",
+      "amount": "550.0000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-550.0000"
+    },
+    {
+      "date": "2026-10-01",
+      "type": "expense",
+      "amount": "411.3000",
+      "currency": "CNY",
+      "entry_kind": "expense",
+      "source_type": "transaction",
+      "card_amount": "-411.3000"
+    }
+  ],
+  "statements": [
+    {
+      "cycle_start_date": "2026-05-14",
+      "closing_date": "2026-06-14",
+      "due_date": "2026-07-03",
+      "previous_balance": "0.0000",
+      "new_charges": "282.0000",
+      "payments_credits": "0.0000",
+      "statement_balance": "282.0000",
+      "minimum_payment_due": "0.0000",
+      "paid_amount": "1046.0000",
+      "cash_paid_amount": "0.0000",
+      "statement_credit_amount": "0.0000",
+      "balance_correction_amount": "0.0000",
+      "confirmed_balance": null,
+      "confirmed_minimum_payment_due": null,
+      "manual_close_date": "2026-07-07",
+      "manual_close_updated_at": "2026-07-07T20:19:08.064536+08:00",
+      "carry_forward_updated_at": "2026-07-20T12:24:14.819895+08:00",
+      "status": "paid",
+      "source": "derived",
+      "carry_forward_disabled": true,
+      "payment_links": []
+    },
+    {
+      "cycle_start_date": "2026-06-14",
+      "closing_date": "2026-07-14",
+      "due_date": "2026-08-03",
+      "previous_balance": "282.0000",
+      "new_charges": "648.0000",
+      "payments_credits": "0.0000",
+      "statement_balance": "930.0000",
+      "minimum_payment_due": "0.0000",
+      "paid_amount": "1046.0000",
+      "cash_paid_amount": "0.0000",
+      "statement_credit_amount": "0.0000",
+      "balance_correction_amount": "0.0000",
+      "confirmed_balance": null,
+      "confirmed_minimum_payment_due": null,
+      "manual_close_date": null,
+      "manual_close_updated_at": null,
+      "carry_forward_updated_at": null,
+      "status": "paid",
+      "source": "derived",
+      "carry_forward_disabled": false,
+      "payment_links": [
+        {
+          "transaction_index": 3,
+          "amount": "930.0000"
+        }
+      ]
+    },
+    {
+      "cycle_start_date": "2026-07-14",
+      "closing_date": "2026-08-14",
+      "due_date": "2026-09-03",
+      "previous_balance": "930.0000",
+      "new_charges": "0.0000",
+      "payments_credits": "930.0000",
+      "statement_balance": "0.0000",
+      "minimum_payment_due": "0.0000",
+      "paid_amount": "116.0000",
+      "cash_paid_amount": "0.0000",
+      "statement_credit_amount": "930.0000",
+      "balance_correction_amount": "0.0000",
+      "confirmed_balance": null,
+      "confirmed_minimum_payment_due": null,
+      "manual_close_date": null,
+      "manual_close_updated_at": null,
+      "carry_forward_updated_at": null,
+      "status": "paid",
+      "source": "derived",
+      "carry_forward_disabled": false,
+      "payment_links": []
+    },
+    {
+      "cycle_start_date": "2026-08-14",
+      "closing_date": "2026-09-14",
+      "due_date": "2026-10-03",
+      "previous_balance": "0.0000",
+      "new_charges": "494.0000",
+      "payments_credits": "0.0000",
+      "statement_balance": "494.0000",
+      "minimum_payment_due": "0.0000",
+      "paid_amount": "116.0000",
+      "cash_paid_amount": "0.0000",
+      "statement_credit_amount": "0.0000",
+      "balance_correction_amount": "0.0000",
+      "confirmed_balance": null,
+      "confirmed_minimum_payment_due": null,
+      "manual_close_date": "2026-09-22",
+      "manual_close_updated_at": "2026-09-22T06:37:48.21416+08:00",
+      "carry_forward_updated_at": "2026-10-10T11:54:30.554939+08:00",
+      "status": "overdue",
+      "source": "derived",
+      "carry_forward_disabled": true,
+      "payment_links": [
+        {
+          "transaction_index": 9,
+          "amount": "116.0000"
+        }
+      ]
+    },
+    {
+      "cycle_start_date": "2026-09-14",
+      "closing_date": "2026-10-14",
+      "due_date": "2026-11-03",
+      "previous_balance": "494.0000",
+      "new_charges": "1603.3000",
+      "payments_credits": "116.0000",
+      "statement_balance": "1603.3000",
+      "minimum_payment_due": "0.0000",
+      "paid_amount": "0.0000",
+      "cash_paid_amount": "0.0000",
+      "statement_credit_amount": "116.0000",
+      "balance_correction_amount": "0.0000",
+      "confirmed_balance": null,
+      "confirmed_minimum_payment_due": null,
+      "manual_close_date": null,
+      "manual_close_updated_at": null,
+      "carry_forward_updated_at": null,
+      "status": "open",
+      "source": "derived",
+      "carry_forward_disabled": false,
+      "payment_links": []
+    }
+  ],
+  "excluded_superseded_rows": 1
+}

@@ -4,7 +4,7 @@ const scopeMock = vi.hoisted(() => ({ clearBreadcrumbs: vi.fn(), setLastEventId:
 
 const sentryMock = vi.hoisted(() => ({
   captureException: vi.fn(() => 'event-id'),
-  captureFeedback: vi.fn(() => 'feedback-id'),
+  getClient: vi.fn(),
   logger: { info: vi.fn(), error: vi.fn() },
   addBreadcrumb: vi.fn(),
   getIsolationScope: vi.fn(() => scopeMock),
@@ -204,22 +204,47 @@ describe('desktop telemetry', () => {
   })
 
   it('retains the authenticated user across installation reset and clears on logout', async () => {
+    const forward = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(window, 'vestryDesktop', {
+      configurable: true,
+      value: {
+        setTelemetryUser: forward,
+        setTelemetryPreferences: vi.fn().mockResolvedValue(undefined),
+      },
+    })
     const telemetry = await import('./telemetry')
-    telemetry.setTelemetryUser({ id: 'user-a', username: 'Alice' })
+    telemetry.setTelemetryUser({ id: 'user-a', username: 'alice', name: 'Alice Chen' })
     await telemetry.setTelemetryPreferences({
       productAnalytics: false,
       crashReports: true,
       includeDiagnosticsByDefault: false,
     })
-    expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: 'user-a', username: 'Alice' })
+    expect(sentryMock.setUser).toHaveBeenLastCalledWith({
+      id: 'user-a',
+      username: 'alice',
+      name: 'Alice Chen',
+    })
     telemetry.captureTelemetryEvent('chat_run_started')
     telemetry.resetInstallationId()
-    expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: 'user-a', username: 'Alice' })
+    expect(sentryMock.setUser).toHaveBeenLastCalledWith({
+      id: 'user-a',
+      username: 'alice',
+      name: 'Alice Chen',
+    })
+    expect(forward).toHaveBeenLastCalledWith({
+      id: 'user-a',
+      username: 'alice',
+      name: 'Alice Chen',
+    })
+    telemetry.setTelemetryUser({ id: 'user-a', username: 'alice-renamed' })
+    expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: 'user-a', username: 'alice-renamed' })
     telemetry.setTelemetryUser({ id: 'user-b', username: 'Bob' })
+    expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: 'user-b', username: 'Bob' })
     expect(telemetry.getRecentTelemetryEvents()).toEqual([])
     expect(scopeMock.clearBreadcrumbs).toHaveBeenCalled()
     expect(scopeMock.setLastEventId).toHaveBeenLastCalledWith(undefined)
     telemetry.setTelemetryUser(null)
+    expect(forward).toHaveBeenLastCalledWith(null)
     expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: telemetry.getInstallationId() })
   })
 
@@ -311,57 +336,6 @@ describe('desktop telemetry', () => {
       includeDiagnosticsByDefault: false,
     })
     expect(options.beforeSendLog(log)).toBeNull()
-  })
-
-  it('links opt-in feedback to explicit references and never guesses the last error', async () => {
-    const telemetry = await import('./telemetry')
-    expect(
-      telemetry.captureTelemetryFeedback('Tool failed', { feedbackId: 'feedback-1' })
-    ).toBeNull()
-    await telemetry.setTelemetryPreferences({
-      productAnalytics: false,
-      crashReports: true,
-      includeDiagnosticsByDefault: false,
-    })
-    telemetry.captureTelemetryFeedback('Tool failed', {
-      feedbackId: 'feedback-1',
-      sessionId: 'session-1',
-      callId: 'call-1',
-      toolName: 'analysis_exec',
-    })
-    expect(sentryMock.captureFeedback).toHaveBeenCalledWith(
-      {
-        message: 'Tool failed',
-        associatedEventId: undefined,
-        source: 'vestry-beta-feedback',
-        tags: {
-          feedback_id: 'feedback-1',
-          session_id: 'session-1',
-          call_id: 'call-1',
-          tool_name: 'analysis_exec',
-        },
-      },
-      { includeReplay: false }
-    )
-    expect(sentryMock.lastEventId).not.toHaveBeenCalled()
-  })
-
-  it('does not throw into feedback submission when the Sentry SDK fails', async () => {
-    const telemetry = await import('./telemetry')
-    await telemetry.setTelemetryPreferences({
-      productAnalytics: false,
-      crashReports: true,
-      includeDiagnosticsByDefault: false,
-    })
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    sentryMock.captureFeedback.mockImplementationOnce(() => {
-      throw new Error('SDK failed')
-    })
-    expect(
-      telemetry.captureTelemetryFeedback('Tool failed', { feedbackId: 'feedback-1' })
-    ).toBeNull()
-    expect(warning).toHaveBeenCalledWith('Sentry feedback capture failed', expect.any(Error))
-    warning.mockRestore()
   })
 
   it('sends allowlisted product and AI aggregates through Sentry Metrics', async () => {

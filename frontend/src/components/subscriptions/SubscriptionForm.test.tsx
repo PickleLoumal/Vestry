@@ -24,7 +24,7 @@ vi.mock('./api', async (importOriginal) => ({
 vi.mock('sonner', () => ({ toast: { success: subscriptionMocks.success } }))
 
 vi.mock('@/components/transactions/api', () => ({
-  useAccountsForType: () => ({
+  useTransactionAccounts: () => ({
     data: {
       source_accounts: [{ id: 'account-1', name: 'HSBC', currency_code: 'HKD' }],
     },

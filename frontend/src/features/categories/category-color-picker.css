@@ -15,8 +15,8 @@
 
 .category-color-field {
   background-image:
-    linear-gradient(to top, #000, transparent),
-    linear-gradient(to right, #fff, transparent);
+    linear-gradient(to top, var(--foreground), transparent),
+    linear-gradient(to right, var(--background), transparent);
 }
 
 .category-color-field:focus-visible .category-color-cursor {

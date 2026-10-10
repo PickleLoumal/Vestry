@@ -23,6 +23,30 @@ from vestry.attribution.tool_evidence import (
     materialize_observations as _materialize_observations,
 )
 
+_STATEMENT_COMPONENT_DEFINITIONS = {
+    "statement_balance": (
+        "Cycle closing balance, projected while open; payments after closing "
+        "settle the issued balance without changing that closing amount"
+    ),
+    "remaining_due": (
+        "Unsettled portion of the statement balance after payments, credits "
+        "and corrections; independent of reminder and carry-forward controls"
+    ),
+    "paid_amount": (
+        "Settlement against this statement, including payments, credits and "
+        "corrections; capped at its balance, not the sum of dated cycle payments"
+    ),
+    "cash_paid_amount": (
+        "Cash payments after closing, in card currency; "
+        "used to satisfy the minimum payment"
+    ),
+    "excluded_carry_amount": (
+        "Still-unpaid older debt excluded from later payment plans; zero also "
+        "occurs after excluded debt is settled and does not identify the "
+        "per-statement carry-forward switch state"
+    ),
+}
+
 
 def _coerce_decimal(value: Any) -> Decimal | None:
     if value is None or isinstance(value, bool):
@@ -873,6 +897,131 @@ def extract_transactions_query_evidence(
     return _materialize_observations(rows)
 
 
+def extract_credit_card_proposal_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    """Amounts owned by a proposal revision, never evidence of a posted payment."""
+    rows: list[dict[str, Any]] = []
+    group = payload.get("proposal_group") or {}
+    for index, item in enumerate(group.get("items") or []):
+        action = item.get("action_type")
+        if action not in {
+            "pay_credit_card_statement",
+            "set_credit_card_statement_control",
+        }:
+            continue
+        payment = action == "pay_credit_card_statement"
+        revision = item["current_revision"]
+        impact = revision["impact_snapshot"]
+        details = revision["details"]
+        identity = (
+            f"proposal:{group['group_id']}:{item['item_id']}:{revision['revision_id']}"
+        )
+        account_id = details["card_account_id" if payment else "account_id"]
+        account_name = details["card_account" if payment else "account_name"]
+        observed_at = details["payment_date" if payment else "as_of"]
+        metadata = {
+            "proposal_group_id": group["group_id"],
+            "proposal_item_id": item["item_id"],
+            "proposal_revision_id": revision["revision_id"],
+            "proposal_status": item["status"],
+            "statement_id": details["statement_id"],
+            "account_id": account_id,
+            "account_name": account_name,
+            "closing_date": details["closing_date"],
+            "payment_date" if payment else "as_of": observed_at,
+        }
+        if payment:
+            metadata.update(
+                payment_kind=details["payment_kind"],
+                cycle_state_before=details.get("cycle_state"),
+                obligation_state_before=details.get("obligation_state"),
+            )
+        else:
+            metadata.update(
+                control=details["control"],
+                enabled=details["enabled"],
+                reminder_state_before=details["reminder_state_before"],
+                reminder_state_after=details["reminder_state_after"],
+                obligation_state=details["obligation_state"],
+            )
+        fields = (
+            (
+                ("payment_amount", "payment_currency", "Proposed card receipt"),
+                ("funding_amount", "funding_currency", "Proposed funding debit"),
+            )
+            if payment
+            else (
+                (
+                    "current_balance",
+                    "currency",
+                    "Current signed card balance; unchanged by this control",
+                ),
+                (
+                    "remaining_due",
+                    "currency",
+                    "Selected statement unpaid balance; unchanged by this control",
+                ),
+                (
+                    "statement_balance",
+                    "currency",
+                    "Selected statement closing balance; unchanged by this control",
+                ),
+                (
+                    "paid_amount",
+                    "currency",
+                    "Current settlement paid; unchanged by this control",
+                ),
+                (
+                    "cash_paid_amount",
+                    "currency",
+                    "Current post-closing cash paid; unchanged by this control",
+                ),
+                (
+                    "excluded_carry_amount",
+                    "currency",
+                    "Current excluded carry from earlier statements; before control",
+                ),
+                (
+                    "planned_payment_amount",
+                    "currency",
+                    "Current selected statement plan, before this control",
+                ),
+            )
+        )
+        tool_name = (
+            "propose_credit_card_payment"
+            if payment
+            else "propose_credit_card_statement_control"
+        )
+        for field, currency_field, label in fields:
+            _add_currency_evidence(
+                rows,
+                label=(f"{account_name} {details['closing_date']} {label}"),
+                value=impact[field],
+                currency=impact[currency_field],
+                locator=f"proposal_group.items.{index}.current_revision.impact_snapshot.{field}",
+                api_endpoint=f"tool:{tool_name}",
+                calculation_method=(
+                    "Proposed payment compared with the selected statement's "
+                    "remaining due: under = partial, exact = exact remaining "
+                    "balance, over = above remaining balance. State before is "
+                    "the preparation snapshot; approval status describes the "
+                    "operation, not whether the statement is settled. Actual "
+                    "settlement comes from a fresh statement read."
+                    if payment
+                    else "Persisted proposal revision; approval required. "
+                    "Control snapshots describe current ledger facts, not a payment"
+                ),
+                group="credit_card_proposal",
+                metadata=metadata,
+                entity_scope=identity,
+                temporal_scope=observed_at,
+                measure=f"proposed_{field}" if payment else field,
+            )
+    return _materialize_observations(rows)
+
+
 def extract_accounts_read_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
@@ -1327,128 +1476,103 @@ def extract_subscriptions_read_evidence(
 def extract_card_statement_read_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
+    """One evidence record per canonical statement component, including history."""
     rows: list[dict[str, Any]] = []
-    card_count = payload.get("count")
-    if _coerce_decimal(card_count) is not None:
-        _add_scalar_evidence(
-            rows,
-            label="Credit-card statement preview count",
-            value=card_count,
-            display_value=str(card_count),
-            unit="count",
-            locator="count",
-            api_endpoint="GET /accounts/credit-cards/statement-preview",
-            calculation_method="Count of credit-card previews returned by the query",
-            group="card_statement_summary",
-            entity_scope="credit_cards",
-            measure="card_count",
-        )
-    cards = payload.get("cards")
-    if not isinstance(cards, list):
-        return _materialize_observations(rows)
-
-    for idx, card in enumerate(cards):
-        if not isinstance(card, dict):
-            continue
-        account_name = str(card.get("account_name") or "Credit card")
-        account_id = str(card.get("account_id") or "").strip()
-        currency = str(card.get("currency") or "")
-        for section, fields in (
-            (
-                "forecast",
-                (
-                    (
-                        "statement_amount",
-                        "next statement forecast",
-                        "open_cycle_forecast",
-                    ),
-                    ("new_charges", "open-cycle new charges", "open_cycle_new_charges"),
-                    (
-                        "previous_balance",
-                        "open-cycle carried balance",
-                        "carried_balance",
-                    ),
-                    ("payments_credits", "open-cycle credits", "payments_credits"),
-                    (
-                        "statement_balance",
-                        "open-cycle statement balance",
-                        "statement_balance",
-                    ),
-                    ("paid_amount", "open-cycle paid amount", "paid_amount"),
-                    (
-                        "excluded_carry_amount",
-                        "open-cycle excluded carry",
-                        "excluded_carry_amount",
-                    ),
-                    (
-                        "balance_correction_amount",
-                        "open-cycle balance correction",
-                        "balance_correction_amount",
-                    ),
-                ),
-            ),
-            (
-                "pending_statement",
-                (
-                    (
-                        "remaining_due",
-                        "pending statement remaining due",
-                        "settlement_remaining_due",
-                    ),
-                    (
-                        "statement_balance",
-                        "pending statement balance",
-                        "statement_balance",
-                    ),
-                    ("paid_amount", "pending statement paid amount", "paid_amount"),
-                ),
-            ),
-        ):
-            statement = card.get(section)
-            if not isinstance(statement, dict):
-                continue
-            is_forecast = section == "forecast"
-            for field, label, measure in fields:
+    _add_scalar_evidence(
+        rows,
+        label="Credit-card statement account count",
+        value=payload["count"],
+        display_value=str(payload["count"]),
+        unit="count",
+        locator="count",
+        api_endpoint="tool:ledger_card_statement_read",
+        calculation_method="Number of credit-card accounts returned",
+        group="card_statement_summary",
+        entity_scope="credit_cards",
+        measure="card_count",
+    )
+    measures = {
+        "previous_balance": "carried_balance",
+        "new_charges": "cycle_new_charges",
+        "payments_credits": "cycle_payment_and_credit_activity",
+        "statement_balance": "statement_balance",
+        "paid_amount": "post_closing_settlement_amount",
+        "cash_paid_amount": "post_closing_cash_payment_amount",
+        "remaining_due": "settlement_remaining_due",
+        "minimum_payment_due": "minimum_payment_due",
+        "excluded_carry_amount": "excluded_carry_amount",
+        "planned_payment_amount": "planned_payment_amount",
+        "balance_correction_amount": "balance_correction_amount",
+    }
+    for card_index, card in enumerate(payload["cards"]):
+        for index, statement in enumerate(card["statements"]):
+            metadata = _metadata_with_account_identity(
+                {
+                    "entity_type": "statement",
+                    "source_record_key": statement["id"],
+                    "statement_id": statement["id"],
+                    "closing_date": statement["closing_date"],
+                    "cycle_start_date": statement["cycle_start_date"],
+                    "due_date": statement["due_date"],
+                    "cycle_state": statement["cycle_state"],
+                    "obligation_state": statement["obligation_state"],
+                    "reminder_state": statement["reminder_state"],
+                    "is_confirmed": statement["is_confirmed"],
+                    "payment_attribution_basis": statement["payment_attribution_basis"],
+                },
+                card,
+                account_id=card["account_id"],
+                account_name=card["account_name"],
+            )
+            for field, measure in measures.items():
                 _add_currency_evidence(
                     rows,
-                    label=f"{account_name} {label}",
-                    value=statement.get(field),
-                    currency=currency,
-                    locator=f"cards.{idx}.{section}.{field}",
-                    api_endpoint="GET /accounts/credit-cards/statement-preview",
-                    calculation_method=(
-                        "Canonical open-cycle statement component"
-                        if is_forecast
-                        else "Recorded statement settlement component"
+                    label=(
+                        f"{card['account_name']} {statement['closing_date']} "
+                        f"{field.replace('_', ' ')}"
                     ),
-                    group="card_statement_forecast"
-                    if is_forecast
-                    else "card_statement_pending",
-                    source="calc" if is_forecast else "ledger",
-                    kind="derived" if is_forecast else "metric",
-                    metadata=_metadata_with_account_identity(
-                        {
-                            "entity_type": "statement",
-                            "source_record_key": account_id
-                            if is_forecast
-                            else statement.get("id"),
-                            "statement_id": statement.get("id"),
-                            "amount_kind": measure,
-                            "due_date": statement.get("due_date"),
-                            "status": "forecast"
-                            if is_forecast
-                            else statement.get("status"),
-                            "currency": currency,
-                        },
-                        card,
-                        account_id=account_id,
-                        account_name=account_name,
+                    value=statement[field],
+                    currency=card["currency"],
+                    locator=f"cards.{card_index}.statements.{index}.{field}",
+                    api_endpoint="tool:ledger_card_statement_read",
+                    calculation_method=_STATEMENT_COMPONENT_DEFINITIONS.get(
+                        field, "Canonical statement projection component"
                     ),
-                    temporal_scope=str(statement.get("due_date") or "").strip() or None,
-                    entity_scope=account_id or account_name,
+                    group="card_statement",
+                    metadata=metadata,
+                    entity_scope=statement["id"],
+                    temporal_scope=statement["closing_date"],
                     measure=measure,
                 )
-
+            for field, definition in (
+                (
+                    "obligation_state",
+                    "Settlement of this statement: unpaid, partially_paid or paid; "
+                    "forecast for an open cycle. Only paid means no remaining "
+                    "statement debt. Reminder controls do not change settlement.",
+                ),
+                (
+                    "reminder_state",
+                    "Delivery of statement reminders: suppressed means the user "
+                    "disabled reminders (close); resolved means no remaining "
+                    "statement debt; not_eligible is an open-cycle forecast. "
+                    "Reopen enables reminders, subject to settlement and cycle state.",
+                ),
+            ):
+                _add_literal_evidence(
+                    rows,
+                    label=f"{card['account_name']} {statement['closing_date']} {field}",
+                    value=statement[field],
+                    datatype="string",
+                    field_id=field,
+                    entity_id=statement["id"],
+                    period_id=statement["closing_date"],
+                    locator=f"cards.{card_index}.statements.{index}.{field}",
+                    api_endpoint="tool:ledger_card_statement_read",
+                    calculation_method=definition,
+                    group="card_statement",
+                    metadata=metadata,
+                )
     return _materialize_observations(rows)
 
 
@@ -1513,9 +1637,11 @@ def extract_credit_card_payment_options_evidence(
                     "entity_type": "statement",
                     "source_record_key": statement_id,
                     "statement_id": statement_id,
+                    "closing_date": str(statement.get("closing_date") or ""),
                     "due_date": str(statement.get("due_date") or ""),
                     "cycle_state": str(statement.get("cycle_state") or ""),
                     "obligation_state": str(statement.get("obligation_state") or ""),
+                    "reminder_state": str(statement.get("reminder_state") or ""),
                     "is_confirmed": statement.get("is_confirmed"),
                     "payment_attribution_basis": str(
                         statement.get("payment_attribution_basis") or ""
@@ -1536,25 +1662,31 @@ def extract_credit_card_payment_options_evidence(
                     "minimum_payment_due",
                 ),
                 (
-                    "effective_paid_amount",
-                    "effective paid amount",
-                    "effective_fifo_paid_amount",
+                    "paid_amount",
+                    "post-closing settlement including credits and corrections",
+                    "post_closing_settlement_amount",
+                ),
+                (
+                    "cash_paid_amount",
+                    "post-closing cash payments",
+                    "post_closing_cash_payment_amount",
                 ),
             ):
                 _add_currency_evidence(
                     rows,
-                    label=f"{account_name} {label_suffix}",
+                    label=(
+                        f"{account_name} {statement['closing_date']} {label_suffix}"
+                    ),
                     value=statement.get(field),
                     currency=currency,
                     locator=f"{prefix}.{field}",
                     api_endpoint="ledger_credit_card_payment_options_read",
-                    calculation_method=(
-                        "Persisted finalized statement using effective FIFO payment "
-                        "attribution"
+                    calculation_method=_STATEMENT_COMPONENT_DEFINITIONS.get(
+                        field, "Canonical statement minimum payment projection"
                     ),
                     group="credit_card_payment_statement",
                     metadata=metadata,
-                    temporal_scope=str(statement.get("due_date") or "") or None,
+                    temporal_scope=str(statement.get("closing_date") or "") or None,
                     entity_scope=statement_id,
                     measure=measure,
                 )

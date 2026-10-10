@@ -422,8 +422,8 @@ describe('runtime timeline projection', () => {
 
   it.each([
     [0, 'No numeric or citation references checked'],
-    [2, 'Checked 2 citation groups'],
-  ])('reports evidence scope with zero numeric references (%s)', (citations, action) => {
+    [2, 'No numeric or citation references checked'],
+  ])('ignores retired citation-group counters with zero evidence references (%s)', (citations, action) => {
     const verification = parseRuntimeStreamEvent({
       event: 'verification',
       run_id: 'run-empty',
@@ -990,6 +990,34 @@ describe('streaming utilities', () => {
     vi.advanceTimersByTime(40)
 
     expect(batches).toEqual([[1], [2]])
+  })
+
+  it('retains only the latest pending snapshot without coalescing across causal boundaries', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1000)
+    type Update = { key: string; text: string }
+    const batches: Update[][] = []
+    const throttle = createBatchedThrottle<Update>(
+      (items) => batches.push(items),
+      32,
+      (previous, next) => previous.key === next.key
+    )
+    throttle.add({ key: 'reason', text: 'first' })
+    for (let index = 1; index <= 1_000; index++) {
+      throttle.add({ key: 'reason', text: 'x'.repeat(index) })
+    }
+    throttle.add({ key: 'tool', text: 'started' })
+    throttle.add({ key: 'reason', text: 'after tool' })
+    throttle.flush()
+    vi.runAllTimers()
+    expect(batches).toEqual([
+      [{ key: 'reason', text: 'first' }],
+      [
+        { key: 'reason', text: 'x'.repeat(1_000) },
+        { key: 'tool', text: 'started' },
+        { key: 'reason', text: 'after tool' },
+      ],
+    ])
   })
 
   it('retains the first thinking step and the newest tail', () => {

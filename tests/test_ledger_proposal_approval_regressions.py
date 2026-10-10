@@ -44,7 +44,7 @@ def proposal_runtime(monkeypatch):
     ]
 
     class References:
-        async def get_all_accounts(self):
+        async def get_account_identities(self):
             return accounts
 
         async def get_categories(self):

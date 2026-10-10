@@ -31,12 +31,12 @@ function LedgerRule({ variant = 'single' }: { variant?: 'single' | 'double' }) {
   if (variant === 'double') {
     return (
       <div className="col-span-2 my-1.5 flex flex-col gap-px" aria-hidden>
-        <div className="h-px bg-zinc-300" />
-        <div className="h-px bg-zinc-300" />
+        <div className="h-px bg-surface-strong" />
+        <div className="h-px bg-surface-strong" />
       </div>
     )
   }
-  return <div className="col-span-2 my-1 h-px bg-zinc-200" aria-hidden />
+  return <div className="col-span-2 my-1 h-px bg-surface-pressed" aria-hidden />
 }
 
 function LedgerLine({
@@ -57,24 +57,24 @@ function LedgerLine({
           className={cn(
             'truncate text-[13px] leading-5',
             tone === 'total'
-              ? 'font-medium text-zinc-950'
+              ? 'font-medium text-foreground'
               : tone === 'subtotal'
-                ? 'font-medium text-zinc-800'
-                : 'font-normal text-zinc-600'
+                ? 'font-medium text-strong'
+                : 'font-normal text-secondary-text'
           )}
         >
           {label}
         </dt>
-        {meta ? <p className="mt-0.5 text-[11px] leading-4 text-zinc-400">{meta}</p> : null}
+        {meta ? <p className="mt-0.5 text-[11px] leading-4 text-subtle">{meta}</p> : null}
       </div>
       <dd
         className={cn(
           'justify-self-end text-right text-[13px] leading-5 tabular-nums',
           tone === 'total'
-            ? 'font-medium text-zinc-950'
+            ? 'font-medium text-foreground'
             : tone === 'subtotal'
-              ? 'font-medium text-zinc-900'
-              : 'font-normal text-zinc-800'
+              ? 'font-medium text-foreground'
+              : 'font-normal text-strong'
         )}
       >
         {amount}
@@ -117,10 +117,10 @@ export function StatementBreakdownDialog({
         aria-describedby={undefined}
       >
         <DialogHeader className="shrink-0 space-y-1.5 px-5 pb-3 pt-5 pr-14 text-left">
-          <DialogTitle className="text-[14px] font-medium leading-5 tracking-[-0.02em] text-zinc-950">
+          <DialogTitle className="text-[14px] font-medium leading-5 tracking-[-0.02em] text-foreground">
             {title}
           </DialogTitle>
-          <DialogDescription className="text-[13px] leading-5 text-zinc-500">
+          <DialogDescription className="text-[13px] leading-5 text-muted-foreground">
             {dateRangeLabel}
           </DialogDescription>
         </DialogHeader>
@@ -155,7 +155,7 @@ export function StatementBreakdownDialog({
                     <LedgerLine
                       label="This cycle spend"
                       amount={
-                        <span className="whitespace-nowrap text-red-600 tabular-nums">
+                        <span className="whitespace-nowrap text-red-ink tabular-nums">
                           (
                           <MoneyParts
                             amount={statement.new_charges}
@@ -166,6 +166,16 @@ export function StatementBreakdownDialog({
                         </span>
                       }
                     />
+                    {statement.cycle_cash_payments !== 0 ? (
+                      <LedgerLine label="Payments during cycle" amount={
+                        <MoneyParts amount={statement.cycle_cash_payments} currency={currencyCode} sign="+" options={moneyOptions} />
+                      } />
+                    ) : null}
+                    {statement.balance_basis_adjustment !== 0 ? (
+                      <LedgerLine label="Opening balance adjustment" amount={
+                        <MoneyParts amount={statement.balance_basis_adjustment} currency={currencyCode} options={moneyOptions} />
+                      } />
+                    ) : null}
                     {(statement.statement_credit_amount ?? 0) !== 0 ? (
                       <LedgerLine
                         label="Credits & refunds"
@@ -194,18 +204,6 @@ export function StatementBreakdownDialog({
                     }
                   />
                 ) : null}
-                {statement.excluded_carry_amount !== 0 ? (
-                  <LedgerLine
-                    label="Carry excluded from forecast"
-                    amount={
-                      <MoneyParts
-                        amount={statement.excluded_carry_amount}
-                        currency={currencyCode}
-                        options={moneyOptions}
-                      />
-                    }
-                  />
-                ) : null}
                 <LedgerRule />
                 <LedgerLine
                   label={statement.is_open ? 'Current forecast' : 'Statement amount'}
@@ -228,12 +226,12 @@ export function StatementBreakdownDialog({
                     />
                   }
                 />
-                {statement.effective_paid_amount > statement.cash_paid_amount ? (
+                {statement.paid_amount > statement.cash_paid_amount ? (
                   <LedgerLine
-                    label="Credits after closing"
+                    label="Credits & adjustments after closing"
                     amount={
                       <MoneyParts
-                        amount={statement.effective_paid_amount - statement.cash_paid_amount}
+                        amount={statement.paid_amount - statement.cash_paid_amount}
                         currency={currencyCode}
                         options={moneyOptions}
                       />
@@ -251,23 +249,38 @@ export function StatementBreakdownDialog({
                     />
                   }
                 />
+                {statement.ledger_difference != null && statement.ledger_difference !== 0 ? (
+                  <LedgerLine label="Difference from recorded transactions" meta="Check missing transactions against your bank statement." amount={
+                    <MoneyParts amount={statement.ledger_difference} currency={currencyCode} options={moneyOptions} />
+                  } />
+                ) : null}
+                {statement.excluded_carry_amount > 0 ? (
+                  <>
+                    <LedgerLine label="Carry excluded from payment plan" amount={
+                      <MoneyParts amount={statement.excluded_carry_amount} currency={currencyCode} options={moneyOptions} />
+                    } />
+                    <LedgerLine label="Planned payment" amount={
+                      <MoneyParts amount={statement.planned_payment_amount} currency={currencyCode} options={moneyOptions} />
+                    } />
+                  </>
+                ) : null}
                 {statement ? (
                   <>
                     <LedgerRule variant="double" />
                     <LedgerLine
-                      label={'Balance after settlement'}
+                      label={'Balance at closing'}
                       tone="total"
                       amount={
                         <span
                           className={cn(
-                            statement.carry_forward_kind === 'overpaid' && 'text-emerald-600',
-                            statement.carry_forward_kind === 'owing' && 'text-red-600'
+                            statement.closing_balance_kind === 'overpaid' && 'text-emerald-ink',
+                            statement.closing_balance_kind === 'owing' && 'text-red-ink'
                           )}
                         >
                           <MoneyParts
-                            amount={statement.carry_forward_balance}
+                            amount={statement.closing_balance_display}
                             currency={currencyCode}
-                            sign={statement.carry_forward_kind === 'overpaid' ? '+' : ''}
+                            sign={statement.closing_balance_kind === 'overpaid' ? '+' : ''}
                             options={moneyOptions}
                           />
                         </span>
@@ -278,30 +291,29 @@ export function StatementBreakdownDialog({
               </dl>
 
               {statement.carry_forward_disabled || statement.manually_closed || manualCloseError ? (
-                <div className="mt-4 flex flex-col gap-2 border-t border-zinc-100 pt-3 text-[12px] leading-4">
+                <div className="mt-4 flex flex-col gap-2 border-t border-border-soft pt-3 text-[12px] leading-4">
                   {statement.carry_forward_disabled ? (
-                    <p className="text-zinc-500">
-                      Carry excluded from the next forecast. This statement remains in your payment
-                      history.
+                    <p className="text-muted-foreground">
+                      Carry excluded from your payment plan. Your statement balance and actual debt remain unchanged.
                     </p>
                   ) : null}
                   {statement.manually_closed ? (
                     <div className="flex items-baseline justify-between gap-4">
-                      <span className="text-zinc-500">Manually closed</span>
-                      <span className="font-medium tabular-nums text-zinc-800">
+                      <span className="text-muted-foreground">Manually closed</span>
+                      <span className="font-medium tabular-nums text-strong">
                         {statement.manual_close_date
                           ? formatManualCloseDate(statement.manual_close_date)
                           : 'Manual'}
                       </span>
                     </div>
                   ) : null}
-                  {manualCloseError ? <p className="text-red-600">{manualCloseError}</p> : null}
+                  {manualCloseError ? <p className="text-red-ink">{manualCloseError}</p> : null}
                 </div>
               ) : null}
             </div>
 
             {hasActions ? (
-              <div className="shrink-0 px-5 py-3 text-[12px] text-zinc-600">
+              <div className="shrink-0 px-5 py-3 text-[12px] text-secondary-text">
                 <div className="flex flex-col gap-2">
                   {showCarryControl ? (
                     <Button

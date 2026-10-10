@@ -1768,6 +1768,48 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
 
     rows: list[dict[str, Any]] = []
 
+    def materialize_goal_rows():
+        # Goal lifecycle is distinct from enabled factors and their health.
+        goals = payload.get("goals")
+        if not isinstance(goals, list):
+            goals = [payload["goal"]] if isinstance(payload.get("goal"), dict) else []
+        contexts = {}
+        for goal in goals:
+            definition = goal.get("definition") or {}
+            contexts[str(goal.get("id"))] = {
+                "goal_id": goal.get("id"),
+                "lifecycle_state": goal.get("lifecycle_state"),
+                **{
+                    key: definition[key]
+                    for key in (
+                        "title",
+                        "purpose",
+                        "priority",
+                        "funding_plan",
+                        "factors",
+                    )
+                    if key in definition
+                },
+                "definition_revision_id": definition.get("id"),
+                "funding": goal.get("funding"),
+            }
+        # Series carry current Goal state alongside historical observations.
+        for series in payload.get("series") or []:
+            contexts.setdefault(
+                str(series.get("goal_id")),
+                {
+                    key: series[key]
+                    for key in ("goal_id", "title", "lifecycle_state")
+                    if key in series
+                },
+            )
+        for row in rows:
+            metadata = row.setdefault("metadata", {})
+            context = contexts.get(str(metadata.get("goal_id")))
+            if context is not None:
+                metadata["goal_context"] = context
+        return _materialize_observations(rows)
+
     def display(value: Decimal, unit_name: str, currency: str | None) -> str:
         if currency:
             return _format_currency(value, currency)
@@ -2811,7 +2853,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         metadata=summary_metadata,
                         captured_at=last_point.get("captured_at"),
                     )
-        return _materialize_observations(rows)
+        return materialize_goal_rows()
 
     if isinstance(raw_goals, list):
         goals = [(goal, f"goals.{index}") for index, goal in enumerate(raw_goals)]
@@ -3047,4 +3089,4 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     metadata=account_metadata,
                     captured_at=funding.get("captured_at"),
                 )
-    return _materialize_observations(rows)
+    return materialize_goal_rows()

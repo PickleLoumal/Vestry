@@ -24,14 +24,14 @@ export function AutomationFormPage() {
 
   if (isEditing && automation.isLoading) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+      <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
         <AccountsWorkspaceHeader
           breadcrumbs={[
             { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
             { label: 'Edit automation' },
           ]}
         />
-        <main className="vestry-page-container flex min-h-0 flex-1 items-center justify-center p-6 text-[13px] text-zinc-500">
+        <main className="vestry-page-container flex min-h-0 flex-1 items-center justify-center p-6 text-[13px] text-muted-foreground">
           Loading automation…
         </main>
       </div>
@@ -40,7 +40,7 @@ export function AutomationFormPage() {
 
   if (isEditing && !automation.data) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+      <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
         <AccountsWorkspaceHeader
           breadcrumbs={[
             { label: 'Automations', to: '/automations', icon: WorkflowCircle06Icon },
@@ -48,7 +48,7 @@ export function AutomationFormPage() {
           ]}
         />
         <main className="vestry-page-container flex min-h-0 flex-1 flex-col items-center justify-center p-6 text-center">
-          <p className="text-[13px] text-red-600">Automation could not be loaded.</p>
+          <p className="text-[13px] text-red-ink">Automation could not be loaded.</p>
           <Button
             type="button"
             variant="outline"

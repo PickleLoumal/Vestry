@@ -11,7 +11,6 @@ import {
 import { type MouseEvent, useEffect, useRef } from 'react'
 import { AccountCardFace } from './AccountCardFace'
 import { AccountCardFlight, useAccountCardFlight } from './AccountCardFlight'
-import type { AccountCardColor } from './accountCardColor'
 import { CARD_FLIP_CLOSE, CARD_FLIP_OPEN, type AccountCardOrigin } from './accountCardMotion'
 import './account-card-dialog.css'
 
@@ -20,22 +19,26 @@ export function AccountCardInteractive({
   account,
   expanded,
   onExpandedChange,
-  color,
   artId,
   frozen,
   animateBalance,
   entryOrigin,
   artworkOnly = false,
+  className = '',
+  faceClassName = '',
+  onOpenDetails,
 }: {
   account: AccountResponse
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
-  color?: AccountCardColor
   artId?: string | null
   frozen?: boolean
   animateBalance?: boolean
   entryOrigin?: AccountCardOrigin
   artworkOnly?: boolean
+  className?: string
+  faceClassName?: string
+  onOpenDetails?: () => void
 }) {
   const reduced = useReducedMotion()
   const faceRef = useRef<HTMLDivElement>(null)
@@ -102,7 +105,7 @@ export function AccountCardInteractive({
   return (
     <div className="flex justify-center">
       <motion.div
-        className="account-card-drawer-flip"
+        className={`account-card-drawer-flip ${className}`}
         style={{ willChange: rasterHint, visibility: flight ? 'hidden' : undefined }}
         data-card-expanded={expanded}
         initial={false}
@@ -118,9 +121,10 @@ export function AccountCardInteractive({
         <button
           type="button"
           className="account-card-flip-trigger absolute inset-0 z-10 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4"
-          aria-label={expanded ? `Show front of ${account.name}` : `Show back of ${account.name}`}
-          aria-expanded={expanded}
-          onClick={flip}
+          aria-label={onOpenDetails ? `View card details for ${account.name}` : expanded ? `Show front of ${account.name}` : `Show back of ${account.name}`}
+          aria-haspopup={onOpenDetails ? 'dialog' : undefined}
+          aria-expanded={onOpenDetails ? undefined : expanded}
+          onClick={onOpenDetails ?? flip}
         />
         <motion.div
           className="account-card-drawer-3d"
@@ -136,14 +140,13 @@ export function AccountCardInteractive({
             <div className="account-card-drawer-side" aria-hidden={expanded} inert>
               <AccountCardFace
                 account={account}
-                color={color}
                 artId={artId}
                 animateBalance={animateBalance}
                 faceRef={faceRef}
                 artworkOnly={artworkOnly}
                 surface="vestry"
                 frozen={frozen}
-                className="h-full w-full"
+                className={`${faceClassName} h-full w-full`}
                 overlay={
                   <motion.div
                     className="account-card-drawer-reflection"
@@ -159,13 +162,12 @@ export function AccountCardInteractive({
             >
               <AccountCardFace
                 account={account}
-                color={color}
                 artId={artId}
                 surface="vestry"
                 side="back"
                 artworkOnly={artworkOnly}
                 frozen={frozen}
-                className="h-full w-full"
+                className={`${faceClassName} h-full w-full`}
                 overlay={
                   <motion.div
                     className="account-card-drawer-reflection"

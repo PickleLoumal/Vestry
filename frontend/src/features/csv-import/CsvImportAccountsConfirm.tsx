@@ -187,8 +187,8 @@ function confirmationFromDraft(
 const EDITABLE_SURFACE =
   'rounded-md border border-transparent bg-transparent outline-none ' +
   'transition-[border-color,background-color,box-shadow] duration-150 ' +
-  'hover:border-zinc-200 focus-visible:border-zinc-300 focus-visible:bg-white ' +
-  'focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:opacity-50'
+  'hover:border-border focus-visible:border-border-strong focus-visible:bg-background ' +
+  'focus-visible:ring-2 focus-visible:ring-border disabled:opacity-50'
 
 /**
  * Card outer edge: shadow-as-border (no solid ring/border).
@@ -199,20 +199,20 @@ const EDITABLE_SURFACE =
  * (48rem − 1rem gap) / 2 = 23.5rem. Do not stretch with the wider page.
  */
 const ACCOUNT_CARD_SURFACE =
-  'w-[23.5rem] shrink-0 rounded-2xl bg-white p-5 ' +
-  'shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] ' +
+  'w-[23.5rem] shrink-0 rounded-2xl bg-background p-5 ' +
+  'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_2px_4px_0_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] ' +
   'transition-[box-shadow,opacity] duration-150 ease-out'
 
 const ACCOUNT_CARD_SURFACE_HOVER =
-  'hover:shadow-[0_0_0_1px_rgba(0,0,0,0.07),0_6px_16px_-8px_rgba(0,0,0,0.14),0_14px_28px_-14px_rgba(0,0,0,0.1)]'
+  'hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.07),0_6px_16px_-8px_rgba(0,0,0,calc(0.14*var(--shadow-strength))),0_14px_28px_-14px_rgba(0,0,0,calc(0.1*var(--shadow-strength)))]'
 
 /** Selected elevation via shadow only — lift (y) is driven by motion so it
  *  doesn't fight framer's transform on merge exit / pulse. */
 const ACCOUNT_CARD_SELECTED =
-  'shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_8px_24px_-10px_rgba(0,0,0,0.18),0_18px_40px_-18px_rgba(0,0,0,0.14)]'
+  'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_8px_24px_-10px_rgba(0,0,0,calc(0.18*var(--shadow-strength))),0_18px_40px_-18px_rgba(0,0,0,calc(0.14*var(--shadow-strength)))]'
 
 const ACCOUNT_CARD_SELECTED_HOVER =
-  'hover:shadow-[0_0_0_1px_rgba(0,0,0,0.07),0_10px_28px_-10px_rgba(0,0,0,0.2),0_20px_44px_-18px_rgba(0,0,0,0.16)]'
+  'hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.07),0_10px_28px_-10px_rgba(0,0,0,calc(0.2*var(--shadow-strength))),0_20px_44px_-18px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]'
 
 /** Selected card lift (px). Driven by framer `y`, not CSS translate. */
 const CARD_LIFT_SELECTED = -4
@@ -228,7 +228,7 @@ function isInteractiveCardTarget(target: EventTarget | null): boolean {
 }
 
 function CardFieldLabel({ children }: { children: string }) {
-  return <span className="block text-[10px] leading-4 text-zinc-400">{children}</span>
+  return <span className="block text-[10px] leading-4 text-subtle">{children}</span>
 }
 
 /** Field-adjacent validation mark — red info icon, detail in tooltip (no alert chrome). */
@@ -238,7 +238,7 @@ function FieldIssueIcon({ message }: { message: string }) {
       <TooltipTrigger asChild>
         <button
           type="button"
-          className="inline-flex size-4 shrink-0 items-center justify-center text-red-500 outline-none"
+          className="inline-flex size-4 shrink-0 items-center justify-center text-red-ink outline-none"
           aria-label={message}
         >
           <HugeiconsIcon
@@ -265,18 +265,18 @@ function MergeUndoButton({ count, onUndo }: { count: number; onUndo: () => void 
       aria-label={`Undo merge of ${count} CSV sources`}
       className={cn(
         'inline-flex h-6 items-center gap-1 rounded-full border-[0.5px] border-black/[0.08]',
-        'bg-white px-2 text-[11px]',
-        'transition-colors hover:bg-zinc-50'
+        'bg-background px-2 text-[11px]',
+        'transition-colors hover:bg-surface-soft'
       )}
     >
       <HugeiconsIcon
         icon={GitMergeIcon}
         size={11}
         strokeWidth={1.8}
-        className="size-[11px] shrink-0 text-[#8745FF]"
+        className="size-[11px] shrink-0 text-violet-ink"
         aria-hidden
       />
-      <span className="tabular-nums text-zinc-500">{count}</span>
+      <span className="tabular-nums text-muted-foreground">{count}</span>
     </button>
   )
 }
@@ -409,11 +409,11 @@ function AccountTypeSelect({
           aria-label={`Account type for ${sourceValue}`}
           aria-expanded={open}
           className={cn(
-            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-white py-0 pl-2.5 pr-2',
-            'text-[12px] font-medium text-zinc-700 outline-none',
+            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-background py-0 pl-2.5 pr-2',
+            'text-[12px] font-medium text-strong outline-none',
             'border-[0.5px] border-black/[0.08]',
             'transition-[border-color,background-color,color] duration-150',
-            'hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-zinc-200',
+            'hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-border',
             'disabled:pointer-events-none disabled:opacity-40'
           )}
         >
@@ -422,7 +422,7 @@ function AccountTypeSelect({
             icon={ArrowDown01Icon}
             size={11}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-700"
+            className="shrink-0 text-strong"
             aria-hidden
           />
         </button>
@@ -485,14 +485,14 @@ function CardNetworkControl({
           aria-label={`Card network for ${sourceValue}`}
           aria-expanded={open}
           className={cn(
-            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-white py-0 pl-2.5 pr-2',
+            'inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-background py-0 pl-2.5 pr-2',
             'text-[12px] font-medium outline-none',
             'transition-[border-color,background-color,color] duration-150',
-            'focus-visible:ring-2 focus-visible:ring-zinc-200',
+            'focus-visible:ring-2 focus-visible:ring-border',
             'disabled:pointer-events-none disabled:opacity-40',
             unset
-              ? 'border border-dashed border-zinc-300 text-zinc-500 hover:border-zinc-400'
-              : 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
+              ? 'border border-dashed border-border-strong text-muted-foreground hover:border-subtle'
+              : 'border-[0.5px] border-black/[0.08] text-strong hover:bg-surface-soft'
           )}
         >
           {hasLogo ? (
@@ -504,7 +504,7 @@ function CardNetworkControl({
             icon={ArrowDown01Icon}
             size={11}
             strokeWidth={1.7}
-            className={cn('shrink-0', unset ? 'text-zinc-500' : 'text-zinc-700')}
+            className={cn('shrink-0', unset ? 'text-muted-foreground' : 'text-strong')}
             aria-hidden
           />
         </button>
@@ -566,13 +566,13 @@ function InlineDayInput({
       aria-label={ariaLabel}
       onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
       className={cn(
-        'h-5 w-10 rounded-full bg-white px-2 text-center text-[11px] leading-none tabular-nums',
-        'text-zinc-700 placeholder:text-zinc-400 outline-none',
+        'h-5 w-10 rounded-full bg-background px-2 text-center text-[11px] leading-none tabular-nums',
+        'text-strong placeholder:text-subtle outline-none',
         'transition-[border-color,background-color,box-shadow] duration-150',
-        'disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-zinc-200',
+        'disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-border',
         value
-          ? 'border border-solid border-zinc-300 hover:border-zinc-400 focus-visible:border-zinc-400'
-          : 'border border-dashed border-zinc-300 hover:border-zinc-400 focus-visible:border-solid'
+          ? 'border border-solid border-border-strong hover:border-subtle focus-visible:border-subtle'
+          : 'border border-dashed border-border-strong hover:border-subtle focus-visible:border-solid'
       )}
     />
   )
@@ -681,7 +681,7 @@ function LinkedAccountCard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="inline-flex h-7 items-center rounded-full bg-zinc-50 px-2.5 text-[11px] font-medium text-zinc-600">
+          <span className="inline-flex h-7 items-center rounded-full bg-surface-soft px-2.5 text-[11px] font-medium text-secondary-text">
             In your ledger
           </span>
           {mergedSourceCount > 1 ? (
@@ -692,16 +692,16 @@ function LinkedAccountCard({
           icon={CheckmarkCircle02Icon}
           size={16}
           strokeWidth={1.7}
-          className="mt-1 shrink-0 text-[#504B04]"
+          className="mt-1 shrink-0 text-yellow-ink"
           aria-hidden
         />
       </div>
       <div className="min-w-0">
-        <p className="truncate text-[18px] font-medium tracking-[-0.02em] text-zinc-950">
+        <p className="truncate text-[18px] font-medium tracking-[-0.02em] text-foreground">
           {draft.linkedEntityName}
         </p>
       </div>
-      <p className="text-[11px] leading-4 text-zinc-500">
+      <p className="text-[11px] leading-4 text-muted-foreground">
         Matched to an existing account — nothing new will be created.
       </p>
     </motion.li>
@@ -858,8 +858,8 @@ function AccountCard({
           className={cn(
             '-mx-1.5 min-w-0 flex-1 px-1.5 py-0.5',
             'w-[calc(100%+12px)]',
-            'text-[18px] font-medium tracking-[-0.02em] text-zinc-950',
-            'placeholder:text-zinc-300',
+            'text-[18px] font-medium tracking-[-0.02em] text-foreground',
+            'placeholder:text-disabled',
             EDITABLE_SURFACE
           )}
         />
@@ -869,8 +869,8 @@ function AccountCard({
       <div className="mt-9 flex items-end gap-4">
         <div className="min-w-0 shrink-0">
           <CardFieldLabel>Card number</CardFieldLabel>
-          <span className="mt-0.5 flex items-center gap-1.5 text-[13px] tabular-nums text-zinc-900">
-            <span aria-hidden className="text-zinc-400">
+          <span className="mt-0.5 flex items-center gap-1.5 text-[13px] tabular-nums text-foreground">
+            <span aria-hidden className="text-subtle">
               ••••
             </span>
             <input
@@ -889,14 +889,14 @@ function AccountCard({
                 })
               }
               className={cn(
-                'h-5 w-12 rounded-full bg-white px-2 text-center text-[11px] leading-none tabular-nums',
-                'text-zinc-700 placeholder:text-zinc-400 outline-none',
+                'h-5 w-12 rounded-full bg-background px-2 text-center text-[11px] leading-none tabular-nums',
+                'text-strong placeholder:text-subtle outline-none',
                 'transition-[border-color,background-color,box-shadow] duration-150',
                 'disabled:opacity-50',
-                'focus-visible:ring-2 focus-visible:ring-zinc-200',
+                'focus-visible:ring-2 focus-visible:ring-border',
                 draft.cardLast4
-                  ? 'border border-solid border-zinc-300 hover:border-zinc-400 focus-visible:border-zinc-400'
-                  : 'border border-dashed border-zinc-300 hover:border-zinc-400 focus-visible:border-solid'
+                  ? 'border border-solid border-border-strong hover:border-subtle focus-visible:border-subtle'
+                  : 'border border-dashed border-border-strong hover:border-subtle focus-visible:border-solid'
               )}
             />
             {last4Issue ? <FieldIssueIcon message={last4Issue} /> : null}
@@ -992,7 +992,7 @@ function AccountGroup({
 
   return (
     <section className="w-full">
-      <h3 className="text-xs font-normal text-zinc-500">{title}</h3>
+      <h3 className="text-xs font-normal text-muted-foreground">{title}</h3>
       {/*
         Fixed-track CSS grid (not flex-wrap): `layout="position"` can reflow
         cells without the wrap FLIP jump. Gate: occasional merge/undo only.
@@ -1295,12 +1295,12 @@ export function CsvImportAccountsConfirm({
         */}
         <div className={cn('mx-auto w-full', onboarding ? 'max-w-3xl' : 'max-w-[97rem]')}>
           {!onboarding ? (
-            <p className="onboarding-detail text-zinc-500">Step 1 of 2 · Accounts</p>
+            <p className="onboarding-detail text-muted-foreground">Step 1 of 2 · Accounts</p>
           ) : null}
-          <h2 className="onboarding-title mt-1 text-zinc-950">
+          <h2 className="onboarding-title mt-1 text-foreground">
             Confirm the accounts in this file
           </h2>
-          <p className="onboarding-copy mt-2 max-w-2xl text-pretty text-zinc-500">
+          <p className="onboarding-copy mt-2 max-w-2xl text-pretty text-muted-foreground">
             We found {drafts.length === 1 ? 'one account' : `${drafts.length} accounts`}. Merge any
             duplicates before continuing.
           </p>
@@ -1308,8 +1308,8 @@ export function CsvImportAccountsConfirm({
           {drafts.length === 0 ? (
             <p
               className={cn(
-                'mt-6 rounded-xl bg-zinc-50/60 px-4 py-3 text-pretty text-xs leading-5 text-zinc-600',
-                'shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06)]'
+                'mt-6 rounded-xl bg-surface-soft/60 px-4 py-3 text-pretty text-xs leading-5 text-secondary-text',
+                'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]'
               )}
             >
               No accounts were detected in this file. Transactions will use the account you pick
@@ -1372,7 +1372,7 @@ export function CsvImportAccountsConfirm({
           )}
 
           {error ? (
-            <p role="alert" className="mt-4 text-xs text-red-600">
+            <p role="alert" className="mt-4 text-xs text-red-ink">
               {error}
             </p>
           ) : null}

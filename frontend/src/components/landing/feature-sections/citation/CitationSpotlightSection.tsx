@@ -87,9 +87,9 @@ export function CitationSpotlightSection() {
         </ScrollReveal>
 
         <ScrollReveal y={34} delay={0.06} className="mx-auto mt-24 max-w-[760px] md:mt-32">
-          <p className="mb-3 text-[14px] font-medium leading-none text-zinc-500">The difference</p>
-          <p className="text-[20px] font-semibold leading-[1.18] text-zinc-500 md:text-[24px]">
-            <span className="text-zinc-300">Ledger-native design.</span> Because Vestry is built on
+          <p className="mb-3 text-[14px] font-medium leading-none text-muted-foreground">The difference</p>
+          <p className="text-[20px] font-semibold leading-[1.18] text-muted-foreground md:text-[24px]">
+            <span className="text-disabled">Ledger-native design.</span> Because Vestry is built on
             the ledger, numbers are never just floating figures. They move through your workflow as
             active facts with their source attached, not as unlinked values.
           </p>
@@ -102,13 +102,13 @@ export function CitationSpotlightSection() {
         >
           <div className="landing-advantage-transition-content grid w-full gap-14 md:grid-cols-[0.9fr_1fr] md:gap-24 lg:gap-36">
             <div className="max-w-[500px]">
-              <p className="text-[18px] font-semibold leading-tight text-zinc-300 md:text-[20px]">
+              <p className="text-[18px] font-semibold leading-tight text-disabled md:text-[20px]">
                 Our advantage
               </p>
               <h2 className="mt-6 text-[40px] font-semibold leading-[0.95] text-zinc-200 text-balance md:text-[60px] lg:text-[72px]">
                 Ledger-native Intelligence
               </h2>
-              <p className="mt-8 text-[20px] font-semibold leading-[1.1] text-zinc-400 md:text-[24px]">
+              <p className="mt-8 text-[20px] font-semibold leading-[1.1] text-subtle md:text-[24px]">
                 By treating accounts, assets, tax identities, and decision histories as structured
                 objects, the platform creates a bounded financial state space for AI models. This
                 setup ensures that while the model works within a safe, structured arena, all
@@ -123,7 +123,7 @@ export function CitationSpotlightSection() {
                     <h3 className="text-[20px] font-semibold leading-none text-zinc-200 md:text-[22px]">
                       {point.title}
                     </h3>
-                    <p className="mt-2 text-[19px] font-semibold leading-[1.06] text-zinc-500 md:text-[21px]">
+                    <p className="mt-2 text-[19px] font-semibold leading-[1.06] text-muted-foreground md:text-[21px]">
                       {point.body}
                     </p>
                   </div>

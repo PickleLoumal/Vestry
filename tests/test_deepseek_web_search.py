@@ -51,7 +51,6 @@ def test_parse_official_web_search_result_blocks() -> None:
     result = parse_deepseek_web_search_response(_provider_payload(), max_results=10)
 
     assert result == {
-        "content": "Search complete.",
         "sources": [
             {
                 "title": "Norway fare guide",
@@ -69,6 +68,35 @@ def test_parse_rejects_prose_without_structured_results() -> None:
     with pytest.raises(DeepSeekWebSearchError, match="web_search_tool_result"):
         parse_deepseek_web_search_response(
             {"content": [{"type": "text", "text": "A result without evidence"}]},
+            max_results=10,
+        )
+
+
+def test_empty_search_is_not_a_transport_failure() -> None:
+    result = parse_deepseek_web_search_response(
+        {"content": [{"type": "web_search_tool_result", "content": []}]},
+        max_results=10,
+    )
+    tool = make_web_search_tool_def(SimpleNamespace())
+    payload = tool.results.validate_output({"query": "no matching pages", **result})
+    assert payload["sources"] == []
+    assert tool.evidence.is_empty_result(payload)
+
+
+def test_search_does_not_return_provider_authored_answer() -> None:
+    result = parse_deepseek_web_search_response(_provider_payload(), max_results=10)
+    assert "content" not in result
+    assert result["sources"][0]["snippet"] == "Return fares are shown for December."
+
+
+def test_malformed_search_is_not_an_empty_success() -> None:
+    with pytest.raises(DeepSeekWebSearchError):
+        parse_deepseek_web_search_response(
+            {
+                "content": [
+                    {"type": "web_search_tool_result", "content": [{"type": "unknown"}]}
+                ]
+            },
             max_results=10,
         )
 
@@ -112,7 +140,7 @@ def test_web_search_is_custom_and_native_registry_no_longer_owns_it() -> None:
     class FakeClient:
         async def search(self, query: str, *, max_results: int = 10):
             del max_results
-            return {"query": query, "content": None, "sources": [], "truncated": False}
+            return {"query": query, "sources": [], "truncated": False}
 
     tool = make_web_search_tool_def(FakeClient())
 
@@ -160,13 +188,33 @@ def test_web_source_title_survives_attribution_materialization() -> None:
     from vestry.attribution.tool_evidence import observations_to_evidence
     from vestry.orchestrator.tools_web import _web_search_evidence
 
-    observations = _web_search_evidence({"query": "Norway", "sources": [
-        {"title": "Norway fare guide", "url": "https://example.com/norway", "snippet": "Flight information"},
-        {"title": "Norway rail guide", "url": "https://example.com/rail", "snippet": "Train information"},
-    ]})
+    observations = _web_search_evidence(
+        {
+            "query": "Norway",
+            "sources": [
+                {
+                    "title": "Norway fare guide",
+                    "url": "https://example.com/norway",
+                    "snippet": "Flight information",
+                },
+                {
+                    "title": "Norway rail guide",
+                    "url": "https://example.com/rail",
+                    "snippet": "Train information",
+                },
+            ],
+        }
+    )
     run = AttributionRun(run_id="source-title", session_id="source-title")
-    run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=observations_to_evidence(observations, source_revision="search-result"))
-    assert [source.title for source in run.freeze().sources] == ["Norway fare guide", "Norway rail guide"]
+    run.ingest_tool_result(
+        call_id="search",
+        tool_name="web_search",
+        drafts=observations_to_evidence(observations, source_revision="search-result"),
+    )
+    assert [source.title for source in run.freeze().sources] == [
+        "Norway fare guide",
+        "Norway rail guide",
+    ]
 
 
 @pytest.mark.parametrize("source_count", [10, 11])

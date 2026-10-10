@@ -48,8 +48,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.0',
     'May 27, 2026',
     ['Core', 'Chat UI', 'Quant', 'Memory'],
-    'The first complete Vestry workspace',
-    'Personal finance is usually split between transaction records, spreadsheets, calculators, and disconnected AI conversations. Vestry brings these parts into one workspace: a multi-currency ledger for what happened, planning tools for what comes next, and Chat for working through both with evidence you can inspect.',
+    "Introducing Vestry",
+    "Vestry brings accounts, transactions, budgets, Goals, subscriptions, installments, and credit-card statements into one multi-currency ledger. You can enter transactions manually or prepare financial changes in Chat, review the affected values, and approve them before they are applied. Quant provides net-worth, cash-flow, spending, runway, and account-activity views with inspectable inputs and formulas. Chat supports account mentions, web research, model selection, saved conversations, and branches, with separate views for answers, facts, and sources. Memory and Dream preserve personal context that you can review and edit. Profile settings, hierarchical categories, tags, and reporting currency let you organize the workspace around your finances, while account permissions keep records and conversations scoped to their owner.",
     [
       group('Highlights', [
         item(
@@ -307,8 +307,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.1',
     'May 27, 2026',
     ['Transactions', 'Frontend'],
-    'Subscription calendars follow the ledger',
-    'Billing schedules and status now come from recurrence rules and actual ledger history.',
+    "Subscription billing calendars",
+    "Subscription calendars now calculate billing dates from each subscription's recurrence rules. Automatic posting can catch up on missed occurrences while recognizing charges already recorded. Paid, upcoming, and overdue states are matched against ledger activity, including older entries, so the calendar reflects the payments in your transaction history.",
     [
       group('Changed', [
         item(
@@ -326,8 +326,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.5',
     'May 27, 2026',
     ['Frontend', 'Transactions'],
-    'Clearer subscription identity',
-    'Subscription cards and pickers became easier to recognize and navigate.',
+    "Subscription icons",
+    "Subscription icons now persist across forms, cards, lists, details, timelines, and calendars. Busy billing days show a stack of service icons, with initials for services without artwork. Matching has been improved for more services, and long selection lists now scroll within the available space.",
     [
       group('Added', [
         item(
@@ -351,8 +351,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.6',
     'May 28, 2026',
     ['Core', 'API'],
-    'Faster data access across local and hosted workspaces',
-    'Database access was consolidated to reduce unnecessary network round trips without changing financial results.',
+    "Faster Quant queries",
+    "Quant category analysis now loads categories once per scan, reducing repeated database requests when reviewing many transactions. Ledger and Memory connections use settings suited to local or hosted workspaces. Concurrent sign-in refreshes also share one account lookup, reducing duplicate requests and stale profile updates during startup.",
     [
       group('Changed', [
         item(
@@ -376,8 +376,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.7',
     'May 29, 2026',
     ['Chat UI', 'Transactions'],
-    'Edit subscriptions from Chat',
-    'Vestry can find subscriptions, propose precise changes, and present them in a reviewable approval card.',
+    "Subscription editing in Chat",
+    "You can now find subscriptions and propose changes from Chat. Approval cards show the affected subscription and updated values before you apply them. Names resolve to existing ledger records, repeated results are deduplicated, and pause or resume actions update the subscription's status. Invalid references return an error that identifies the problem.",
     [
       group('Added', [
         item(
@@ -413,8 +413,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.8',
     'May 29, 2026',
     ['Architecture', 'Strategist'],
-    'More consistent financial answers',
-    'Financial figures are checked with one set of citation rules, and Chat receives the complete set of intended financial capabilities.',
+    "Financial answer verification",
+    "Financial quantities now use the same extraction and comparison rules in tool results, verification, and final answers. Chat also receives consistent definitions for the full intended financial toolset, improving how it selects capabilities and checks the figures returned by them.",
     [
       group('Changed', [
         item(
@@ -432,8 +432,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.9',
     'May 29, 2026',
     ['Chat UI', 'Transactions'],
-    'A cleaner subscription approval card',
-    'Subscription changes now read like a compact job card with a clearer review and decision hierarchy.',
+    "Subscription approval cards",
+    "Subscription approval cards now bring the service, next due date, amount, billing cadence, account, category, and tags into one compact layout. Changed values appear inline with their previous values, and the proposal status sits beside the approval controls so you can review the change before deciding.",
     [
       group('Changed', [
         item(
@@ -447,8 +447,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.10',
     'May 30, 2026',
     ['Chat UI', 'Streaming'],
-    'Chat sessions stay connected',
-    'WebSocket session ownership now survives reconnects and navigation without silently switching the active conversation.',
+    "Chat session recovery",
+    "Active Chat responses now continue across navigation and reconnects, including their tool activity and proposals. Switching conversation history keeps each conversation's events and follow-ups separate. New sessions appear in the sidebar as soon as work begins, so you can return to a running conversation before its answer is complete.",
     [
       group('Fixed', [
         item(
@@ -470,8 +470,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.11',
     'May 30, 2026',
     ['Strategist', 'Quant'],
-    'Citation checks cover every financial answer path',
-    'Citation and number-binding rules are enforced across Quant, Scout, widgets, tools, and final answer generation.',
+    "Financial citations",
+    "Financial citation checks now cover Quant, web research, widgets, tools, and final answers. Figures retain their units and financial scope, related facts are grouped for inspection, and repeated facts appear once. Uncited financial numbers are flagged, making it easier to distinguish supported values from claims that still need evidence.",
     [
       group('Changed', [
         item(
@@ -503,8 +503,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.12',
     'May 30, 2026',
     ['Chat UI', 'Foundation', 'LLM'],
-    'A broader professional skill catalog',
-    'Chat can discover a larger set of finance and investing workflows while preserving conversation history and provider behavior.',
+    "Finance and investing skills",
+    "Chat can now discover a larger catalog of finance and investing skills and show which skills are active. Skills provide guidance while the available tools remain accessible. Saved activity is carried into conversation context, and cash-flow requests support more flexible date ranges. This release also improves restored sessions, Gemini streaming defaults, and recognition of fact markers in model responses.",
     [
       group('Added', [
         item(
@@ -554,8 +554,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.16',
     'May 31, 2026',
     ['Chat UI', 'Transactions'],
-    'More reliable restored work',
-    'Long conversations, active branches, replayed events, and subscription surfaces now restore together.',
+    "Conversation and branch restoration",
+    "Returning to a saved conversation now restores the selected branch, active work, and context from long sessions. Replayed events appear once, preserving the order of the conversation. Subscription views have also been aligned so their controls and state remain consistent as you navigate away and return.",
     [
       group('Fixed', [
         item(
@@ -585,8 +585,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.17',
     'May 31, 2026',
     ['Core', 'Memory', 'Security'],
-    'Stronger workspace isolation',
-    'Proposal, Memory, ledger, profile, and file operations now enforce the same signed-in owner boundary.',
+    "Account data isolation",
+    "Proposals, ledger changes, profiles, Memory, and Dream now use the signed-in account's ownership rules consistently. Memory searches and edits resolve the current user from the authenticated workspace. Profile images and file operations also check ownership before reading or replacing content, keeping each account's financial and personal records separate.",
     [
       group('Security', [
         item(
@@ -612,8 +612,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.18',
     'Jun 03, 2026',
     ['Transactions', 'Frontend', 'Quant'],
-    'Credit-card statements and budget pace',
-    'Credit-card balances and monthly budgets are difficult to trust when the interface only shows today’s total. This release adds statement lifecycle tracking and calendar-aware budget pace, so both views explain how the current position was reached and what is likely to happen next.',
+    "Credit-card statements and budget pace",
+    "Credit-card statements now track closing, payment, and their underlying charges. You can inspect statement breakdowns, review minimum-payment rules, and record payments through the statement flow, including payments during an open cycle. Monthly budgets show calendar-aware spending pace, a changing daily allowance, and run-out risk. This release also improves subscription previews and fixes duplicate payment effects from credits or late transfers, repeated fixed expenses, and differences between statement activity and ledger totals.",
     [
       group('Highlights', [
         item(
@@ -681,8 +681,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.19',
     'Jun 10, 2026',
     ['Savings', 'Chat UI', 'Transactions'],
-    'Quantified goals and replayable conversations',
-    'Goals and budget changes now carry the financial context needed to review what is being proposed, not just a target label or amount. Chat also restores from its saved activity, so completed work, approval state, and the active conversation branch survive navigation and reload.',
+    "Quantified Goals and conversation replay",
+    "Chat can now prepare quantified Goals with the current financial values needed to review a proposal. An account category matrix provides another way to inspect activity, and budget-plan reviews show more allocation detail. Saved conversations restore tool activity, approvals, and the active branch. Transaction entry, matching defaults, and subscription navigation have also been updated, with fixes for reconciliation dialogs, history filters, financial tables, and statement progression. Sessions and ledgers remain scoped to the signed-in user.",
     [
       group('Added', [
         item(
@@ -750,8 +750,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.20',
     'Jun 14, 2026',
     ['Chat UI', 'Quant', 'Frontend'],
-    'Richer financial reads and model choice',
-    'Chat can now read each major part of the ledger through a dedicated financial capability instead of relying on a generic data path. You can also choose GLM for supported reasoning workflows and see which skills ran, along with token usage and cost for the conversation.',
+    "GLM support and financial tools",
+    "GLM is now available for supported reasoning workflows, alongside dedicated tools for reading each major part of the ledger. Chat shows skill activity and conversation token usage and cost, and adds financial psychology skills. Financial reviews now include standalone installment approvals, card carry-forward controls, budget allocation mixes, and statement timeline markers. Login, monthly budget pace, and evidence displays have been refined, with fixes for longer questions, authentication refreshes, merchant follow-ups, recent-spending sources, and overlapping tables.",
     [
       group('Highlights', [
         item(
@@ -827,8 +827,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.21',
     'Jun 16, 2026',
     ['Frontend', 'Transactions'],
-    'Editable card identity everywhere it matters',
-    'Credit-card metadata and brand identity now remain consistent across account settings and Chat proposals.',
+    "Credit-card identity editing",
+    "You can now edit supported card identity fields and clear optional network or display information. Account and transaction proposals show the same network mark and masked account identity as the rest of the workspace. GLM also uses the Z.ai provider identity in the model picker and active conversation.",
     [
       group('Changed', [
         item(
@@ -856,8 +856,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.22',
     'Jun 20, 2026',
     ['Chat UI', 'Frontend', 'Memory'],
-    'Evidence, mentions, and activity stay in context',
-    'Evidence is most useful when it stays readable and attached to the right financial object. This release aligns fact details, account mentions, reporting currency, recent activity, and net-worth presentation so the same identity and context survive regeneration, restoration, and navigation.',
+    "Account activity and evidence details",
+    "Overview now includes an activity timeline, updated net-worth trends, and improved reporting-currency controls. Evidence facts and expense tables are easier to read, and Chat retains its full Thinking history after tool calls. Account mentions survive regeneration, reading position remains stable, and reasoning continues after tools complete. This release also corrects installment adjustments and exclusions, preserves subscription icons, improves authentication recovery and cancellation, and closes ownership gaps across the affected workflows.",
     [
       group('Added', [
         item(
@@ -933,8 +933,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.23',
     'Jun 20, 2026',
     ['Frontend', 'Transactions', 'Strategist'],
-    'More precise dates, icons, and proposal identity',
-    'Small but visible inconsistencies in charts, subscriptions, and Chat proposals were corrected.',
+    "Chart dates and account references",
+    "Financial charts now format date labels for the selected range. Subscription tiles preserve app-style icons, and Chat proposals show the correct account name and network mark with more compact spacing. Answer auditing also treats quoted user and tool content as data, keeping it separate from the instructions used to review a response.",
     [
       group('Changed', [
         item(
@@ -962,8 +962,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.45',
     'Jun 28, 2026',
     ['Chat UI', 'Transactions', 'Foundation'],
-    'Pinned evidence and safer financial edits',
-    'Evidence inspection, skills, foreign-currency edits, and manual statement closing became more dependable.',
+    "Pinned citations and statement closing",
+    "You can now pin citation details while reviewing an answer and allocate payments when manually closing a card statement. Manually closed statements can be reopened, and later charges remain in the next statement. Skills follow the current context, while approval cards share consistent money formatting. This update also corrects foreign-currency transaction references, rejects invalid budget periods, stops interrupted requests, and applies account permissions to market and profile reads.",
     [
       group('Added', [
         item(
@@ -1021,8 +1021,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.46',
     'Jul 05, 2026',
     ['Frontend', 'Quant', 'Architecture'],
-    'The local desktop app and a unified finance shell',
-    'Vestry can now run as an installed desktop workspace with its core services on the same machine. The new shell also brings Accounts, Transactions, Budgeting, and Quant into one navigation system, so moving between financial views feels like one product rather than a collection of pages.',
+    "Vestry Desktop",
+    "Vestry is now available as a local desktop app with a redesigned Overview and resizable navigation. Transactions use a split workspace, account cards are more compact, and shared financial controls carry across Accounts, Budgeting, and Quant. You can manage provider keys locally, inspect a resilience floor, and review automatic posting dates in proposals. Budget pace updates across midnight, and Chat reading and scrolling have been refined. This release also improves database startup, reconciliation, installment fee handling, cash-flow simulations, and account-scoped permissions, with desktop secrets stored in the system keychain.",
     [
       group('Highlights', [
         item(
@@ -1128,8 +1128,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.49',
     'Jul 07, 2026',
     ['Chat UI', 'Memory', 'Frontend'],
-    'Actionable approvals and inspectable skills',
-    'Detached approvals, Memory proposals, skill previews, and shared calendar surfaces now survive real navigation and streaming states.',
+    "Memory previews and skill inspection",
+    "Memory proposals now display Markdown previews and curated detail cards, and you can inspect a skill's source files. Memory approval text describes the action being proposed, while calendars use shared controls. Approvals remain actionable through navigation and streaming, backdated subscriptions stay discoverable, and older Memory proposals retain their type. This release also improves validation for travel budgets, account-scoped upcoming payments, and access to files shown in skill previews.",
     [
       group('Added', [
         item(
@@ -1193,8 +1193,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.50',
     'Jul 12, 2026',
     ['Architecture', 'Chat UI', 'Memory', 'Transactions'],
-    'Automations, onboarding, and CSV review become real workspaces',
-    'Several workflows that previously ended at a dialog or a single Chat turn now have a durable place in the product. Automations keep their run history, onboarding preserves progress, CSV imports can be left and resumed, and hierarchical categories carry the same identity from setup through the ledger.',
+    "Automations and resumable CSV imports",
+    "You can now create Automations from Chat, configure their triggers and instructions, run them manually, and review attempts in dedicated conversations. Guided onboarding and CSV imports preserve progress so you can leave and resume setup, while category trees support ordering, usage inspection, and drill-down. Budgeting adds historical forecasts, projection ranges, and month-end spending guidance. Dream becomes an editable document defined by your instructions, with revision links in Chat. Navigation, Settings, the Chat launchpad, and long-transcript controls have also been reorganized. Background-run attention and session visibility have been improved, alongside fixes for statement edits, reconciliation, feedback ownership, and desktop session recovery.",
     [
       group('Highlights', [
         item(
@@ -1408,8 +1408,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.51',
     'Jul 16, 2026',
     ['Core', 'Chat UI', 'Transactions', 'Frontend'],
-    'Professional ledger workflows and live setup',
-    'This release connects initial setup to the same ledger used by the rest of Vestry. The profile, accounts, categories, transactions, savings, installments, and statements created during onboarding no longer live in a parallel setup model; they become the financial workspace you continue using.',
+    "Guided financial setup",
+    "Guided setup now creates the profile, accounts, categories, transactions, and commitments used by the main ledger, and preserves your place between stages. A financial baseline and health preview help you review the setup before saving it. Manual transaction entry adds bookkeeping suggestions, while foreign-currency transfers show sent, received, and realized FX amounts. Savings Goals use real accounts, hierarchical budgets preserve existing allocations, and card payments and installments follow the same journal rules. Chat retains ordered activity and resumes questions and permissions in place. This release also adds beta feedback with diagnostic previews and consent controls, and improves statement dates, late payments, precision, and history-preserving corrections.",
     [
       group('Highlights', [
         item(
@@ -1601,8 +1601,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.52',
     'Jul 20, 2026',
     ['Transactions', 'Frontend', 'LLM', 'Quant'],
-    'Deep CSV review, model settings, and period-aware finance',
-    'CSV import is now a review workflow rather than a one-shot upload. Vestry guides the file from column mapping through duplicates, recurring activity, AI suggestions, and commit readiness, while preserving enough state to stop and continue later.',
+    "CSV review and model settings",
+    "CSV import now supports account and category confirmation, bulk row edits, duplicate decisions, recurring-transaction review, and AI-assisted resolution. Import history and progress remain available when you return, and onboarding can continue in Chat. Model settings add routing, reasoning effort, and usage views, with encrypted credentials owned by each user. Overview and account reviews use selected periods and your profile timezone; transaction filters and account pickers have also been expanded. Card identity adds Amex and JCB, and installment proposals show progress. This release corrects historical FX selection, transfer funding amounts, foreign subscriptions, and CSV direction inference, with additional fixes for desktop attachment, key rotation, and reopened windows.",
     [
       group('Highlights', [
         item(
@@ -1812,8 +1812,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.1.53",
     "Jul 25, 2026",
     ["Architecture", "Strategist", "Frontend", "LLM"],
-    "Resumable Chat, connected evidence, and secure desktop updates",
-    "Long financial questions often cross several tools, permissions, and calculations. Chat now keeps that work attached to one durable run, while the evidence system carries figures and formulas from their source through verification and the final answer. Desktop updates add recovery points and clearer failure states around the same workspace.",
+    "Resumable Chat and desktop updates",
+    "Long-running Chat now preserves completed tools, permissions, and calculations when resumed, and restores the same verified answer with its evidence. You can inspect sentence-level sources, financial scopes, formulas, and transaction-query results. Dream revisions and Automation triggers retain supporting evidence, while statement reminders and payment obligations use the account's business dates. Model support expands with Qwen and DeepSeek, and usage distinguishes the credential source. Desktop adds native history controls, a menu-bar preference, encrypted backup and restore, and signed updates with recovery snapshots. Routes load on demand, live Chat rendering is more responsive, and startup, scrolling, CSV validation, installment FX, and missing financial inputs receive further fixes.",
     [
       group("Highlights", [
         item(
@@ -2087,8 +2087,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.55',
     'Jul 25, 2026',
     ['Frontend'],
-    'Stable routing across the app',
-    'Direct links, nested workspaces, and restored navigation now behave consistently across the app.',
+    "Navigation fixes",
+    "Direct links, nested pages, and restored navigation now use the supported routing runtime. React, the renderer, and the router have been aligned and pinned to compatible versions, fixing inconsistent navigation and preventing dependency refreshes from reintroducing the same desktop routing issue.",
     [
       group('Fixed', [
         item(
@@ -2110,8 +2110,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.59',
     'Jul 25, 2026',
     ['Models', 'Chat', 'Memory', 'Transactions'],
-    'Local model credentials and cleaner financial conversations',
-    'Vestry now prefers the signed-in user’s encrypted GLM, DeepSeek, and Voyage credentials before any deployment fallback. DeepSeek can complete long reasoning runs without losing the final response, while stricter transaction pagination, compact financial projections, and calmer Memory and Chat surfaces keep the conversation accurate and readable.',
+    "Local provider keys and DeepSeek settings",
+    "Vestry now prioritizes locally configured provider keys and adds dedicated DeepSeek key and thinking-budget settings. DeepSeek can finish a response after reasoning-only truncation, and Qwen conversation titles are more stable. Follow-up questions can include contextual amounts, Memory dialogs use one presentation, and budget approvals retain their category hierarchy. Transaction searches keep the requested result set, pagination remains distinct from fetching saved results, and cross-currency sorting uses comparable values. Commentary spacing, evidence references, and account-linked Goal projections have also been improved.",
     [
       group('Highlights', [
         item(
@@ -2211,8 +2211,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.63',
     'Jul 27, 2026',
     ['Architecture', 'Frontend', 'Transactions'],
-    'Resilient long runs, opt-in setup, and dependable installments',
-    'Long conversations can now reduce older model context without losing the objective or pending work that still matters. This release also makes onboarding explicitly opt-in, completes the installment lifecycle, and turns several silent Automation and desktop failures into visible recovery states.',
+    "Long-running Chat and installment schedules",
+    "Chat now preserves completed tools, active skills, and the current objective when compressing a long conversation. Installment creation, previews, confirmation, payments, and analysis follow the same contractual schedule, with repair states for older plans and protection against duplicate payments. Automations gain advanced triggers, readable trigger summaries, and compact unread counts; editing a schedule preserves its advanced conditions. Onboarding runs only when selected. This release also improves tool discovery, recurring statement amounts, packaged sign-in, desktop startup recovery, and Settings readiness, while keeping Automation Memory separate from ordinary user turns.",
     [
       group('Highlights', [
         item(
@@ -2372,8 +2372,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.64',
     'Jul 28, 2026',
     ['Chat', 'Automations', 'Overview', 'Evidence'],
-    'Long conversations recover cleanly and verified experts reach Overview',
-    'Vestry can compact a long-running conversation without losing its active objective, committed evidence, or pending continuation. Verification now preserves useful answers through localized attribution faults, while Overview gains Automation experts with durable identity, exact attempt state, and the latest verified result.',
+    "Automation results in Overview",
+    "Overview can now display Automation experts with their latest verified result and current attempt state. Long conversations recover from saved context checkpoints, and completed answers remain available when an attribution check needs attention. Streaming tool calls have been aligned across providers, including fixes for repeated DeepSeek argument fragments. Runway replaces duplicate savings statistics, and ledger activity retains its distinct dates and reporting scope. Restored backups, completed question states, proposal links, and financial quantity checks have also been improved, with crash reporting continuing to follow your consent setting.",
     [
       group('Highlights', [
         item(
@@ -2495,8 +2495,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.65',
     'Jul 28, 2026',
     ['Memory', 'Evidence', 'Chat', 'Desktop'],
-    'Memory that initializes itself and evidence that survives recovery',
-    'Fresh Desktop workspaces can initialize their local Memory store on the first real read, while restored conversations recover strict verification events and the exact tool snapshots behind their answers. Quantity binding now respects entity, period, scenario, measure, and unit together, preventing a familiar-looking number from borrowing the wrong financial meaning.',
+    "Memory initialization and restored evidence",
+    "Local Memory now initializes on first use, with quieter desktop startup and clearer recovery guidance. Restored answers retain their tool evidence and verification records. Financial values are matched using their measure, period, currency, and other stated context, so identical numbers from different sources remain distinguishable. Counts and dates are recognized separately from money, and supported tools remain represented in the visible answer. Memory and domain skills also use the same evidence rules, while hosted Memory initialization remains separate from local database setup.",
     [
       group('Highlights', [
         item(
@@ -2610,8 +2610,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.66',
     'Jul 29, 2026',
     ['Accounts', 'Automations', 'Memory', 'Overview'],
-    'Guided account creation and Automations that finish the job',
-    'Every account type now starts in one staged creation flow with the currency, balance, and card controls it actually needs. Automations must return the requested deliverable after saving Memory, while stronger startup, provider, evidence, and session-recovery contracts keep Desktop and Chat from getting stranded halfway through the work.',
+    "Guided account creation",
+    "Account creation now follows separate type, details, and review stages, with credit-card controls included in the flow. The desktop app shows update progress, including in the Dock, and waits for the workspace to be ready before opening it. Quant, Overview cards, and period controls use a more consistent layout. Automations complete after their result and Memory work are saved, while evidence issues stay attached to the affected claim. This release also improves Memory startup, provider recovery, saved answers, permission resumes, account creation, and handling of sent drafts and protected card history.",
     [
       group('Highlights', [
         item(
@@ -2755,8 +2755,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.67',
     'Jul 30, 2026',
     ['Accounts', 'Overview', 'Evidence', 'Chat'],
-    'Account history with exact boundaries and answers you can trace',
-    'Opening balances now enter account history at an explicit date and recording time, preventing later snapshots from rewriting an earlier view. Accounts gain a reversible archive lifecycle, Overview separates point-in-time positions from period activity, and financial answers retain the records, periods, and calculations needed to verify them after a live response is restored.',
+    "Account archives and historical balances",
+    "You can now archive accounts, browse them separately, and restore them in one step while retaining their financial history. Historical balances respect when opening amounts became known, and Overview separates point-in-time holdings from activity during a selected period. Financial answers add record-level evidence for transactions, dates, comparisons, and formulas; restored answers display the same evidence as live results. An empty workspace can create its first budget plan, while charts and expert cards have been refined. This release also improves local Memory and Dream availability, malformed-memory handling, cancellation cleanup, account deletion checks, and comparisons with a zero baseline.",
     [
       group('Highlights', [
         item(
@@ -3012,8 +3012,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.68',
     'Jul 30, 2026',
     ['Overview', 'Search', 'Evidence', 'Transactions'],
-    'One financial timeline, search across Vestry, and traceable comparisons',
-    'Overview now reads positions, cash flow, totals, and comparisons from one inclusive period, so every number on the page describes the same dates. Global search reaches the records and settings you use across Vestry, while stronger evidence and transaction contracts keep detailed financial answers inspectable from source value to final response.',
+    "Global search and Overview timelines",
+    "Global search now covers eight types of workspace records, with recent work, fuzzy matching, settings search, and direct transaction editing. Overview uses a shared timeline for wealth, cash flow, categories, budgets, and Automation context, with daily detail for short ranges and equal-length prior-period comparisons. Account setup preserves its place and updates card previews as you edit. Transactions use one create-and-edit dialog, CSV review adapts to the available space, and the first Dream profile starts as an editable draft. This release also improves advanced Automation triggers, evidence in comparison tables, statement states, and search behavior when Memory is unavailable.",
     [
       group('Highlights', [
         item(
@@ -3265,8 +3265,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.69',
     'Jul 31, 2026',
     ['Automation', 'Quant', 'Overview'],
-    'Automation workspaces with durable verified results',
-    'Automations now have a complete manual setup workspace, structured schedules and event triggers, server-owned access rules, and one canonical identity from creation through execution. Verified runs become durable result documents on Overview, while the main Quant metrics gain period-aware trends and dedicated routes for deeper exploration.',
+    "Automation workspaces",
+    "Automations now have a dedicated setup workspace with local-time schedules, selected weekdays, one-time runs, transaction events, filters, and combined triggers. You can choose permitted tools and skills and use model assistance to refine instructions. Verified results are saved as documents and shown in Overview with status-aware expert cards. Quant trends open into dedicated metric pages that retain the selected period. Budget progress shows both spent and planned amounts, while charts, sparklines, financial colors, and large values have been refined. This release also fixes savings-rate ranges and keeps search and sidebar state independent.",
     [
       group('Highlights', [
         item(
@@ -3466,8 +3466,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.1.70',
     'Jul 31, 2026',
     ['Chat UI', 'Streaming'],
-    'Serial tool activity that stays open while work continues',
-    'Long Chat runs often move through several tools one after another, with a brief interval after one result and before the next call begins. The Working timeline now treats that interval as part of the same active run, keeping the tool group stable until the work actually finishes.',
+    "Chat tool activity",
+    "Chat now keeps a sequence of reads, searches, skills, and commands expanded for the duration of the active run. Completed steps remain visible beside the next step, without collapsing between calls. Your manual expansion choices take precedence; otherwise, the group returns to a compact activity summary when the run finishes.",
     [
       group('Highlights', [
         item(
@@ -3497,8 +3497,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.0',
     'Aug 01, 2026',
     ['Accounts', 'Transactions', 'Budgeting', 'Chat UI'],
-    'From card statements to an actionable payment plan',
-    'Vestry can now read finalized credit-card obligations, compare eligible funding accounts, and carry a selected payment into a traceable approval flow in Chat. The same release makes transaction details directly editable, rebuilds budgeting around historical utilization and forward pace, and tightens the evidence, formula, and model-routing contracts behind financial answers.',
+    "Credit-card payment planning",
+    "Chat can now compare funding accounts and prepare full, minimum, or custom payments for a finalized card statement. Payment reviews retain the selected statement and both currencies, with controls for statement breakdowns, closing, reopening, and carry-forward. Transactions can be edited from their detail sidebar, including classification, dates, amounts, and foreign-currency legs. Budgeting adds batched history, assumed plans for missing months, utilization history, and projected pace. Categories move into primary navigation, and model defaults and provider modes are easier to inspect and reset. This release also improves financial citations, formula validation, profile images, account-creation keyboard flow, and multi-reason feedback.",
     [
       group('Highlights', [
         item(
@@ -3762,8 +3762,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.1',
     'Aug 03, 2026',
     ['Transactions', 'Chat UI', 'Automation', 'Import'],
-    'Subscription timelines that preserve history',
-    'Recurring payments now have an explicit history. Vestry records each schedule revision, projects the dated charges that belong to it, and keeps posted transactions attached to the occurrence that created them. Subscription pages, Overview, payment planning, imports, search, and Chat can therefore agree on what is due—even after a schedule changes or pauses.',
+    "Subscription schedule history",
+    "Subscription schedules now retain their versions and share one billing timeline across the app. Weekly, monthly, quarterly, and yearly rules support specific dates and month-end billing, with visible states and posting references for each charge. You can preview schedule changes in Chat, pause or resume subscriptions, and follow a payment occurrence back to its subscription. CSV import and onboarding use the same recurring rules. Dream consolidation and weekly CFO monitoring experts are also available. This release improves month-end and leap-day schedules, concurrent edits, CSV directions, and long-chat recovery while preserving successful tool results after another tool fails.",
     [
       group('Highlights', [
         item(
@@ -3923,8 +3923,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.2',
     'Aug 06, 2026',
     ['Transactions', 'Architecture', 'LLM', 'Chat UI'],
-    'Live CSV resolution and resilient long-running tools',
-    'Large imports often require repeated decisions that do not fit into one request. CSV review can now stream suggestions row by row, preserve accepted work if a later row fails, and resume interrupted resolution from durable progress. The same release adds complete merchant-history analysis and stronger recovery for other long-running tools.',
+    "Live CSV resolution",
+    "CSV resolution now streams progress and suggestions row by row. You can focus on selected rows, review recurring charges, create missing accounts or categories, and handle transfer pairs together. Reviews retain successful decisions across interruptions and selective retries, and unresolved cases identify what needs your input. Merchant analysis includes the full matching history and repeated small-charge patterns. Review filters, mapping actions, and AI usage reporting have been improved, while financial amounts and currency origins remain attached to each row. This release also fixes Qwen resolver calls, long-turn recovery, bulk selection, stale review runs, and permission continuation.",
     [
       group('Highlights', [
         item(
@@ -4114,8 +4114,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.3",
     "Aug 09, 2026",
     ["Chat UI", "Goals", "Transactions", "Desktop"],
-    "Canonical conversations, factor goals, and ledger-safe actions",
-    "Financial work loses trust when a live conversation, a Goal definition, or a proposed ledger action can be reconstructed differently after a refresh, retry, or concurrent change. Conversations now persist through one canonical lifecycle, Goals combine measurable factor health with real account funding, and reconciliation and selected CSV fixes move through revision-locked, recoverable actions. Cross-window follow-ups, manual desktop update checks, and safer sidecar recovery extend that continuity beyond a single screen.",
+    "Factor-based Goals and balance reconciliation",
+    "Goals now support measurable factors, lifecycle actions, real account funding, and analysis in Chat. You can review balance corrections before approval and apply selected CSV fixes in a batch. Chat adds persistent queued follow-ups, queue editing, steering, and unread state, with consistent conversation history across live use, forks, and restoration. The desktop app gains manual update checks and product release history. This release also improves commentary order, Working duration, Goal charts, narrow-window layouts, and recovery after completed turns, while protecting account ownership and rejecting outdated financial approvals.",
     [
       group("Highlights", [
         item(
@@ -4305,8 +4305,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.4',
     'Aug 10, 2026',
     ['Goals', 'Chat UI', 'Overview', 'Desktop', 'Reliability'],
-    'Goal workspaces, replay-safe conversations, and bounded provider recovery',
-    'A financial workspace is dependable only when its history, calculations, and active state still agree after a reconnect, a slow provider, or an application restart. Vestry 0.2.4 gives each Goal an independent workspace with current-definition analytics and ledger-backed funding, repairs canonical Chat replay and unread state, bounds external provider work, and tightens Desktop startup around the services and migrations the installed app actually needs.',
+    "Goal workspaces and metric history",
+    "Each Goal now has a dedicated workspace with five priority levels and metric history for your selected period. Goals become active immediately, and funding can be entered through the transaction composer. Shared date and multi-selection controls, account mentions, and revised desktop navigation streamline everyday actions. Chat preserves completed turns and unread state during restoration, and multi-step questions stay with their conversation. This release also improves upgrade-backup recovery, slow FX and provider handling, optional retrieval failures, recurring tags, and subscription update timestamps.",
     [
       group('Highlights', [
         item(
@@ -4428,8 +4428,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.5",
     "Aug 21, 2026",
     ["Chat", "Finance", "Goals", "Automations", "Desktop", "Reliability"],
-    "Verified answers, durable financial evidence, and one coherent workspace",
-    "Vestry 0.2.5 makes the path from a financial fact to a visible answer substantially more explicit. Chat now carries one assistant response through provider continuation, tool execution, verification, persistence, replay, and reveal; financial tools share typed scope and evidence contracts; Goal funding, credit-card payments, Dream profiles, and Automations preserve the revisions they actually used. The release also brings account activity, trends, navigation, settings, plugins, onboarding, and the native iOS prototype into the same product language while strengthening the packaged Desktop runtime around PostgreSQL, pgcrypto, migration recovery, privacy, and release provenance.",
+    "Answer verification and financial evidence",
+    "Chat now preserves one verified answer through generation, saving, and replay, with financial values linked to their scope and calculations. Goals retain their funding decisions and revision history, while Automations publish durable results as work completes. This release adds persistent workspace tabs, Goal and Budget plugins, four Getting Started actions, account flow trends, financial-profile CSV onboarding, and comparisons of AI usage across adjacent periods. Skills can load supporting guidance on demand. Financial forms, Settings, and evidence displays share updated presentation, while feedback gains hosted storage and delivery. Desktop startup and upgrades receive additional checks, alongside fixes for card-payment retries, stale Automation edits, Memory revisions, and transaction freshness.",
     [
       group("Highlights", [
         item(
@@ -4647,8 +4647,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.6',
     'Aug 22, 2026',
     ['Desktop', 'Reliability', 'Updates'],
-    'Reliable Desktop upgrades for existing workspaces',
-    'Vestry 0.2.6 is a focused Desktop hotfix for people upgrading an existing workspace from 0.2.5 or earlier. The packaged backend now carries the complete authoritative migration set used by local Chat, provider, and Automation storage initialization. Release verification compares those resources with source before signing, preventing a missing migration file from turning a safe database upgrade into a backend startup failure.',
+    "Desktop upgrade fixes",
+    "This update fixes desktop startup for existing workspaces upgrading from 0.2.5 or earlier. The app now includes the complete database migrations required by Chat, reasoning settings, and Automations. Packaged migration files are checked against their source before signing, and the upgrade continues with the existing financial database.",
     [
       group('Fixed', [
         item(
@@ -4676,8 +4676,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.7",
     "Aug 27, 2026",
     ["Chat", "Goals", "Transactions", "Subscriptions", "Overview", "Desktop", "Privacy"],
-    "Faster financial workflows with clearer state and safer recovery",
-    "Vestry 0.2.7 makes everyday work feel more immediate without weakening the accounting and recovery boundaries behind it. Transaction suggestions arrive from deterministic workspace context before optional model enrichment; Goal funding stays bound to the balance attributed to that Goal; Chat preserves branch lineage, code, tool activity, and row actions across replay and interaction. Overview, subscriptions, transaction marks, and public privacy documentation now share a more coherent presentation, while Desktop reaches the usable workspace before durable background recovery and still retains canonical records, shutdown safety, and backup compatibility.",
+    "Transaction suggestions and faster startup",
+    "Transaction suggestions now appear from available workspace data before optional AI enrichment, and the desktop app opens before background recovery finishes. Goal funding respects the balance attributed to each Goal, while Chat preserves branch history and manual Thinking expansion. Overview shows ten recent transactions, budget details remain open across the hover gap, and subscription previews explain their recurring counts and posting behavior. DeepSeek web search returns structured results. This release also improves transaction marks, subscription editing, profile-save ordering, sidebar controls, and recovery of Automation and Dream work.",
     [
       group("Highlights", [
         item(
@@ -4795,8 +4795,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.8',
     'Sep 2, 2026',
     ['Missions', 'Chat', 'Ledger', 'Quant', 'Goals', 'Subscriptions', 'Desktop'],
-    'Financial plans that stay connected to the work behind them',
-    'Vestry 0.2.8 turns a financial objective into an ongoing Mission with a visible plan, explicit acceptance criteria, and progress that stays connected to the latest ledger state. Chat can now work with images while preserving evidence, context compression, and reading position across long-running turns. Everyday bookkeeping also becomes more complete: parent categories work throughout the product, subscriptions and installments post automatically, foreign-currency purchases retain both sides of the settlement, and credit-card payments can be recorded before a statement closes.',
+    "Financial Missions and image input",
+    "Financial Missions now track a plan, acceptance criteria, and progress against the ledger. Images are supported directly in Chat and remain available through context compression and follow-up turns. You can steer active work, inspect live evidence status, and continue reading long answers as tools run. Recurring subscriptions and installments can post automatically, parent categories work across financial views, and foreign-currency purchases retain their settlement amounts. Card payments can be recorded before a statement closes. This release also improves monthly comparisons, Goal funding links, mixed-currency formulas, Automation recovery, permission cleanup, and persistence of the first answer text.",
     [
       group('Highlights', [
         item(
@@ -4998,8 +4998,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.9",
     "Sep 6, 2026",
     ["Onboarding", "Accounts", "Goals", "Chat", "Desktop"],
-    "A clearer path from setup to everyday money decisions",
-    "Vestry 0.2.9 brings recoverable setup forms, account and card insights, reviewed statement payments, and a dedicated Goal creation journey into the same workspace. Chat gains direct image drops and a reusable attachment menu, Automation history gains bulk read controls, and subscriptions follow one effective-date schedule. Mobile capture and pairing remain an engineering preview alongside this macOS beta.",
+    "Resumable setup and Goal creation",
+    "Setup forms now preserve progress through account creation, card details, and Goal funding. Account views show balance changes and recent activity, while imported history can inform cash-flow guidance. Chat accepts image drops and keeps readable attachments when another upload fails. You can mark previous Automation runs as read and inspect an installment plan before editing it. Subscription dates follow the effective schedule, and budget pace shows reserve and deficit. This release also improves amount precision, Mission conflict handling, restored conversations, password checks, avatars, and empty or compact views.",
     [
       group("Highlights", [
         item(
@@ -5117,8 +5117,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.91",
     "Sep 11, 2026",
     ["Subscriptions", "Installments", "Chat", "Accounts", "Desktop"],
-    "Plan recurring payments and keep the conversation connected",
-    "Vestry 0.2.91 makes recurring commitments easier to see, adjust and review. Follow subscriptions through a shared billing calendar, compare installment plans in one table, and preview future payment changes before saving. Bookkeeping suggestions arrive as you work, while Chat keeps images, sources and financial calculations connected across follow-up questions. Desktop startup and recovery also become more dependable.",
+    "Recurring payment calendars and installment previews",
+    "You can now review subscriptions in a shared billing calendar, pause or resume them from their details, and compare installment plans in one table. Changes to active installments can be previewed while preserving paid history. Chat accepts image drops across the window and lets you inspect an image before sending; follow-up answers retain their financial sources and calculations. Bookkeeping suggestions appear as you fill in a form, and amounts remain readable while exchange rates load. This release also improves account details and welcome screens, fixes desktop startup and reload recovery, and strengthens backup verification and update checks.",
     [
       group("Highlights", [
         item(
@@ -5232,8 +5232,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.92",
     "Sep 16, 2026",
     ["Onboarding", "Accounts", "Credit Cards", "Chat", "Diagnostics"],
-    "Set up with confidence and continue from what is already done",
-    "Vestry 0.2.92 connects a more recoverable setup experience with more dependable financial work. Verify your provider keys, preview category templates and create accounts with live card previews. Continue Chat after a clarification or approval without repeating completed writes, keep unread activity consistent, and reconcile an open credit-card cycle without freezing later charges. Financial answers preserve explicit figures and source context, while improved diagnostics make beta failures easier to investigate.",
+    "Setup recovery and provider key verification",
+    "Setup now lets you verify provider keys, preview category trees, create accounts with live card previews, and return to unfinished work. You can add another account without losing the first and sign in with another account on the same Mac. Chat resumes after questions and approvals using completed actions, preserves reading position, and shows what evidence checks covered. Open card cycles can be reconciled while new charges continue. This release also fixes deliberate removal of balance corrections and posted subscription charges, runway for depleted assets, usage reporting after failures, xAI continuation, and nested CSV metadata.",
     [
       group("Highlights", [
         item(
@@ -5363,8 +5363,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.93',
     'September 17, 2026',
     ['Desktop', 'Transactions', 'Diagnostics'],
-    'Open your workspace and follow each account',
-    'This update restores startup for affected 0.2.92 workspaces, lets you review transactions and summaries for one account, and makes subscription and installment progress easier to follow. Opt-in diagnostics retain more context when something goes wrong.',
+    "Account transaction views and startup fixes",
+    "You can now filter the journal and its current- and comparison-period summaries by account, with the selection saved in the page URL. Subscription rows show annual charge counts using your profile timezone, and installment fee adjustments display their payment-period progress. This update also restores startup for affected 0.2.92 workspaces and improves recovery of saved Chat activity after upgrading. Opt-in diagnostics retain the related error, request, run, and account context, with updated privacy information.",
     [
       group('Added', [
         item(
@@ -5402,8 +5402,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.94",
     "September 26, 2026",
     ["Chat", "Accounts", "Imports", "Analysis"],
-    "Review your finances in one connected workspace",
-    "Work through financial proposals in a shared workbook, resolve imported rows against their source evidence, and recognize accounts by their chosen card faces. Analysis files, review decisions and supported undo actions stay connected to the records they belong to.",
+    "Proposal workbooks and account card faces",
+    "Financial proposals can now be reviewed together in a workbook, and accounts can display a chosen card face. CSV resolution uses the imported source evidence, while analysis files and source documents remain available beside the conversation. You can review changes to posted transactions, undo supported actions including category removal, inspect installment deletion, and open accounts from mentions. Account classifications are explicit, and optional charts use answer evidence. This release also improves streamed responses, recurring CSV retries, Goal cash-flow dates, card payments across statement changes, sign-in recovery, idle database connections, and actionable error messages.",
     [
       group("Highlights", [
         item(
@@ -5549,8 +5549,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     "0.2.95",
     "Oct 02, 2026",
     ["Memory", "Chat", "Analysis", "Ledger", "Workspace"],
-    "Personal context you can inspect, financial work you can resume",
-    "Vestry connects file-based personal memory with recoverable conversations, source-bound analysis and clearer financial actions. You can inspect the context behind a suggestion, continue after an interrupted turn, and review card payments or imported rows against the same ledger facts that power your financial workspace.",
+    "Editable Memory and Chat recovery",
+    "You can now inspect and edit a source-linked Memory workspace, organize it in the background, and explore daily Chat suggestions based on your own context. Failed conversations can resume, with analysis commands retaining their evidence and Missions completing with the conversation. Card payments include a review step, balance reconciliation is separate, and transaction rows show installment progress. Category creation, colors, navigation preferences, and reporting-currency display have also been refined. This release improves CSV acceptance, provider usage and failure reporting, shared market requests, desktop recovery, and consent-controlled diagnostics, while preserving financial scope across ledger and Quant reads.",
     [
       group("Highlights", [
         item(
@@ -5686,8 +5686,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.96',
     'October 6, 2026',
     ['Memory', 'Chat', 'Analysis', 'Ledger', 'Accounts', 'Goals', 'Onboarding'],
-    'Current knowledge and recoverable financial work',
-    "Vestry connects a source-backed knowledge wiki with guided account setup, reviewable financial changes, and actions you can recover. Resume unfinished setup, inspect the sources behind Chat, undo supported deletions, and distinguish recorded balances, planned charges, and actual cash payments.",
+    "Memory wiki and account management in Chat",
+    "Memory now organizes conversations into editable topics with linked sources, groups, search, dedicated settings, and source tabs. Chat can prepare account changes for review, while setup supports timezones, category previews, custom account artwork, and unfinished account drafts. You can restore archived Goals, undo supported deletions, review recurring plans together, and use a combined payment calendar. Historical statements retain their confirmed facts, with actual cash-payment dates and issuer-provided minimum dues. DeepSeek Flash and Pro are available as model choices. This release also improves financial comparisons, partial analysis results, Goal proposals, account activity, CSV previews and exports, diagnostic delivery, and background recovery when your connection returns.",
     [
       group('Highlights', [
         item(
@@ -5921,8 +5921,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.97',
     'October 7, 2026',
     ['Memory', 'Chat', 'Accounts', 'Desktop'],
-    'Reliable Memory and faster desktop updates',
-    'Memory now uses the credentials configured for your account, while background work follows the account you are actually using. Chat keeps attachments and evidence consistent through follow-ups and restored conversations. This release also prepares compatible business fixes to arrive separately from full application updates.',
+    "Memory provider settings and desktop business updates",
+    "Memory extraction and organization now use the provider credentials configured for your account and show the task's current stage across pages. Compatible business updates can be applied after active work finishes, and full application updates can reuse unchanged download data. Chat preserves images, tool results, and evidence through follow-ups and restored conversations, including evidence in questions and tables. Account views retain complete upcoming-payment schedules and show the account associated with each installment. Background suggestions and recurring work follow account presence, while collapsed activity spacing and Automation skill names have been improved.",
     [
       group('Highlights', [
         item(
@@ -5980,8 +5980,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.98',
     'October 8, 2026',
     ['Memory', 'Desktop'],
-    'Memory updates as each topic is ready',
-    'Organize includes new and changed conversations and makes reviewed topics available while the remaining work continues. A failed topic keeps its own review status, while successfully published knowledge remains readable. Memory also shows the model’s current explanation alongside the actual stage of the task.',
+    "Incremental Memory publishing",
+    "Reviewed Memory topics now become available while organization continues. Manual organization checks eligible conversations for new or changed sources, skips unchanged successful work, and retains completed topics when another topic needs attention. Pages link back to original conversations and distinguish confirmed facts from proposals, with improved headings, update dates, and related-topic links. Progress includes the current explanation and reports partial results. This release also improves concurrent publication, manual takeover of background work, reset behavior, and handling of older or empty conversation sources.",
     [
       group('Highlights', [
         item(
@@ -6027,8 +6027,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.99',
     'October 8, 2026',
     ['Memory', 'Goals', 'Chat', 'Desktop'],
-    'Clearer guidance, from Memory to your first goal',
-    'Memory explains the subjects it is organizing throughout extraction and review. Getting Started now leads into creating your first financial goal, while early financial advice uses the information you confirmed during setup. Desktop upgrades also preserve the resources needed to back up and restore older Memory databases.',
+    "Memory progress and first-goal setup",
+    "Memory now explains what it is doing throughout extraction, organization, and source review, using your language and retaining the last useful explanation between stages. The final Getting Started step opens a conversation to define your first financial Goal and prepare a proposal for review. Initial financial advice uses the income, expenses, and surplus confirmed during setup alongside current balances and obligations. Desktop upgrades also retain the legacy resources needed to back up and restore older Memory databases.",
     [
       group('Highlights', [
         item(
@@ -6054,4 +6054,52 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ],
   ),
+  release(
+    '0.3.0',
+    'October 10, 2026',
+    ['Appearance', 'Chat', 'Memory', 'Ledger'],
+    'Appearance, faster conversations, and ledger improvements',
+    'New appearance options, batch transaction tools, and credit-card controls, with faster conversation history and more reliable updates.',
+    [
+      group('Added', [
+        item('Appearance', 'Choose light, dark, or system appearance.'),
+        item('Account artwork', 'New Cotton, Umber, and Facets cards, plus WeChat Pay, Alipay, and Huabei artwork.'),
+        item('Batch transaction classification', 'Prepare categories and budget tags for multiple transactions in Chat.'),
+        item('Category changes', 'Change categories in batches and record transactions under parent categories.'),
+        item('Credit-card statement controls', 'Review and approve statement closing, reopening, and carry-forward changes in Chat.'),
+        item('Public web pages', 'Read page content alongside web search results.'),
+        item('Conversation navigation', 'Jump between turns and preview replies from the conversation rail.'),
+      ]),
+      group('Changed', [
+        item('Accounts', 'Refined card artwork, account selection, and repayment proposals.'),
+        item('CSV imports', 'Reuse completed classification and improve large-table scrolling and editing.'),
+        item('Transaction tags', 'Budget tags are optional for transactions.'),
+        item('Chat attachments', 'Refined drag and drop, with removal controls shown on hover.'),
+        item('Chat answers', 'Improved tables, task lists, formulas, account mentions, and source display.'),
+        item('Memory', 'Improved Markdown display and organization progress.'),
+        item('Conversation history', 'Faster loading and smoother streaming in long conversations.'),
+        item('Financial reports', 'Improved budget comparisons, historical FX, and credit-card calculations.'),
+        item('Chat suggestions', 'More relevant suggestions with fewer repeated background requests.'),
+        item('Feedback', 'Unified feedback delivery and diagnostic attribution.'),
+      ]),
+      group('Fixed', [
+        item('Transaction approvals', 'Fixed sibling category interference and FX failures blocking bookkeeping.'),
+        item('Import recovery', 'Fixed repeated processing of completed imports and lost selections after CSV saves.'),
+        item('Pending proposals', 'Removed automatic expiry while awaiting approval and corrected historical proposal cards.'),
+        item('Reports and balances', 'Fixed stale currency values and missing backdated transactions after zero-balance snapshots.'),
+        item('Credit-card statements', 'Corrected carry-forward amounts, cycle changes, historical payment attribution, and closed-statement candidates.'),
+        item('Cash repayments', 'Refunds and adjustments no longer count as cash repayments.'),
+        item('Memory organization', 'Fixed workspace resolution and source-protection errors, and removed the duplicate sidebar date.'),
+        item('History loading', 'Failed subscriptions now end the loading state and offer a retry.'),
+        item('Answer validation', 'Fixed internal validation text in replies and false positives for dates and filenames.'),
+        item('Model responses', 'Improved recovery from truncated output and incomplete automation instructions.'),
+        item('Empty suggestions', 'Cleared outdated suggestions when no current suggestions are available.'),
+        item('Updates', 'Fixed business-update download recovery and incorrect full-update channel fallback.'),
+        item('Dark-mode labels', 'Restored visible transaction type and category pill borders.'),
+        item('Subscription calendar', 'Fixed jumping icon animations.'),
+        item('Queued feedback', 'Retained offline feedback across upgrades.'),
+      ]),
+    ],
+  ),
+
 ]

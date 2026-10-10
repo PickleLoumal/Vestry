@@ -63,8 +63,8 @@ function NavActions({
           'relative flex items-center justify-center text-center font-normal leading-[0.65rem] tracking-normal transition-colors duration-300 focus:outline-none',
           compact ? 'rounded-full px-2.5 py-1 text-[12px]' : 'rounded-md px-3.5 py-1.5 text-[14px]',
           overDark
-            ? 'bg-white text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
-            : 'bg-zinc-950 text-white hover:bg-zinc-800 focus:bg-zinc-800'
+            ? 'bg-background text-foreground hover:bg-muted focus:bg-muted'
+            : 'bg-inverse text-inverse-foreground hover:bg-inverse focus:bg-inverse'
         )}
       >
         Request access
@@ -99,7 +99,7 @@ function ProductMenu({ overDark }: { overDark: boolean }) {
           'inline-flex h-11 w-max cursor-pointer items-center justify-center gap-1 rounded-md px-3 text-[14px] font-normal leading-none tracking-normal transition-colors duration-150 focus:outline-none',
           overDark
             ? 'text-zinc-100 hover:text-zinc-300 focus:text-zinc-300'
-            : 'text-zinc-950 hover:text-zinc-600 focus:text-zinc-600'
+            : 'text-foreground hover:text-secondary-text focus:text-secondary-text'
         )}
       >
         Product
@@ -113,7 +113,7 @@ function ProductMenu({ overDark }: { overDark: boolean }) {
         <div
           className={cn(
             'min-w-[132px] rounded-lg p-1 shadow-[0_14px_40px_-22px_rgba(0,0,0,0.35)] backdrop-blur-[20px]',
-            overDark ? 'bg-zinc-950/85 ring-1 ring-white/10' : 'bg-white/95 ring-1 ring-zinc-950/10'
+            overDark ? 'bg-zinc-950/85 ring-1 ring-white/10' : 'bg-background/95 ring-1 ring-foreground/10'
           )}
         >
           {productLinks.map((item) => (
@@ -124,7 +124,7 @@ function ProductMenu({ overDark }: { overDark: boolean }) {
                 'flex h-9 items-center rounded-md px-3 text-[13px] leading-none tracking-normal transition-colors focus:outline-none',
                 overDark
                   ? 'text-zinc-100 hover:bg-white/10 focus:bg-white/10'
-                  : 'text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
+                  : 'text-foreground hover:bg-muted focus:bg-muted'
               )}
             >
               {item.label}
@@ -167,7 +167,7 @@ function LandingPillNav({
             'flex h-[54px] items-center justify-between rounded-2xl px-3 backdrop-blur-[25px] transition-colors duration-150 md:px-4',
             overDark
               ? 'bg-zinc-900/80 text-zinc-100 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6),inset_0_0_0_1px_rgba(255,255,255,0.08)]'
-              : 'bg-white/85 text-zinc-950 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(0,0,0,0.06)]'
+              : 'bg-background/85 text-foreground shadow-[0_8px_30px_-12px_rgba(0,0,0,0.18),inset_0_0_0_1px_rgba(0,0,0,0.06)]'
           )}
         >
           <Link
@@ -200,7 +200,7 @@ function LandingTopNav({
     <header
       className={cn(
         'absolute inset-x-0 top-0 z-[110] h-[62px] transition-colors duration-150',
-        overDark ? 'text-zinc-100' : 'text-zinc-950'
+        overDark ? 'text-zinc-100' : 'text-foreground'
       )}
     >
       <div
@@ -228,7 +228,7 @@ function LandingTopNav({
                         'inline-flex h-11 w-max cursor-pointer items-center justify-center rounded-md px-3 text-[14px] font-normal leading-none tracking-normal transition-colors duration-150 focus:outline-none',
                         overDark
                           ? 'text-zinc-100 hover:text-zinc-300 focus:text-zinc-300'
-                          : 'text-zinc-950 hover:text-zinc-600 focus:text-zinc-600'
+                          : 'text-foreground hover:text-secondary-text focus:text-secondary-text'
                       )}
                     >
                       {l.label}
@@ -250,8 +250,8 @@ function LandingTopNav({
               className={cn(
                 'relative flex h-[34px] items-center justify-center rounded-md px-4 text-center text-[14px] font-normal leading-none tracking-normal transition-colors duration-300 focus:outline-none',
                 overDark
-                  ? 'bg-white text-zinc-950 hover:bg-zinc-100 focus:bg-zinc-100'
-                  : 'bg-zinc-950 text-white hover:bg-zinc-800 focus:bg-zinc-800'
+                  ? 'bg-background text-foreground hover:bg-muted focus:bg-muted'
+                  : 'bg-inverse text-inverse-foreground hover:bg-inverse focus:bg-inverse'
               )}
             >
               Request access

@@ -39,20 +39,20 @@ function FaqRow({
   onToggle: () => void
 }) {
   return (
-    <div className="border-t border-zinc-200">
+    <div className="border-t border-border">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         className="w-full py-6 flex items-center justify-between gap-6 text-left group"
       >
-        <span className="text-[15px] md:text-[16px] font-medium tracking-tight text-zinc-900 group-hover:text-zinc-600 transition-colors duration-200">
+        <span className="text-[15px] md:text-[16px] font-medium tracking-tight text-foreground group-hover:text-secondary-text transition-colors duration-200">
           {q}
         </span>
         <motion.span
           animate={{ rotate: open ? 45 : 0 }}
           transition={{ duration: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
-          className="shrink-0 w-7 h-7 flex items-center justify-center text-zinc-500 text-[20px] leading-none"
+          className="shrink-0 w-7 h-7 flex items-center justify-center text-muted-foreground text-[20px] leading-none"
           aria-hidden
         >
           +
@@ -68,7 +68,7 @@ function FaqRow({
             transition={{ duration: 0.35, ease: [0.25, 0.1, 0.25, 1] }}
             className="overflow-hidden"
           >
-            <p className="pb-7 pr-12 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[72ch]">
+            <p className="pb-7 pr-12 text-[14px] md:text-[15px] text-secondary-text leading-[1.7] tracking-[-0.005em] max-w-[72ch]">
               {a}
             </p>
           </motion.div>
@@ -82,16 +82,16 @@ export function FaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0)
 
   return (
-    <section id="faq" className="bg-white px-6 md:px-12 py-20 md:py-28">
+    <section id="faq" className="bg-background px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <ScrollReveal>
-          <h2 className="text-[36px] md:text-[48px] font-medium leading-[1.05] tracking-[-0.025em] text-zinc-900 mb-12">
+          <h2 className="text-[36px] md:text-[48px] font-medium leading-[1.05] tracking-[-0.025em] text-foreground mb-12">
             The fair questions.
           </h2>
         </ScrollReveal>
 
         <ScrollReveal delay={0.08}>
-          <div className="border-b border-zinc-200">
+          <div className="border-b border-border">
             {faqs.map((f, i) => (
               <FaqRow
                 key={f.q}

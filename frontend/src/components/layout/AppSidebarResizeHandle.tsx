@@ -123,7 +123,7 @@ export function AppSidebarResizeHandle({
       className={cn(
         'electron-no-drag group absolute inset-y-0 w-4 touch-none select-none outline-none',
         edge === 'left' ? 'left-0 z-40 flex -translate-x-2' : 'right-0 z-20 hidden translate-x-2 md:flex',
-        keyboardResizable && 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400',
+        keyboardResizable && 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-subtle',
         'cursor-col-resize active:cursor-col-resize',
         disabled && 'pointer-events-none opacity-0'
       )}

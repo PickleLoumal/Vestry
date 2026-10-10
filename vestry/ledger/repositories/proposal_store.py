@@ -7,10 +7,10 @@ Normalized tables: proposal_groups, proposal_items, and proposal_revisions.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import cast
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vestry.application.services.proposal_models import (
@@ -31,7 +31,7 @@ from vestry.ledger.models import (
 
 def _parse_dt(value: object) -> datetime:
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
     if isinstance(value, str):
         s = value.strip()
         if s.endswith("Z"):
@@ -338,6 +338,51 @@ class _PostgresProposalApprovalUnitOfWork:
 class PostgresProposalStore:
     """Async proposal persistence using ledger PostgreSQL."""
 
+    async def get_session_summary(
+        self, session_id: str, *, actor: str
+    ) -> list[dict[str, object]]:
+        # No revision payloads or execution receipts in conversational context.
+        recent = (
+            select(ProposalGroupORM)
+            .where(
+                ProposalGroupORM.session_id == session_id,
+                ProposalGroupORM.actor == actor,
+            )
+            .order_by(
+                ProposalGroupORM.created_at.desc(), ProposalGroupORM.group_id.desc()
+            )
+            .limit(20)
+            .subquery()
+        )
+        columns = [
+            recent.c[key]
+            for key in (
+                "group_id",
+                "kind",
+                "title",
+                "status",
+                "version",
+                "created_at",
+            )
+        ]
+        stmt = (
+            select(
+                *columns,
+                func.count(ProposalItemORM.item_id).label("items"),
+                func.count(ProposalItemORM.item_id)
+                .filter(ProposalItemORM.status == "approved")
+                .label("approved"),
+                func.count(ProposalItemORM.item_id)
+                .filter(ProposalItemORM.status == "failed")
+                .label("failed"),
+            )
+            .outerjoin(ProposalItemORM, ProposalItemORM.group_id == recent.c.group_id)
+            .group_by(*columns)
+            .order_by(recent.c.created_at.desc(), recent.c.group_id.desc())
+        )
+        async with session_scope() as session:
+            return [dict(row) for row in (await session.execute(stmt)).mappings()]
+
     async def save_group(
         self,
         document: dict[str, object],
@@ -387,7 +432,6 @@ class PostgresProposalStore:
     ) -> set[str]:
         if not session_ids:
             return set()
-        now = datetime.now(timezone.utc)
         async with session_scope() as session:
             stmt = (
                 select(ProposalGroupORM.session_id)
@@ -395,10 +439,6 @@ class PostgresProposalStore:
                     ProposalGroupORM.session_id.in_(session_ids),
                     ProposalGroupORM.actor == actor,
                     ProposalGroupORM.status == "pending",
-                    or_(
-                        ProposalGroupORM.expires_at.is_(None),
-                        ProposalGroupORM.expires_at > now,
-                    ),
                 )
                 .distinct()
             )

@@ -203,10 +203,10 @@ export function CsvImportReviewBulkBar({
 
   return (
     <div
-      className="absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+      className="absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl"
       data-csv-selection-toolbar
     >
-      <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-zinc-700">
+      <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-strong">
         {selectedCount} selected
       </span>
 
@@ -216,7 +216,7 @@ export function CsvImportReviewBulkBar({
         size="sm"
         disabled={busy || resolverStatus === 'queued' || resolverStatus === 'working'}
         onClick={resolverStatus === 'ready' ? onApplyAiFixes : onResolveWithAi}
-        className="h-7 rounded-full border-transparent bg-white px-2.5 text-[12px] text-zinc-700 shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_2px_-1px_rgba(0,0,0,0.06),0px_2px_4px_0px_rgba(0,0,0,0.04)] hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.08),0px_1px_2px_-1px_rgba(0,0,0,0.08),0px_2px_4px_0px_rgba(0,0,0,0.06)]"
+        className="h-7 rounded-full border-transparent bg-background px-2.5 text-[12px] text-strong shadow-[0px_0px_0px_1px_rgb(var(--surface-edge-rgb)/0.06),0px_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0px_2px_4px_0px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] hover:shadow-[0px_0px_0px_1px_rgb(var(--surface-edge-rgb)/0.08),0px_1px_2px_-1px_rgba(0,0,0,calc(0.08*var(--shadow-strength))),0px_2px_4px_0px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]"
       >
         {busy || resolverStatus === 'queued' || resolverStatus === 'working' ? (
           <LoaderCircle className="size-3 animate-spin" aria-hidden />
@@ -235,7 +235,7 @@ export function CsvImportReviewBulkBar({
         disabled={busy}
         aria-label="Actions"
         onClick={() => handleOpenChange(true)}
-        className="size-7 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-700 shadow-none"
+        className="size-7 rounded-full border-[0.5px] border-black/[0.08] bg-background p-0 text-strong shadow-none"
       >
         <HugeiconsIcon icon={CommandIcon} size={12} strokeWidth={1.6} aria-hidden />
       </Button>
@@ -280,7 +280,7 @@ export function CsvImportReviewBulkBar({
                             setView('actions')
                             setQuery('')
                           }}
-                          className="flex size-6 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                          className="flex size-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                           aria-label="Back to actions"
                         >
                           <HugeiconsIcon
@@ -291,7 +291,7 @@ export function CsvImportReviewBulkBar({
                           />
                         </button>
                       ) : null}
-                      <span className="inline-flex h-6 items-center rounded-full bg-zinc-100 px-2 text-[11px] font-medium tabular-nums text-zinc-600">
+                      <span className="inline-flex h-6 items-center rounded-full bg-muted px-2 text-[11px] font-medium tabular-nums text-secondary-text">
                         {selectedCount.toLocaleString()} selected
                       </span>
                     </div>
@@ -439,17 +439,17 @@ export function CsvImportReviewBulkBar({
                           />
                         ))
                       ) : optionsLoading ? (
-                        <p className="px-2 py-8 text-center text-[12px] text-zinc-400">Loading…</p>
+                        <p className="px-2 py-8 text-center text-[12px] text-subtle">Loading…</p>
                       ) : optionsError ? (
-                        <p className="px-2 py-8 text-center text-[12px] text-zinc-500">
+                        <p className="px-2 py-8 text-center text-[12px] text-muted-foreground">
                           {optionsError}
                         </p>
                       ) : filteredOptions.length === 0 ? (
                         <div className="px-4 py-8 text-center">
-                          <p className="text-[12px] text-zinc-500">
+                          <p className="text-[12px] text-muted-foreground">
                             No existing {view === 'account' ? 'accounts' : 'categories'} found
                           </p>
-                          <p className="mt-1 text-[11px] leading-4 text-zinc-400">
+                          <p className="mt-1 text-[11px] leading-4 text-subtle">
                             Add one in {view === 'account' ? 'Accounts' : 'Categories'}, then return
                             here.
                           </p>
@@ -469,7 +469,7 @@ export function CsvImportReviewBulkBar({
                             label={option.name}
                             value={
                               option.proposal_key ? (
-                                <span className="rounded-full border border-dashed border-zinc-300 px-1.5 py-px text-[10px] text-zinc-500">
+                                <span className="rounded-full border border-dashed border-border-strong px-1.5 py-px text-[10px] text-muted-foreground">
                                   New
                                 </span>
                               ) : option.path && option.path !== option.name ? (
@@ -503,7 +503,7 @@ export function CsvImportReviewBulkBar({
         size="icon-sm"
         disabled={busy}
         onClick={onClear}
-        className="size-7 rounded-full text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+        className="size-7 rounded-full text-subtle hover:bg-muted hover:text-strong"
         aria-label="Clear selection"
       >
         <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.8} />

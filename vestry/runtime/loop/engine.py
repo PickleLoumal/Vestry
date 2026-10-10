@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
@@ -29,6 +30,7 @@ from vestry.attribution.evaluation import (
     ShadowEvaluationInput,
     ShadowEvaluationRunner,
 )
+from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.sentry_telemetry import runtime_trace
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_outcome import server_owned_proposal_group_id
@@ -200,7 +202,7 @@ class VestryLoop:
         emit_started: bool,
         pending_input_source: PendingTurnInputSource | None = None,
     ) -> TurnOutcome:
-        with runtime_trace(request) as span:
+        async with runtime_trace(request) as span:
             outcome = await self._execute(
                 request,
                 emitter=emitter,
@@ -250,6 +252,16 @@ class VestryLoop:
         provider: ResolvedProvider | None = None
         prefetch: TurnPrefetch | None = None
         stage = "provider_resolution"
+        usage_scope = ExitStack()
+        usage_scope.enter_context(
+            ai_usage_scope(
+                user_id=request.metadata.get("user_id")
+                or request.metadata.get("actor"),
+                session_id=request.session_id,
+                run_id=request.run_id,
+                scenario="chat",
+            )
+        )
         try:
             provider = self._provider_registry.resolve(
                 provider=request.provider,
@@ -436,6 +448,7 @@ class VestryLoop:
                 retryable=False,
             )
         finally:
+            usage_scope.close()
             if prefetch is not None:
                 await prefetch.close()
             if not emitter.closed:

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -15,7 +17,161 @@ from vestry.ledger.repositories.credit_card_statement import (
 from vestry.ledger.services.credit_card_statements import CardCycle, DraftStatement
 
 
-def _patch_statement_update_session(monkeypatch, row, repo) -> None:
+def _record(closing_date=date(2026, 5, 16), *, due_date=None):
+    return CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        cycle_start_date=date(2026, 4, 16),
+        closing_date=closing_date,
+        due_date=due_date or date(2026, 6, 8),
+    )
+
+
+def _draft(row, **changes):
+    return replace(
+        DraftStatement(
+            cycle=CardCycle(row.cycle_start_date, row.closing_date, row.due_date),
+            previous_balance=Decimal("1000"),
+            new_charges=Decimal("500"),
+            payments_credits=Decimal("0"),
+            statement_balance=Decimal("1500"),
+            minimum_payment_due=Decimal("400"),
+            is_open=False,
+            paid_amount=Decimal("500"),
+            settlement_cash_payments=Decimal("500"),
+            statement_credits=Decimal("50"),
+        ),
+        **changes,
+    )
+
+
+def _timeline_draft(
+    closing_date, *, due_date=None, statement_balance=Decimal(0), paid_amount=Decimal(0)
+):
+    return _draft(
+        _record(closing_date, due_date=due_date),
+        statement_balance=statement_balance,
+        paid_amount=paid_amount,
+    )
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+async def test_identity_write_never_saves_projected_money(confirmed):
+    row = _record()
+    row.confirmed_balance = Decimal(1500) if confirmed else None
+    row.confirmed_previous_balance = Decimal(900) if confirmed else None
+    row.updated_at = datetime(2026, 5, 1)
+    before = dict(row.__dict__)
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = row
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    draft = _draft(row, paid_amount=Decimal(1200), statement_balance=Decimal(3000))
+    actual = await CreditCardStatementRepository()._ensure_statement_record(
+        session, SimpleNamespace(id=row.account_id), draft
+    )
+    assert actual is row
+    assert row.__dict__ == before
+    assert not hasattr(row, "paid_amount")
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row, activity=draft, is_open=False, as_of=date(2026, 5, 20), currency="HKD"
+    )
+    assert payload["paid_amount"] == 1200
+    assert payload["remaining_due"] == 1800
+    assert payload["previous_balance"] == (900 if confirmed else 1000)
+
+
+async def test_new_statement_record_contains_identity_not_a_money_cache():
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = None
+    session = SimpleNamespace(execute=AsyncMock(return_value=result), add=MagicMock())
+    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
+    draft = _draft(_record())
+    row = await CreditCardStatementRepository()._ensure_statement_record(
+        session, account, draft
+    )
+    session.add.assert_called_once_with(row)
+    assert row.account_id == account.id
+    assert row.closing_date == draft.cycle.closing_date
+    assert not hasattr(row, "statement_balance")
+
+
+@pytest.mark.parametrize(
+    "as_of,status,is_open",
+    [
+        (date(2026, 5, 1), "open", True),
+        (date(2026, 5, 20), "partially_paid", False),
+        (date(2026, 6, 20), "overdue", False),
+    ],
+)
+def test_serialization_uses_projection_and_preserves_controls(as_of, status, is_open):
+    row = _record()
+    row.manual_close_date = date(2026, 5, 1)
+    row.carry_forward_disabled = True
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row, activity=_draft(row), is_open=is_open, as_of=as_of, currency="HKD"
+    )
+    assert payload["id"] == str(row.id)
+    assert payload["statement_balance"] == 1500
+    assert payload["paid_amount"] == payload["cash_paid_amount"] == 500
+    assert payload["remaining_due"] == 1000
+    assert payload["payment_progress_label"] == "33% paid"
+    assert payload["carry_forward_disabled"] and payload["manually_closed"]
+    assert payload["status"] == status
+    assert payload["is_open"] is is_open
+
+
+def test_negative_projected_balance_is_card_credit():
+    row = _record()
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row,
+        activity=_draft(row, statement_balance=Decimal(-100), paid_amount=Decimal(0)),
+        is_open=False,
+        as_of=date(2026, 5, 20),
+        currency="HKD",
+    )
+    assert payload["statement_balance"] == -100
+    assert payload["closing_balance_display"] == 100
+    assert payload["remaining_due"] == 0
+
+
+@pytest.mark.parametrize("as_of", [date(2026, 7, 7), date(2026, 10, 5)])
+async def test_manual_close_and_restore_preserve_projection(monkeypatch, as_of):
+    row = _record(date(2026, 8, 3), due_date=date(2026, 8, 18))
+    row.cycle_start_date = date(2026, 7, 3)
+    draft = _draft(row, statement_balance=Decimal(282), paid_amount=Decimal(0))
+    repo = CreditCardStatementRepository(owner_user_id="user-1")
+    _patch_statement_update_session(monkeypatch, row, repo, draft)
+    for closed in (True, False, True):
+        payload = await repo.update_manual_close(
+            account_id=str(row.account_id),
+            statement_id=str(row.id),
+            closed=closed,
+            close_date=as_of,
+            as_of=as_of,
+        )
+        assert payload["statement_balance"] == 282
+        assert payload["paid_amount"] == 0
+        assert payload["manually_closed"] is closed
+        assert payload["closing_date"] == "2026-08-03"
+        assert payload["cycle_state"] == (
+            "open" if as_of < row.closing_date else "naturally_closed"
+        )
+
+
+def test_manual_close_rejects_future_and_pre_cycle_dates():
+    row = _record()
+    for invalid in (date(2026, 4, 15), date(2026, 8, 9)):
+        with pytest.raises(ValueError):
+            CreditCardStatementRepository._validate_manual_close_date(
+                row.cycle_start_date, invalid, as_of=date(2026, 8, 8)
+            )
+    CreditCardStatementRepository._validate_manual_close_date(
+        row.cycle_start_date, date(2026, 8, 8), as_of=date(2026, 8, 8)
+    )
+
+
+def _patch_statement_update_session(monkeypatch, row, repo, draft) -> None:
     class Result:
         def scalars(self):
             return self
@@ -40,130 +196,25 @@ def _patch_statement_update_session(monkeypatch, row, repo) -> None:
     async def load_account(_session, _account_id):
         return SimpleNamespace(id=row.account_id, currency="CNY")
 
+    async def list_in_session(_session, _account, today):
+        return [
+            repo._statement_to_dict(
+                row,
+                activity=draft,
+                is_open=row.closing_date > today,
+                as_of=today,
+                currency="CNY",
+            )
+        ]
+
+    monkeypatch.setattr(
+        repo,
+        "project_statements",
+        AsyncMock(return_value=[replace(draft, statement_id=str(row.id))]),
+    )
+    monkeypatch.setattr(repo, "_list_in_session", list_in_session)
     monkeypatch.setattr(statement_repository_module, "session_scope", Scope)
     monkeypatch.setattr(repo, "_load_credit_card_account", load_account)
-
-
-@pytest.mark.asyncio
-async def test_upsert_statement_persists_cash_and_issuer_credit_separately() -> None:
-    class EmptyResult:
-        def scalars(self):
-            return self
-
-        def first(self):
-            return None
-
-    class RecordingSession:
-        def __init__(self) -> None:
-            self.added = None
-
-        async def execute(self, _statement):
-            return EmptyResult()
-
-        def add(self, row) -> None:
-            self.added = row
-
-    session = RecordingSession()
-    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
-    draft = DraftStatement(
-        cycle=CardCycle(
-            cycle_start=date(2026, 6, 14),
-            closing_date=date(2026, 7, 14),
-            due_date=date(2026, 8, 8),
-        ),
-        previous_balance=Decimal("1000.00"),
-        new_charges=Decimal("500.00"),
-        payments_credits=Decimal("250.00"),
-        statement_balance=Decimal("1450.00"),
-        minimum_payment_due=Decimal("400.00"),
-        is_open=False,
-        paid_amount=Decimal("200.00"),
-        cash_payments=Decimal("200.00"),
-        settlement_cash_payments=Decimal("200.00"),
-        statement_credits=Decimal("50.00"),
-    )
-
-    row = await CreditCardStatementRepository()._upsert_statement(
-        session,
-        account,
-        draft,
-        date(2026, 7, 20),
-    )
-
-    assert row is session.added
-    assert row.paid_amount == Decimal("200.00")
-    assert row.cash_paid_amount == Decimal("200.00")
-    assert row.statement_credit_amount == Decimal("50.00")
-
-
-@pytest.mark.asyncio
-async def test_upsert_open_statement_leaves_unchanged_projection_clean() -> None:
-    class ExistingResult:
-        def __init__(self, row) -> None:
-            self._row = row
-
-        def scalars(self):
-            return self
-
-        def first(self):
-            return self._row
-
-    class RecordingSession:
-        def __init__(self, row) -> None:
-            self._row = row
-
-        async def execute(self, _statement):
-            return ExistingResult(self._row)
-
-    updated_at = datetime(2026, 7, 20, 9, 30, 0)
-    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
-    row = CreditCardStatementModel(
-        id=uuid.uuid4(),
-        account_id=account.id,
-        ledger_id=account.ledger_id,
-        cycle_start_date=date(2026, 6, 14),
-        closing_date=date(2026, 7, 14),
-        due_date=date(2026, 8, 8),
-        previous_balance=Decimal("1000.00"),
-        new_charges=Decimal("500.00"),
-        payments_credits=Decimal("250.00"),
-        statement_balance=Decimal("1450.00"),
-        minimum_payment_due=Decimal("400.00"),
-        paid_amount=Decimal("200.00"),
-        cash_paid_amount=Decimal("200.00"),
-        statement_credit_amount=Decimal("50.00"),
-        status="open",
-        source="derived",
-        is_confirmed=False,
-        updated_at=updated_at,
-    )
-    draft = DraftStatement(
-        cycle=CardCycle(
-            cycle_start=row.cycle_start_date,
-            closing_date=row.closing_date,
-            due_date=row.due_date,
-        ),
-        previous_balance=row.previous_balance,
-        new_charges=row.new_charges,
-        payments_credits=row.payments_credits,
-        statement_balance=row.statement_balance,
-        minimum_payment_due=row.minimum_payment_due,
-        is_open=True,
-        paid_amount=row.paid_amount,
-        cash_payments=row.cash_paid_amount,
-        settlement_cash_payments=row.cash_paid_amount,
-        statement_credits=row.statement_credit_amount,
-    )
-
-    result = await CreditCardStatementRepository()._upsert_statement(
-        RecordingSession(row),
-        account,
-        draft,
-        date(2026, 7, 10),
-    )
-
-    assert result is row
-    assert row.updated_at == updated_at
 
 
 async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
@@ -186,7 +237,7 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
         async def execute(self, _statement):
             return Result()
 
-    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
+    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4(), currency="HKD")
     flows = await CreditCardStatementRepository()._flows_for_account(
         Session(),
         account=account,
@@ -197,153 +248,21 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
     assert flows == [
         {
             "transaction_id": "test-transaction",
-            "correction_closing_date": None,
             "date": date(2026, 4, 20),
             "card_amount_signed": Decimal("384.25"),
             "card_currency": "HKD",
             "entry_kind": "transfer",
             "source_type": "installment",
-            "payment_closing_date": None,
         }
     ]
 
 
-def test_statement_repo_serializes_closed_statement_row() -> None:
-    row = CreditCardStatementModel(
-        id=uuid.uuid4(),
-        account_id=uuid.uuid4(),
-        ledger_id=uuid.uuid4(),
-        cycle_start_date=date(2026, 4, 16),
-        closing_date=date(2026, 5, 16),
-        due_date=date(2026, 6, 8),
-        previous_balance=Decimal("1000.00"),
-        new_charges=Decimal("500.00"),
-        payments_credits=Decimal("0.00"),
-        statement_balance=Decimal("1500.00"),
-        minimum_payment_due=Decimal("400.00"),
-        paid_amount=Decimal("500.00"),
-        cash_paid_amount=Decimal("500.00"),
-        statement_credit_amount=Decimal("50.00"),
-        status="closed",
-        source="derived",
-        is_confirmed=False,
-        carry_forward_disabled=True,
-        carry_forward_note="Do not roll into July",
-        carry_forward_updated_at=datetime(2026, 6, 14, 10, 0, 0),
-        manual_close_date=date(2026, 6, 20),
-        manual_close_note="Start July cycle early",
-        manual_close_updated_at=datetime(2026, 6, 20, 9, 30, 0),
-        reminder_disposition="user_suppressed",
-        reminder_suppression_reason="manual_close",
-        reminder_disposition_updated_at=datetime(2026, 6, 20, 9, 30, 0),
-        reminder_suppressed_by_actor="user-1",
-    )
-
-    payload = CreditCardStatementRepository()._statement_to_dict(
-        row, is_open=False, currency="USD"
-    )
-
-    assert payload["id"] == str(row.id)
-    assert payload["cycle_start_date"] == "2026-04-16"
-    assert payload["closing_date"] == "2026-05-16"
-    assert payload["statement_balance"] == 1500.0
-    assert payload["cash_paid_amount"] == 500.0
-    assert payload["statement_credit_amount"] == 50.0
-    assert payload["signed_remainder"] == 1000.0
-    assert payload["remaining_due"] == 1000.0
-    assert payload["paid_amount"] == 500.0
-    assert payload["payment_progress_label"] == "33% paid"
-    assert payload["payment_progress_kind"] == "paid"
-    assert payload["payment_progress_paid_percent"] == 33
-    assert payload["payment_progress_overpaid_percent"] == 0
-    assert payload["is_open"] is False
-    assert payload["manually_closed"] is True
-    assert payload["manual_close_date"] == "2026-06-20"
-    assert payload["manual_close_note"] == "Start July cycle early"
-    assert payload["manual_close_updated_at"] == "2026-06-20T09:30:00"
-    assert payload["effective_paid_amount"] == 500.0
-    assert payload["settlement_remaining_due"] == 1000.0
-    assert payload["cycle_state"] == "manually_closed"
-    assert payload["obligation_state"] == "partially_paid"
-    assert payload["payment_attribution_basis"] == "posting_date"
-    assert payload["reminder_disposition"] == "user_suppressed"
-    assert payload["reminder_suppression_reason"] == ("manual_close")
-    assert payload["reminder_state"] == "suppressed"
-    assert payload["recommendation_allowed"] is False
-
-
-def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
-    # The open cycle is now a real persisted row (so it can be paid through the
-    # same pipeline); is_open is derived from the closing date at read time.
-    row = CreditCardStatementModel(
-        id=uuid.uuid4(),
-        account_id=uuid.uuid4(),
-        ledger_id=uuid.uuid4(),
-        cycle_start_date=date(2026, 5, 16),
-        closing_date=date(2026, 6, 16),
-        due_date=date(2026, 7, 8),
-        previous_balance=Decimal("1000.00"),
-        new_charges=Decimal("500.00"),
-        payments_credits=Decimal("0.00"),
-        statement_balance=Decimal("1500.00"),
-        minimum_payment_due=Decimal("400.00"),
-        paid_amount=Decimal("0.00"),
-        status="open",
-        source="derived",
-        is_confirmed=False,
-    )
-
-    payload = CreditCardStatementRepository()._statement_to_dict(
-        row, is_open=True, currency="USD"
-    )
-
-    assert payload["id"] == str(row.id)
-    assert payload["status"] == "open"
-    assert payload["is_open"] is True
-    assert payload["statement_balance"] == 1500.0
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("as_of", [date(2026, 7, 7), date(2026, 10, 5)])
-async def test_manual_close_persists_reminder_suppression_without_settling_debt(
-    monkeypatch,
-    as_of,
-) -> None:
-    row = _persisted_statement_row(
-        date(2026, 8, 3),
-        due_date=date(2026, 8, 18),
-        statement_balance=Decimal("282.00"),
-    )
-    row.cycle_start_date = date(2026, 7, 3)
-    row.status = "open"
-    repo = CreditCardStatementRepository(owner_user_id="user-1")
-    _patch_statement_update_session(monkeypatch, row, repo)
-
-    payload = await repo.update_manual_close(
-        account_id=str(row.account_id),
-        statement_id=str(row.id),
-        closed=True,
-        close_date=as_of,
-        note="Close statement",
-        as_of=as_of,
-    )
-
-    assert row.statement_balance == Decimal("282.00")
-    assert row.paid_amount == Decimal("0.00")
-    assert row.closing_date == date(2026, 8, 3)
-    assert row.due_date == date(2026, 8, 18)
-    assert payload["cycle_state"] == "manually_closed"
-    assert payload["obligation_state"] == "unpaid"
-    assert payload["reminder_state"] == "suppressed"
-    assert payload["recommendation_allowed"] is False
-
-
 def test_row_is_open_tracks_closing_date_against_as_of() -> None:
     repo = CreditCardStatementRepository()
-    open_row = _persisted_statement_row(date(2026, 6, 16))
-    closed_row = _persisted_statement_row(date(2026, 5, 16))
-    on_closing = _persisted_statement_row(date(2026, 5, 31))
-    manually_closed = _persisted_statement_row(date(2026, 6, 16))
+    open_row = _record(date(2026, 6, 16))
+    closed_row = _record(date(2026, 5, 16))
+    on_closing = _record(date(2026, 5, 31))
+    manually_closed = _record(date(2026, 6, 16))
     manually_closed.manual_close_date = date(2026, 5, 20)
     as_of = date(2026, 5, 31)
     assert repo._row_is_open(open_row, as_of) is True
@@ -353,73 +272,26 @@ def test_row_is_open_tracks_closing_date_against_as_of() -> None:
     assert repo._row_is_open(manually_closed, as_of) is True
 
 
-def test_validate_manual_close_date_rejects_after_due_date() -> None:
-    row = CreditCardStatementModel(
-        id=uuid.uuid4(),
-        account_id=uuid.uuid4(),
-        ledger_id=uuid.uuid4(),
-        cycle_start_date=date(2026, 6, 14),
+def test_overdue_statement_can_end_and_restore_reminders() -> None:
+    row = _record(date(2026, 4, 1), due_date=date(2026, 4, 8))
+    CreditCardStatementRepository._validate_manual_close_date(
+        row.cycle_start_date, date(2026, 7, 14), as_of=date(2026, 7, 14)
+    )
+
+
+def test_confirmed_credit_balance_requires_no_minimum() -> None:
+    CreditCardStatementRepository._validate_confirmed_statement_input(
+        statement_balance=Decimal("-100"),
         closing_date=date(2026, 7, 14),
         due_date=date(2026, 8, 8),
-        previous_balance=Decimal("0.00"),
-        new_charges=Decimal("0.00"),
-        payments_credits=Decimal("0.00"),
-        statement_balance=Decimal("0.00"),
-        minimum_payment_due=Decimal("0.00"),
-        paid_amount=Decimal("0.00"),
-        status="open",
-        source="derived",
-        is_confirmed=False,
+        minimum_payment_due=Decimal("0"),
     )
-
-    CreditCardStatementRepository._validate_manual_close_date(row, date(2026, 8, 8))
-    with pytest.raises(ValueError, match="future"):
-        CreditCardStatementRepository._validate_manual_close_date(
-            row,
-            date(2026, 8, 9),
-            as_of=date(2026, 8, 8),
-        )
-
-
-def test_statement_payload_limits_manual_close_actions_to_active_window() -> None:
-    row = _persisted_statement_row(
-        date(2026, 7, 14),
-        due_date=date(2026, 8, 8),
-        statement_balance=Decimal("1000.00"),
-    )
-    repo = CreditCardStatementRepository()
-
-    actionable = repo._statement_to_dict(
-        row,
-        is_open=True,
-        as_of=date(2026, 7, 20),
-        currency="USD",
-    )
-    expired = repo._statement_to_dict(
-        row,
-        is_open=False,
-        as_of=date(2026, 8, 9),
-        currency="USD",
-    )
-
-    assert actionable["manual_close_actionable"] is True
-    assert expired["manual_close_actionable"] is True
-
-
-def test_overdue_statement_can_end_and_restore_reminders() -> None:
-    row = _persisted_statement_row(date(2026, 4, 1), due_date=date(2026, 4, 8))
-    CreditCardStatementRepository._validate_manual_close_date(
-        row, date(2026, 7, 14), as_of=date(2026, 7, 14)
-    )
-
-
-def test_validate_confirmed_statement_input_rejects_negative_amounts() -> None:
-    with pytest.raises(ValueError, match="Statement balance cannot be negative"):
+    with pytest.raises(ValueError, match="Minimum payment due cannot exceed"):
         CreditCardStatementRepository._validate_confirmed_statement_input(
-            statement_balance=Decimal("-0.01"),
+            statement_balance=Decimal("-100"),
             closing_date=date(2026, 7, 14),
             due_date=date(2026, 8, 8),
-            minimum_payment_due=Decimal("0.00"),
+            minimum_payment_due=Decimal("1"),
         )
 
 
@@ -468,9 +340,9 @@ def test_confirmed_statement_accepts_issuer_specific_short_due_window() -> None:
 
 def test_timeline_state_marks_latest_closed_statement_active() -> None:
     rows = [
-        _persisted_statement_row(date(2026, 6, 14), due_date=date(2026, 7, 8)),
-        _persisted_statement_row(date(2026, 5, 14), due_date=date(2026, 6, 8)),
-        _persisted_statement_row(date(2026, 4, 14), due_date=date(2026, 5, 8)),
+        _timeline_draft(date(2026, 6, 14), due_date=date(2026, 7, 8)),
+        _timeline_draft(date(2026, 5, 14), due_date=date(2026, 6, 8)),
+        _timeline_draft(date(2026, 4, 14), due_date=date(2026, 5, 8)),
     ]
 
     assert CreditCardStatementRepository._timeline_segment_states(
@@ -493,18 +365,18 @@ def test_timeline_state_advances_past_settled_due_statement() -> None:
     # May statement: due Jun 8, fully paid. On Jun 10 the active marker must
     # advance to the open June cycle even though June has not closed yet.
     rows = [
-        _persisted_statement_row(
+        _timeline_draft(
             date(2026, 6, 14),
             due_date=date(2026, 7, 8),
             statement_balance=Decimal("950.84"),
         ),
-        _persisted_statement_row(
+        _timeline_draft(
             date(2026, 5, 14),
             due_date=date(2026, 6, 8),
             statement_balance=Decimal("2524.38"),
             paid_amount=Decimal("2524.38"),
         ),
-        _persisted_statement_row(
+        _timeline_draft(
             date(2026, 4, 14),
             due_date=date(2026, 5, 8),
             statement_balance=Decimal("100.00"),
@@ -525,18 +397,18 @@ def test_timeline_state_keeps_unpaid_past_due_statement_active() -> None:
     # Past-due but NOT settled: the active marker must stay on the overdue
     # statement so the user sees what still needs paying.
     rows = [
-        _persisted_statement_row(
+        _timeline_draft(
             date(2026, 6, 14),
             due_date=date(2026, 7, 8),
             statement_balance=Decimal("950.84"),
         ),
-        _persisted_statement_row(
+        _timeline_draft(
             date(2026, 5, 14),
             due_date=date(2026, 6, 8),
             statement_balance=Decimal("2524.38"),
             paid_amount=Decimal("1000.00"),
         ),
-        _persisted_statement_row(
+        _timeline_draft(
             date(2026, 4, 14),
             due_date=date(2026, 5, 8),
             statement_balance=Decimal("100.00"),
@@ -566,13 +438,13 @@ def test_status_for_draft_open_cycle_is_open() -> None:
         is_open=True,
         paid_amount=Decimal("0.00"),
     )
-    assert repo._status_for_draft(draft, date(2026, 5, 31)) == "open"
+    assert repo._status_for_draft(draft, date(2026, 5, 31), currency="HKD") == "open"
 
 
 def test_status_for_draft_closed_cycle_delegates_to_derived() -> None:
     repo = CreditCardStatementRepository()
     draft = _closed_status_draft(Decimal("1000.00"), Decimal("0.00"))
-    assert repo._status_for_draft(draft, date(2026, 5, 20)) == "unpaid"
+    assert repo._status_for_draft(draft, date(2026, 5, 20), currency="HKD") == "unpaid"
 
 
 def _closed_status_draft(
@@ -600,19 +472,22 @@ def _closed_status_draft(
 def test_derived_status_paid_when_remaining_non_positive() -> None:
     repo = CreditCardStatementRepository()
     draft = _closed_status_draft(Decimal("1000.00"), Decimal("1000.00"))
-    assert repo._derived_status(draft, date(2026, 5, 20)) == "paid"
+    assert repo._status_for_draft(draft, date(2026, 5, 20), currency="HKD") == "paid"
 
 
 def test_derived_status_unpaid_when_nothing_paid_before_due() -> None:
     repo = CreditCardStatementRepository()
     draft = _closed_status_draft(Decimal("1000.00"), Decimal("0.00"))
-    assert repo._derived_status(draft, date(2026, 5, 20)) == "unpaid"
+    assert repo._status_for_draft(draft, date(2026, 5, 20), currency="HKD") == "unpaid"
 
 
 def test_derived_status_partially_paid_before_due() -> None:
     repo = CreditCardStatementRepository()
     draft = _closed_status_draft(Decimal("1000.00"), Decimal("400.00"))
-    assert repo._derived_status(draft, date(2026, 5, 20)) == "partially_paid"
+    assert (
+        repo._status_for_draft(draft, date(2026, 5, 20), currency="HKD")
+        == "partially_paid"
+    )
 
 
 def test_derived_status_overdue_when_past_due_with_remaining() -> None:
@@ -620,91 +495,43 @@ def test_derived_status_overdue_when_past_due_with_remaining() -> None:
     draft = _closed_status_draft(
         Decimal("1000.00"), Decimal("400.00"), due_date=date(2026, 6, 8)
     )
-    assert repo._derived_status(draft, date(2026, 6, 9)) == "overdue"
+    assert repo._status_for_draft(draft, date(2026, 6, 9), currency="HKD") == "overdue"
 
 
-def _persisted_statement_row(
-    closing_date: date,
-    *,
-    due_date: date | None = None,
-    statement_balance: Decimal = Decimal("0.00"),
-    paid_amount: Decimal = Decimal("0.00"),
-    source: str = "derived",
-    is_confirmed: bool = False,
-) -> CreditCardStatementModel:
-    return CreditCardStatementModel(
-        id=uuid.uuid4(),
-        account_id=uuid.uuid4(),
-        ledger_id=uuid.uuid4(),
-        cycle_start_date=closing_date,
-        closing_date=closing_date,
-        due_date=due_date or closing_date,
-        previous_balance=Decimal("0.00"),
-        new_charges=Decimal("0.00"),
-        payments_credits=Decimal("0.00"),
-        statement_balance=statement_balance,
-        minimum_payment_due=Decimal("0.00"),
-        paid_amount=paid_amount,
-        status="unpaid",
-        source=source,
-        is_confirmed=is_confirmed,
-    )
-
-
-def test_is_stale_derived_preserves_closed_history_after_schedule_change() -> None:
+def test_is_stale_derived_prunes_replaced_generated_history() -> None:
     # A statement-day change is forward-effective. A cycle that already closed
     # remains an accounting snapshot even when its day no longer matches the
     # current schedule.
     repo = CreditCardStatementRepository()
-    row = _persisted_statement_row(date(2026, 5, 12))
+    row = _record(date(2026, 5, 12))
     current = {date(2026, 5, 16), date(2026, 4, 16)}
-    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
-
-
-def test_correction_preserves_signed_credit_when_statement_balance_is_zero() -> None:
-    row = _persisted_statement_row(date(2026, 7, 30), due_date=date(2026, 8, 10))
-    row.previous_balance = Decimal("100")
-    row.balance_correction_amount = Decimal("200")
-    # Clamping the amount payable to zero must not discard the 100 card credit.
-    payload = CreditCardStatementRepository()._statement_to_dict(
-        row,
-        is_open=True,
-        as_of=date(2026, 7, 20),
-        currency="HKD",
-    )
-    assert payload["statement_balance"] == 0
-    assert payload["cash_paid_amount"] == 0
-    assert payload["statement_credit_amount"] == 0
-    assert payload["remaining_due"] == 0
-    assert payload["signed_remainder"] == Decimal("-100")
+    assert repo._is_stale_derived(row, current) is True
 
 
 def test_is_stale_derived_prunes_only_superseded_open_cycle() -> None:
     repo = CreditCardStatementRepository()
-    row = _persisted_statement_row(date(2026, 6, 12))
+    row = _record(date(2026, 6, 12))
     current = {date(2026, 6, 16)}
 
-    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is True
+    assert repo._is_stale_derived(row, current) is True
 
 
 def test_stale_derived_preserves_projection_with_payment_history() -> None:
     repo = CreditCardStatementRepository()
-    row = _persisted_statement_row(date(2026, 6, 12))
+    row = _record(date(2026, 6, 12))
 
     assert (
         repo._is_stale_derived(
             row,
             {date(2026, 6, 16)},
-            as_of=date(2026, 5, 31),
             has_payments=True,
         )
         is False
     )
     assert (
-        repo._is_superseded_open_projection(
+        repo._is_stale_derived(
             row,
             {date(2026, 6, 16)},
-            as_of=date(2026, 5, 31),
         )
         is True
     )
@@ -712,73 +539,14 @@ def test_stale_derived_preserves_projection_with_payment_history() -> None:
 
 def test_is_stale_derived_keeps_current_cycle_row() -> None:
     repo = CreditCardStatementRepository()
-    row = _persisted_statement_row(date(2026, 5, 16))
+    row = _record(date(2026, 5, 16))
     current = {date(2026, 5, 16)}
-    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
+    assert repo._is_stale_derived(row, current) is False
 
 
 def test_is_stale_derived_keeps_confirmed_snapshot_even_when_orphaned() -> None:
     repo = CreditCardStatementRepository()
-    row = _persisted_statement_row(
-        date(2026, 5, 12), source="reconciled", is_confirmed=True
-    )
+    row = _record(date(2026, 5, 12))
+    row.confirmed_balance = Decimal("100")
     current = {date(2026, 5, 16)}
-    assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
-
-
-@pytest.mark.parametrize(
-    "source,confirmed,is_open,expected_cash",
-    [
-        ("derived", False, True, "893.71"),
-        ("derived", False, False, "893.71"),
-        ("confirmed", True, True, "893.71"),
-        ("confirmed", True, False, "893.71"),
-    ],
-)
-async def test_payment_projection_refreshes_for_open_closed_and_confirmed_cycles(
-    source,
-    confirmed,
-    is_open,
-    expected_cash,
-):
-    from unittest.mock import AsyncMock, MagicMock
-
-    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
-    row = CreditCardStatementModel(
-        account_id=account.id,
-        ledger_id=account.ledger_id,
-        cycle_start_date=date(2026, 8, 19),
-        closing_date=date(2026, 9, 19),
-        due_date=date(2026, 10, 3),
-        status="closed",
-        source=source,
-        is_confirmed=confirmed,
-        cash_paid_amount=Decimal("0"),
-        paid_amount=Decimal("0"),
-        statement_balance=Decimal("1485.01"),
-        manual_close_date=None,
-    )
-    draft = DraftStatement(
-        cycle=CardCycle(row.cycle_start_date, row.closing_date, row.due_date),
-        previous_balance=Decimal("1485.01"),
-        new_charges=Decimal("0"),
-        payments_credits=Decimal("893.71"),
-        statement_balance=Decimal("1485.01"),
-        minimum_payment_due=Decimal("0"),
-        is_open=is_open,
-        cash_payments=Decimal("893.71"),
-        settlement_cash_payments=Decimal("893.71"),
-        paid_amount=Decimal("893.71"),
-    )
-    result = MagicMock()
-    result.scalars.return_value.first.return_value = row
-    session = SimpleNamespace(execute=AsyncMock(return_value=result))
-    await CreditCardStatementRepository()._upsert_statement(
-        session,
-        account,
-        draft,
-        date(2026, 9, 17),
-    )
-    assert row.cash_paid_amount == Decimal(expected_cash)
-    if expected_cash != "0":
-        assert row.status == ("open" if is_open else "partially_paid")
+    assert repo._is_stale_derived(row, current) is False

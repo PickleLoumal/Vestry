@@ -324,10 +324,7 @@ def test_chat_run_events_store_pairs_runs_in_order():
 
 
 def test_context_assembler_replays_structured_only_completed_turn() -> None:
-    structured_answer = (
-        'Vestry structured result: {"blocks":'
-        '[{"group_id":"grp-bookkeeping","type":"proposal_ref"}]}'
-    )
+    structured_answer = "[proposal:grp-bookkeeping]"
     store = CanonicalChatTranscriptStore(
         records=(
             _started("proposal-run", "消费记账, 打车 66.8"),
@@ -565,6 +562,7 @@ def test_context_assembler_keeps_financial_anxiety_context_for_budget_follow_up(
             "content": "先把财务焦虑拆成现金流、固定支出、缓冲金和可控消费。",
             "phase": "final_answer",
         },
+        *store.verification_context_for_replay(),
         {
             "role": "user",
             "content": "很好 现在再结合我的真实历史开支 给我一份合理的六月预算",
@@ -648,6 +646,7 @@ def test_context_assembler_replays_typed_tool_history_in_provider_order() -> Non
             "content": "已匹配。",
             "phase": "final_answer",
         },
+        *store.verification_context_for_replay(),
         {"role": "user", "content": "继续"},
     ]
 
@@ -1207,6 +1206,7 @@ async def test_from_canonical_records_preserves_tool_pair_order():
             "content": "已匹配。",
             "phase": "final_answer",
         },
+        *store.verification_context_for_replay(),
         {"role": "user", "content": "继续"},
     ]
 

@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom'
+import { UploadCardIllustration } from '@/components/ui/UploadCardIllustration'
 import {
   ArrowUp02Icon,
   Cancel01Icon,
@@ -34,7 +36,16 @@ import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/Ch
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
 import type { ContextWindowUsage } from './types'
 
+const formatAttachmentSize = (bytes: number): string => {
+  if (bytes < 1000) return `${bytes} B`
+  if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} kB`
+  if (bytes < 1_000_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`
+  return `${(bytes / 1_000_000_000).toFixed(1)} GB`
+}
+
 const EMPTY_MENTIONS: ChatMention[] = []
+const ATTACHMENT_REMOVE_BUTTON_CLASS_NAME =
+  'pointer-events-none absolute z-10 flex size-4 items-center justify-center rounded-full bg-zinc-950 text-white opacity-0 shadow-sm ring-2 ring-background transition-opacity group-hover/attachment:pointer-events-auto group-hover/attachment:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-ring'
 const NOOP_SET_MENTIONS = (_mentions: ChatMention[]) => {}
 const NOOP_QUEUE_ITEM = (_clientUserMessageId: string) => {}
 const NOOP_QUEUEING_PREFERENCE = (_preference: ChatQueueingPreference) => {}
@@ -120,7 +131,7 @@ function TurnSubmitButton({
         <button
           type="button"
           onClick={onSend}
-          className="group flex size-7 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors duration-150 hover:bg-zinc-800"
+          className="group flex size-7 items-center justify-center rounded-full bg-inverse text-inverse-foreground transition-colors duration-150 hover:bg-inverse/90"
           aria-label={queueingPreference === 'queue' ? 'Queue message' : 'Steer active turn'}
         >
           <HugeiconsIcon
@@ -137,10 +148,10 @@ function TurnSubmitButton({
         type="button"
         onClick={onStop}
         disabled={interruptPending}
-        className="group flex size-7 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors duration-150 hover:bg-zinc-800 disabled:cursor-wait"
+        className="group flex size-7 items-center justify-center rounded-full bg-inverse text-inverse-foreground transition-colors duration-150 hover:bg-inverse/90 disabled:cursor-wait"
         aria-label="Stop generation"
       >
-        <span className="block size-2.5 shrink-0 rounded-[2px] bg-white" aria-hidden />
+        <span className="block size-2.5 shrink-0 rounded-[2px] bg-background" aria-hidden />
       </button>
     )
   }
@@ -151,8 +162,8 @@ function TurnSubmitButton({
       onClick={onSend}
       disabled={!canSend}
       className={cn(
-        'group flex size-7 items-center justify-center rounded-full text-white transition-colors duration-150',
-        canSend ? 'bg-zinc-900 hover:bg-zinc-800' : 'cursor-not-allowed bg-zinc-400'
+        'group flex size-7 items-center justify-center rounded-full text-inverse-foreground transition-colors duration-150',
+        canSend ? 'bg-inverse hover:bg-inverse/90' : 'cursor-not-allowed bg-zinc-400'
       )}
       aria-label="Send message"
     >
@@ -176,7 +187,7 @@ function MissionModeIndicator({ onClear }: { onClear: () => void }) {
       aria-label="Clear Mission"
       title="Clear Mission"
       onClick={onClear}
-      className="group flex h-7 items-center gap-1 rounded-full border border-transparent px-2 py-0 text-[14px] leading-[18px] text-zinc-900 transition-colors hover:bg-zinc-100"
+      className="group flex h-7 items-center gap-1 rounded-full border border-transparent px-2 py-0 text-[14px] leading-[18px] text-foreground transition-colors hover:bg-muted"
     >
       <HugeiconsIcon
         icon={SchoolTieIcon}
@@ -217,6 +228,7 @@ function ActivityPillRow({
 }
 
 interface ChatInputProps {
+  dropOverlayContainer?: HTMLElement | null
   sessionId?: string
   input: string
   setInput: (value: string) => void
@@ -224,6 +236,7 @@ interface ChatInputProps {
   setMentions?: (mentions: ChatMention[]) => void
   isProcessing: boolean
   handleSend: (payload?: ChatTurnSendPayload) => void
+  sendDisabled?: boolean
   /** When set, shows the exact server-owned interrupt control for the active turn. */
   onStopGeneration?: () => void
   turnQueue?: ChatTurnQueueSnapshot
@@ -257,6 +270,7 @@ interface ChatInputProps {
 }
 
 export const ChatInput = memo(function ChatInput({
+  dropOverlayContainer,
   sessionId,
   input: externalInput,
   setInput,
@@ -264,6 +278,7 @@ export const ChatInput = memo(function ChatInput({
   setMentions = NOOP_SET_MENTIONS,
   isProcessing,
   handleSend,
+  sendDisabled = false,
   onStopGeneration,
   turnQueue,
   onSteerQueuedTurn = NOOP_QUEUE_ITEM,
@@ -336,7 +351,7 @@ export const ChatInput = memo(function ChatInput({
   }, [externalInput, externalMentions])
 
   const submitCurrentPayload = useCallback(() => {
-    if (isUploading) return
+    if (isUploading || sendDisabled) return
     const payload = payloadRef.current
     const q = String(payload.query ?? '')
     if (q.trim() || (payload.images?.length ?? 0) > 0 || (payload.files?.length ?? 0) > 0) {
@@ -350,7 +365,7 @@ export const ChatInput = memo(function ChatInput({
       setMentions(EMPTY_MENTIONS)
       handleSend(payload)
     }
-  }, [handleSend, isUploading, setInput, setMentions])
+  }, [handleSend, isUploading, sendDisabled, setInput, setMentions])
 
   const handleSendClick = submitCurrentPayload
   const handleComposerSend = submitCurrentPayload
@@ -574,15 +589,28 @@ export const ChatInput = memo(function ChatInput({
           data-chat-input-mode="default"
           className="vestry-chat-composer-surface relative flex flex-col rounded-[20px] border transition-[border-color,box-shadow] duration-200 ease-out"
         >
-          {isDragActive ? (
+          {isDragActive ? createPortal(
             <output
-              className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-[inherit] bg-zinc-200/60"
+              className="pointer-events-none absolute inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden rounded-[inherit] bg-background/70 text-muted-foreground"
               data-composer-file-drop-overlay
             >
-              <span className="inline-flex items-center gap-1 rounded-md border border-zinc-200/50 bg-white px-3 py-1 text-sm text-zinc-900 shadow">
-                Drop to attach
+              <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-gradient-to-b from-[#587DBA]/[0.02] to-transparent" />
+              <span
+                aria-hidden
+                className="absolute inset-0 rounded-[inherit] p-px"
+                style={{
+                  background: 'linear-gradient(to bottom, rgb(88 125 186 / 0.25), rgb(88 125 186 / 0))',
+                  mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                  maskComposite: 'exclude',
+                }}
+              />
+              <UploadCardIllustration variant="file" expanded animateOnMount />
+              <span className="mt-6 text-sm font-medium text-strong">Drop to attach</span>
+              <span className="mt-3 text-center text-[13px] leading-5 text-subtle">
+                Release to add files to this chat
               </span>
-            </output>
+            </output>,
+            dropOverlayContainer ?? document.body
           ) : null}
           <div className="min-w-0">
             {(images.length > 0 || files.length > 0) ? (
@@ -596,7 +624,7 @@ export const ChatInput = memo(function ChatInput({
                     {images.map((image) => (
                       <div
                         key={image.id}
-                        className="relative inline-flex size-20 shrink-0 cursor-default overflow-visible rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                        className="group/attachment relative inline-flex size-20 shrink-0 cursor-default overflow-visible rounded-[10px] border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                       >
                         <ImagePreviewDialog
                           src={image.previewUrl ?? image.contentHref}
@@ -630,7 +658,7 @@ export const ChatInput = memo(function ChatInput({
                             event.stopPropagation()
                             void removeImage(image.id)
                           }}
-                          className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm"
+                          className={cn(ATTACHMENT_REMOVE_BUTTON_CLASS_NAME, 'right-1 top-1')}
                         >
                           <HugeiconsIcon
                             icon={Cancel01Icon}
@@ -644,17 +672,15 @@ export const ChatInput = memo(function ChatInput({
                     {files.map((file) => (
                       <div
                         key={file.id}
-                        className="relative flex h-20 w-56 shrink-0 items-center gap-3 rounded-[10px] border border-[rgba(24,24,27,0.12)] bg-white px-3 pr-8"
+                        className="group/attachment relative flex h-20 w-80 shrink-0 items-center gap-3 rounded-[16px] border border-border bg-background px-3 pr-8"
                       >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-500">
-                          <ChatAttachmentIcon file={file} />
-                        </span>
+                        <ChatAttachmentIcon file={file} />
                         <span className="min-w-0">
-                          <span className="block truncate text-[13px] font-medium text-zinc-800">
+                          <span className="block truncate text-[12px] font-medium text-strong" title={file.name}>
                             {file.name}
                           </span>
-                          <span className="block truncate text-[11px] text-zinc-400">
-                            {file.mediaType}
+                          <span className="mt-0.5 block text-[11px] text-subtle">
+                            {formatAttachmentSize(file.byteLength)}
                           </span>
                         </span>
                         <CsvPreviewButton file={file} />
@@ -670,7 +696,7 @@ export const ChatInput = memo(function ChatInput({
                             event.stopPropagation()
                             void removeFile(file.id)
                           }}
-                          className="absolute right-2 top-2 flex size-4 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm"
+                          className={cn(ATTACHMENT_REMOVE_BUTTON_CLASS_NAME, 'right-2 top-2')}
                         >
                           <HugeiconsIcon
                             icon={Cancel01Icon}
@@ -692,11 +718,11 @@ export const ChatInput = memo(function ChatInput({
               )}
             >
               {isEditingMessage ? (
-                <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
+                <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-surface-soft px-2.5 py-1.5 text-[12px] leading-normal text-muted-foreground">
                   <span>Editing previous message</span>
                   <button
                     type="button"
-                    className="inline-flex size-5 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                    className="inline-flex size-5 items-center justify-center rounded text-subtle transition-colors hover:bg-muted hover:text-strong"
                     aria-label="Cancel message edit"
                     onClick={onCancelEdit}
                   >
@@ -712,7 +738,7 @@ export const ChatInput = memo(function ChatInput({
                 placeholderText={composerPlaceholder}
                 disabled={isUploading}
                 canSend={
-                  !isUploading && (input.trim().length > 0 || images.length > 0 || files.length > 0)
+                  !sendDisabled && !isUploading && (input.trim().length > 0 || images.length > 0 || files.length > 0)
                 }
                 focusKey={focusKey}
                 mentionMenuOpenKey={mentionMenuOpenKey}
@@ -731,7 +757,7 @@ export const ChatInput = memo(function ChatInput({
             <div className="flex items-center gap-[5px]">
               <button
                 type="button"
-                className="group flex items-center justify-center size-8 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
+                className="group flex items-center justify-center size-8 rounded-full text-subtle hover:text-secondary-text hover:bg-muted transition-colors"
                 aria-label="Add files or mentions"
                 aria-expanded={mentionMenuOpen}
                 aria-haspopup="listbox"
@@ -748,7 +774,7 @@ export const ChatInput = memo(function ChatInput({
               </button>
               {missionArmed && onMissionArmedChange ? (
                 <>
-                  <div className="h-4 w-px bg-zinc-200/70" aria-hidden />
+                  <div className="h-4 w-px bg-surface-pressed/70" aria-hidden />
                   <MissionModeIndicator onClear={handleClearMission} />
                 </>
               ) : null}
@@ -773,7 +799,7 @@ export const ChatInput = memo(function ChatInput({
                 <TurnSubmitButton
                   isProcessing={isProcessing}
                   canSend={
-                    !isUploading && (Boolean(input.trim()) || images.length > 0 || files.length > 0)
+                    !sendDisabled && !isUploading && (Boolean(input.trim()) || images.length > 0 || files.length > 0)
                   }
                   interruptPending={turnQueue?.interruptPending ?? false}
                   queueingPreference={turnQueue?.queueingPreference ?? 'queue'}

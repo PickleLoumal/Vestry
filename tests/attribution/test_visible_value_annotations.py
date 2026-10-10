@@ -1,6 +1,7 @@
 """The live authoring boundary preserves quantities and binds explicit occurrences."""
 
 # ruff: noqa: RUF001
+import json
 from decimal import Decimal
 
 import pytest
@@ -306,6 +307,26 @@ def test_rebinding_changes_only_reference_destinations():
 
 def test_anchor_selects_identity_without_reauthoring_its_display():
     assert value_anchor("v1", "HKD 29,513.65/月") == "[HKD 29,513.65/月](value:v1)"
+
+
+def test_tool_replay_keeps_retrieved_source_references_in_their_original_scope():
+    output = {
+        "content": 'Historical [80](value:v267) and [cite:v1]. {"ref":"v1"}',
+        "stdout": "[90](value:v999)",
+        "evidence": [{"ref": "v1", "value_marker": "[10](value:v1)"}],
+    }
+    assert model_references_in(output, field="tool_output") == {"v1"}
+    rebound = rebind_model_references(output, {"v1": "v7"}, field="tool_output")
+    assert rebound["content"] == output["content"]
+    assert rebound["stdout"] == output["stdout"]
+    assert rebound["evidence"] == [{"ref": "v7", "value_marker": "[10](value:v7)"}]
+    envelope = {"type": "function_call_output", "output": json.dumps(output)}
+    assert model_references_in(envelope) == {"v1"}
+    assert (
+        json.loads(rebind_model_references(envelope, {"v1": "v7"})["output"]) == rebound
+    )
+    with pytest.raises(KeyError):
+        rebind_model_references(output, {}, field="tool_output")
 
 
 def test_recipe_rebinding_keeps_source_and_local_variable_scopes_separate():

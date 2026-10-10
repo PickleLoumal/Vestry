@@ -52,7 +52,7 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
       )}
     >
       <div
-        className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+        className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-background via-background/95 to-transparent"
         aria-hidden
       />
       <div className="relative z-[1] w-full">

@@ -58,7 +58,7 @@ import { goalFactorSetValidationError } from '@/components/goals/goalFactorValid
 import { goalCurrencyFractionDigits } from '@/components/goals/goalFundsMoney'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { getPeriodDates } from '@/components/transactions/periodRange'
 import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
@@ -123,8 +123,8 @@ function GoalPageError({ retry }: { retry: () => void }) {
       className="flex min-h-80 flex-col items-center justify-center gap-3 text-center"
       role="alert"
     >
-      <HugeiconsIcon icon={Alert02Icon} size={20} strokeWidth={1.6} className="text-amber-500" />
-      <p className="text-sm text-zinc-500">Unable to load goals</p>
+      <HugeiconsIcon icon={Alert02Icon} size={20} strokeWidth={1.6} className="text-amber-ink" />
+      <p className="text-sm text-muted-foreground">Unable to load goals</p>
       <Button type="button" variant="outline" size="sm" onClick={retry}>
         Retry
       </Button>
@@ -138,12 +138,12 @@ function GoalLibraryRow({ goal }: { goal: Goal }) {
       to={`/goals/${goal.id}`}
       aria-label={`Open ${goal.definition.title}`}
       data-appgen-row
-      className="group relative col-span-full grid min-h-12 min-w-0 grid-cols-subgrid items-center overflow-hidden rounded-xl px-3 py-2 hover:bg-zinc-100/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 focus-visible:ring-inset"
+      className="group relative col-span-full grid min-h-12 min-w-0 grid-cols-subgrid items-center overflow-hidden rounded-xl px-3 py-2 hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-subtle focus-visible:ring-inset"
     >
-      <span className="pointer-events-none relative z-10 min-w-0 truncate text-sm leading-5 font-medium text-zinc-900">
+      <span className="pointer-events-none relative z-10 min-w-0 truncate text-sm leading-5 font-medium text-foreground">
         {goal.definition.title}
       </span>
-      <span className="pointer-events-none relative z-10 text-xs leading-[18px] text-zinc-500 tabular-nums">
+      <span className="pointer-events-none relative z-10 text-xs leading-[18px] text-muted-foreground tabular-nums">
         {formatUpdated(goal.updated_at)}
       </span>
       <span className="relative z-10 flex min-w-0 items-center justify-end">
@@ -193,7 +193,7 @@ export default function GoalsPage() {
   const archivedGoals = filtered.filter((goal) => goal.lifecycle_state === 'archived')
 
   return (
-    <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Goals' }]}
         actions={
@@ -208,7 +208,7 @@ export default function GoalsPage() {
               icon={PlusSignIcon}
               size={14}
               strokeWidth={1.8}
-              className="shrink-0 text-zinc-500"
+              className="shrink-0 text-muted-foreground"
               aria-hidden
             />
             New goal
@@ -248,7 +248,7 @@ export default function GoalsPage() {
             <div className="mt-7 grid grid-cols-[minmax(0,1fr)_minmax(120px,160px)_auto] gap-x-4 @container">
               {portfolio.isLoading ? (
                 <div
-                  className="col-span-full h-12 animate-pulse rounded-xl bg-zinc-50"
+                  className="col-span-full h-12 animate-pulse rounded-xl bg-surface-soft"
                   aria-label="Loading goals"
                 />
               ) : portfolio.error ? (
@@ -263,12 +263,12 @@ export default function GoalsPage() {
                         icon={Target02Icon}
                         size={20}
                         strokeWidth={1.6}
-                        className="text-zinc-500"
+                        className="text-muted-foreground"
                         aria-hidden
                       />
                       <div className="flex max-w-sm flex-col gap-1.5">
-                        <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No goals yet</p>
-                        <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                        <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">No goals yet</p>
+                        <p className="text-[13px] tracking-[-0.01em] text-subtle">
                           Create a goal to start tracking progress toward your financial priorities.
                         </p>
                       </div>
@@ -283,14 +283,14 @@ export default function GoalsPage() {
                           icon={PlusSignIcon}
                           size={14}
                           strokeWidth={1.8}
-                          className="shrink-0 text-zinc-500"
+                          className="shrink-0 text-muted-foreground"
                           aria-hidden
                         />
                         New goal
                       </Button>
                     </>
                   ) : (
-                    <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                    <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
                       No matching goals
                     </p>
                   )}
@@ -301,7 +301,7 @@ export default function GoalsPage() {
                     <GoalLibraryRow key={goal.id} goal={goal} />
                   ))}
                   {archivedGoals.length > 0 ? (
-                    <div className="col-span-full mt-5 px-3 py-2 text-xs leading-[18px] text-zinc-400">
+                    <div className="col-span-full mt-5 px-3 py-2 text-xs leading-[18px] text-subtle">
                       Archived
                     </div>
                   ) : null}
@@ -397,7 +397,7 @@ function GoalBoundaryInput({
       className={
         compact
           ? 'relative block w-[132px] shrink-0'
-          : 'flex min-w-0 flex-col gap-1.5 text-xs text-zinc-500'
+          : 'flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground'
       }
     >
       {compact ? null : label}
@@ -406,7 +406,7 @@ function GoalBoundaryInput({
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
           className={cn(
-            `h-8 w-full min-w-0 rounded-[9px] border border-zinc-200 bg-white py-0 ps-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400 ${unit.length > 3 ? 'pe-20' : 'pe-14'}`,
+            `h-8 w-full min-w-0 rounded-[9px] border border-border bg-background py-0 ps-2.5 text-[13px] text-foreground outline-none focus:border-subtle ${unit.length > 3 ? 'pe-20' : 'pe-14'}`,
             invalid && INVALID_CONTROL_CLASS
           )}
           disabled={disabled}
@@ -419,7 +419,7 @@ function GoalBoundaryInput({
         />
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-[11px] text-zinc-400"
+          className="pointer-events-none absolute inset-y-0 end-2.5 flex items-center text-[11px] text-subtle"
         >
           {unit}
         </span>
@@ -586,10 +586,10 @@ function GoalIdentityFields({
         aria-label="Goal name"
         aria-invalid={Boolean(error)}
         className={cn(
-          'w-full border-0 bg-transparent outline-none placeholder:text-zinc-400 disabled:opacity-50',
+          'w-full border-0 bg-transparent outline-none placeholder:text-subtle disabled:opacity-50',
           appearance === 'creation'
-            ? 'min-w-0 p-0 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950 placeholder:tracking-[-0.025em]'
-            : 'vestry-type-display -mx-1 px-1 font-normal text-zinc-900',
+            ? 'min-w-0 p-0 text-[24px] font-semibold tracking-[-0.035em] text-foreground placeholder:tracking-[-0.025em]'
+            : 'vestry-type-display -mx-1 px-1 font-normal text-foreground',
           error && 'rounded-sm outline-2 outline-offset-4 outline-destructive'
         )}
         disabled={disabled}
@@ -603,7 +603,7 @@ function GoalIdentityFields({
       <input
         aria-label="Goal purpose"
         className={cn(
-          'w-full border-0 bg-transparent text-zinc-500 outline-none placeholder:text-zinc-400 disabled:opacity-50',
+          'w-full border-0 bg-transparent text-muted-foreground outline-none placeholder:text-subtle disabled:opacity-50',
           appearance === 'creation'
             ? 'mt-2 p-0 text-[13px] tracking-[-0.01em]'
             : '-mx-1 mt-1.5 px-1 text-xs'
@@ -616,7 +616,7 @@ function GoalIdentityFields({
         onKeyDown={onKeyDown}
       />
       {error ? (
-        <p className="text-xs text-red-600" role="alert">
+        <p className="text-xs text-red-ink" role="alert">
           {error}
         </p>
       ) : null}
@@ -690,7 +690,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
       )?.observation.scope_payload.reporting_currency ??
       goal?.definition.funding_plan?.currency ??
       'currency')
-  const accountsQuery = useAccountsForType('transfer', {
+  const accountsQuery = useTransactionAccounts({
     enabled: creating && includeFunding && fundingMode === 'existing',
   })
   const fundingAccounts = useMemo(
@@ -915,7 +915,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
     >
       {creating ? (
         <div className="mb-2 flex min-w-0 items-start gap-3 px-1">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-zinc-100/80 text-zinc-400">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-muted/80 text-subtle">
             <HugeiconsIcon icon={Target02Icon} size={17} strokeWidth={1.7} aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
@@ -934,11 +934,11 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
       ) : null}
       <section className="flex flex-col gap-3">
         <header className="px-2">
-          <h2 className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900">General</h2>
+          <h2 className="text-[15px] font-medium tracking-[-0.02em] text-foreground">General</h2>
         </header>
         <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4`}>
-          <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
-            <span className="text-sm font-medium text-zinc-900">Priority</span>
+          <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-border-soft py-3">
+            <span className="text-sm font-medium text-foreground">Priority</span>
             <VestryItemAlignedSelection
               ariaLabel="Goal priority"
               disabled={definitionDisabled}
@@ -951,7 +951,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
             />
           </div>
           <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
-            <span className="text-sm font-medium text-zinc-900">Effective from</span>
+            <span className="text-sm font-medium text-foreground">Effective from</span>
             <VestryDatePicker
               value={effectiveFrom}
               onChange={setEffectiveFrom}
@@ -967,7 +967,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
           <div>
             <h2
               id="goal-metrics-heading"
-              className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+              className="text-[15px] font-medium tracking-[-0.02em] text-foreground"
             >
               Metrics
             </h2>
@@ -1021,7 +1021,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
             return (
               <div
                 key={draft.key}
-                className={factorIndex > 0 ? 'mt-4 border-t border-zinc-200 pt-4' : ''}
+                className={factorIndex > 0 ? 'mt-4 border-t border-border pt-4' : ''}
                 aria-label={`${item.label} metric rule`}
               >
                 <div className="flex items-center justify-between gap-4">
@@ -1060,7 +1060,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                     />
                   </div>
                   <span className="flex shrink-0 items-center gap-2">
-                    <span className="text-xs text-zinc-400">
+                    <span className="text-xs text-subtle">
                       {draft.presentationRole === 'primary' ? 'Primary' : 'Supporting'}
                     </span>
                     {factorIndex > 0 ? (
@@ -1068,7 +1068,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                         type="button"
                         aria-label={`Remove ${item.label} metric`}
                         disabled={definitionDisabled}
-                        className="flex size-7 items-center justify-center rounded-[8px] text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40"
+                        className="flex size-7 items-center justify-center rounded-[8px] text-subtle transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
                         onClick={() => toggleMetric(item.key, false)}
                       >
                         <HugeiconsIcon
@@ -1084,9 +1084,9 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                 <div className="mt-1 flex min-w-0 items-start gap-3 ps-3">
                   <span
                     aria-hidden
-                    className="h-8 w-4 shrink-0 rounded-bl-[10px] border-b border-l border-zinc-200"
+                    className="h-8 w-4 shrink-0 rounded-bl-[10px] border-b border-l border-border"
                   />
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 pt-4 text-[13px] text-zinc-600">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 pt-4 text-[13px] text-secondary-text">
                     {usesPeriodEndBalance ? null : (
                       <>
                         <span>Observe</span>
@@ -1115,7 +1115,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                           aria-label={`${item.label} trailing months`}
                           aria-invalid={Boolean(fieldErrors[`${draft.key}.months`]) || undefined}
                           className={cn(
-                            'h-8 w-16 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400',
+                            'h-8 w-16 rounded-[9px] border border-border bg-background px-2.5 text-[13px] text-foreground outline-none focus:border-subtle',
                             fieldErrors[`${draft.key}.months`] && INVALID_CONTROL_CLASS
                           )}
                           disabled={definitionDisabled}
@@ -1184,7 +1184,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
           <div className="flex items-center justify-between gap-3 px-2">
             <h2
               id="goal-create-funding-heading"
-              className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+              className="text-[15px] font-medium tracking-[-0.02em] text-foreground"
             >
               Funding
             </h2>
@@ -1203,8 +1203,8 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
           </div>
           {includeFunding ? (
             <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4`}>
-              <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
-                <span className="text-sm font-medium text-zinc-900">Target amount</span>
+              <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-border-soft py-3">
+                <span className="text-sm font-medium text-foreground">Target amount</span>
                 <GoalBoundaryInput
                   label="Funding target"
                   ariaLabel="Funding target amount"
@@ -1219,8 +1219,8 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                   }
                 />
               </div>
-              <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
-                <span className="text-sm font-medium text-zinc-900">Funding account</span>
+              <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-border-soft py-3">
+                <span className="text-sm font-medium text-foreground">Funding account</span>
                 <VestryItemAlignedSelection
                   ariaLabel="Funding account type"
                   disabled={busy}
@@ -1241,8 +1241,8 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
               </div>
               {fundingMode === 'existing' ? (
                 <>
-                  <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
-                    <span className="text-sm font-medium text-zinc-900">Account</span>
+                  <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-border-soft py-3">
+                    <span className="text-sm font-medium text-foreground">Account</span>
                     <AccountIdentityPicker
                       id="goal-create-funding-account"
                       label="Funding account"
@@ -1266,7 +1266,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                   </div>
                   <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
                     <label
-                      className="text-sm font-medium text-zinc-900"
+                      className="text-sm font-medium text-foreground"
                       htmlFor="goal-create-include-balance"
                     >
                       Include account balance
@@ -1284,7 +1284,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
           ) : null}
           {includeFunding && fundingMode === 'existing' && accountsQuery.isError ? (
             <div
-              className="flex items-center justify-between gap-3 px-2 text-[13px] text-red-600"
+              className="flex items-center justify-between gap-3 px-2 text-[13px] text-red-ink"
               role="alert"
             >
               <span>Accounts could not be loaded.</span>
@@ -1304,13 +1304,13 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
       {creating ? null : (
         <section className="flex flex-col gap-3">
           <header className="px-2">
-            <h2 className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900">
+            <h2 className="text-[15px] font-medium tracking-[-0.02em] text-foreground">
               Danger zone
             </h2>
           </header>
           <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4`}>
             <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
-              <span className="text-sm font-medium text-zinc-900">{isArchived ? 'Unarchive goal' : 'Archive goal'}</span>
+              <span className="text-sm font-medium text-foreground">{isArchived ? 'Unarchive goal' : 'Archive goal'}</span>
               <Button
                 type="button"
                 variant={isArchived ? 'outline' : 'destructive'}
@@ -1332,7 +1332,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
       {creating ? (
         <>
           {error || (validationMessage && !fieldErrors.title) ? (
-            <p className="px-1 text-[13px] text-red-600" role="alert">
+            <p className="px-1 text-[13px] text-red-ink" role="alert">
               {error ?? validationMessage}
             </p>
           ) : null}
@@ -1355,7 +1355,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
         </>
       ) : (
         <div className="flex items-center justify-between gap-4 px-4 py-3">
-          <p className="text-sm text-red-600" role={error ? 'alert' : undefined}>
+          <p className="text-sm text-red-ink" role={error ? 'alert' : undefined}>
             {error}
           </p>
           <Button
@@ -1441,7 +1441,7 @@ function GoalFundingAccountControl({
         <button
           type="button"
           aria-label={`Funding account ${funding.funding_account.name} menu`}
-          className="group -m-1.5 inline-flex min-w-0 max-w-full cursor-pointer rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] supports-[corner-shape:squircle]:[corner-shape:squircle] p-1.5 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-100"
+          className="group -m-1.5 inline-flex min-w-0 max-w-full cursor-pointer rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] supports-[corner-shape:squircle]:[corner-shape:squircle] p-1.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong data-[state=open]:bg-muted"
         >
           {accountIdentity}
         </button>
@@ -1477,7 +1477,7 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
       <header className="px-2">
         <h2
           id="goal-funding-heading"
-          className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+          className="text-[15px] font-medium tracking-[-0.02em] text-foreground"
         >
           Funding
         </h2>
@@ -1507,17 +1507,17 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
           <GoalMetricValue
             value={funding?.current_amount ?? null}
             unit={plan.currency}
-            className="vestry-type-money block py-3 text-center text-zinc-950"
+            className="vestry-type-money block py-3 text-center text-foreground"
           />
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
             {plan.target_amount ? (
-              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-zinc-500">
+              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
                 <span>Target</span>
                 <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
               </p>
             ) : null}
-            <p className="flex items-baseline gap-1.5 text-xs text-zinc-500">
-              <span className="tabular-nums text-zinc-900">{fundingPercentage}</span>
+            <p className="flex items-baseline gap-1.5 text-xs text-muted-foreground">
+              <span className="tabular-nums text-foreground">{fundingPercentage}</span>
               <span>funded</span>
             </p>
           </div>
@@ -1526,7 +1526,7 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
           <BudgetPaceTickStrip
             ratio={fundingProgress / 100}
             progressbarLabel={`Funding progress for ${fundingAccountName}`}
-            className="mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            className="mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           />
         ) : null}
 
@@ -1585,8 +1585,8 @@ function GoalAnalyticsPanel({
     >
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="truncate text-xs text-zinc-500">Current value</div>
-          <div className="flex min-h-6 items-end truncate text-base font-medium text-zinc-900">
+          <div className="truncate text-xs text-muted-foreground">Current value</div>
+          <div className="flex min-h-6 items-end truncate text-base font-medium text-foreground">
             <GoalMetricValue
               value={current?.observation.canonical_value}
               unit={factor?.unit ?? ''}
@@ -1594,7 +1594,7 @@ function GoalAnalyticsPanel({
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="truncate text-xs text-zinc-500">Health</div>
+          <div className="truncate text-xs text-muted-foreground">Health</div>
           <div className="flex min-h-6 items-end">
             <LinearGoalHealthStatus health={current?.health} />
           </div>
@@ -1611,18 +1611,18 @@ function GoalAnalyticsPanel({
         />
       </div>
       <section
-        className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 p-4"
+        className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-border p-4"
         aria-busy={loading}
       >
         <div className="flex min-h-5 items-center justify-between gap-4">
-          <h2 className="text-sm font-medium text-zinc-900">
+          <h2 className="text-sm font-medium text-foreground">
             {factor ? `${factor.label} over time` : 'Metric over time'}
           </h2>
           {loading ? (
-            <output className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+            <output className="inline-flex items-center gap-1.5 text-xs text-subtle">
               <span
                 aria-hidden
-                className="size-3 animate-spin rounded-full border border-zinc-200 border-t-zinc-500"
+                className="size-3 animate-spin rounded-full border border-border border-t-muted-foreground"
               />
               Updating
             </output>
@@ -1644,7 +1644,7 @@ function GoalAnalyticsPanel({
                   : `Baseline ${formatMetric(factor.healthy_boundary, factor.unit)}`
               }
             />
-            <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-zinc-500">
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5">
                 <span className="size-2 rounded-full" style={{ backgroundColor: chartColor }} />
                 {factor.label}
@@ -1652,14 +1652,14 @@ function GoalAnalyticsPanel({
             </div>
           </div>
         ) : (
-          <div className="flex h-72 items-center justify-center text-sm text-zinc-400">
+          <div className="flex h-72 items-center justify-center text-sm text-subtle">
             No metric history in this period
           </div>
         )}
       </section>
-      <div className="min-w-0 overflow-x-auto rounded-2xl border border-zinc-200/80 bg-white">
+      <div className="min-w-0 overflow-x-auto rounded-2xl border border-border/80 bg-background">
         <table className="w-full min-w-[480px] border-collapse text-start text-sm">
-          <thead className="border-b border-zinc-200 text-zinc-900">
+          <thead className="border-b border-border text-foreground">
             <tr>
               <th className="w-7/12 py-3 pe-4 ps-3 text-start font-medium" scope="col">
                 <h2 className="text-sm font-medium">Metric</h2>
@@ -1682,9 +1682,9 @@ function GoalAnalyticsPanel({
                 <tr
                   key={item.id}
                   aria-selected={selected}
-                  className={`cursor-pointer border-b border-zinc-200 transition-colors last:border-b-0 hover:bg-zinc-50/70 focus-within:bg-zinc-50 ${selected ? 'bg-zinc-50' : ''}`}
+                  className={`cursor-pointer border-b border-border transition-colors last:border-b-0 hover:bg-surface-soft/70 focus-within:bg-surface-soft ${selected ? 'bg-surface-soft' : ''}`}
                 >
-                  <td className="max-w-0 text-zinc-900">
+                  <td className="max-w-0 text-foreground">
                     <button
                       type="button"
                       aria-label={`Show ${item.label} analytics`}
@@ -1695,7 +1695,7 @@ function GoalAnalyticsPanel({
                       {item.label}
                     </button>
                   </td>
-                  <td className="text-end text-zinc-900 tabular-nums">
+                  <td className="text-end text-foreground tabular-nums">
                     <button
                       type="button"
                       aria-label={`Show ${item.label} analytics from current value`}
@@ -1709,7 +1709,7 @@ function GoalAnalyticsPanel({
                       />
                     </button>
                   </td>
-                  <td className="text-end text-zinc-900 tabular-nums">
+                  <td className="text-end text-foreground tabular-nums">
                     <button
                       type="button"
                       aria-label={`Show ${item.label} analytics from baseline`}
@@ -1736,22 +1736,22 @@ function GoalAnalyticsSkeleton() {
       <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
         {['Current value', 'Health'].map((label) => (
           <div key={label} className="flex min-w-0 flex-col gap-1.5">
-            <div className="text-xs text-zinc-500">{label}</div>
-            <div className="h-5 w-14 animate-pulse rounded-md bg-zinc-100" />
+            <div className="text-xs text-muted-foreground">{label}</div>
+            <div className="h-5 w-14 animate-pulse rounded-md bg-muted" />
           </div>
         ))}
-        <div className="ms-auto h-8 w-72 animate-pulse rounded-lg bg-zinc-100" />
+        <div className="ms-auto h-8 w-72 animate-pulse rounded-lg bg-muted" />
       </div>
-      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 bg-zinc-50 p-4">
+      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-border bg-surface-soft p-4">
         <div className="flex flex-col gap-1.5">
-          <h2 className="text-sm font-medium text-zinc-900">Performance over time</h2>
-          <div className="h-4 w-16 animate-pulse rounded-md bg-zinc-100" />
+          <h2 className="text-sm font-medium text-foreground">Performance over time</h2>
+          <div className="h-4 w-16 animate-pulse rounded-md bg-muted" />
         </div>
-        <div className="h-72 animate-pulse rounded-xl bg-zinc-100" />
+        <div className="h-72 animate-pulse rounded-xl bg-muted" />
       </section>
-      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-zinc-200 bg-zinc-50 p-4">
+      <section className="flex min-w-0 flex-col gap-4 rounded-[16px] border border-border bg-surface-soft p-4">
         <div className="overflow-hidden">
-          <div className="grid grid-cols-[minmax(0,1fr)_120px_120px] border-b border-zinc-200 py-3 text-sm font-medium text-zinc-900">
+          <div className="grid grid-cols-[minmax(0,1fr)_120px_120px] border-b border-border py-3 text-sm font-medium text-foreground">
             <span>History</span>
             <span className="text-end">Value</span>
             <span className="text-end">Health</span>
@@ -1759,11 +1759,11 @@ function GoalAnalyticsSkeleton() {
           {[0, 1, 2, 3].map((row) => (
             <div
               key={row}
-              className="grid grid-cols-[minmax(0,1fr)_120px_120px] border-b border-zinc-200 py-3 last:border-b-0"
+              className="grid grid-cols-[minmax(0,1fr)_120px_120px] border-b border-border py-3 last:border-b-0"
             >
-              <span className="h-4 w-28 animate-pulse rounded-md bg-zinc-100" />
-              <span className="ms-auto h-4 w-12 animate-pulse rounded-md bg-zinc-100" />
-              <span className="ms-auto h-4 w-12 animate-pulse rounded-md bg-zinc-100" />
+              <span className="h-4 w-28 animate-pulse rounded-md bg-muted" />
+              <span className="ms-auto h-4 w-12 animate-pulse rounded-md bg-muted" />
+              <span className="ms-auto h-4 w-12 animate-pulse rounded-md bg-muted" />
             </div>
           ))}
         </div>
@@ -1921,7 +1921,7 @@ export function GoalCreatePage() {
   }
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Goals', to: '/goals', icon: Target02Icon }, { label: 'New goal' }]}
       />
@@ -1934,10 +1934,10 @@ export function GoalCreatePage() {
           <h1 className="sr-only">New goal</h1>
           <div className="mx-auto w-full max-w-[760px] py-6 md:py-8">
             {reportingCurrencyLoading ? (
-              <p className="px-1 text-[13px] text-zinc-500">Loading goal setup…</p>
+              <p className="px-1 text-[13px] text-muted-foreground">Loading goal setup…</p>
             ) : reportingCurrencyError || !reportingCurrency ? (
               <div className="px-1">
-                <p className="text-[13px] text-red-600">Reporting currency is unavailable.</p>
+                <p className="text-[13px] text-red-ink">Reporting currency is unavailable.</p>
                 <Button
                   type="button"
                   variant="outline"
@@ -2005,7 +2005,7 @@ export function GoalDetailPage() {
   }
 
   return (
-    <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="vestry-compact-typography flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[
           { label: 'Goals', to: '/goals' },
@@ -2018,7 +2018,7 @@ export function GoalDetailPage() {
           aria-label="Goal detail"
         >
           {goalQuery.isLoading ? (
-            <div className="h-96 animate-pulse rounded-xl bg-zinc-100" aria-label="Loading goal" />
+            <div className="h-96 animate-pulse rounded-xl bg-muted" aria-label="Loading goal" />
           ) : goalQuery.error || !goal ? (
             <GoalPageError retry={() => goalQuery.refetch()} />
           ) : (
@@ -2041,7 +2041,7 @@ export function GoalDetailPage() {
                           aria-selected={tab === key}
                           aria-pressed={tab === key}
                           onClick={() => setTab(key)}
-                          className={`vestry-type-small flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 ${tab === key ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-100'}`}
+                          className={`vestry-type-small flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 ${tab === key ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted'}`}
                         >
                           {key === 'settings' ? 'Settings' : 'Analytics'}
                         </button>
@@ -2053,7 +2053,7 @@ export function GoalDetailPage() {
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      className="ms-auto size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
+                      className="ms-auto size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-muted-foreground"
                       aria-label={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
                       title={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
                       disabled={lifecycleTransition.isPending}
@@ -2069,7 +2069,7 @@ export function GoalDetailPage() {
                   ) : null}
                 </div>
                 {lifecycleError ? (
-                  <p className="mt-2 text-xs text-red-600" role="alert">
+                  <p className="mt-2 text-xs text-red-ink" role="alert">
                     {lifecycleError}
                   </p>
                 ) : null}

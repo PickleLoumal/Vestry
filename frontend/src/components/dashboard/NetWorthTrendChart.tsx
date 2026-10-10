@@ -28,8 +28,8 @@ function EmptyTrendIllustration() {
       icon={EmptyTrendChartIcon}
       size={20}
       strokeWidth={1.6}
-      primaryColor="#3F3F46"
-      secondaryColor="#D4D4D8"
+      primaryColor="var(--strong)"
+      secondaryColor="var(--border-strong)"
       disableSecondaryOpacity
       aria-hidden
     />
@@ -51,9 +51,9 @@ function TrendEmptyState({
     >
       <EmptyTrendIllustration />
       <div className="flex max-w-sm flex-col gap-1.5">
-        <p className="text-[13px] font-normal tracking-[-0.01em] text-zinc-500">{title}</p>
+        <p className="text-[13px] font-normal tracking-[-0.01em] text-muted-foreground">{title}</p>
         {onAddTransaction ? (
-          <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+          <p className="text-[13px] tracking-[-0.01em] text-subtle">
             Add a transaction to start building this trend.
           </p>
         ) : null}
@@ -62,13 +62,13 @@ function TrendEmptyState({
         <button
           type="button"
           onClick={onAddTransaction}
-          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
         >
           <HugeiconsIcon
             icon={PlusSignIcon}
             size={14}
             strokeWidth={1.8}
-            className="shrink-0 text-zinc-500"
+            className="shrink-0 text-muted-foreground"
             aria-hidden
           />
           Add transaction
@@ -281,8 +281,8 @@ function PeriodSelector({
             disabled={PERIOD_MONTHS[p] > dataLength && p !== 'all'}
             className={`h-7 rounded-md px-2 text-[11px] font-medium ${
               period === p
-                ? 'bg-zinc-100 text-zinc-950'
-                : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800'
+                ? 'bg-muted text-foreground'
+                : 'text-muted-foreground hover:bg-surface-soft hover:text-strong'
             }`}
           >
             {PERIOD_LABELS[p]}
@@ -361,7 +361,7 @@ export function NetWorthTrendChart({
           value: netWorth != null ? moneyDisplayString(netWorth, baseCurrency, moneyOptions) : '—',
         },
         {
-          color: 'var(--chart-foreground-muted, #a1a1aa)',
+          color: 'var(--chart-foreground-muted, var(--muted-foreground))',
           label: baselineTooltipLabel,
           value: moneyDisplayString(delta, baseCurrency, moneyOptions, delta >= 0 ? '+' : '-'),
         },

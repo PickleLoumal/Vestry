@@ -54,7 +54,7 @@ interface ChatInputQueueProps {
 const quoted = (query: string): string => `“${query}”`
 
 const QUEUE_ACTION_BUTTON =
-  'inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-transparent text-zinc-500 select-none outline-none disabled:cursor-not-allowed disabled:opacity-40 enabled:hover:bg-zinc-100/80 data-[state=open]:bg-zinc-100/80'
+  'inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-transparent text-muted-foreground select-none outline-none disabled:cursor-not-allowed disabled:opacity-40 enabled:hover:bg-muted/80 data-[state=open]:bg-muted/80'
 const QUEUE_TEXT_BUTTON = `${QUEUE_ACTION_BUTTON} vestry-type-small px-2 py-0.5`
 const QUEUE_ICON_BUTTON = `${QUEUE_ACTION_BUTTON} justify-center p-0.5`
 
@@ -68,7 +68,7 @@ function CodexQueuedMessageIcon() {
       viewBox="0 0 20 20"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="h-3.5 w-3.5 text-zinc-400/70"
+      className="h-3.5 w-3.5 text-subtle/70"
       data-codex-queued-message-icon
       aria-hidden
     >
@@ -90,7 +90,7 @@ function CodexQueuedMessageDragHandleIcon({ visible }: { visible: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={`pointer-events-none absolute left-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400/70 transition-opacity ${
+      className={`pointer-events-none absolute left-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle/70 transition-opacity ${
         visible ? 'opacity-100' : 'opacity-0 group-hover/queued-message:opacity-100'
       }`}
       data-queue-drag-handle-icon
@@ -124,7 +124,7 @@ function QueuePrimaryTooltip({ failed }: { failed: boolean }) {
   return (
     <>
       <span className="block">Try sending this queued message again</span>
-      <span className="mt-1 block text-zinc-400">Edit or delete it if retry keeps failing</span>
+      <span className="mt-1 block text-subtle">Edit or delete it if retry keeps failing</span>
     </>
   )
 }
@@ -163,7 +163,7 @@ function ChatInputQueueRow({
     <button
       ref={setActivatorNodeRef}
       type="button"
-      className="relative -ml-3 flex h-4 cursor-grab items-center justify-center pl-3 text-zinc-400 outline-none active:cursor-grabbing focus-visible:text-zinc-700"
+      className="relative -ml-3 flex h-4 cursor-grab items-center justify-center pl-3 text-subtle outline-none active:cursor-grabbing focus-visible:text-strong"
       aria-label={`Reorder ${label}`}
       {...attributes}
       {...listeners}
@@ -198,7 +198,7 @@ function ChatInputQueueRow({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
-                  className="mt-0.5 inline-flex shrink-0 text-amber-600"
+                  className="mt-0.5 inline-flex shrink-0 text-amber-ink"
                   aria-label="Queued message failed"
                 >
                   <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={1.55} />
@@ -206,14 +206,14 @@ function ChatInputQueueRow({
               </TooltipTrigger>
               <TooltipContent side="top" className="max-w-80 text-center leading-snug">
                 <span className="block">This queued message could not be sent</span>
-                <span className="mt-1 block text-zinc-400">
+                <span className="mt-1 block text-subtle">
                   Retry, edit, or delete it to continue the queue
                 </span>
               </TooltipContent>
             </Tooltip>
           ) : null}
           <span
-            className="line-clamp-1 min-w-0 flex-1 self-center text-zinc-600"
+            className="line-clamp-1 min-w-0 flex-1 self-center text-secondary-text"
             title={submission.query}
           >
             {submission.query}
@@ -337,7 +337,7 @@ export function ChatInputQueue({
   if (!queue.supported) {
     return (
       <div
-        className="border-b border-zinc-200/70 px-3 py-2 text-[12px] text-amber-700"
+        className="border-b border-border/70 px-3 py-2 text-[12px] text-amber-ink"
         role="alert"
       >
         {queue.unsupportedReason}
@@ -354,7 +354,7 @@ export function ChatInputQueue({
       >
         <div className="hide-scrollbar flex max-h-[30dvh] flex-col gap-px overflow-x-hidden overflow-y-auto px-3 py-[5px]">
           {queue.pausedReason === 'interrupted' ? (
-            <div className="vestry-type-small flex min-w-0 items-center justify-between gap-2 py-0.5 text-zinc-600">
+            <div className="vestry-type-small flex min-w-0 items-center justify-between gap-2 py-0.5 text-secondary-text">
               <span className="min-w-0 flex-1">Queue paused because you interrupted</span>
               <Button type="button" variant="ghost" size="sm" className="h-7" onClick={onResume}>
                 Resume

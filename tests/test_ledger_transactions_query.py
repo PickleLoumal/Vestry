@@ -1785,3 +1785,79 @@ async def test_reporting_totals_reuse_each_transaction_fx_and_prove_the_sum():
     broken["returned_period_totals"][0]["reporting_amount"]["amount"] = "330"
     with pytest.raises(ValueError, match="totals mismatch"):
         validate_ledger_transaction_query_result(broken)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["charge", "fee", "adjustment", None])
+async def test_installment_metadata_survives_query_evidence_and_suggestion_facts(kind):
+    from vestry.application.services.suggestion_facts import research_facts
+
+    base = _transaction(
+        "kyoto-payment",
+        transaction_date=date(2026, 8, 16),
+        description="Kyoto/2026",
+        amount="1148.06",
+        category_id="travel",
+        category_name="Travel",
+    )
+    transaction = replace(
+        base,
+        entry_kind="installment_charge" if kind else "expense",
+        installment_kind=kind,
+        installment_plan_id="plan-kyoto" if kind else None,
+        installment_source_plan_ids=[] if kind else ["plan-kyoto"],
+        installment_payment_number=4 if kind in {"charge", "fee"} else None,
+        installment_payments_total=12 if kind in {"charge", "fee"} else None,
+    )
+    expected = {
+        "installment_kind": kind,
+        "installment_plan_id": transaction.installment_plan_id,
+        "installment_source_plan_ids": transaction.installment_source_plan_ids,
+        "installment_payment_number": transaction.installment_payment_number,
+        "installment_payments_total": transaction.installment_payments_total,
+    }
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository([transaction]),
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    payload = await service.query_transactions(as_of=date(2026, 10, 10))
+    for key, value in expected.items():
+        assert payload["items"][0][key] == value
+    validate_ledger_transaction_query_result(payload)
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    projected = project_transactions_query_for_model(attached)
+    for key, value in expected.items():
+        assert projected["items"][0][key] == value
+
+    run = AttributionRun.open(run_id="installment-test", session_id="installment-test")
+    run.ingest_tool_result(
+        call_id="query-installment",
+        tool_name="ledger_transactions_query",
+        drafts=tuple(
+            EvidenceDraft.model_validate_json(json.dumps(item))
+            for item in attached["evidence"]
+        ),
+    )
+    facts = research_facts(SimpleNamespace(attribution=run.freeze()))
+    record = next(
+        fact["record"]
+        for fact in facts
+        if fact.get("record", {}).get("transaction_id") == transaction.id
+    )
+    assert record["description"] == "Kyoto/2026"
+    assert record["transaction_date"] == "2026-08-16"
+    for key, value in expected.items():
+        if value is None:
+            assert key not in record
+        else:
+            assert record[key] == value
+    if kind:
+        assert transaction_source_revision(
+            [transaction]
+        ) != transaction_source_revision([base])
+        # A correction to payment progress also invalidates the source revision.
+        corrected = replace(transaction, installment_payment_number=5)
+        assert transaction_source_revision([corrected]) != transaction_source_revision(
+            [transaction]
+        )

@@ -246,7 +246,7 @@ export function OrbitCarousel({
           type="button"
           variant="ghost"
           size={controlsPlacement === 'overlay' ? 'icon-lg' : 'icon-sm'}
-          className="text-zinc-400 hover:text-zinc-500"
+          className="text-subtle hover:text-muted-foreground"
           aria-controls={sceneId}
           aria-label={playbackLabel}
           title={playbackLabel}

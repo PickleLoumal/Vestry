@@ -602,7 +602,7 @@ async def test_fetch_replay_fails_closed_on_turn_chain_error() -> None:
 
 def _session_state_analysis(rows: list[dict[str, Any]]) -> Any:
     class _FakeAnalysis:
-        async def get_turn_history(
+        async def get_turn_sidecars(
             self, turn_ids: list[str], *, user_id: str | None = None
         ) -> list[dict[str, Any]]:
             del turn_ids, user_id
@@ -614,7 +614,7 @@ def _session_state_analysis(rows: list[dict[str, Any]]) -> Any:
 @pytest.mark.asyncio
 async def test_session_state_history_failure_is_not_reported_as_empty() -> None:
     class _FailingAnalysis:
-        async def get_turn_history(
+        async def get_turn_sidecars(
             self, turn_ids: list[str], *, user_id: str | None = None
         ) -> list[dict[str, Any]]:
             del turn_ids, user_id
@@ -666,7 +666,7 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
             self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
 
     class _FailingAnalysis:
-        async def get_turn_history(
+        async def get_turn_sidecars(
             self, turn_ids: list[str], *, user_id: str | None = None
         ) -> list[dict[str, Any]]:
             del turn_ids, user_id
@@ -693,10 +693,88 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
             "error": {
                 "code": -32603,
                 "message": "Chat session bootstrap failed",
+                "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": False},
             },
         }
     ]
     assert websocket.closed == [1011]
+
+
+@pytest.mark.asyncio
+async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
+    import json
+    from unittest.mock import AsyncMock, Mock
+
+    class Socket:
+
+        def __init__(self):
+            self.requests = iter(
+                [
+                    {
+                        "id": "subscribe",
+                        "method": "vestry/subscribe",
+                        "params": {"sessionId": "session-1"},
+                    },
+                    {
+                        "id": "start",
+                        "method": "turn/start",
+                        "params": {
+                            "threadId": "session-1",
+                            "input": [{"type": "text", "text": "Do not execute"}],
+                        },
+                    },
+                ]
+            )
+            self.closed = []
+
+        async def accept(self, **_kwargs):
+            pass
+
+        async def receive_text(self):
+            return json.dumps(next(self.requests))
+
+        async def send_json(self, _message):
+            pass
+
+        async def close(self, *, code):
+            self.closed.append(code)
+
+    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    actor = SimpleNamespace(
+        attach=Mock(return_value=subscriber),
+        detach=Mock(),
+        fetch_replay=AsyncMock(side_effect=ValueError("invalid history")),
+    )
+    admitted = AsyncMock()
+    monkeypatch.setattr(
+        agents_module, "_accepted_ws_subprotocol", lambda _ws: "vestry.v2"
+    )
+    monkeypatch.setattr(agents_module, "_has_bearer_subprotocol", lambda _ws: False)
+    monkeypatch.setattr(agents_module, "_ws_origin_allowed", lambda _ws: True)
+    monkeypatch.setattr(
+        agents_module, "_authorize_ws", AsyncMock(return_value=(True, "user-1"))
+    )
+    monkeypatch.setattr(
+        agents_module,
+        "get_session_manager",
+        lambda: SimpleNamespace(get_or_create=AsyncMock(return_value=actor)),
+    )
+    monkeypatch.setattr(agents_module, "_process_ws_request", admitted)
+    socket = Socket()
+    await agents_module.agents_ws(socket, analysis_service=None, workspace_service=None)
+    admitted.assert_not_awaited()
+    assert socket.closed == [1011]
+
+
+@pytest.mark.parametrize("error,retryable", [
+    (ValueError("invalid persisted contract"), False),
+    (TimeoutError("database timeout"), True),
+    (asyncpg.CannotConnectNowError("starting"), True),
+])
+def test_bootstrap_retryability_classifies_the_underlying_failure(error, retryable):
+    wrapped = RuntimeError("sidecars unavailable")
+    wrapped.__cause__ = error
+    assert agents_module._bootstrap_error_retryable(wrapped) is retryable
 
 
 @pytest.mark.asyncio

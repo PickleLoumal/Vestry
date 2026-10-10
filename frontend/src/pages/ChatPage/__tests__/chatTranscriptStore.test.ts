@@ -1,7 +1,33 @@
+import { serialize } from 'node:v8'
 import { type RuntimeEnvelope, parseRuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification, ChatTurnWire } from '@/shared/api/ws'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
+
+it('preserves cached messages when bootstrap fails and forwards the failure to a replica', () => {
+  const owner = new ChatTranscriptStore()
+  owner.beginReplay('thread-1')
+  owner.completeReplay('thread-1', 0)
+  owner.startLocalTurn('thread-1', { requestId: 'cached-message', query: 'Cached history' })
+  const messages = owner.getSnapshot('thread-1').messages
+  owner.failReplay('thread-1', 'Cannot load this conversation')
+  expect(owner.getSnapshot('thread-1').messages).toBe(messages)
+  const follower = new ChatTranscriptStore()
+  follower.importReplica('thread-1', owner.exportReplica('thread-1'))
+  expect(follower.getSnapshot('thread-1').historyError).toBe('Cannot load this conversation')
+  expect(follower.getSnapshot('thread-1').messages).toEqual(messages)
+  const changed = vi.fn()
+  const unsubscribe = owner.subscribe(changed)
+  owner.completeReplay('thread-1', 0)
+  expect(owner.getSnapshot('thread-1').historyError).toBeNull()
+  expect(changed).toHaveBeenCalled()
+  unsubscribe()
+  owner.failReplay('thread-1', 'Retry required')
+  owner.beginReplay('thread-1')
+  expect(owner.getSnapshot('thread-1').historyError).toBeNull()
+  owner.clearAll()
+  follower.clearAll()
+})
 
 const turn = (id: string, status: ChatTurnWire['status']): ChatTurnWire => ({
   id,
@@ -17,7 +43,11 @@ const turn = (id: string, status: ChatTurnWire['status']): ChatTurnWire => ({
 const canonicalTurn = (
   type: 'turn/started' | 'turn/completed',
   status: ChatTurnWire['status']
-): CanonicalChatNotification => ({ type, threadId: 'thread-1', turn: turn('turn-1', status) })
+): CanonicalChatNotification => ({
+  type,
+  threadId: 'thread-1',
+  turn: turn('turn-1', status),
+})
 
 const financialMissionProjection = () => ({
   mission: {
@@ -90,7 +120,12 @@ const flow = (): CanonicalChatNotification[] => [
     threadId: 'thread-1',
     turnId: 'turn-1',
     startedAtMs: 3,
-    item: { type: 'agentMessage', id: 'answer-1', text: '', phase: 'final_answer' },
+    item: {
+      type: 'agentMessage',
+      id: 'answer-1',
+      text: '',
+      phase: 'final_answer',
+    },
   },
   {
     type: 'item/agentMessage/delta',
@@ -134,8 +169,213 @@ afterEach(() => {
 })
 
 describe('ChatTranscriptStore canonical projection', () => {
+  it('coalesces 1000 final-answer deltas while publishing first text immediately', () => {
+    vi.useFakeTimers()
+    ingestFlow(store, flow().slice(0, 6))
+    const first = store.getSnapshot('thread-1')
+    expect(first.messages.at(-1)?.content).toBe('Final answer')
+    const listener = vi.fn()
+    const unsubscribe = store.subscribe(listener)
+    for (let index = 0; index < 1000; index++) {
+      store.ingestCanonical(
+        'thread-1',
+        { ...flow()[5], delta: 'x' } as CanonicalChatNotification,
+        index + 7
+      )
+    }
+    expect(store.getSnapshot('thread-1')).toBe(first)
+    expect(listener).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(16)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.content).toBe(
+      `Final answer${'x'.repeat(1000)}`
+    )
+    unsubscribe()
+    store.clearAll()
+  })
+
+  it.each(['completed', 'interrupted', 'failed'] as const)(
+    'flushes the full answer on %s without a late timer mutation',
+    (status) => {
+      vi.useFakeTimers()
+      ingestFlow(store, flow().slice(0, 6))
+      store.ingestCanonical(
+        'thread-1',
+        { ...flow()[5], delta: ' tail' } as CanonicalChatNotification,
+        7
+      )
+      store.ingestCanonical('thread-1', canonicalTurn('turn/completed', status), 8)
+      const terminal = store.getSnapshot('thread-1')
+      expect(terminal.messages.at(-1)?.content).toBe('Final answer tail')
+      vi.runAllTimers()
+      expect(store.getSnapshot('thread-1')).toBe(terminal)
+      store.clearAll()
+    }
+  )
+
+  it('checkpoint size follows complete content rather than token chunk count', () => {
+    vi.useFakeTimers()
+    const checkpointFor = (chunks: number) => {
+      const target = new ChatTranscriptStore()
+      target.reset('thread-1')
+      ingestFlow(target, flow().slice(0, 5))
+      for (let index = 0; index < chunks; index++) {
+        target.ingestCanonical(
+          'thread-1',
+          {
+            ...flow()[5],
+            delta: 'x'.repeat(10_000 / chunks),
+          } as CanonicalChatNotification,
+          index + 6
+        )
+      }
+      const checkpoint = target.exportReplica('thread-1')
+      target.clearAll()
+      return checkpoint
+    }
+    const single = checkpointFor(1)
+    const fragmented = checkpointFor(10_000)
+    expect(fragmented.snapshot.messages.at(-1)?.content).toBe('x'.repeat(10_000))
+    expect(fragmented.runtime.seenFrameKeys).toEqual({
+      canonical: [[1, 10_005]],
+    })
+    expect(Math.abs(serialize(fragmented).byteLength - serialize(single).byteLength)).toBeLessThan(
+      100
+    )
+  })
+
+  it('checkpoints pending text, resumes deltas, deduplicates old frames and isolates copies', () => {
+    vi.useFakeTimers()
+    store.reset('thread-1')
+    ingestFlow(store, flow().slice(0, 6))
+    store.ingestCanonical(
+      'thread-1',
+      { ...flow()[5], delta: ' tail' } as CanonicalChatNotification,
+      7
+    )
+    // Exercise a synchronous checkpoint request from a subscriber while draining.
+    const unsubscribe = store.subscribe(() => store.exportReplica('thread-1'))
+    const checkpoint = store.exportReplica('thread-1')
+    unsubscribe()
+    expect(checkpoint.snapshot.messages.at(-1)?.content).toBe('Final answer tail')
+    expect(checkpoint).not.toHaveProperty('frames')
+    const follower = new ChatTranscriptStore()
+    follower.importReplica('thread-1', checkpoint)
+    follower.ingestCanonical('thread-1', flow()[5], 6)
+    follower.ingestCanonical(
+      'thread-1',
+      { ...flow()[5], delta: ' continued' } as CanonicalChatNotification,
+      8
+    )
+    expect(follower.exportReplica('thread-1').snapshot.messages.at(-1)?.content).toBe(
+      'Final answer tail continued'
+    )
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.content).toBe('Final answer tail')
+    checkpoint.snapshot.messages.length = 0
+    expect(follower.getSnapshot('thread-1').messages.length).toBeGreaterThan(0)
+    follower.importReplica('thread-1', checkpoint) // Older checkpoint cannot roll back newer data.
+    expect(follower.getSnapshot('thread-1').messages.at(-1)?.content).toBe(
+      'Final answer tail continued'
+    )
+    store.clearAll()
+    follower.clearAll()
+  })
+
+  it('publishes the first reasoning delta immediately and coalesces a burst before notifying React', () => {
+    vi.useFakeTimers()
+    ingestFlow(store, flow().slice(0, 3))
+    store.ingestCanonical('thread-1', flow()[3], 4)
+    const first = store.getSnapshot('thread-1')
+    expect(first.messages.at(-1)?.reasoningText).toBe('Partial reasoning')
+    expect(first.messages.at(-1)?.runTimeline).toContainEqual(
+      expect.objectContaining({ kind: 'thinking', text: 'Partial reasoning' })
+    )
+    const listener = vi.fn()
+    const unsubscribe = store.subscribe(listener)
+    for (let index = 0; index < 1_000; index++) {
+      store.ingestCanonical(
+        'thread-1',
+        { ...flow()[3], delta: 'x' } as CanonicalChatNotification,
+        index + 5
+      )
+    }
+    expect(store.getSnapshot('thread-1')).toBe(first)
+    expect(listener).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(32)
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.reasoningText).toBe(
+      `Partial reasoning${'x'.repeat(1_000)}`
+    )
+    expect(first.messages.at(-1)?.reasoningText).toBe('Partial reasoning')
+    // Checkpoints preserve the full text without retaining every wire delta.
+    expect(store.exportReplica('thread-1').snapshot.messages.at(-1)?.reasoningText).toBe(
+      `Partial reasoning${'x'.repeat(1_000)}`
+    )
+    unsubscribe()
+    store.clearAll()
+  })
+
+  it('flushes pending reasoning at item completion without waiting for turn completion', () => {
+    vi.useFakeTimers()
+    ingestFlow(store, flow().slice(0, 4))
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'item/completed',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        completedAtMs: 10,
+        item: {
+          type: 'reasoning',
+          id: 'reason-1',
+          summary: [],
+          content: ['Complete reasoning'],
+        },
+      },
+      5
+    )
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.runTimeline).toContainEqual(
+      expect.objectContaining({
+        kind: 'thinking',
+        text: 'Complete reasoning',
+        completedAtMs: 10,
+      })
+    )
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.reasoningText).toBe('Complete reasoning')
+    store.clearAll()
+  })
+
+  it.each(['completed', 'interrupted', 'failed'] as const)(
+    'flushes the pending reasoning tail before a %s turn and cancels its timer',
+    (status) => {
+      vi.useFakeTimers()
+      ingestFlow(store, flow().slice(0, 4))
+      store.ingestCanonical(
+        'thread-1',
+        { ...flow()[3], delta: ' tail' } as CanonicalChatNotification,
+        5
+      )
+      store.ingestCanonical('thread-1', canonicalTurn('turn/completed', status), 6)
+      const terminal = store.getSnapshot('thread-1')
+      expect(terminal.isProcessing).toBe(false)
+      expect(terminal.messages.at(-1)?.reasoningText).toBe('Partial reasoning tail')
+      expect(terminal.messages.at(-1)?.runTimeline).toContainEqual(
+        expect.objectContaining({
+          kind: 'thinking',
+          text: 'Partial reasoning tail',
+        })
+      )
+      vi.runAllTimers()
+      expect(store.getSnapshot('thread-1')).toBe(terminal)
+      store.clearAll()
+    }
+  )
+
   it('stages steer immediately and reconciles or removes the exact client item', () => {
-    store.startLocalTurn('thread-1', { requestId: 'start-client', query: 'Question' })
+    store.startLocalTurn('thread-1', {
+      requestId: 'start-client',
+      query: 'Question',
+    })
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
 
     store.stageLocalSteer(
@@ -255,7 +495,10 @@ describe('ChatTranscriptStore canonical projection', () => {
   })
 
   it('accepts a pending steer by content when the canonical user item omits clientId', () => {
-    store.startLocalTurn('thread-1', { requestId: 'start-client', query: 'Question' })
+    store.startLocalTurn('thread-1', {
+      requestId: 'start-client',
+      query: 'Question',
+    })
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     store.stageLocalSteer('thread-1', { requestId: 'steer-client', query: 'Use Chinese' }, 'turn-1')
 
@@ -649,7 +892,12 @@ describe('ChatTranscriptStore canonical projection', () => {
         threadId: 'thread-1',
         turnId: 'turn-1',
         startedAtMs: 3,
-        item: { type: 'reasoning', id: 'reason-order', summary: [], content: ['Reasoning'] },
+        item: {
+          type: 'reasoning',
+          id: 'reason-order',
+          summary: [],
+          content: ['Reasoning'],
+        },
       },
       3
     )
@@ -713,8 +961,12 @@ describe('ChatTranscriptStore canonical projection', () => {
   it('projects Mission Board updates identically from live and replay sidecars', () => {
     const liveProjection = vi.fn()
     const replayProjection = vi.fn()
-    const live = new ChatTranscriptStore({ onFinancialMissionUpdated: liveProjection })
-    const replay = new ChatTranscriptStore({ onFinancialMissionUpdated: replayProjection })
+    const live = new ChatTranscriptStore({
+      onFinancialMissionUpdated: liveProjection,
+    })
+    const replay = new ChatTranscriptStore({
+      onFinancialMissionUpdated: replayProjection,
+    })
     replay.beginReplay('thread-1')
     live.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     replay.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
@@ -911,6 +1163,9 @@ describe('ChatTranscriptStore canonical projection', () => {
     replay.completeReplay('thread-1', 5)
     vi.runAllTimers()
 
+    const follower = new ChatTranscriptStore()
+    follower.importReplica('thread-1', replay.exportReplica('thread-1'))
+    targets.push(follower)
     targets.forEach((target) => {
       const message = target.getSnapshot('thread-1').messages[0]
       expect(message?.liveEvidence?.map((item) => item.item.evidence_id)).toEqual([
@@ -929,6 +1184,7 @@ describe('ChatTranscriptStore canonical projection', () => {
   })
 
   it('hydrates a live proposal card from the tool result sidecar', () => {
+    store.reset('thread-1')
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     store.ingestSidecarEnvelope('thread-1', {
       globalSeq: 1,
@@ -979,6 +1235,11 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(store.getSnapshot('thread-1').messages[0]?.proposalGroups).toMatchObject([
       { group_id: 'grp-reconcile', kind: 'account_reconciliation' },
     ])
+    const follower = new ChatTranscriptStore()
+    follower.importReplica('thread-1', store.exportReplica('thread-1'))
+    expect(follower.getSnapshot('thread-1').messages[0]?.proposalGroups).toEqual(
+      store.getSnapshot('thread-1').messages[0]?.proposalGroups
+    )
   })
 
   it('keeps partial reasoning inactive after interruption without inventing item completion', () => {
@@ -987,10 +1248,17 @@ describe('ChatTranscriptStore canonical projection', () => {
 
     const snapshot = store.getSnapshot('thread-1')
     const strategist = snapshot.messages.find((message) => message.role === 'strategist')
-    expect(snapshot).toMatchObject({ isProcessing: false, lastRunOutcome: 'interrupted' })
+    expect(snapshot).toMatchObject({
+      isProcessing: false,
+      lastRunOutcome: 'interrupted',
+    })
     expect(strategist?.reasoningText).toBe('Partial reasoning')
     expect(strategist?.runTimeline).toContainEqual(
-      expect.objectContaining({ kind: 'thinking', itemId: 'reason-1', completedAtMs: null })
+      expect.objectContaining({
+        kind: 'thinking',
+        itemId: 'reason-1',
+        completedAtMs: null,
+      })
     )
     expect(JSON.stringify(snapshot)).not.toMatch(/cancelled/)
   })
@@ -1005,7 +1273,12 @@ describe('ChatTranscriptStore canonical projection', () => {
         threadId: 'thread-1',
         turnId: 'turn-1',
         startedAtMs: 2,
-        item: { type: 'reasoning', id: 'reason-empty', summary: [], content: [] },
+        item: {
+          type: 'reasoning',
+          id: 'reason-empty',
+          summary: [],
+          content: [],
+        },
       },
       2
     )
@@ -1016,7 +1289,12 @@ describe('ChatTranscriptStore canonical projection', () => {
         threadId: 'thread-1',
         turnId: 'turn-1',
         completedAtMs: 3,
-        item: { type: 'reasoning', id: 'reason-empty', summary: [], content: [] },
+        item: {
+          type: 'reasoning',
+          id: 'reason-empty',
+          summary: [],
+          content: [],
+        },
       },
       3
     )
@@ -1281,23 +1559,12 @@ describe('ChatTranscriptStore canonical projection', () => {
   })
 
   it('imports an active follower replica without duplicating its Working row', () => {
-    store.importReplica('thread-1', {
-      historyReady: true,
-      replaySeq: 1,
-      frames: [
-        {
-          kind: 'canonical',
-          notification: canonicalTurn('turn/started', 'inProgress'),
-          globalSeq: 1,
-        },
-      ],
-      sessionState: {
-        active_tip_turn_id: 'turn-1',
-        active_turn_id: 'turn-1',
-        feedback_votes: {},
-        interactions: [],
-      },
-    })
+    const owner = new ChatTranscriptStore()
+    owner.beginReplay('thread-1')
+    owner.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    owner.applySessionState('thread-1', { active_turn_id: 'turn-1' })
+    owner.completeReplay('thread-1', 1)
+    store.importReplica('thread-1', owner.exportReplica('thread-1'))
 
     expect(store.getSnapshot('thread-1')).toMatchObject({
       isProcessing: true,
@@ -1324,20 +1591,15 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(
       store.getSnapshot('thread-1').messages.filter((message) => message.role === 'strategist')
     ).toHaveLength(1)
-    expect(store.exportReplica('thread-1').frames).toHaveLength(flow().length)
+    expect(store.exportReplica('thread-1').replaySeq).toBe(flow().length)
   })
 
   it('ignores a replica already represented by the resident transcript', () => {
-    const replica = {
-      historyReady: true,
-      replaySeq: flow().length,
-      frames: flow().map((notification, index) => ({
-        kind: 'canonical' as const,
-        notification,
-        globalSeq: index + 1,
-      })),
-      sessionState: null,
-    }
+    const owner = new ChatTranscriptStore()
+    owner.beginReplay('thread-1')
+    ingestFlow(owner)
+    owner.completeReplay('thread-1', flow().length)
+    const replica = owner.exportReplica('thread-1')
     store.importReplica('thread-1', replica)
     const residentMessages = store.getSnapshot('thread-1').messages
     const emittedHistoryStates: boolean[] = []
@@ -1352,12 +1614,12 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(emittedHistoryStates).toEqual([])
   })
 
-  it('does not journal or project a duplicated live durable sequence', () => {
+  it('does not project a duplicated live durable sequence', () => {
     const started = canonicalTurn('turn/started', 'inProgress')
     store.ingestCanonical('thread-1', started, 1)
     store.ingestCanonical('thread-1', structuredClone(started), 1)
 
-    expect(store.exportReplica('thread-1').frames).toHaveLength(1)
+    expect(store.exportReplica('thread-1').replaySeq).toBe(1)
     expect(
       store.getSnapshot('thread-1').messages.filter((message) => message.role === 'strategist')
     ).toHaveLength(1)

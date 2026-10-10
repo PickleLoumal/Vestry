@@ -915,36 +915,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/transactions/accounts/for-type": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Accounts For Type
-         * @description Get accounts suitable for a transaction type.
-         *
-         *     - expense: source = asset accounts, destination = expense accounts
-         *     - income: source = revenue accounts, destination = asset accounts
-         *     - transfer: source = asset accounts, destination = asset accounts
-         *
-         *     Args:
-         *         transaction_type: Type of transaction.
-         *
-         *     Returns:
-         *         Source and destination account options.
-         */
-        get: operations["get_accounts_for_type_transactions_accounts_for_type_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/transactions/accounts/all": {
         parameters: {
             query?: never;
@@ -954,10 +924,7 @@ export interface paths {
         };
         /**
          * Get All Accounts
-         * @description Get all accounts of all types.
-         *
-         *     Returns:
-         *         List of all accounts.
+         * @description Visible account identities for transaction pickers, independent of balances.
          */
         get: operations["get_all_accounts_transactions_accounts_all_get"];
         put?: never;
@@ -3690,23 +3657,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/feedback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Submit Feedback */
-        post: operations["submit_feedback_feedback_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/landing/access-requests": {
         parameters: {
             query?: never;
@@ -3739,6 +3689,40 @@ export interface paths {
          * @description Admin-only: list captured access requests, newest first.
          */
         get: operations["list_access_requests_admin_landing_access_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Transaction Snapshot */
+        get: operations["transaction_snapshot_sync_transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Profile Avatar */
+        get: operations["profile_avatar_sync_avatar_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4096,8 +4080,6 @@ export interface components {
             type: string;
             /** Currency Code */
             currency_code: string;
-            /** Current Balance */
-            current_balance: number;
             /**
              * Card Network
              * @default generic
@@ -4358,16 +4340,6 @@ export interface components {
             failed_jobs: number;
             /** Cancelled Jobs */
             cancelled_jobs: number;
-        };
-        /**
-         * AccountsForTypeResponse
-         * @description Response with accounts suitable for a transaction type.
-         */
-        AccountsForTypeResponse: {
-            /** Source Accounts */
-            source_accounts: components["schemas"]["AccountOption"][];
-            /** Destination Accounts */
-            destination_accounts: components["schemas"]["AccountOption"][];
         };
         /** AiUsageComparison */
         AiUsageComparison: {
@@ -6618,7 +6590,10 @@ export interface components {
             statement_balance: number;
             /** Minimum Payment Due */
             minimum_payment_due: number;
-            /** Paid Amount */
+            /**
+             * Paid Amount
+             * @description Post-closing settlement, capped at the positive statement balance.
+             */
             paid_amount: number;
             /** Minimum Remaining Due */
             minimum_remaining_due: number;
@@ -6630,13 +6605,13 @@ export interface components {
             later_applied_amount: number;
             /** Previous Balance Display */
             previous_balance_display: number;
-            /** Carry Forward Balance */
-            carry_forward_balance: number;
+            /** Closing Balance Display */
+            closing_balance_display: number;
             /**
-             * Carry Forward Kind
+             * Closing Balance Kind
              * @enum {string}
              */
-            carry_forward_kind: "owing" | "overpaid" | "settled";
+            closing_balance_kind: "owing" | "overpaid" | "settled";
             /** Activity Amounts */
             activity_amounts: {
                 [key: string]: number;
@@ -6651,20 +6626,31 @@ export interface components {
             credit_transaction_ids?: string[];
             /** Correction Transaction Ids */
             correction_transaction_ids?: string[];
-            /** Cash Paid Amount */
+            /**
+             * Cash Paid Amount
+             * @description Cash after closing, excluding in-cycle payments and refunds.
+             */
             cash_paid_amount: number;
-            /** Effective Paid Amount */
-            effective_paid_amount: number;
+            /**
+             * Cycle Cash Payments
+             * @description Cash already included in this cycle balance; not subtracted again.
+             */
+            cycle_cash_payments: number;
+            /** Balance Basis Adjustment */
+            balance_basis_adjustment: number;
+            /**
+             * Ledger Difference
+             * @description Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.
+             */
+            ledger_difference: number | null;
+            /** Planned Payment Amount */
+            planned_payment_amount: number;
             /** Statement Credit Amount */
             statement_credit_amount: number;
             /** Balance Correction Amount */
             balance_correction_amount: number;
-            /** Signed Remainder */
-            signed_remainder: number;
             /** Remaining Due */
             remaining_due: number;
-            /** Settlement Remaining Due */
-            settlement_remaining_due: number;
             /** Payment Progress Label */
             payment_progress_label: string;
             /**
@@ -6722,7 +6708,7 @@ export interface components {
              * Cycle State
              * @enum {string}
              */
-            cycle_state: "open" | "naturally_closed" | "manually_closed";
+            cycle_state: "open" | "naturally_closed";
             /**
              * Obligation State
              * @enum {string}
@@ -8373,123 +8359,6 @@ export interface components {
              * @default 0
              */
             prior_window_total_expense: number;
-        };
-        /** FeedbackContext */
-        FeedbackContext: {
-            /** Session Id */
-            session_id?: string | null;
-            /** Interaction Id */
-            interaction_id?: string | null;
-            /** Message Id */
-            message_id?: string | null;
-        };
-        /** FeedbackCreate */
-        FeedbackCreate: {
-            /**
-             * Idempotency Key
-             * Format: uuid
-             */
-            idempotency_key: string;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "bug" | "idea" | "question" | "ai_response" | "other";
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "help_menu" | "settings" | "thumbs_down";
-            /** Reasons */
-            reasons?: ("incorrect" | "unclear" | "missing_context" | "tool_data_problem" | "other")[];
-            /** Reason */
-            reason?: ("incorrect" | "unclear" | "missing_context" | "tool_data_problem" | "other") | null;
-            /** Message */
-            message: string;
-            /**
-             * Allow Contact
-             * @default false
-             */
-            allow_contact: boolean;
-            /** Installation Id */
-            installation_id?: string | null;
-            /** App Version */
-            app_version?: string | null;
-            /** Build Sha */
-            build_sha?: string | null;
-            /** Platform */
-            platform?: string | null;
-            /** Architecture */
-            architecture?: string | null;
-            /** Locale */
-            locale?: string | null;
-            diagnostics?: components["schemas"]["FeedbackDiagnostics"] | null;
-            context?: components["schemas"]["FeedbackContext"] | null;
-        };
-        /** FeedbackDiagnostics */
-        FeedbackDiagnostics: {
-            /**
-             * Schema Version
-             * @constant
-             */
-            schema_version: 1;
-            /** App Version */
-            app_version?: string | null;
-            /** Backend Version */
-            backend_version?: string | null;
-            /** Database Schema Version */
-            database_schema_version?: string | null;
-            /** Os Version */
-            os_version?: string | null;
-            /** Architecture */
-            architecture?: string | null;
-            /** Locale */
-            locale?: string | null;
-            /** Sidecar State */
-            sidecar_state?: string | null;
-            /** Error Codes */
-            error_codes?: string[];
-            /** Recent Events */
-            recent_events?: components["schemas"]["FeedbackRecentEvent"][];
-            /** Sentry Event Id */
-            sentry_event_id?: string | null;
-        };
-        /** FeedbackReceipt */
-        FeedbackReceipt: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Shortid */
-            shortId: string;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "received" | "queued_for_notification";
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-        };
-        /** FeedbackRecentEvent */
-        FeedbackRecentEvent: {
-            /**
-             * Name
-             * @enum {string}
-             */
-            name: "app_started" | "app_ready" | "app_start_failed" | "auth_started" | "auth_completed" | "auth_failed" | "onboarding_started" | "onboarding_completed" | "account_created" | "import_started" | "import_completed" | "import_failed" | "chat_run_started" | "chat_run_completed" | "chat_run_failed" | "chat_run_cancelled" | "proposal_reviewed" | "feedback_opened" | "feedback_submitted" | "feedback_queued" | "feedback_failed" | "sidecar_start_failed" | "sidecar_restarted" | "update_available" | "update_installed" | "update_failed" | "telemetry_preference_changed";
-            /**
-             * Occurred At
-             * Format: date-time
-             */
-            occurred_at: string;
-            /** Result */
-            result?: string | null;
-            /** Error Code */
-            error_code?: string | null;
         };
         /** FinancialMission */
         FinancialMission: {
@@ -11306,15 +11175,17 @@ export interface components {
             remaining_due: string;
             /** Minimum Payment Due */
             minimum_payment_due: string;
-            /** Effective Paid Amount */
-            effective_paid_amount: string;
+            /** Paid Amount */
+            paid_amount: string;
+            /** Cash Paid Amount */
+            cash_paid_amount: string;
             /** Is Confirmed */
             is_confirmed: boolean;
             /**
              * Cycle State
              * @enum {string}
              */
-            cycle_state: "open" | "naturally_closed" | "manually_closed";
+            cycle_state: "open" | "naturally_closed";
             /**
              * Obligation State
              * @enum {string}
@@ -14336,7 +14207,7 @@ export interface components {
         TransactionCreateResponse: {
             /** Success */
             success: boolean;
-            transaction?: components["schemas"]["TransactionResponse"] | null;
+            transaction?: components["schemas"]["TransactionReceipt"] | null;
             /** Message */
             message: string;
         };
@@ -14533,7 +14404,7 @@ export interface components {
         };
         /**
          * TransactionResponse
-         * @description Response schema for a single transaction.
+         * @description Read model enriched with reporting-currency valuation.
          */
         TransactionResponse: {
             /** Id */
@@ -14546,16 +14417,6 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
-            /**
-             * Amount Base
-             * @description Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)
-             */
-            amount_base: number;
-            /**
-             * Reporting Currency
-             * @description Ledger reporting currency used for amount_base.
-             */
-            reporting_currency: string;
             /** Entry Kind */
             entry_kind: string;
             /**
@@ -14641,6 +14502,16 @@ export interface components {
              * @default false
              */
             exclude_from_ei: boolean;
+            /**
+             * Amount Base
+             * @description Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)
+             */
+            amount_base: number;
+            /**
+             * Reporting Currency
+             * @description Ledger reporting currency used for amount_base.
+             */
+            reporting_currency: string;
         };
         /**
          * TransactionRestoreRequest
@@ -14882,7 +14753,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "empty" | "ready" | "updating" | "failed" | "migration_needed";
+            state: "empty" | "ready" | "waiting" | "updating" | "failed" | "migration_needed";
             /** Updated At */
             updated_at?: string | null;
             /**
@@ -15023,6 +14894,107 @@ export interface components {
             body: string;
             /** Aliases */
             aliases?: string[];
+        };
+        /**
+         * TransactionReceipt
+         * @description Committed transaction facts, independent of reporting-currency valuation.
+         */
+        TransactionReceipt: {
+            /** Id */
+            id: string;
+            /** Journal Entry Id */
+            journal_entry_id: string;
+            /** Type */
+            type: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Entry Kind */
+            entry_kind: string;
+            /**
+             * Installment Kind
+             * @description Installment business role from journal provenance.
+             */
+            installment_kind?: ("charge" | "fee" | "adjustment") | null;
+            /** Installment Payment Number */
+            installment_payment_number?: number | null;
+            /** Installment Payments Total */
+            installment_payments_total?: number | null;
+            /**
+             * Subscription Id
+             * @description Source subscription id when this row is a posted subscription charge.
+             */
+            subscription_id?: string | null;
+            /** Subscription Name */
+            subscription_name?: string | null;
+            /** Subscription Source Url */
+            subscription_source_url?: string | null;
+            /** Subscription Icon Key */
+            subscription_icon_key?: string | null;
+            /** Subscription Icon Url */
+            subscription_icon_url?: string | null;
+            /** Original Amount */
+            original_amount?: number | null;
+            /** Original Currency */
+            original_currency?: string | null;
+            /** Settled Amount */
+            settled_amount?: number | null;
+            /** Settled Currency */
+            settled_currency?: string | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /** Fx Rate Source */
+            fx_rate_source?: string | null;
+            /** Reference Fx Rate */
+            reference_fx_rate?: number | null;
+            /** Reference Fx Rate Source */
+            reference_fx_rate_source?: string | null;
+            /** Fx Gain Loss Amount */
+            fx_gain_loss_amount?: number | null;
+            /** Fx Gain Loss Currency */
+            fx_gain_loss_currency?: string | null;
+            /** Description */
+            description: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Source Account */
+            source_account: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Destination Account */
+            destination_account: string;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
+            /** Category Icon Key */
+            category_icon_key?: string | null;
+            /** Tags */
+            tags?: string[];
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
         };
     };
     responses: never;
@@ -16968,42 +16940,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TransactionCreateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_accounts_for_type_transactions_accounts_for_type_get: {
-        parameters: {
-            query: {
-                /** @description Transaction type to get accounts for */
-                transaction_type: "expense" | "income" | "transfer";
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AccountsForTypeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -23340,41 +23276,6 @@ export interface operations {
             };
         };
     };
-    submit_feedback_feedback_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeedbackCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeedbackReceipt"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     create_access_request_landing_access_requests_post: {
         parameters: {
             query?: never;
@@ -23431,6 +23332,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transaction_snapshot_sync_transactions_get: {
+        parameters: {
+            query: {
+                ledger_id: string;
+                known_revision?: number | null;
+                snapshot_revision?: number | null;
+                after_id?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    profile_avatar_sync_avatar_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
                 };
             };
             /** @description Validation Error */

@@ -10,12 +10,12 @@ export function UserAuthLoadingShell() {
       role="status"
       aria-label="Restoring your Vestry workspace"
       data-testid="user-auth-loading"
-      className="relative flex h-screen w-full overflow-hidden bg-[#F3F3F4] font-sans"
+      className="relative flex h-screen w-full overflow-hidden bg-shell-muted font-sans"
     >
       <aside
         aria-hidden
         data-testid="user-auth-loading-sidebar"
-        className="hidden w-[248px] shrink-0 flex-col bg-[#F3F3F4] px-3 pb-3 md:flex"
+        className="hidden w-[248px] shrink-0 flex-col bg-shell-muted px-3 pb-3 md:flex"
       >
         <div className={desktopShell ? 'electron-titlebar-h shrink-0' : 'h-14 shrink-0'} />
       </aside>
@@ -31,7 +31,7 @@ export function UserAuthLoadingShell() {
 
         <main
           data-testid="user-auth-loading-content"
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_24px_rgba(0,0,0,0.04)]"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-background shadow-[0_1px_2px_rgba(0,0,0,calc(0.03*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]"
         >
           <div aria-hidden className="flex h-11 shrink-0 items-center px-4" />
         </main>

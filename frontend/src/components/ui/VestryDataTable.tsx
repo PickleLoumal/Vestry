@@ -3,6 +3,7 @@ import type { ComponentPropsWithoutRef } from 'react'
 
 type VestryDataTableProps = ComponentPropsWithoutRef<'table'> & {
   shellClassName?: string
+  stickyChatHeader?: boolean
 }
 
 /**
@@ -13,11 +14,12 @@ type VestryDataTableProps = ComponentPropsWithoutRef<'table'> & {
 export function VestryDataTable({
   className,
   shellClassName,
+  stickyChatHeader = false,
   children,
   ...props
 }: VestryDataTableProps) {
   return (
-    <div className={cn('vestry-data-table-shell', shellClassName)}>
+    <div className={cn('vestry-data-table-shell', stickyChatHeader && 'vestry-chat-table-shell', shellClassName)}>
       <table className={cn('vestry-data-table', className)} {...props}>
         {children}
       </table>

@@ -398,6 +398,9 @@ async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
     ledger_id = uuid4()
     projection_date = date.today() + timedelta(days=day_offset)
     repo._fx_service.get_rate = AsyncMock(return_value=Decimal("7.8"))
+    repo._fx_service.ensure_historical_rates = AsyncMock(
+        return_value={("USD", "HKD", projection_date): Decimal("7.8")}
+    )
 
     class _Session:
         async def scalar(self, _statement):
@@ -410,13 +413,22 @@ async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
     )
 
     assert converted == [Decimal("78.0")]
-    repo._fx_service.get_rate.assert_awaited_once_with(
-        "USD",
-        "HKD",
-        as_of=None if day_offset > 0 else projection_date,
-        session=ANY,
-        ledger_id=ledger_id,
-    )
+    if day_offset > 0:
+        repo._fx_service.get_rate.assert_awaited_once_with(
+            "USD",
+            "HKD",
+            as_of=None,
+            session=ANY,
+            ledger_id=ledger_id,
+        )
+        repo._fx_service.ensure_historical_rates.assert_not_awaited()
+    else:
+        repo._fx_service.ensure_historical_rates.assert_awaited_once_with(
+            (("USD", "HKD", projection_date),),
+            session=ANY,
+            ledger_id=ledger_id,
+        )
+        repo._fx_service.get_rate.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1163,6 +1175,9 @@ async def test_posted_flow_rows_count_transfer_fee_but_not_principal(
         )
     )
     monkeypatch.setattr(repo, "_convert_to_base", converter)
+    repo._fx_service.ensure_historical_rates = AsyncMock(
+        side_effect=lambda requests, **_: {key: Decimal("7.8") for key in requests}
+    )
 
     rows = await repo.load_posted_flow_rows(
         session=_DummySession(),
@@ -1652,3 +1667,58 @@ async def test_period_comparison_applies_identical_row_filters(
     assert current["comparison"]["prev_total"] == previous[total_key]
     assert current["comparison"]["change_amount"] == -4850
     assert current["comparison"]["change_pct"] == Decimal(-4850) / Decimal(5100) * 100
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tag,expense,income", [(None, 50, 100), ("Daily Expenses", 30, 0)]
+)
+async def test_shared_cashflow_breakdowns_keep_tag_and_income_expense_scope(
+    monkeypatch, tag, expense, income
+):
+    from vestry.ledger.analysis_scope import FinancialAnalysisScope
+    from vestry.ledger.cashflow_windows import CashFlowWindow
+
+    @asynccontextmanager
+    async def scope():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", scope)
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    ledger_id = uuid4()
+    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
+    rows = [
+        {
+            "transaction_date": date(2026, 9, 2),
+            "amount_base": Decimal(amount),
+            "type": kind,
+            "tags": tags,
+            "category_path": name,
+        }
+        for amount, kind, tags, name in [
+            ("20", "expense", ["Fixed Expenses"], "Rent"),
+            ("30", "expense", ["Daily Expenses"], "Food"),
+            ("100", "income", [], "Salary"),
+        ]
+    ]
+    load = AsyncMock(return_value=rows)
+    monkeypatch.setattr(repo, "load_posted_flow_rows", load)
+    window = CashFlowWindow.resolve(
+        months=3, mode="complete_months", as_of=date(2026, 10, 9)
+    )
+    primary, expenses, incomes, fixed, daily = await repo.get_cashflow_breakdowns(
+        scope=FinancialAnalysisScope.create(
+            ledger_id=str(ledger_id), window=window, reporting_currency="HKD"
+        ),
+        tag=tag,
+    )
+    assert sum(row["expense"] for row in primary) == expense
+    assert sum(row["income"] for row in primary) == income
+    assert sum(row["amount"] for row in expenses) == expense
+    assert sum(row["amount"] for row in incomes) == income
+    assert sum(row["expense"] for row in fixed) == 20
+    assert sum(row["expense"] for row in daily) == 30
+    load.assert_awaited_once()

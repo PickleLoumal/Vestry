@@ -1,19 +1,22 @@
+import { TRANSACTION_FIELDS } from '@/components/tool-permission/ToolPermissionCard/shared/fieldConfig'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { WorkbookCellPicker } from './WorkbookCellPicker'
-import { TRANSACTION_FIELDS } from '@/components/tool-permission/ToolPermissionCard/shared/fieldConfig'
+import {
+  WorkbookCellPicker,
+  WorkbookPickerOptionsContext,
+  workbookPickerOptions,
+} from './WorkbookCellPicker'
 
 const account = (id: string, name: string) => ({
   id,
   name,
   type: 'asset',
   currency_code: 'HKD',
-  current_balance: 100,
   card_network: 'visa',
   card_last4: '1234',
 })
 const mocks = vi.hoisted(() => ({ accounts: vi.fn() }))
-vi.mock('@/components/transactions/api', () => ({ useAccountsForType: mocks.accounts }))
+vi.mock('@/components/transactions/api', () => ({ useTransactionAccounts: mocks.accounts }))
 vi.mock('@/components/accounts/accountPreviewApi', () => ({
   useAccountPreview: () => ({ data: undefined }),
 }))
@@ -110,7 +113,7 @@ it('uses account identity rows and prevents selecting the source as destination'
   expect(source).toBeDisabled()
   expect(screen.getAllByText(/1234/)).toHaveLength(2)
   fireEvent.click(screen.getByText('Checking'))
-  expect(mocks.accounts).toHaveBeenCalledWith('transfer')
+  expect(mocks.accounts).toHaveBeenCalledWith()
   expect(onChange).toHaveBeenCalledWith({ destination_account_id: 'bank' })
 })
 
@@ -171,4 +174,86 @@ it('shows the same selector trigger in read-only cells without opening its menu'
   expect(trigger).toBeDisabled()
   fireEvent.click(trigger)
   expect(screen.queryByRole('button', { name: 'Transfer' })).not.toBeInTheDocument()
+})
+
+it('shares catalog data across 1000 cells without per-cell query subscriptions', () => {
+  mocks.accounts.mockClear()
+  const accounts = { source_accounts: [account('cash', 'Cash')], destination_accounts: [] }
+  const field = TRANSACTION_FIELDS.find((field) => field.key === 'type')
+  if (!field) throw new Error('Missing transaction type field')
+  render(
+    <WorkbookPickerOptionsContext.Provider
+      value={workbookPickerOptions(
+        { expense: accounts, income: accounts, transfer: accounts },
+        [],
+        []
+      )}
+    >
+      {Array.from({ length: 1000 }, (_, i) => (
+        <WorkbookCellPicker
+          key={i}
+          field={field}
+          values={{ type: 'expense' }}
+          onChange={() => {}}
+        />
+      ))}
+    </WorkbookPickerOptionsContext.Provider>
+  )
+  expect(mocks.accounts).not.toHaveBeenCalled()
+  expect(screen.getAllByText('Expense')).toHaveLength(1000)
+})
+
+it("does not build localized menus for closed currency cells", () => {
+	const names = vi.spyOn(Intl.DisplayNames.prototype, "of");
+	const field = TRANSACTION_FIELDS.find((f) => f.key === "currency")!;
+	const options = workbookPickerOptions(
+		{ expense: undefined, income: undefined, transfer: undefined },
+		[],
+		[],
+	);
+	try {
+		render(
+			<WorkbookPickerOptionsContext.Provider value={options}>
+				{Array.from({ length: 72 }, (_, i) => (
+					<WorkbookCellPicker
+						key={i}
+						field={field}
+						values={{ type: "expense", currency: "HKD" }}
+						onChange={() => {}}
+					/>
+				))}
+			</WorkbookPickerOptionsContext.Provider>,
+		);
+		console.log(
+			"AUDIT_CURRENCY",
+			JSON.stringify({
+				closedPickers: 72,
+				displayNameCalls: names.mock.calls.length,
+				menuOptionsInDOM: document.querySelectorAll("[data-currency-option]")
+					.length,
+			}),
+		);
+		expect(names).not.toHaveBeenCalled();
+		expect(document.querySelectorAll("[data-currency-option]").length).toBe(0);
+	} finally {
+		names.mockRestore();
+	}
+});
+
+
+it('reuses date formatters when rows enter the viewport', () => {
+  const Original = Intl.DateTimeFormat
+  const formats = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function(locales, options) {
+    return new Original(locales, options)
+  })
+  const field = TRANSACTION_FIELDS.find((field) => field.key === 'date')!
+  const options = workbookPickerOptions({ expense: undefined, income: undefined, transfer: undefined }, [], [])
+  try {
+    render(<WorkbookPickerOptionsContext.Provider value={options}>
+      {Array.from({ length: 36 }, (_, i) => <WorkbookCellPicker key={i} field={field}
+        values={{ type: 'expense', date: '2025-07-08' }} onChange={() => {}} />)}
+    </WorkbookPickerOptionsContext.Provider>)
+    expect(formats.mock.calls.length).toBeLessThanOrEqual(1)
+    expect(screen.getAllByRole('button', { name: 'Date: Jul 8, 2025' })).toHaveLength(36)
+  } finally { formats.mockRestore() }
 })

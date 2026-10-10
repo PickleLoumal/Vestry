@@ -131,8 +131,10 @@ async def test_budget_plan_persists_exact_kwd_total_and_allocations(
         def __init__(self) -> None:
             self.added: list[BudgetModel] = []
 
-        async def get(self, model, _key, *, with_for_update=False):
-            assert with_for_update
+        async def get(
+            self, model, _key, *, with_for_update=False, populate_existing=False
+        ):
+            assert with_for_update and populate_existing
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id,

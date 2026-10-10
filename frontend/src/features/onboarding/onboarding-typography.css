@@ -62,17 +62,17 @@
 }
 
 .onboarding-typography .vestry-action-button {
-  --action-fill: #17202e;
-  --action-ink: #fff;
+  --action-fill: var(--inverse);
+  --action-ink: var(--inverse-foreground);
 }
 
 .onboarding-avatar-placeholder {
-  border-color: #dee2e7;
-  background-color: #f7f8fa;
+  border-color: var(--border);
+  background-color: var(--surface-soft);
 }
 
 .onboarding-avatar-monogram {
-  color: #17202e;
+  color: var(--foreground);
   font-family: "Vestry Profile Script", "Kaiti SC", "STKaiti", serif;
   font-size: 64px;
   font-weight: 400;
@@ -129,16 +129,16 @@
 
 .onboarding-cash-flow-value {
   display: inline-flex;
-  color: #315990;
+  color: var(--blue-ink);
   /* Color the digits themselves; fade their opacity from top to bottom. */
-  mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 72%) 55%, rgb(0 0 0 / 38%) 100%);
+  mask-image: linear-gradient(180deg, var(--foreground) 0%, rgb(0 0 0 / 72%) 55%, rgb(0 0 0 / 38%) 100%);
   /* NumberFlow's horizontal transitions can extend beyond its target width. */
   mask-repeat: repeat-x;
   mask-clip: no-clip;
 }
 
 .onboarding-cash-flow-value--coverage {
-  color: #357953;
+  color: var(--green-ink);
 }
 
 .onboarding-provider-fan--preview {

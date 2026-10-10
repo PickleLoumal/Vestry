@@ -59,7 +59,7 @@ const WORKSPACE_HEADER_ICONS: Array<{ label: string; icon: HeaderIcon }> = [
 ]
 
 const INTERACTIVE_BREADCRUMB_CLASS =
-  'electron-no-drag flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+  'electron-no-drag flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
 function BreadcrumbControl({
   item,
@@ -87,8 +87,8 @@ function BreadcrumbControl({
   return (
     <span
       className={cn(
-        'flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] transition-colors hover:bg-zinc-100',
-        isLast ? 'text-zinc-900' : 'text-zinc-500 hover:text-zinc-900'
+        'flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] transition-colors hover:bg-muted',
+        isLast ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
       )}
     >
       {children}
@@ -108,7 +108,7 @@ export function AccountsWorkspaceHeader({
   return (
     <div
       className={cn(
-        'electron-drag-region z-10 flex h-[45px] shrink-0 select-none items-center justify-between bg-white/95 py-0 pr-4 pl-3 backdrop-blur supports-[backdrop-filter]:bg-white/60',
+        'electron-drag-region z-10 flex h-[45px] shrink-0 select-none items-center justify-between bg-background/95 py-0 pr-4 pl-3 backdrop-blur supports-[backdrop-filter]:bg-background/60',
         className
       )}
       data-electron-drag-region
@@ -145,7 +145,7 @@ export function AccountsWorkspaceHeader({
                   {content}
                 </BreadcrumbControl>
                 {!isLast ? (
-                  <ChevronRightIcon className="size-3 shrink-0 text-zinc-400" aria-hidden />
+                  <ChevronRightIcon className="size-3 shrink-0 text-subtle" aria-hidden />
                 ) : null}
               </div>
             )

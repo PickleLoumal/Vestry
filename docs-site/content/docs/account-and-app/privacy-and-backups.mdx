@@ -3,7 +3,7 @@ title: Privacy and encrypted backups
 description: Review data flows, manage optional diagnostics, report problems, reset installation identity, and export or restore local data.
 ---
 
-Open **Settings → Privacy**.
+Open **Settings → Privacy and diagnostics**.
 
 ## Review data flows
 
@@ -27,9 +27,9 @@ Change the toggles, then select **Save changes**. These preferences are local to
 
 ## Report a problem
 
-Select **Send feedback**. The message is sent to the hosted feedback service. With **Include diagnostics** selected and crash reporting enabled, a copy of the text and related session/tool identifiers can also be sent to Sentry.
+Select **Send feedback**. Your submitted report goes directly to Sentry and includes your account identity, category, and message. This explicit submission works independently of the automatic crash-reporting preference. Session and tool references are included only when you select **Include diagnostics**.
 
-Some network failures are queued locally for retry; use **Refresh** to inspect pending and rejected counts. A new submission rejected by the hourly limit (five new submissions per owner), missing cloud login, or missing feedback-service configuration is not automatically queued. Resolve the stated cause and submit again when appropriate; avoid duplicate submissions whose status is uncertain.
+Retryable delivery failures, including timeouts, rate limits, and server errors, can be queued locally. Use **Refresh** to inspect pending and rejected counts. The outbox holds at most 20 items, which expire after seven days. Sign in before submitting. Missing feedback configuration and non-retryable rejections require resolving the stated cause; they are not automatically queued. Avoid duplicate submissions when delivery status is uncertain.
 
 ## Reset the pseudonymous installation ID
 

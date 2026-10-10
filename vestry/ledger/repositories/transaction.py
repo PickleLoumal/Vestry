@@ -25,6 +25,7 @@ from vestry.ledger.models import (
     FxExecutionContextModel,
     InstallmentModel,
     SubscriptionModel,
+    TransactionSourceIdentityModel,
 )
 from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.account import LedgerAccountRepository
@@ -66,6 +67,57 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     ) -> None:
         super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
         self._market_data_provider = market_data_provider
+
+    async def import_source_snapshot(self) -> list[dict[str, Any]]:
+        """Native amounts and provenance in one owner-scoped import read."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            rows = (
+                await session.execute(
+                    select(CurrentTransactionModel, FxExecutionContextModel)
+                    .outerjoin(
+                        FxExecutionContextModel,
+                        FxExecutionContextModel.journal_entry_id
+                        == CurrentTransactionModel.journal_entry_id,
+                    )
+                    .where(CurrentTransactionModel.ledger_id == ledger_id)
+                )
+            ).all()
+            identities = (
+                await session.scalars(
+                    select(TransactionSourceIdentityModel).where(
+                        TransactionSourceIdentityModel.ledger_id == ledger_id
+                    )
+                )
+            ).all()
+            by_transaction: dict[str, list[dict]] = {}
+            for identity in identities:
+                by_transaction.setdefault(str(identity.transaction_id), []).append(
+                    {
+                        "provider": identity.provider,
+                        "entity_id": identity.entity_id,
+                        "external_id": identity.external_id,
+                    }
+                )
+            return [
+                {
+                    "id": str(row.id),
+                    "account_id": str(row.account_id),
+                    "counter_account_id": str(row.counter_account_id)
+                    if row.counter_account_id
+                    else None,
+                    "date": row.date.isoformat(),
+                    "type": row.type,
+                    "entry_kind": row.entry_kind,
+                    "amount": str(row.amount),
+                    "currency": row.currency,
+                    "external_ref": row.external_ref,
+                    "original_amount": str(fx.original_amount) if fx else None,
+                    "original_currency": fx.original_currency if fx else None,
+                    "source_identities": by_transaction.get(str(row.id), []),
+                }
+                for row, fx in rows
+            ]
 
     async def list_business_tag_counts(self) -> dict[str, Any]:
         """Distinct 长标签 with row counts (system/import tags ignored)."""
@@ -329,9 +381,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             ]
             if request.exclude_from_ei is not None:
                 conditions.append(
-                    CurrentTransactionModel.exclude_from_ei.is_(
-                        request.exclude_from_ei
-                    )
+                    CurrentTransactionModel.exclude_from_ei.is_(request.exclude_from_ei)
                 )
             if request.exclude_from_budget is not None:
                 conditions.append(
@@ -649,15 +699,13 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         )
         return list(result["items"])
 
-    async def get_accounts_for_type(
-        self, transaction_type: str
-    ) -> dict[str, list[dict[str, Any]]]:
-        repo = LedgerAccountRepository(
+    async def get_account_identities(self) -> list[dict[str, Any]]:
+        """Account references for writes; balances belong to the reporting path."""
+        return await LedgerAccountRepository(
             ledger_id=self._ledger_id,
             market_data_provider=self._market_data_provider,
             owner_user_id=self._owner_user_id,
-        )
-        return await repo.get_accounts_for_type(transaction_type)
+        ).get_account_identities(include_goal_virtual=False)
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
         repo = LedgerAccountRepository(
@@ -706,9 +754,12 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     async def _map_many(
         self, session, rows: list[CurrentTransactionModel]
     ) -> list[Transaction]:
+        links = await self._installment_source_links(session, rows)
         out: list[Transaction] = []
         for row in rows:
-            mapped = await self._map_one(session, row)
+            mapped = await self._map_one(
+                session, row, source_plan_ids=links.get(str(row.id), [])
+            )
             out.append(mapped)
         return out
 
@@ -724,7 +775,54 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             return None
         return self._coerce_uuid(transaction_row.source_id)
 
-    async def _map_one(self, session, row: CurrentTransactionModel) -> Transaction:
+    async def _installment_source_links(self, session, rows) -> dict[str, list[str]]:
+        if not rows:
+            return {}
+        # One read per page, including completed contracts. Source purchases
+        # are not necessarily payment 1; expose the persisted relation itself.
+        ledger_transactions = {}
+        for row in rows:
+            ledger_transactions.setdefault(row.ledger_id, []).append(row.id)
+        records = await session.scalar(
+            select(
+                func.jsonb_agg(
+                    func.jsonb_build_object(
+                        "transaction_id",
+                        InstallmentModel.source_transaction_id,
+                        "plan_id",
+                        InstallmentModel.id,
+                    )
+                )
+            ).where(
+                or_(
+                    *(
+                        and_(
+                            InstallmentModel.ledger_id == ledger_id,
+                            InstallmentModel.source_transaction_id.in_(transaction_ids),
+                        )
+                        for ledger_id, transaction_ids in ledger_transactions.items()
+                    )
+                )
+            )
+        )
+        links: dict[str, list[str]] = {}
+        for record in records or []:
+            links.setdefault(str(record["transaction_id"]), []).append(
+                str(record["plan_id"])
+            )
+        return {key: sorted(values) for key, values in links.items()}
+
+    async def _map_one(
+        self,
+        session,
+        row: CurrentTransactionModel,
+        *,
+        source_plan_ids: list[str] | None = None,
+    ) -> Transaction:
+        if source_plan_ids is None:
+            source_plan_ids = (
+                await self._installment_source_links(session, [row])
+            ).get(str(row.id), [])
         source_account_name = None
         destination_account_name = None
         category_name = None
@@ -837,6 +935,10 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             tags=row.tags or [],
             external_id=row.external_ref,
             installment_kind=installment_kind,
+            installment_plan_id=str(row.source_id)
+            if installment_kind is not None
+            else None,
+            installment_source_plan_ids=source_plan_ids,
             installment_payment_number=payment_number,
             installment_payments_total=payments_total,
             journal_entry_id=str(row.journal_entry_id),

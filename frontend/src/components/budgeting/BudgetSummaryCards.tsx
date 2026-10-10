@@ -33,7 +33,7 @@ export function BudgetSummaryCards({
         maximumFractionDigits: 2,
       }),
       footer: budgetFooter,
-      className: 'text-zinc-900',
+      className: 'text-foreground',
     },
     {
       title: 'Spent',
@@ -42,7 +42,7 @@ export function BudgetSummaryCards({
         maximumFractionDigits: 2,
       }),
       footer: 'Budget-tracked spending',
-      className: 'text-zinc-900',
+      className: 'text-foreground',
     },
     {
       title: 'Remaining',
@@ -51,23 +51,23 @@ export function BudgetSummaryCards({
         maximumFractionDigits: 2,
       }),
       footer: remaining < 0 ? 'Over budget' : 'Available to allocate',
-      className: remaining < 0 ? 'text-red-600' : 'text-emerald-700',
+      className: remaining < 0 ? 'text-red-ink' : 'text-emerald-ink',
     },
     {
       title: 'Utilization',
       value: formatPercent(utilizationPct),
       footer: utilizationPct >= 100 ? 'Budget fully used' : 'Current run rate',
-      className: utilizationPct >= 100 ? 'text-red-600' : 'text-zinc-900',
+      className: utilizationPct >= 100 ? 'text-red-ink' : 'text-foreground',
     },
   ] as const
 
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       {cards.map((card) => (
-        <Card key={card.title} className="border-zinc-200/70 shadow-none">
+        <Card key={card.title} className="border-border/70 shadow-none">
           <CardHeader className="gap-2 pb-3">
             <CardDescription>{periodLabel}</CardDescription>
-            <CardTitle className="text-sm font-medium tracking-tight text-zinc-700">
+            <CardTitle className="text-sm font-medium tracking-tight text-strong">
               {card.title}
             </CardTitle>
           </CardHeader>
@@ -76,7 +76,7 @@ export function BudgetSummaryCards({
               {card.value}
             </div>
           </CardContent>
-          <CardFooter className="pt-0 text-xs text-zinc-500">{card.footer}</CardFooter>
+          <CardFooter className="pt-0 text-xs text-muted-foreground">{card.footer}</CardFooter>
         </Card>
       ))}
     </div>

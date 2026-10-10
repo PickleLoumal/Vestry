@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { customFetch } from '@/shared/api'
-import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
+import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
@@ -80,10 +80,10 @@ function ReadOnlyLedgerDateChip({ value }: { value: string }) {
   return (
     <span
       aria-label={`Date: ${label}`}
-      className="relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]"
+      className="relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-control px-2.5 text-[12px] text-muted-foreground shadow-chip"
     >
       <HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} aria-hidden />
-      <span className="font-medium text-zinc-800">{label}</span>
+      <span className="font-medium text-strong">{label}</span>
     </span>
   )
 }
@@ -117,7 +117,7 @@ export function BalanceReconciliationPanel({
   return (
     <>
       <header className="flex h-14 shrink-0 items-center justify-between px-5">
-        <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
+        <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
           <Button asChild tone="light" className="h-[26px] gap-1.5 px-2.5 text-[13px] font-normal">
             <span>
               <HugeiconsIcon
@@ -134,31 +134,35 @@ export function BalanceReconciliationPanel({
             icon={ArrowRight01Icon}
             size={12}
             strokeWidth={1.8}
-            className="shrink-0 text-zinc-300"
+            className="shrink-0 text-disabled"
             aria-hidden
           />
-          <VestryAccountPill
-            variant="account"
-            size="inline"
-            accountName={account.name}
-            cardLast4={account.card_last4}
-            network={account.card_network}
-            className="h-[26px] max-w-[18rem]"
-          />
+          <span className="min-w-0 text-foreground">
+            <AccountMentionPill
+              labelClassName="font-normal"
+              mention={{
+                type: 'account',
+                id: account.id,
+                label_snapshot: account.name,
+                card_network: account.card_network,
+                card_last4: account.card_last4,
+              }}
+            />
+          </span>
         </div>
         {headerEnd}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4">
         {readOnly ? (
-          <div className="flex h-14 shrink-0 items-center rounded-full border border-zinc-100 bg-white py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]">
+          <div className="flex h-14 shrink-0 items-center rounded-full border border-border-soft bg-background py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,calc(0.45*var(--shadow-strength)))]">
             <MoneyParts
               amount={targetBalanceValue}
               currency={currency}
               options={moneyOptions}
               className={cn(
-                'vestry-type-money ml-4 flex-1 text-right text-zinc-950',
-                targetBalanceValue === currentBalanceInputValue && 'text-zinc-400'
+                'vestry-type-money ml-4 flex-1 text-right text-foreground',
+                targetBalanceValue === currentBalanceInputValue && 'text-subtle'
               )}
             />
           </div>
@@ -186,11 +190,11 @@ export function BalanceReconciliationPanel({
           maxLength={500}
           readOnly={readOnly}
           disabled={busy}
-          className="mt-3 min-h-20 w-full resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none transition-[opacity] [font-family:var(--font-family-sans)] placeholder:text-zinc-400 focus:from-zinc-50/90 focus:to-white disabled:opacity-50"
+          className="mt-3 min-h-20 w-full resize-none rounded-[16px] border-0 bg-gradient-to-b from-surface-soft/80 to-background px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-foreground outline-none transition-[opacity] [font-family:var(--font-family-sans)] placeholder:text-subtle focus:from-surface-soft/90 focus:to-background disabled:opacity-50"
         />
 
         {error ? (
-          <p role="alert" className="mt-3 text-[12px] text-red-600">
+          <p role="alert" className="mt-3 text-[12px] text-red-ink">
             {error}
           </p>
         ) : null}
@@ -221,14 +225,14 @@ export function BalanceReconciliationPanel({
           {adjustment ? (
             <span
               aria-label={`${adjustment.direction === 'increase' ? 'Increase' : 'Decrease'} adjustment of ${adjustmentAmountLabel} ${currency.toUpperCase()}`}
-              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-white px-2.5 text-[12px] shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-control px-2.5 text-[12px] shadow-chip"
             >
               <HugeiconsIcon
                 icon={adjustment.direction === 'increase' ? PlusSignIcon : MinusSignIcon}
                 size={13}
                 strokeWidth={1.8}
                 className={
-                  adjustment.direction === 'increase' ? 'text-emerald-600' : 'text-rose-600'
+                  adjustment.direction === 'increase' ? 'text-emerald-ink' : 'text-rose-ink'
                 }
                 aria-hidden
               />
@@ -236,7 +240,7 @@ export function BalanceReconciliationPanel({
                 amount={adjustment.amount}
                 currency={currency}
                 options={moneyOptions}
-                className="font-medium text-zinc-900"
+                className="font-medium text-foreground"
               />
             </span>
           ) : null}
@@ -313,7 +317,7 @@ export function BalanceReconciliationDialog({
               onClick={() => onOpenChange(false)}
               aria-label="Close balance adjustment"
               disabled={busy}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full text-subtle transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-strong active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:opacity-40"
             >
               <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
             </button>

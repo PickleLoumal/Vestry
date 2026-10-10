@@ -46,14 +46,14 @@ function ErrorBanner({ error, onRetry }: { error: unknown; onRetry: () => void }
       <VestryStatusPill
         tone="warning"
         role="alert"
-        className="h-7 w-full justify-start pr-1.5 text-amber-950"
+        className="h-7 w-full justify-start pr-1.5 text-amber-ink"
         icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
       >
         <span>{message}</span>
         <button
           type="button"
           onClick={onRetry}
-          className="ml-auto rounded-full px-2 py-0.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          className="ml-auto rounded-full px-2 py-0.5 font-medium text-amber-ink transition-colors hover:bg-amber-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-edge"
         >
           Try again
         </button>
@@ -68,21 +68,21 @@ const SUGGESTIONS = [
     schedule: 'Weekdays at 8:00 AM',
     description: 'Start each weekday with a summary of your accounts, calendar, and priorities',
     icon: MessageNotification02Icon,
-    color: 'text-blue-600',
+    color: 'text-blue-ink',
   },
   {
     name: 'Weekly review',
     schedule: 'Fridays at 4:00 PM',
     description: 'Turn your recent financial activity into a concise status update every Friday',
     icon: WorkflowCircle06Icon,
-    color: 'text-violet-600',
+    color: 'text-violet-ink',
   },
   {
     name: 'Follow-up monitor',
     schedule: 'Weekdays at 9:00 AM',
     description: 'Review recent activity and flag anything that needs your attention',
     icon: Calendar03Icon,
-    color: 'text-emerald-600',
+    color: 'text-emerald-ink',
   },
 ] as const
 
@@ -193,7 +193,7 @@ export function AutomationsPage() {
   }
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-zinc-950 antialiased">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground antialiased">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Automations', icon: WorkflowCircle06Icon }]}
         actions={
@@ -239,10 +239,10 @@ export function AutomationsPage() {
             />
 
             <section
-              className="mt-5 border-t border-zinc-200 pt-4"
+              className="mt-5 border-t border-border pt-4"
               aria-labelledby="suggestions-title"
             >
-              <h2 id="suggestions-title" className="px-2 text-[15px] font-normal text-zinc-500">
+              <h2 id="suggestions-title" className="px-2 text-[15px] font-normal text-muted-foreground">
                 Suggestions
               </h2>
               <div className="mt-3 space-y-1">
@@ -255,7 +255,7 @@ export function AutomationsPage() {
                         `Create a ${suggestion.name.toLowerCase()} automation. ${suggestion.description}. Schedule it for ${suggestion.schedule}.`
                       )
                     }
-                    className="group flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                    className="group flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle"
                   >
                     <HugeiconsIcon
                       icon={suggestion.icon}
@@ -265,12 +265,12 @@ export function AutomationsPage() {
                     />
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-[13px] font-medium text-zinc-900">
+                        <span className="text-[13px] font-medium text-foreground">
                           {suggestion.name}
                         </span>
-                        <span className="text-[12px] text-zinc-400">{suggestion.schedule}</span>
+                        <span className="text-[12px] text-subtle">{suggestion.schedule}</span>
                       </span>
-                      <span className="mt-0.5 block text-[12px] leading-4 text-zinc-400">
+                      <span className="mt-0.5 block text-[12px] leading-4 text-subtle">
                         {suggestion.description}
                       </span>
                     </span>

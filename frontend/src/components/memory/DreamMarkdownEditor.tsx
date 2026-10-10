@@ -45,7 +45,7 @@ const editorTheme = {
     },
   },
   text: {
-    bold: 'font-semibold text-zinc-900',
+    bold: 'font-semibold text-foreground',
     italic: 'italic',
     strikethrough: 'line-through',
     underline: 'underline',
@@ -92,7 +92,7 @@ function MarkdownValuePlugin({
 
 function Placeholder() {
   return (
-    <div className="vestry-type-normal pointer-events-none absolute left-0 top-0 text-zinc-300">
+    <div className="vestry-type-normal pointer-events-none absolute left-0 top-0 text-disabled">
       Start writing the Dream-maintained profile...
     </div>
   )

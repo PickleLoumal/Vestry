@@ -327,11 +327,13 @@ class ToolInputContractError(ValueError):
         tool_name: str,
         *,
         cause: Exception,
+        path_prefix: tuple[str, ...] = (),
     ) -> None:
         super().__init__(f"{tool_name} input failed contract validation")
         self.tool_name = tool_name
         self.cause = cause
         self.cause_type = cause.__class__.__name__
+        self.path_prefix = path_prefix
 
 
 class ToolInputRepairError(ValueError):

@@ -3,9 +3,9 @@
 .globalnav {
   user-select: none;
   --globalnav-height: 54px;
-  --globalnav-background: #ffffff;
-  --globalnav-text: #18181b; /* zinc-900 */
-  --globalnav-text-dim: #71717a; /* zinc-500 */
+  --globalnav-background: var(--background);
+  --globalnav-text: var(--foreground); /* zinc-900 */
+  --globalnav-text-dim: var(--muted-foreground); /* zinc-500 */
   --globalnav-font-size: 13px;
   /* Match the app-wide Inter-based CJK sans stack */
   --globalnav-font-family:
@@ -20,7 +20,7 @@
   background: var(--globalnav-background);
   z-index: 1000;
   font-family: var(--globalnav-font-family);
-  border-bottom: 1px solid #e2e2e2;
+  border-bottom: 1px solid var(--border);
   transition: background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
@@ -64,7 +64,7 @@
 .globalnav-paper-link {
   font-weight: 400;
   text-decoration: none;
-  color: #a1a1aa; /* zinc-400 */
+  color: var(--subtle); /* zinc-400 */
 }
 
 .globalnav-brand-container {
@@ -107,7 +107,7 @@
 
 .globalnav-market-loading {
   font-size: 11px;
-  color: #a1a1aa; /* zinc-400 */
+  color: var(--subtle); /* zinc-400 */
 }
 
 .globalnav-market-item {
@@ -120,7 +120,7 @@
 .globalnav-market-label {
   font-size: 12px;
   font-weight: 400;
-  color: #3f3f46; /* zinc-700 */
+  color: var(--strong); /* zinc-700 */
 }
 
 .globalnav-market-change {
@@ -130,11 +130,11 @@
 }
 
 .globalnav-market-change.is-up {
-  color: #059669; /* emerald-600 */
+  color: var(--emerald-ink); /* emerald-600 */
 }
 
 .globalnav-market-change.is-down {
-  color: #dc2626; /* red-600 */
+  color: var(--red-ink); /* red-600 */
 }
 
 /* Bottom Row: Navigation Links */
@@ -163,7 +163,7 @@
 .globalnav-link {
   font-size: 13px;
   font-weight: 600;
-  color: #333;
+  color: var(--strong);
   text-decoration: none;
   text-transform: capitalize;
   transition: color 0.2s ease;
@@ -174,7 +174,7 @@
 
 .globalnav-link:hover,
 .globalnav-item.is-active .globalnav-link {
-  color: #000;
+  color: var(--foreground);
   /* Removed underline on hover as requested */
   text-decoration: none;
 }
@@ -185,7 +185,7 @@
   top: var(--globalnav-height);
   left: 0;
   right: 0;
-  background: #ffffff;
+  background: var(--background);
   overflow: hidden;
   max-height: 0;
   opacity: 0;
@@ -246,7 +246,7 @@
   transform: translateY(-8px);
   /* Closing - fade out instantly */
   transition: opacity 0.1s ease, transform 0.1s ease;
-  background-color: #ffffff; /* Explicit background for content container too */
+  background-color: var(--background); /* Explicit background for content container too */
 }
 
 .globalnav-dropdown-host.show .globalnav-submenu-content {
@@ -263,7 +263,7 @@
 .globalnav-submenu-header {
   font-size: 12px;
   font-weight: 400;
-  color: #86868b;
+  color: var(--muted-foreground);
   margin-bottom: 12px;
   font-family: var(--globalnav-font-family);
   text-transform: none;
@@ -283,7 +283,7 @@
 .globalnav-submenu-link {
   font-size: 24px;
   font-weight: 600;
-  color: #1d1d1f;
+  color: var(--foreground);
   text-decoration: none;
   letter-spacing: -0.01em;
   transition: color 0.2s ease;
@@ -293,7 +293,7 @@
 }
 
 .globalnav-submenu-link:hover {
-  color: #06c;
+  color: var(--link);
 }
 
 .globalnav-submenu-link--coming-soon {
@@ -310,7 +310,7 @@
   font-size: 10px;
   font-weight: 400;
   margin-left: 8px;
-  color: #86868b;
+  color: var(--muted-foreground);
   vertical-align: middle;
 }
 
@@ -345,14 +345,14 @@
   left: 0;
   bottom: 0;
   width: 320px;
-  background: #ffffff;
+  background: var(--background);
   z-index: 1001;
   padding: 80px 32px 40px;
   overflow-y: auto;
   transform: translateX(-100%);
   transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   visibility: hidden;
-  border-right: 1px solid #e2e2e2;
+  border-right: 1px solid var(--border);
   box-shadow: 10px 0 30px rgba(0, 0, 0, 0.02);
 }
 
@@ -385,7 +385,7 @@
   font-size: 13px;
   line-height: 16px;
   font-weight: 500;
-  color: #a1a1aa; /* zinc-400 */
+  color: var(--subtle); /* zinc-400 */
   margin-bottom: 20px;
   font-family: var(--globalnav-font-family);
   text-transform: capitalize;
@@ -397,12 +397,12 @@
   font-weight: 400;
   padding: 6px 0;
   display: block;
-  color: #18181b; /* zinc-900 */
+  color: var(--foreground); /* zinc-900 */
   transition: color 0.2s ease;
 }
 
 .globalnav-sidebar .globalnav-submenu-link:hover {
-  color: #71717a; /* zinc-500 */
+  color: var(--muted-foreground); /* zinc-500 */
 }
 
 /* Hide old mobile menu styles */

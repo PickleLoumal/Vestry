@@ -58,20 +58,20 @@ export function VestryDecisionRequest({
   return (
     <div
       data-slot="vestry-decision-request"
-      className="flex w-full min-w-0 items-center gap-2 rounded-[14px] border border-transparent bg-[rgba(255,255,255,0.6)] px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)]"
+      className="flex w-full min-w-0 items-center gap-2 rounded-[14px] border border-transparent bg-background/60 px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,calc(0.024*var(--shadow-strength))),0_0_0_1px_rgb(var(--surface-edge-rgb)/0.036)]"
     >
       <HugeiconsIcon
         icon={icon}
         size={15}
         strokeWidth={1.7}
-        className="shrink-0 text-zinc-500"
+        className="shrink-0 text-muted-foreground"
         role="img"
         aria-label={iconLabel}
       />
       <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <p className="shrink-0 text-[13px] leading-5 text-zinc-700">{message}</p>
+        <p className="shrink-0 text-[13px] leading-5 text-strong">{message}</p>
         {secondaryText ? (
-          <span className="min-w-0 truncate text-[12px] leading-5 text-zinc-400">
+          <span className="min-w-0 truncate text-[12px] leading-5 text-subtle">
             {secondaryText}
           </span>
         ) : null}
@@ -120,8 +120,8 @@ export function VestryDecisionPill({
       data-slot="vestry-decision-pill"
       aria-label={label}
       className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-full bg-[rgba(255,255,255,0.6)] pr-3 pl-2 text-[11px] leading-[13px] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)]',
-        authorized ? 'text-emerald-700' : 'text-zinc-600'
+        'inline-flex h-8 items-center gap-1.5 rounded-full bg-background/60 pr-3 pl-2 text-[11px] leading-[13px] font-medium shadow-[0_1px_2px_rgba(0,0,0,calc(0.024*var(--shadow-strength))),0_0_0_1px_rgb(var(--surface-edge-rgb)/0.036)]',
+        authorized ? 'text-emerald-ink' : 'text-secondary-text'
       )}
     >
       <VestryDecisionStatusIcon outcome={authorized ? 'approved' : 'rejected'} />

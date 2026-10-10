@@ -45,7 +45,6 @@ function goalFundingAccountOption(funding: GoalFunding): AccountOption {
     name: funding.funding_account.name,
     type: 'asset',
     currency_code: funding.funding_account.currency_code,
-    current_balance: Number(funding.current_amount),
     card_network: 'generic',
   }
 }
@@ -134,14 +133,14 @@ export function GoalFundingManagementMenu({
             icon={<HugeiconsIcon icon={Archive02Icon} size={16} strokeWidth={1.7} aria-hidden />}
             selected={false}
             showCheck={false}
-            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+            className="text-red-ink hover:bg-red-soft hover:text-red-ink"
             onSelect={() => runSecondaryAction(() => setArchiveOpen(true))}
           />
         </VestrySelectionMenuContent>
       </Popover>
 
       {fundingActionErrorMessage(balanceInclusion.error) ? (
-        <p className="w-full text-xs text-red-600" role="alert">
+        <p className="w-full text-xs text-red-ink" role="alert">
           {fundingActionErrorMessage(balanceInclusion.error)}
         </p>
       ) : null}

@@ -47,18 +47,24 @@ def test_payment_snapshot_fingerprint_changes_with_fifo_settlement() -> None:
         "statement_balance": Decimal("1000.00"),
         "minimum_payment_due": Decimal("200.00"),
         "remaining_due": Decimal("900.00"),
+        "cash_paid_amount": Decimal("0.00"),
     }
 
     approved = credit_card_payment_snapshot_fingerprint(
         **common,
-        effective_paid_amount=Decimal("100.00"),
+        paid_amount=Decimal("100.00"),
     )
     changed = credit_card_payment_snapshot_fingerprint(
         **common,
-        effective_paid_amount=Decimal("150.00"),
+        paid_amount=Decimal("150.00"),
     )
 
     assert approved != changed
+    cash_changed = credit_card_payment_snapshot_fingerprint(
+        **{**common, "cash_paid_amount": Decimal("100.00")},
+        paid_amount=Decimal("100.00"),
+    )
+    assert approved != cash_changed
 
     with pytest.raises(
         CreditCardPaymentSnapshotConflictError,
@@ -89,6 +95,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
 
     assert remaining == Decimal("500.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("1500.00"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("800.00"),
@@ -97,6 +104,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
         currency="HKD",
     ) == Decimal("500.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("1500.00"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("800.00"),
@@ -105,6 +113,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
         currency="HKD",
     ) == Decimal("0.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("1500.00"),
         mode="custom",
         custom_amount=Decimal("250.00"),
         minimum_due=Decimal("800.00"),
@@ -140,6 +149,7 @@ def test_payment_helpers_use_remaining_due_after_partial_payment() -> None:
 
 def test_minimum_payment_only_collects_unpaid_minimum_portion() -> None:
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("200.00"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("500.00"),
@@ -158,6 +168,7 @@ def test_payment_helpers_identify_already_paid_statement() -> None:
 
     assert remaining == Decimal("0.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("2000.00"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500.00"),

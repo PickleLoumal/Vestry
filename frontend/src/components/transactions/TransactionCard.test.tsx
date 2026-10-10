@@ -74,40 +74,40 @@ describe('TransactionCard category identity', () => {
     )
 
     const categoryMark = container.querySelector('[data-transaction-category-mark]')
-    expect(categoryMark).toHaveClass('size-6', 'rounded-md', 'bg-[#EEF3F6]')
-    expect(categoryMark?.querySelector('svg')).toHaveClass('text-[#4B6F86]')
+    expect(categoryMark).toHaveClass('size-6', 'rounded-md', 'bg-transaction-icon-surface')
+    expect(categoryMark?.querySelector('svg')).toHaveClass('text-sky-ink')
     expect(categoryMark?.querySelector('svg')).toHaveAttribute('width', '12')
   })
 
   it.each([
-    ['transfer', 'transfer', { type: 'transfer' }, 'bg-[#EEF2F8]', 'text-[#506B95]'],
+    ['transfer', 'transfer', { type: 'transfer' }, 'bg-blue-soft', 'text-blue-ink'],
     [
       'FX exchange',
       'transfer',
       { type: 'expense', entry_kind: 'fx_exchange' },
-      'bg-[#EEF2F8]',
-      'text-[#506B95]',
+      'bg-blue-soft',
+      'text-blue-ink',
     ],
     [
       'reconciliation',
       'reconciliation',
       { type: 'expense', entry_kind: 'reconciliation' },
-      'bg-[#F3F1EA]',
-      'text-[#7A6E4F]',
+      'bg-amber-soft',
+      'text-amber-ink',
     ],
     [
       'installment charge',
       'installment',
       { type: 'expense', entry_kind: 'installment_charge' },
-      'bg-[#F3EFF7]',
-      'text-[#766887]',
+      'bg-purple-soft',
+      'text-purple-ink',
     ],
     [
       'installment adjustment',
       'installment_adjustment',
       { type: 'expense', entry_kind: 'installment_adjustment', installment_kind: 'adjustment' },
-      'bg-[#EEF2F8]',
-      'text-[#506B95]',
+      'bg-blue-soft',
+      'text-blue-ink',
     ],
   ] as const)(
     'renders the %s mark in the shared rounded-square geometry',

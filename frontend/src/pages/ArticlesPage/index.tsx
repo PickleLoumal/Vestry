@@ -37,13 +37,13 @@ const ARTICLE_SUMMARY = [
 
 export function ArticlesPage() {
   return (
-    <main className="min-h-screen bg-white font-sans text-[16px] font-normal text-zinc-950">
+    <main className="min-h-screen bg-background font-sans text-[16px] font-normal text-foreground">
       <LandingNav theme="light" />
 
       <section className="research-article px-6 pb-24 pt-28 md:px-8 md:pt-32">
         <div className="w-full">
           <header className="flex items-center justify-between gap-6">
-            <h1 className="font-sans text-[36px] font-semibold uppercase leading-none tracking-normal text-zinc-950 md:text-[52px] lg:text-[64px]">
+            <h1 className="font-sans text-[36px] font-semibold uppercase leading-none tracking-normal text-foreground md:text-[52px] lg:text-[64px]">
               Articles
             </h1>
           </header>
@@ -57,30 +57,30 @@ export function ArticlesPage() {
               >
                 <div className="grid h-full gap-8 pt-1 md:grid-cols-[minmax(0,1fr)_minmax(160px,0.6fr)] md:grid-rows-[auto_auto_1fr_auto] md:gap-10">
                   <div>
-                    <h2 className="max-w-[520px] font-sans text-[22px] font-semibold leading-[1.08] text-zinc-950 md:text-[30px]">
+                    <h2 className="max-w-[520px] font-sans text-[22px] font-semibold leading-[1.08] text-foreground md:text-[30px]">
                       {article.title}
                     </h2>
                   </div>
-                  <div className="font-sans text-[16px] leading-[1.25] text-zinc-900 md:text-[18px]">
+                  <div className="font-sans text-[16px] leading-[1.25] text-foreground md:text-[18px]">
                     <div>Research</div>
                     <div>{article.date}</div>
                   </div>
-                  <div className="border-y border-zinc-200 md:col-span-2">
+                  <div className="border-y border-border md:col-span-2">
                     {ARTICLE_SUMMARY.map((item) => (
                       <div
                         key={item.label}
-                        className="grid items-center gap-2 border-b border-zinc-200 py-3 last:border-b-0 md:grid-cols-[130px_1fr]"
+                        className="grid items-center gap-2 border-b border-border py-3 last:border-b-0 md:grid-cols-[130px_1fr]"
                       >
-                        <div className="font-sans text-[11px] font-semibold uppercase leading-none tracking-normal text-zinc-950">
+                        <div className="font-sans text-[11px] font-semibold uppercase leading-none tracking-normal text-foreground">
                           {item.label}
                         </div>
-                        <p className="font-serif text-[13px] leading-[1.45] text-zinc-600">
+                        <p className="font-serif text-[13px] leading-[1.45] text-secondary-text">
                           {item.body}
                         </p>
                       </div>
                     ))}
                   </div>
-                  <span className="inline-flex w-max items-center gap-2 border-b border-zinc-950 pb-0.5 font-sans text-[14px] leading-none text-zinc-950 md:col-span-2 md:row-start-4">
+                  <span className="inline-flex w-max items-center gap-2 border-b border-foreground pb-0.5 font-sans text-[14px] leading-none text-foreground md:col-span-2 md:row-start-4">
                     Read more
                     <ArrowRight
                       className="size-3.5 transition-transform group-hover:translate-x-1"

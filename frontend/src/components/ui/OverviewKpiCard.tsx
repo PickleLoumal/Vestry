@@ -60,7 +60,7 @@ export function OverviewKpiCard({
           icon={titleIcon}
           size={13}
           strokeWidth={1.7}
-          className="size-[13px] shrink-0 text-zinc-400"
+          className="size-[13px] shrink-0 text-subtle"
           aria-hidden
         />
         <span className="truncate">{label}</span>

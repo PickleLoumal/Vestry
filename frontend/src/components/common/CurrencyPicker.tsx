@@ -122,70 +122,14 @@ export function CurrencyPicker({
   const [search, setSearch] = useState('')
   const popoverContentRef = useRef<HTMLDivElement>(null)
   const normalizedValue = normalizeCurrencyCode(value)
-  const options = useMemo<CurrencyPickerOption[]>(() => {
-    const seen = new Set<string>()
-    return currencyCodes.flatMap((rawCode) => {
-      const code = normalizeCurrencyCode(rawCode)
-      if (!code || seen.has(code)) return []
-      seen.add(code)
-      return [{ code, name: getCurrencyName(code) }]
-    })
-  }, [currencyCodes])
-  const selected = options.find((option) => option.code === normalizedValue)
-  const normalizedUserCurrencyCodes = useMemo(
-    () => Array.from(new Set(userCurrencyCodes.map(normalizeCurrencyCode).filter(Boolean))),
-    [userCurrencyCodes]
-  )
-  const userCurrencySet = new Set(normalizedUserCurrencyCodes)
-  const userCurrencyOptions = normalizedUserCurrencyCodes
-    .map((code) => options.find((option) => option.code === code))
-    .filter((option): option is CurrencyPickerOption => Boolean(option))
-  const popularOptions = POPULAR_CURRENCIES.filter((code) => !userCurrencySet.has(code))
-    .map((code) => options.find((option) => option.code === code))
-    .filter((option): option is CurrencyPickerOption => Boolean(option))
-  const hiddenFromAll = new Set([...normalizedUserCurrencyCodes, ...POPULAR_CURRENCIES])
-  const allOptions = options.filter((option) => !hiddenFromAll.has(option.code))
+  const selected =
+    normalizedValue && currencyCodes.some((code) => normalizeCurrencyCode(code) === normalizedValue)
+      ? { code: normalizedValue }
+      : undefined
   useCurrencyPopoverMotion(popoverContentRef, open)
-
   const compact = variant === 'pill'
   /** Embedded / settings menus stay denser than the standalone money-field picker. */
   const denseMenu = compact || variant === 'embedded' || variant === 'settings'
-  const normalizedSearch = search.trim().toLocaleLowerCase()
-  const filterOptions = (groupOptions: CurrencyPickerOption[]) =>
-    normalizedSearch
-      ? groupOptions.filter((option) =>
-          `${option.code} ${option.name}`.toLocaleLowerCase().includes(normalizedSearch)
-        )
-      : groupOptions
-  const filteredUserCurrencyOptions = filterOptions(userCurrencyOptions)
-  const filteredPopularOptions = filterOptions(popularOptions)
-  const filteredAllOptions = filterOptions(allOptions)
-  const filteredOptions = [
-    ...filteredUserCurrencyOptions,
-    ...filteredPopularOptions,
-    ...filteredAllOptions,
-  ]
-
-  const renderOption = (option: CurrencyPickerOption) => (
-    <VestrySelectionMenuOption
-      key={option.code}
-      aria-label={option.code}
-      data-currency-option
-      icon={<CurrencyFlag appearance="picker" code={option.code} variant="small" className="size-4" />}
-      label={
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="shrink-0 font-normal text-zinc-950">{option.code}</span>
-          <span className="truncate text-[11px] text-zinc-400">{option.name}</span>
-        </span>
-      }
-      selected={option.code === normalizedValue}
-      onSelect={() => {
-        onValueChange(option.code)
-        setOpen(false)
-        setSearch('')
-      }}
-    />
-  )
 
   return (
     <Popover
@@ -207,15 +151,15 @@ export function CurrencyPicker({
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
-            className="h-16 w-full justify-between rounded-[18px] supports-[corner-shape:squircle]:rounded-[calc(18px*1.8)] border border-zinc-100 bg-white px-4 text-left shadow-[0_18px_45px_-34px_rgba(24,24,27,0.45)] transition hover:bg-zinc-50/70 disabled:opacity-50"
+            className="h-16 w-full justify-between rounded-[18px] supports-[corner-shape:squircle]:rounded-[calc(18px*1.8)] border border-border-soft bg-background px-4 text-left shadow-[0_18px_45px_-34px_rgba(24,24,27,calc(0.45*var(--shadow-strength)))] transition hover:bg-surface-soft/70 disabled:opacity-50"
           >
-            <span className="flex min-w-0 items-center gap-3 rounded-[16px] bg-zinc-50 px-3 py-2 ring-1 ring-black/[0.02]">
+            <span className="flex min-w-0 items-center gap-3 rounded-[16px] bg-surface-soft px-3 py-2 ring-1 ring-black/[0.02]">
               <CurrencyFlag appearance="picker" key={selected?.code ?? normalizedValue} code={normalizedValue} />
-              <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-950">
+              <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-foreground">
                 {selected ? selected.code : 'Select Currency'}
               </span>
             </span>
-            <span className="ml-4 shrink-0 text-[28px] font-light leading-none tracking-[-0.08em] text-zinc-300">
+            <span className="ml-4 shrink-0 text-[28px] font-light leading-none tracking-[-0.08em] text-disabled">
               0,00{selected ? ` ${selected.code}` : ''}
             </span>
           </Button>
@@ -233,7 +177,7 @@ export function CurrencyPicker({
             disabled={disabled || readOnly}
             data-currency-picker
             className={cn(
-              'h-10 w-auto min-w-0 shrink-0 justify-start gap-2 rounded-full bg-zinc-50 px-3 py-0 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-zinc-100/70 disabled:opacity-50',
+              'h-10 w-auto min-w-0 shrink-0 justify-start gap-2 rounded-full bg-surface-soft px-3 py-0 text-left shadow-none ring-1 ring-black/[0.02] hover:bg-muted/70 disabled:opacity-50',
               readOnly && 'disabled:cursor-default disabled:opacity-100'
             )}
           >
@@ -244,7 +188,7 @@ export function CurrencyPicker({
               variant="small"
               className="size-4"
             />
-            <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-zinc-950">
+            <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-foreground">
               {selected ? selected.code : 'Select Currency'}
             </span>
           </Button>
@@ -262,7 +206,7 @@ export function CurrencyPicker({
             disabled={disabled || readOnly}
             data-currency-picker
             className={cn(
-              dashed && 'border border-dashed border-zinc-300 shadow-none hover:border-zinc-400',
+              dashed && 'border border-dashed border-border-strong shadow-none hover:border-subtle',
               readOnly && 'disabled:cursor-default disabled:opacity-100',
               triggerClassName
             )}
@@ -277,12 +221,12 @@ export function CurrencyPicker({
             {previousValue ? (
               <del
                 title={previousValue}
-                className="min-w-0 truncate text-zinc-400 decoration-zinc-300"
+                className="min-w-0 truncate text-subtle decoration-disabled"
               >
                 {previousValue}
               </del>
             ) : null}
-            <span className={cn('whitespace-nowrap', selected && 'font-medium text-zinc-800')}>
+            <span className={cn('whitespace-nowrap', selected && 'font-medium text-strong')}>
               {selected ? selected.code : 'Add currency'}
             </span>
           </AttributeChip>
@@ -299,7 +243,7 @@ export function CurrencyPicker({
             disabled={disabled}
             data-currency-picker
             className={cn(
-              'h-10 min-w-[9.25rem] shrink-0 justify-between gap-3 rounded-xl supports-[corner-shape:squircle]:rounded-[calc(var(--radius-xl)*1.8)] border border-zinc-200 bg-white px-3 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50',
+              'h-10 min-w-[9.25rem] shrink-0 justify-between gap-3 rounded-xl supports-[corner-shape:squircle]:rounded-[calc(var(--radius-xl)*1.8)] border border-border bg-background px-3 text-left shadow-none hover:bg-surface-soft disabled:opacity-50',
               triggerClassName
             )}
           >
@@ -316,7 +260,7 @@ export function CurrencyPicker({
               {selected ? (
                 <span
                   className={cn(
-                    'whitespace-nowrap font-medium text-zinc-950',
+                    'whitespace-nowrap font-medium text-foreground',
                     triggerClassName ? 'text-[13px] leading-none' : 'text-sm'
                   )}
                 >
@@ -325,7 +269,7 @@ export function CurrencyPicker({
               ) : (
                 <span
                   className={cn(
-                    'truncate font-medium text-zinc-950',
+                    'truncate font-medium text-foreground',
                     triggerClassName ? 'text-[13px] leading-none' : 'text-sm'
                   )}
                 >
@@ -337,7 +281,7 @@ export function CurrencyPicker({
               icon={ArrowDown01Icon}
               size={triggerClassName ? 13 : 14}
               strokeWidth={1.7}
-              className="shrink-0 text-zinc-500"
+              className="shrink-0 text-muted-foreground"
               aria-hidden
             />
           </Button>
@@ -376,14 +320,124 @@ export function CurrencyPicker({
             data-currency-command-list
             className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-3 scrollbar-hide"
           >
-            {filteredOptions.length > 0 ? (
-              filteredOptions.map(renderOption)
-            ) : (
-              <p className="px-2 py-4 text-[12px] text-zinc-400">No matching ISO currency.</p>
-            )}
+            <CurrencyOptions
+              currencyCodes={currencyCodes}
+              userCurrencyCodes={userCurrencyCodes}
+              normalizedValue={normalizedValue}
+              search={search}
+              onSelect={(code) => {
+                onValueChange(code)
+                setOpen(false)
+                setSearch('')
+              }}
+            />
           </div>
         </div>
       </VestrySelectionMenuContent>
     </Popover>
   )
+}
+
+// Radix mounts this child with its content and retains it through the exit animation.
+// Closed triggers do not need a localized catalog or hundreds of option elements.
+function CurrencyOptions({
+	currencyCodes,
+	userCurrencyCodes,
+	normalizedValue,
+	search,
+	onSelect,
+}: {
+	currencyCodes: string[];
+	userCurrencyCodes: string[];
+	normalizedValue: string;
+	search: string;
+	onSelect: (code: string) => void;
+}) {
+	const options = useMemo<CurrencyPickerOption[]>(() => {
+		const seen = new Set<string>();
+		return currencyCodes.flatMap((rawCode) => {
+			const code = normalizeCurrencyCode(rawCode);
+			if (!code || seen.has(code)) return [];
+			seen.add(code);
+			return [{ code, name: getCurrencyName(code) }];
+		});
+	}, [currencyCodes]);
+	const normalizedUserCurrencyCodes = useMemo(
+		() =>
+			Array.from(
+				new Set(userCurrencyCodes.map(normalizeCurrencyCode).filter(Boolean)),
+			),
+		[userCurrencyCodes],
+	);
+	const userCurrencySet = new Set(normalizedUserCurrencyCodes);
+	const userCurrencyOptions = normalizedUserCurrencyCodes
+		.map((code) => options.find((option) => option.code === code))
+		.filter((option): option is CurrencyPickerOption => Boolean(option));
+	const popularOptions = POPULAR_CURRENCIES.filter(
+		(code) => !userCurrencySet.has(code),
+	)
+		.map((code) => options.find((option) => option.code === code))
+		.filter((option): option is CurrencyPickerOption => Boolean(option));
+	const hiddenFromAll = new Set([
+		...normalizedUserCurrencyCodes,
+		...POPULAR_CURRENCIES,
+	]);
+	const allOptions = options.filter(
+		(option) => !hiddenFromAll.has(option.code),
+	);
+	const normalizedSearch = search.trim().toLocaleLowerCase();
+	const filterOptions = (groupOptions: CurrencyPickerOption[]) =>
+		normalizedSearch
+			? groupOptions.filter((option) =>
+					`${option.code} ${option.name}`
+						.toLocaleLowerCase()
+						.includes(normalizedSearch),
+				)
+			: groupOptions;
+	const filteredUserCurrencyOptions = filterOptions(userCurrencyOptions);
+	const filteredPopularOptions = filterOptions(popularOptions);
+	const filteredAllOptions = filterOptions(allOptions);
+	const filteredOptions = [
+		...filteredUserCurrencyOptions,
+		...filteredPopularOptions,
+		...filteredAllOptions,
+	];
+
+	const renderOption = (option: CurrencyPickerOption) => (
+		<VestrySelectionMenuOption
+			key={option.code}
+			aria-label={option.code}
+			data-currency-option
+			icon={
+				<CurrencyFlag
+					appearance="picker"
+					code={option.code}
+					variant="small"
+					className="size-4"
+				/>
+			}
+			label={
+				<span className="flex min-w-0 items-baseline gap-1.5">
+					<span className="shrink-0 font-normal text-foreground">
+						{option.code}
+					</span>
+					<span className="truncate text-[11px] text-subtle">
+						{option.name}
+					</span>
+				</span>
+			}
+			selected={option.code === normalizedValue}
+			onSelect={() => {
+				onSelect(option.code);
+			}}
+		/>
+	);
+
+	return filteredOptions.length > 0 ? (
+		filteredOptions.map(renderOption)
+	) : (
+		<p className="px-2 py-4 text-[12px] text-subtle">
+			No matching ISO currency.
+		</p>
+	);
 }

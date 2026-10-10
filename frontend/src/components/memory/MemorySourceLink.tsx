@@ -37,7 +37,7 @@ export function MemorySourceLink({
       to={`/memory?topic=${encodeURIComponent(id)}`}
       title={note}
       data-memory-source={id}
-      className="cw-source-heading text-zinc-600 hover:text-zinc-900"
+      className="cw-source-heading text-secondary-text hover:text-foreground"
     >
       {icon}
       <span className="cw-source-title">{title}</span>

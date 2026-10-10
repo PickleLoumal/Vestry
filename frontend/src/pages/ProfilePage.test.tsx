@@ -109,10 +109,15 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('button', { name: 'EUR' })).toBeInTheDocument()
   })
 
-  it('invalidates ledger-derived queries after saving reporting currency', async () => {
+  it('finishes saving before reports refresh and invalidates each family once', async () => {
+    let finishRefresh!: () => void
+    const refresh = new Promise<void>((resolve) => {
+      finishRefresh = resolve
+    })
     const invalidateSpy = vi
       .spyOn(QueryClient.prototype, 'invalidateQueries')
-      .mockResolvedValue(undefined)
+      .mockReturnValue(refresh)
+    const resetSpy = vi.spyOn(QueryClient.prototype, 'resetQueries').mockReturnValue(refresh)
     apiMocks.useListLedgersLedgersGet.mockReturnValue({
       data: {
         items: [
@@ -145,17 +150,29 @@ describe('ProfilePage', () => {
       })
     })
 
-    const invalidatedKeys = invalidateSpy.mock.calls.map(
+    await waitFor(() => {
+      expect(toastMocks.success).toHaveBeenCalledWith('Financial preferences updated', {
+        icon: toastIcons.save,
+      })
+      expect(screen.getByRole('button', { name: 'Save changes' })).not.toBeDisabled()
+    })
+    finishRefresh()
+
+    const invalidatedKeys = [...invalidateSpy.mock.calls, ...resetSpy.mock.calls].map(
       ([arg]) => (arg as { queryKey?: unknown[] } | undefined)?.queryKey
     )
     expect(invalidatedKeys).toContainEqual(['/ledgers'])
     expect(invalidatedKeys).toContainEqual(['transactions'])
     expect(invalidatedKeys).toContainEqual(['quant'])
+    expect(
+      invalidatedKeys.filter((key) => JSON.stringify(key) === JSON.stringify(['goals']))
+    ).toHaveLength(1)
     expect(invalidatedKeys).toContainEqual(['/budgets/plan'])
     expect(invalidatedKeys).toContainEqual(['/budgets/comparison'])
     expect(invalidatedKeys).toContainEqual(['goals'])
 
     invalidateSpy.mockRestore()
+    resetSpy.mockRestore()
   })
 
   it('opens the map timezone selector from the profile field', async () => {

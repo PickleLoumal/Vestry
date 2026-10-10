@@ -1260,3 +1260,67 @@ def test_incompatible_grant_requires_a_fresh_search() -> None:
 
     assert raised.value.code == "schema_changed"
     assert raised.value.details["input_schema"] == target.input_schema
+
+
+def test_wrong_version_of_direct_tool_returns_native_recovery_without_execution():
+    target = ToolDef(
+        name="propose_category_change",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Change a category.",
+        catalog=ToolCatalogSpec(
+            namespace="ledger", contract_version="2", exposure="direct"
+        ),
+    )
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        resolve_effective_tool_call(
+            call_id="wrong-version",
+            wire_tool_name="use_tool",
+            wire_arguments={"tool_ref": "propose_category_change@1", "arguments": {}},
+            registry=ToolRegistry(tool_defs=(target,)),
+            runtime_state=ToolRuntimeState(),
+        )
+    assert raised.value.code == "call_directly"
+    assert raised.value.details["tool_ref"] == "propose_category_change@2"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schema_size", [9000, 20000])
+async def test_search_pages_complete_schemas_and_resolves_known_query_names(
+    schema_size,
+):
+    tools = tuple(
+        ToolDef(
+            name=f"account_action_{i}",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "details": {"type": "string", "description": "x" * schema_size}
+                },
+            },
+            handler=_handler,
+            description_builder="Manage an account.",
+            catalog=ToolCatalogSpec(namespace="account", exposure="searchable"),
+        )
+        for i in range(4)
+    )
+    registry = ToolRegistry(tools)
+    search = build_tool_search_handler(registry)
+    seen = []
+    offset = 0
+    while True:
+        result = await search({"query": "account", "limit": 4, "offset": offset})
+        assert len(result["results"]) == 1
+        item = result["results"][0]
+        assert item["input_schema"] == registry.get(item["name"]).input_schema
+        assert result["discovery_grants"][0]["tool_ref"] == item["tool_ref"]
+        seen.append(item["name"])
+        if result["next_offset"] is None:
+            break
+        assert result["next_offset"] > offset
+        offset = result["next_offset"]
+    assert len(set(seen)) == 4
+    known = await search({"query": tools[0].name, "limit": 1})
+    assert known["confidence"] == "exact"
+    assert known["next_offset"] is None
+    assert len(known["results"]) == 1

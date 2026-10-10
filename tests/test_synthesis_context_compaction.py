@@ -347,7 +347,9 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         policy=policy_from_model_info(context.provider.model_info, enabled=True),
     )
     assert plan.provider_input == expected
-    assert plan.compactable_history == expected[3:-1]
+    assert plan.compactable_history == expected[3:-2]
+    assert plan.verification_context == store.verification_context_for_replay()
+    assert "answer_verification" not in str(plan.compactable_history)
     tool_output = json.loads(
         next(
             item["output"]
@@ -360,7 +362,7 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
     assert (
         plan.fixed_prefill_tokens
         == estimate_provider_input_budget(
-            [*expected[:3], expected[-1]]
+            [*expected[:3], *plan.verification_context, expected[-1]]
         ).estimated_tokens
     )
 
@@ -399,11 +401,56 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
     )
     summary_input = context.provider.client.requests[0]["input"]
     assert summary_input == [
-        *expected[:-1],
+        *expected[:-2],
         {"role": "user", "content": SUMMARIZATION_PROMPT},
     ]
     assert len(checkpoints) == 1
     assert compacted.history_messages()[-1]["content"].startswith(SUMMARY_PREFIX)
+    assert compacted.verification_context_for_replay() == plan.verification_context
+    assert "answer_verification" not in str(compacted.history_messages())
+    assert checkpoints[0].verification_context == compacted.verification_context
+    resumed_input = (
+        ContextAssembler(
+            system_prompt="System.", query="Continue.", transcript_store=compacted
+        )
+        .assemble()
+        .provider_input()
+    )
+    assert resumed_input[-2] == plan.verification_context[0]
+
+    # Round-trip the durable checkpoint, then rebuild from canonical records.
+    from tests.test_evidence_followup_contract import _record
+    from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
+    from vestry.runtime.transcript_items import ContextCheckpointItem
+
+    checkpoint = checkpoints[0].model_copy(update={"created_for_run_id": origin.run_id})
+    checkpoint = ContextCheckpointItem.model_validate_json(checkpoint.model_dump_json())
+    restored = CanonicalChatTranscriptStore(
+        records=(
+            *store.records,
+            _record("context_checkpoint", checkpoint.model_dump(mode="json"), 20),
+        )
+    )
+    assert restored.verification_context_for_replay() == plan.verification_context
+    replay = (
+        ContextAssembler(
+            system_prompt="System.", query="Continue.", transcript_store=restored
+        )
+        .assemble()
+        .provider_input()
+    )
+    assert sum("answer_verification" in str(item) for item in replay) == 1
+    repeated_plan = execution._transcript_compaction_plan(
+        context=context,
+        transcript_store=restored,
+        system_prompt="System.",
+        evidence_catalog=catalog,
+        developer_context=developer,
+        attribution_snapshot=snapshot,
+        policy=policy_from_model_info(context.provider.model_info, enabled=True),
+    )
+    assert repeated_plan.verification_context == plan.verification_context
+    assert "answer_verification" not in str(repeated_plan.compactable_history)
 
 
 def _frontier_tool_pool_request() -> dict[str, object]:

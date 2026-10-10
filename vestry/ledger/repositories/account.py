@@ -24,7 +24,7 @@ from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
-from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
+from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
     AccountReconciliationModel,
@@ -473,7 +473,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 opening_balance_as_of=effective_opening_date,
                 opening_balance_recorded_at=(
                     datetime.now(UTC)
-                    if normalized_opening_balance != Decimal("0")
+                    if effective_opening_date is not None
                     else None
                 ),
                 include_in_net_worth=include_net_worth,
@@ -838,23 +838,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             ):
                 return None
 
-            if (
-                credit_card is not _UNSET
-                and credit_card is not None
-                and account.type == "credit_card"
-                and account.credit_card_profile is not None
-                and account.credit_card_profile.statement_day is not None
-                and account.credit_card_profile.payment_due_day is not None
-                and any(
-                    field in credit_card
-                    for field in ("statement_day", "payment_due_day")
-                )
-            ):
-                with ledger_unit_of_work_scope(session):
-                    await CreditCardStatementRepository(
-                        owner_user_id=self._owner_user_id
-                    ).list_statements(account_id)
-
             next_account_type = (
                 _normalize_account_type(account_type)
                 if account_type is not None
@@ -982,11 +965,16 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account.opening_balance = next_opening_balance
                 if account.opening_balance != Decimal("0"):
                     account.opening_balance_as_of = ledger_business_date()
-                    account.opening_balance_recorded_at = datetime.now(UTC)
-                else:
-                    account.opening_balance_recorded_at = None
             if opening_balance_as_of is not None:
                 account.opening_balance_as_of = opening_balance_as_of
+            if opening_balance is not None or opening_balance_as_of is not None:
+                # Zero is a valid snapshot value, not a signal to fall back to
+                # legacy day-end semantics. Later backdated postings must count.
+                account.opening_balance_recorded_at = (
+                    datetime.now(UTC)
+                    if account.opening_balance_as_of is not None
+                    else None
+                )
             if display_order is not None:
                 account.display_order = display_order
             if card_network is not None:
@@ -1348,15 +1336,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             account.archived_at = datetime.now(UTC) if archived else None
             return True
 
-    async def get_accounts_for_type(
-        self, _transaction_type: str
-    ) -> dict[str, list[dict[str, Any]]]:
-        accounts = await self.list_accounts(include_goal_virtual=False)
-        return {
-            "source_accounts": accounts,
-            "destination_accounts": accounts,
-        }
-
     async def get_all_accounts(self) -> list[dict[str, Any]]:
         # Generic transaction, onboarding, and agent pickers intentionally exclude
         # Goal-owned virtual accounts.
@@ -1410,7 +1389,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
 
         repository = CreditCardStatementRepository(owner_user_id=self._owner_user_id)
         for account in credit_accounts:
-            drafts = await repository._build_drafts(session, account, today)
+            drafts = await repository.project_statements(session, account, today)
             draft = next((row for row in drafts if row.is_open), None)
             if draft is not None:
                 summaries[account.id] = {

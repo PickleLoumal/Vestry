@@ -42,7 +42,7 @@ export function OnboardingAccountMenu({
           type="button"
           title={email}
           disabled={loggingOut}
-          className="electron-no-drag onboarding-detail max-w-56 truncate text-zinc-500 outline-none transition-colors hover:text-zinc-950 focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:opacity-50"
+          className="electron-no-drag onboarding-detail max-w-56 truncate text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-border-strong disabled:opacity-50"
         >
           {email}
         </button>
@@ -56,7 +56,7 @@ export function OnboardingAccountMenu({
           type="button"
           disabled={loggingOut}
           onClick={() => void handleLogout()}
-          className={`${vestrySelectionMenuOptionClassName} hover:bg-zinc-100/90`}
+          className={`${vestrySelectionMenuOptionClassName} hover:bg-muted/90`}
         >
           <HugeiconsIcon icon={LogoutSquare01Icon} size={15} strokeWidth={1.6} aria-hidden />
           Log out

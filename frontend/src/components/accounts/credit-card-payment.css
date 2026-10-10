@@ -42,7 +42,7 @@
 }
 .ccp-track {
   fill: none;
-  stroke: rgba(0, 0, 0, 0.06);
+  stroke: rgb(var(--surface-edge-rgb) / 6%);
   stroke-width: 3.5;
 }
 .ccp-spinner {
@@ -269,5 +269,5 @@
 }
 .payment-account-trigger:hover,
 .payment-account-trigger[data-state="open"] {
-  background: rgba(13, 13, 13, 0.04);
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
 }

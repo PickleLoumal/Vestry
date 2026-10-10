@@ -72,7 +72,7 @@ function accountMenuIdentity(account: AccountResponse) {
 
   return (
     <>
-      <span className="vestry-type-normal text-zinc-900">{name}</span>
+      <span className="vestry-type-normal text-foreground">{name}</span>
       <VestryAccountLast4 cardLast4={last4} className="ml-1.5 whitespace-nowrap" />
     </>
   )
@@ -406,7 +406,7 @@ export function ChatMentionPlugin({
       <CodexCommandMenuList>
         {trigger.kind === 'manual' ? (
           <section aria-label="Add">
-            <div className="sticky top-0 z-10 bg-white px-2 py-1 text-[14px] leading-5 text-zinc-400">
+            <div className="sticky top-0 z-10 bg-background px-2 py-1 text-[14px] leading-5 text-subtle">
               Add
             </div>
             <CodexCommandMenuItem
@@ -415,7 +415,7 @@ export function ChatMentionPlugin({
                   icon={Attachment01Icon}
                   size={17}
                   strokeWidth={1.7}
-                  className="shrink-0 text-zinc-900"
+                  className="shrink-0 text-foreground"
                   aria-hidden
                 />
               }
@@ -432,7 +432,7 @@ export function ChatMentionPlugin({
                     icon={SchoolTieIcon}
                     size={16}
                     strokeWidth={1.65}
-                    className="shrink-0 text-zinc-900"
+                    className="shrink-0 text-foreground"
                     aria-hidden
                   />
                 }
@@ -448,7 +448,7 @@ export function ChatMentionPlugin({
         ) : null}
         {pluginCandidates.length > 0 ? (
           <section aria-label="Plugins">
-            <div className="sticky top-0 z-10 bg-white px-2 pb-1 pt-2 text-[14px] leading-5 text-zinc-400">
+            <div className="sticky top-0 z-10 bg-background px-2 pb-1 pt-2 text-[14px] leading-5 text-subtle">
               Plugins
             </div>
             {pluginCandidates.map((plugin, pluginIndex) => {
@@ -478,7 +478,7 @@ export function ChatMentionPlugin({
         ) : null}
         {accountCandidates.length > 0 ? (
           <section aria-label="Accounts">
-            <div className="sticky top-0 z-10 bg-white px-2 pb-1 pt-2 text-[14px] leading-5 text-zinc-400">
+            <div className="sticky top-0 z-10 bg-background px-2 pb-1 pt-2 text-[14px] leading-5 text-subtle">
               Accounts
             </div>
             {accountCandidates.map((account, accountIndex) => {
@@ -492,7 +492,7 @@ export function ChatMentionPlugin({
                   description={
                     <span className="flex w-full items-center justify-end gap-2">
                       {account.is_system && account.system_purpose === 'goal_funding' ? (
-                        <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+                        <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                           Goal-owned
                         </span>
                       ) : null}
@@ -500,13 +500,13 @@ export function ChatMentionPlugin({
                         amount={account.current_balance}
                         currency={account.currency_code}
                         options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                        className="vestry-type-normal text-zinc-900"
+                        className="vestry-type-normal text-foreground"
                       />
                     </span>
                   }
                   descriptionPosition="trailing"
-                  className="text-zinc-900"
-                  descriptionClassName="text-[14px] tracking-normal text-zinc-900"
+                  className="text-foreground"
+                  descriptionClassName="text-[14px] tracking-normal text-foreground"
                   selected={index === activeIndex}
                   data-mention-row={`account:${account.id}`}
                   onMouseEnter={() => setActiveIndex(index)}

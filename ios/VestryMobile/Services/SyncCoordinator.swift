@@ -28,7 +28,7 @@ final class SyncCoordinator {
     func bind(pairingText: String, context: ModelContext) async throws {
         guard activity != .syncing else { throw SyncFailure.rejected("请等待当前同步完成") }
         let pairing = try ComputerPairing.decode(pairingText)
-        var candidate = try pairing.credentials()
+        var candidate = try await ComputerDiscovery.resolve(pairing.credentials())
         let snapshot = try await ReferenceDataService.fetch(credentials: candidate)
         candidate.ledgerID = snapshot.ledgerID
         try ReferenceDataService.apply(snapshot, context: context)
@@ -45,6 +45,50 @@ final class SyncCoordinator {
         lastSuccessfulSync = nil
     }
 
+    enum ConflictResolution { case computer, phone }
+
+    /// Invoked only after the caller chooses which version to retain. A deleted
+    /// remote event is recreated with a new identity when keeping the phone copy.
+    func resolveConflict(_ transaction: CapturedTransaction, keeping resolution: ConflictResolution,
+                         context: ModelContext) throws {
+        guard activity != .syncing, transaction.syncState == .conflict,
+              let ledger = try context.fetch(FetchDescriptor<LedgerSnapshot>()).first,
+              transaction.remoteLedgerID == ledger.id else {
+            throw SyncFailure.rejected("请等待同步完成并选择当前账本的冲突流水")
+        }
+        let remote = try transaction.remotePayloadData.map { try JSONDecoder().decode(SyncedTransaction.self, from: $0) }
+        guard remote != nil || transaction.remoteDeleted else {
+            throw SyncFailure.rejected("请先同步取得电脑上的冲突版本")
+        }
+        transaction.pendingOperationData = nil
+        transaction.pendingOperationMethod = nil
+        transaction.pendingOperationPath = nil
+        transaction.pendingOperationRevision = nil
+        transaction.lastSyncError = nil
+        switch resolution {
+        case .computer:
+            transaction.syncState = .posted
+            if let remote {
+                try TransactionSyncService.apply([remote], deletedIDs: [], revision: ledger.transactionRevision ?? 0,
+                    complete: false, ledger: ledger, context: context)
+            } else {
+                transaction.isTombstoned = true
+            }
+        case .phone:
+            if let remote {
+                transaction.remoteJournalEntryID = remote.journalEntryID
+            } else {
+                transaction.remoteTransactionID = nil
+                transaction.remoteJournalEntryID = nil
+                transaction.remoteDeleted = false
+                transaction.idempotencyKey = "mobile:\(UUID().uuidString.lowercased())"
+            }
+            transaction.remoteAmountDecimal = nil
+            transaction.markChanged()
+        }
+        try context.save()
+    }
+
     func runForegroundSync(context: ModelContext) async {
         var delay = 3
         while !Task.isCancelled {
@@ -59,6 +103,8 @@ final class SyncCoordinator {
         guard let credentials else { activity = .blocked; return }
         activity = .syncing
         do {
+            let credentials = try await ComputerDiscovery.resolve(credentials)
+            self.credentials = credentials
             try await ReferenceDataService.refresh(context: context, credentials: credentials)
             guard let ledger = try context.fetch(FetchDescriptor<LedgerSnapshot>()).first else {
                 throw SyncFailure.rejected("尚未取得电脑账本信息")
@@ -72,6 +118,7 @@ final class SyncCoordinator {
                 }, sortBy: [SortDescriptor(\.createdAt)]
             )
             let pending = try context.fetch(descriptor)
+            var wrote = false
             for transaction in pending {
                 try Task.checkCancellation()
                 if let remoteLedgerID = transaction.remoteLedgerID, remoteLedgerID != ledger.id {
@@ -139,6 +186,7 @@ final class SyncCoordinator {
                         transaction.syncState = transaction.revision == sentRevision && !transaction.isTombstoned ? .posted : .queued
                         transaction.lastSyncError = nil
                     }
+                    wrote = true
                     try context.save()
                 } catch VestryAPIClient.APIError.server(status: 409, detail: let detail) {
                     transaction.syncState = .conflict
@@ -159,6 +207,13 @@ final class SyncCoordinator {
                     throw error
                 }
             }
+            // Refresh balances and the committed transaction projection after
+            // writes. This also picks up desktop changes made during upload.
+            if wrote {
+                try await ReferenceDataService.refresh(context: context, credentials: credentials)
+            }
+            try await TransactionSyncService.refresh(context: context, credentials: credentials)
+            try await ReferenceDataService.refreshAvatar(context: context, credentials: credentials)
             lastSuccessfulSync = .now
             activity = .idle
         } catch {
@@ -167,6 +222,7 @@ final class SyncCoordinator {
     }
 
     private func validationError(_ transaction: CapturedTransaction, accounts: [AccountSnapshot], categories: [CategorySnapshot]) -> String? {
+        if transaction.remoteReadOnly { return "此流水包含手机暂不支持的精度或业务类型，请在电脑处理" }
         if transaction.isTombstoned { return nil }
         guard let account = accounts.first(where: { $0.id == transaction.sourceAccountID && !$0.isArchived }),
               !account.id.hasPrefix("preview-") else { return "请选择电脑上的有效账户后再同步" }
@@ -177,7 +233,7 @@ final class SyncCoordinator {
                 return "请选择有效的同币种转入账户"
             }
         } else if let categoryID = transaction.categoryID {
-            guard categories.contains(where: { $0.id == categoryID && !$0.isArchived && $0.isLeaf && $0.kind == transaction.kind }) else {
+            guard categories.contains(where: { $0.id == categoryID && !$0.isArchived && $0.kind == transaction.kind }) else {
                 return "分类已删除或改变，请重新选择分类"
             }
         }

@@ -267,7 +267,7 @@ export interface ChatWsHandlers {
   /** The sole main-transcript input: one sequenced Codex v2 notification. */
   onCanonicalNotification?: (message: CanonicalChatNotification, globalSeq: number) => void
   onProtocolViolation?: (error: ProtocolViolation, runId: string | null, seq: number) => void
-  onServerError?: (detail: string) => void
+  onBootstrapError?: (error: ChatWsRequestError, retryable: boolean) => void
   onStatusChange?: (status: ChatWsStatus) => void
 }
 
@@ -495,9 +495,8 @@ export class ChatWsClient {
       socket.onopen = () => {
         // Ignore a socket that has since been superseded or torn down.
         if (this.socket !== socket) return
-        this.reconnectAttempts = 0
         this.setStatus('open')
-        this.rawSend({
+        void this.request({
           id: crypto.randomUUID(),
           method: 'vestry/subscribe',
           params: {
@@ -505,6 +504,14 @@ export class ChatWsClient {
             afterSeq: this.lastSeq,
             ...(token ? { accessToken: token } : {}),
           },
+        }).then(() => {
+          if (epoch === this.connectEpoch) this.reconnectAttempts = 0
+        }).catch((error: ChatWsRequestError) => {
+          if (epoch !== this.connectEpoch || this.closedByCaller) return
+          const retryable = error.data?.retryable === true ||
+            error.code === 'TRANSPORT_DISCONNECTED' || error.code === 'TRANSPORT_SEND_FAILED'
+          if (!retryable) this.close()
+          this.handlers.onBootstrapError?.(error, retryable)
         })
         const queuedRequests = this.outboundQueue.splice(0)
         const criticalRequests = queuedRequests.filter((request) =>
@@ -538,6 +545,13 @@ export class ChatWsClient {
           })
         }
         this.socket = null
+        if (!this.closedByCaller && [1008, 4400, 4401, 4403].includes(event?.code)) {
+          this.close()
+          this.handlers.onBootstrapError?.(
+            new ChatWsRequestError('CHAT_SUBSCRIPTION_REJECTED', 'Chat subscription was rejected'), false,
+          )
+          return
+        }
         this.rejectSentRequests(
           'TRANSPORT_DISCONNECTED',
           'chat transport disconnected before the response arrived'

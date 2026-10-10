@@ -55,7 +55,9 @@ const wsMocks = vi.hoisted(() => {
         }
       }
       if (request.method === 'turn/steer') {
-        return { turnId: (request.params as { expectedTurnId: string }).expectedTurnId }
+        return {
+          turnId: (request.params as { expectedTurnId: string }).expectedTurnId,
+        }
       }
       return {}
     })
@@ -171,7 +173,10 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 )
 
 let seq = 0
-const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq, event })
+const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({
+  globalSeq: ++seq,
+  event,
+})
 
 const runStarted = (runId: string): RuntimeStreamEvent =>
   parseJson(`{
@@ -218,6 +223,28 @@ const runInterrupted = (runId: string): RuntimeStreamEvent =>
   }) as RuntimeStreamEvent
 
 describe('ChatStreamProvider (event-sourced store)', () => {
+  it('ends failed bootstrap and rejects a waiting mutation without sending it', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest!
+    const pending = result.current.submitTurn('session-1', {
+      clientUserMessageId: 'waiting-on-failed-history', query: 'Do not send yet', mentions: [],
+    })
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'CHAT_BOOTSTRAP_FAILED' })
+    act(() => {
+      client.close()
+      client.handlers.onBootstrapError?.(new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', 'failed'), false)
+    })
+    await rejected
+    expect(result.current.store.getSnapshot('session-1')).toMatchObject({
+      historyReady: false, historyError: expect.any(String),
+    })
+    expect(client.request).not.toHaveBeenCalled()
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(result.current.store.getSnapshot('session-1').historyError).toBeNull())
+  })
+
   beforeEach(() => {
     wsMocks.FakeChatWsClient.latest = null
     wsMocks.FakeChatWsClient.instances = []
@@ -269,6 +296,8 @@ describe('ChatStreamProvider (event-sourced store)', () => {
 
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_started')
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_completed', {
+      run_id: 'background-run',
+      session_id: 'session-a',
       result: 'completed',
     })
     expect(
@@ -299,6 +328,8 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       expect.anything()
     )
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_interrupted', {
+      run_id: 'live-run',
+      session_id: 'session-1',
       result: 'interrupted',
     })
   })
@@ -553,7 +584,9 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       queuedMessages: 1,
       items: [
         expect.objectContaining({
-          submission: expect.objectContaining({ clientUserMessageId: 'queued-1' }),
+          submission: expect.objectContaining({
+            clientUserMessageId: 'queued-1',
+          }),
         }),
       ],
     })
@@ -667,10 +700,14 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         pausedReason: 'interrupted',
         items: [
           expect.objectContaining({
-            submission: expect.objectContaining({ clientUserMessageId: 'initial' }),
+            submission: expect.objectContaining({
+              clientUserMessageId: 'initial',
+            }),
           }),
           expect.objectContaining({
-            submission: expect.objectContaining({ clientUserMessageId: 'queued' }),
+            submission: expect.objectContaining({
+              clientUserMessageId: 'queued',
+            }),
           }),
         ],
       })
@@ -775,7 +812,9 @@ describe('ChatStreamProvider (event-sourced store)', () => {
 
   it('invalidates the shared session list when persisted attention arrives', async () => {
     const invalidated = vi.fn()
-    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated, { once: true })
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, invalidated, {
+      once: true,
+    })
     const { result } = renderHook(() => useChatStream(), { wrapper })
 
     act(() => {
@@ -1027,12 +1066,12 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await waitFor(() =>
       expect(owner.result.current.store.getSnapshot('session-1').lastRunOutcome).toBe('failed')
     )
-    expect(owner.result.current.store.exportReplica('session-1').frames).toContainEqual({
-      kind: 'protocol-failure',
-      runId: 'protocol-failed-before-follower',
-      message: 'Invalid item/started contract',
-      globalSeq: 2,
+    expect(owner.result.current.store.exportReplica('session-1').snapshot).toMatchObject({
+      lastRunOutcome: 'failed',
     })
+    expect(
+      owner.result.current.store.exportReplica('session-1').runtime.protocolFailedRunIds
+    ).toContain('protocol-failed-before-follower')
 
     const follower = renderHook(() => useChatStream(), { wrapper })
     act(() => follower.result.current.connect('session-1'))
@@ -1194,8 +1233,12 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(
       client?.request.mock.calls.some(
         ([request]) =>
-          (request as { method: string; params: { clientUserMessageId?: string } }).method ===
-            'turn/steer' &&
+          (
+            request as {
+              method: string
+              params: { clientUserMessageId?: string }
+            }
+          ).method === 'turn/steer' &&
           (request as { params: { clientUserMessageId?: string } }).params.clientUserMessageId ===
             'critical-steer'
       )
@@ -1207,8 +1250,12 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(
       client?.request.mock.calls.some(
         ([request]) =>
-          (request as { method: string; params: { clientUserMessageId?: string } }).method ===
-            'turn/steer' &&
+          (
+            request as {
+              method: string
+              params: { clientUserMessageId?: string }
+            }
+          ).method === 'turn/steer' &&
           (request as { params: { clientUserMessageId?: string } }).params.clientUserMessageId ===
             'critical-steer'
       )

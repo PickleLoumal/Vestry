@@ -34,7 +34,7 @@ export const CodexCommandMenu = forwardRef<HTMLDivElement, CodexCommandMenuProps
         role="listbox"
         tabIndex={-1}
         className={cn(
-          'relative flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-900/[0.08] bg-white p-1 text-sm text-zinc-900 backdrop-blur-sm',
+          'relative flex w-full flex-col overflow-hidden rounded-2xl border border-foreground/[0.08] bg-background p-1 text-sm text-foreground backdrop-blur-sm',
           className
         )}
         style={menuStyle}
@@ -115,9 +115,9 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
         disabled={disabled}
         onMouseDown={preventComposerBlur}
         className={cn(
-          'flex min-h-7 w-full shrink-0 cursor-default flex-col overflow-hidden rounded-xl px-2 py-1 text-left text-[14px] font-normal leading-5 text-zinc-900 opacity-75 outline-none',
-          'hover:bg-zinc-100/90 hover:text-zinc-900 hover:opacity-100 focus-visible:bg-zinc-100/90 focus-visible:text-zinc-900 focus-visible:opacity-100',
-          selected && 'bg-zinc-100/90 text-zinc-900 opacity-100',
+          'flex min-h-7 w-full shrink-0 cursor-default flex-col overflow-hidden rounded-xl px-2 py-1 text-left text-[14px] font-normal leading-5 text-foreground opacity-75 outline-none',
+          'hover:bg-muted/90 hover:text-foreground hover:opacity-100 focus-visible:bg-muted/90 focus-visible:text-foreground focus-visible:opacity-100',
+          selected && 'bg-muted/90 text-foreground opacity-100',
           disabled && 'pointer-events-none opacity-25',
           className
         )}
@@ -143,7 +143,7 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
               {description != null ? (
                 <span
                   className={cn(
-                    'min-w-0 truncate text-[12px] leading-4 text-zinc-400',
+                    'min-w-0 truncate text-[12px] leading-4 text-subtle',
                     descriptionPosition === 'trailing' && 'ml-auto flex-1 text-right',
                     descriptionClassName
                   )}
@@ -153,7 +153,7 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
               ) : null}
             </span>
             {secondaryContent != null ? (
-              <span className="block min-w-0 truncate pt-0.5 text-xs text-zinc-400">
+              <span className="block min-w-0 truncate pt-0.5 text-xs text-subtle">
                 {secondaryContent}
               </span>
             ) : null}

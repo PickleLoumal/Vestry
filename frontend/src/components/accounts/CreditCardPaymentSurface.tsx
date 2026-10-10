@@ -33,7 +33,7 @@ export function PaymentMoney({
   className,
   shared = false,
   size = 26,
-  color = '#0D0D0D',
+  color = 'var(--foreground)',
 }: {
   amount: number | string
   currency: string
@@ -91,9 +91,9 @@ export function PaymentPanel({ children, stage }: { children: ReactNode; stage: 
       style={{
         position: 'relative',
         marginBottom: 18,
-        background: '#FFFFFF',
-        border: '1px solid rgba(0,0,0,0.05)',
-        boxShadow: '0px 0px 6px rgba(0,0,0,0.06)',
+        background: 'var(--background)',
+        border: '1px solid var(--border-soft)',
+        boxShadow: 'var(--elevation-control)',
         overflow: 'hidden',
         flexShrink: 0,
       }}
@@ -237,26 +237,26 @@ export function PaymentTimeline({
       timeZone: 'UTC',
     }).format(new Date(date))
   const ticks = [
-    { id: 'start', tall: true, color: '#47486B' },
+    { id: 'start', tall: true, color: 'var(--statement-ink)' },
     ...Array.from({ length: 34 }, (_, index) => ({
       id: `statement-${index}`,
       tall: false,
-      color: index < Math.round(34 * statement) ? '#47486B' : 'rgba(71,72,107,0.26)',
+      color: index < Math.round(34 * statement) ? 'var(--statement-ink)' : 'color-mix(in srgb, var(--statement-ink) 26%, transparent)',
     })),
     {
       id: 'close',
       tall: true,
-      color: payment > 0 ? '#5B88D9' : 'rgba(91,136,217,0.36)',
+      color: payment > 0 ? 'var(--payment-ink)' : 'color-mix(in srgb, var(--payment-ink) 36%, transparent)',
     },
     ...Array.from({ length: 22 }, (_, index) => ({
       id: `payment-${index}`,
       tall: false,
-      color: index < Math.round(22 * payment) ? '#5B88D9' : 'rgba(91,136,217,0.36)',
+      color: index < Math.round(22 * payment) ? 'var(--payment-ink)' : 'color-mix(in srgb, var(--payment-ink) 36%, transparent)',
     })),
     {
       id: 'due',
       tall: true,
-      color: payment >= 1 ? '#5B88D9' : 'rgba(91,136,217,0.36)',
+      color: payment >= 1 ? 'var(--payment-ink)' : 'color-mix(in srgb, var(--payment-ink) 36%, transparent)',
     },
   ]
   return (
@@ -265,10 +265,10 @@ export function PaymentTimeline({
       aria-label={`Statement ${cycleStartDate} to ${closingDate}. Payment due ${dueDate}.`}
     >
       <div className="pointer-events-none absolute -top-2 left-2 right-0 grid grid-cols-[35fr_23fr] text-[10.5px] font-medium leading-none">
-        <span className="text-[#47486B]">
+        <span className="text-statement-ink">
           {shortDate(cycleStartDate)} – {shortDate(closingDate)}
         </span>
-        <span className="pl-2 text-[#5B88D9]">Payment window</span>
+        <span className="pl-2 text-payment-ink">Payment window</span>
       </div>
       <div className="flex h-9 items-end justify-between" aria-hidden>
         {ticks.map((tick) => (
@@ -290,11 +290,13 @@ export function PaymentTimeline({
 export function PaymentSummaryRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="vestry-type-normal flex items-center justify-between gap-5 py-[9px] font-sans">
-      <dt className="shrink-0 font-normal text-zinc-950">{label}</dt>
-      <dd className="min-w-0 text-right text-zinc-500 [overflow-wrap:anywhere]">{children}</dd>
+      <dt className="shrink-0 font-normal text-foreground">{label}</dt>
+      <dd className="min-w-0 text-right text-muted-foreground [overflow-wrap:anywhere]">{children}</dd>
     </div>
   )
 }
+
+export type PaymentFundingAccountOption = AccountOption & { current_balance: number }
 
 export function PaymentFundingAccount({
   account,
@@ -304,8 +306,8 @@ export function PaymentFundingAccount({
   visible,
   invalid = false,
 }: {
-  account?: AccountOption
-  accounts: AccountOption[]
+  account?: PaymentFundingAccountOption
+  accounts: PaymentFundingAccountOption[]
   disabled: boolean
   onSelect: (id: string) => void
   visible: boolean
@@ -363,7 +365,7 @@ export function PaymentFundingAccount({
                       gap: 6,
                       fontSize: 14,
                       fontWeight: 500,
-                      color: '#0D0D0D',
+                      color: 'var(--foreground)',
                       letterSpacing: '-0.01em',
                     }}
                   >
@@ -382,7 +384,7 @@ export function PaymentFundingAccount({
                       fontSize: 'var(--vestry-type-small-size)',
                       lineHeight: 'var(--vestry-type-small-line-height)',
                       fontWeight: 'var(--vestry-type-small-weight)',
-                      color: 'rgba(0,0,0,0.5)',
+                      color: 'var(--muted-foreground)',
                       marginTop: 2,
                     }}
                   >

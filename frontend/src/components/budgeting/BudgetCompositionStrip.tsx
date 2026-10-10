@@ -23,7 +23,7 @@ export const BUDGET_COMPOSITION_PALETTE = [
   '#A5AD91CC',
 ] as const
 
-export const BUDGET_COMPOSITION_BUFFER_COLOR = '#e4e4e7'
+export const BUDGET_COMPOSITION_BUFFER_COLOR = 'var(--progress-track)'
 
 export function createBudgetCompositionColorMap(
   segments: Pick<BudgetCompositionSegment, 'key' | 'amount'>[]
@@ -98,7 +98,7 @@ export function BudgetCompositionStrip({
 
   return (
     <div
-      className={cn('relative h-1.5 w-full rounded-full bg-zinc-100', className)}
+      className={cn('relative h-1.5 w-full rounded-full bg-muted', className)}
       aria-label={ariaLabel}
     >
       {positioned.map((segment) => {

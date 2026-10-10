@@ -5,13 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { TransactionResponse } from './transactionResponse'
+import type { TransactionReceipt } from './transactionReceipt'
 
 /**
  * Response schema for transaction creation.
  */
 export interface TransactionCreateResponse {
   success: boolean
-  transaction?: TransactionResponse | null
+  transaction?: TransactionReceipt | null
   message: string
 }

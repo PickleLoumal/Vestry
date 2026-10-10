@@ -22,7 +22,7 @@ function compactHkdK(value: number) {
 
 function AffordabilityAnswerCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl bg-white px-4 py-3.5 text-[13px] leading-[1.75] tracking-tight text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.055)] ring-1 ring-zinc-900/5">
+    <div className="rounded-2xl bg-background px-4 py-3.5 text-[13px] leading-[1.75] tracking-tight text-strong shadow-[0_1px_2px_rgba(0,0,0,0.04),0_10px_24px_rgba(0,0,0,0.055)] ring-1 ring-foreground/5">
       {children}
     </div>
   )
@@ -30,7 +30,7 @@ function AffordabilityAnswerCard({ children }: { children: React.ReactNode }) {
 
 export function TripExampleSection() {
   return (
-    <section id="trip" className="bg-white px-6 py-20 md:px-12 md:py-28">
+    <section id="trip" className="bg-background px-6 py-20 md:px-12 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle title="Guided by numbers, not your emotion." />
       </div>
@@ -50,7 +50,7 @@ export function TripExampleSection() {
           afterTitle={
             <Link
               to="/research"
-              className="group inline-flex w-fit items-center gap-2 rounded-md border-b border-zinc-950/35 pb-0.5 text-[13px] font-medium tracking-tight text-zinc-950 transition-colors hover:border-zinc-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950/20"
+              className="group inline-flex w-fit items-center gap-2 rounded-md border-b border-foreground/35 pb-0.5 text-[13px] font-medium tracking-tight text-foreground transition-colors hover:border-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20"
             >
               See how we came up with this result
               <span aria-hidden className="transition-transform group-hover:translate-x-0.5">
@@ -86,7 +86,7 @@ export function TripExampleSection() {
                   document: APPLE_AFFORDABILITY_ANSWER.document,
                   attribution: APPLE_AFFORDABILITY_ANSWER.attribution,
                 }}
-                className="[&_p]:!mb-0 [&_p]:!text-[13px] [&_p]:!leading-[1.75] [&_p]:!text-zinc-700"
+                className="[&_p]:!mb-0 [&_p]:!text-[13px] [&_p]:!leading-[1.75] [&_p]:!text-strong"
               />
             </AffordabilityAnswerCard>
           }

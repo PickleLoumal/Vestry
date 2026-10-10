@@ -42,7 +42,7 @@ export function LandingPage() {
   }, [location.hash])
 
   return (
-    <div className="min-h-screen bg-white font-sans text-[16px] text-zinc-900 font-normal tracking-[-0.01em]">
+    <div className="min-h-screen bg-background font-sans text-[16px] text-foreground font-normal tracking-[-0.01em]">
       <LandingNav />
       <HeroSection />
       <PrinciplesSection />

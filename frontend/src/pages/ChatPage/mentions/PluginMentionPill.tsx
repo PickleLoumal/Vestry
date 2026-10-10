@@ -17,7 +17,7 @@ export function PluginMentionPill({ mention }: { mention: PluginChatMention }) {
           if (plugin) navigate(`/plugins/${encodeURIComponent(plugin.id)}`)
         }}
         disabled={!plugin}
-        className="inline-flex h-5 max-w-full items-center gap-1 rounded-md bg-transparent px-0.5 align-middle text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-default disabled:opacity-70"
+        className="inline-flex h-5 max-w-full items-center gap-1 rounded-md bg-transparent px-0.5 align-middle text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:cursor-default disabled:opacity-70"
         style={{ font: 'inherit' }}
         data-plugin-mention-id={mention.id}
         aria-label={`Plugin ${label}`}

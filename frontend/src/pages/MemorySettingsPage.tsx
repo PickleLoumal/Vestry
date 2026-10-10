@@ -39,9 +39,10 @@ export function MemorySettingsPage() {
   const organization = preferences?.organization
   const [now, setNow] = useState(() => Date.now() / 1000)
   const starting = edit.isPending && Boolean(edit.variables?.rebuild)
-  const organizing = starting || status === 'updating'
+  const organizing = status === 'updating'
+  const waiting = starting || status === 'waiting'
   const progress = starting ? undefined : (organization?.progress ?? undefined)
-  const stage = starting ? 'queued' : (organization?.stage ?? 'organizing')
+  const stage = waiting ? 'queued' : (organization?.stage ?? 'organizing')
   const elapsed =
     !starting && organization?.started_at
       ? (organizing ? now : (organization.updated_at ?? now)) - organization.started_at
@@ -50,7 +51,9 @@ export function MemorySettingsPage() {
   const activity = starting
     ? 'Requesting memory organization'
     : [
-        organization?.detail ?? stageLabels[stage],
+        waiting && organization?.stage !== 'queued'
+          ? 'Waiting to update'
+          : (organization?.detail ?? stageLabels[stage]),
         organization?.model_responses ? `${organization.model_responses} model responses` : null,
         organization?.tool_calls ? `${organization.tool_calls} tool calls` : null,
         elapsed !== null ? `${duration(elapsed)} elapsed` : null,
@@ -69,13 +72,13 @@ export function MemorySettingsPage() {
   }, [organizing])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Memory', icon: Book03Icon }]} />
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Memory</h1>
-            <p className="mt-2 text-sm text-zinc-500">
+            <p className="mt-2 text-sm text-muted-foreground">
               Choose how Vestry learns and uses your memory.
             </p>
           </header>
@@ -95,7 +98,7 @@ export function MemorySettingsPage() {
                   <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
                     <div>
                       <SettingsRowTitle>Learn from conversations</SettingsRowTitle>
-                      <p className="mt-1 text-sm leading-5 text-zinc-500">
+                      <p className="mt-1 text-sm leading-5 text-muted-foreground">
                         Remember useful details while Vestry is open and online.
                       </p>
                     </div>
@@ -117,7 +120,7 @@ export function MemorySettingsPage() {
                   <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
                     <div>
                       <SettingsRowTitle>Use memory in answers</SettingsRowTitle>
-                      <p className="mt-1 text-sm leading-5 text-zinc-500">
+                      <p className="mt-1 text-sm leading-5 text-muted-foreground">
                         Refer to saved topics when answering your questions.
                       </p>
                     </div>
@@ -141,9 +144,20 @@ export function MemorySettingsPage() {
                   <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
                     <div>
                       <SettingsRowTitle>Organize memory</SettingsRowTitle>
-                      {organizing ? (
-                        <span title={activity} className="mt-1 block text-sm text-zinc-500">
-                          {stageLabels[stage]}… {progress === undefined ? '' : `${progress}%`}
+                      {organizing ||
+                      waiting ||
+                      status === 'failed' ||
+                      organization?.stage === 'completed' ? (
+                        <span title={activity} className="mt-1 block text-sm text-muted-foreground">
+                          {waiting
+                            ? 'Waiting to update'
+                            : organizing
+                              ? `${stageLabels[stage]}… ${progress === undefined ? '' : `${progress}%`}`
+                              : status === 'failed'
+                                ? organization?.stage === 'cancelled'
+                                  ? 'Stopped'
+                                  : 'Update failed. You can try again.'
+                                : 'Up to date'}
                         </span>
                       ) : null}
                     </div>
@@ -151,7 +165,7 @@ export function MemorySettingsPage() {
                       variant="outline"
                       size="sm"
                       className="relative min-w-40 overflow-hidden"
-                      disabled={edit.isPending || organizing}
+                      disabled={edit.isPending || organizing || waiting}
                       aria-label="Organize memory"
                       aria-busy={organizing}
                       onClick={() => edit.mutate({ rebuild: true })}
@@ -161,7 +175,7 @@ export function MemorySettingsPage() {
                           {progress !== undefined ? (
                             <span
                               aria-hidden
-                              className="absolute inset-y-0 left-0 bg-zinc-100 transition-[width]"
+                              className="absolute inset-y-0 left-0 bg-muted transition-[width]"
                               style={{ width: `${progress}%` }}
                             />
                           ) : null}

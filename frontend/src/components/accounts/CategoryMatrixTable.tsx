@@ -50,11 +50,11 @@ function formatRunwayMonths(
   value: number | null | undefined,
   hasLiquidity: boolean
 ): { text: string; className: string } {
-  if (!hasLiquidity) return { text: '—', className: 'text-zinc-400' }
-  if (value == null) return { text: '∞', className: 'text-zinc-400' }
-  if (value <= 0) return { text: '0m', className: 'text-zinc-300' }
-  if (value >= 100) return { text: `${value.toFixed(0)}m`, className: 'text-zinc-700' }
-  return { text: `${value.toFixed(value < 10 ? 1 : 0)}m`, className: 'text-zinc-700' }
+  if (!hasLiquidity) return { text: '—', className: 'text-subtle' }
+  if (value == null) return { text: '∞', className: 'text-subtle' }
+  if (value <= 0) return { text: '0m', className: 'text-disabled' }
+  if (value >= 100) return { text: `${value.toFixed(0)}m`, className: 'text-strong' }
+  return { text: `${value.toFixed(value < 10 ? 1 : 0)}m`, className: 'text-strong' }
 }
 
 function AccountingAmount({
@@ -75,11 +75,11 @@ function AccountingAmount({
   const amount = formatCompactNumber(value, currency, signed)
   return (
     <span className="flex w-full items-baseline justify-end gap-1">
-      <span className={cn('min-w-0 text-right', amount ? amountClassName : 'text-zinc-300')}>
+      <span className={cn('min-w-0 text-right', amount ? amountClassName : 'text-disabled')}>
         {amount || <AccountValueDash />}
       </span>
       {showSymbol && (
-        <span className={cn('shrink-0 text-zinc-400', symbolClassName)}>
+        <span className={cn('shrink-0 text-subtle', symbolClassName)}>
           {currency.trim().toUpperCase()}
         </span>
       )}
@@ -210,7 +210,7 @@ export function CategoryMatrixTable({
         return {
           text: value > 0 ? formatCompactNumber(value, currency) : '—',
           symbol: value > 0 ? currency.trim().toUpperCase() : undefined,
-          className: value > 0 ? 'text-zinc-700' : 'text-zinc-300',
+          className: value > 0 ? 'text-strong' : 'text-disabled',
         }
       }),
     [visibleIndices, data?.burn_series, currency]
@@ -255,7 +255,7 @@ export function CategoryMatrixTable({
 
   if (isError) {
     return (
-      <div className="px-1 py-10 text-center text-sm text-zinc-500">
+      <div className="px-1 py-10 text-center text-sm text-muted-foreground">
         Could not load the ledger matrix. Check that the API is reachable.
       </div>
     )
@@ -271,7 +271,7 @@ export function CategoryMatrixTable({
             aria-label="Earlier months"
             disabled={start <= 0}
             onClick={() => setWindowStart(Math.max(0, start - 1))}
-            className="flex size-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-30 disabled:hover:bg-transparent"
+            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 disabled:opacity-30 disabled:hover:bg-transparent"
           >
             <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.7} aria-hidden />
           </button>
@@ -280,7 +280,7 @@ export function CategoryMatrixTable({
             aria-label="Later months"
             disabled={start >= maxStart}
             onClick={() => setWindowStart(Math.min(maxStart, start + 1))}
-            className="flex size-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:opacity-30 disabled:hover:bg-transparent"
+            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 disabled:opacity-30 disabled:hover:bg-transparent"
           >
             <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.7} aria-hidden />
           </button>
@@ -295,7 +295,7 @@ export function CategoryMatrixTable({
                 <Skeleton
                   // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton rows
                   key={i}
-                  className="h-9 w-full rounded-md bg-zinc-100"
+                  className="h-9 w-full rounded-md bg-muted"
                 />
               ))}
             </div>
@@ -305,14 +305,14 @@ export function CategoryMatrixTable({
                 icon={TransactionIcon}
                 size={20}
                 strokeWidth={1.6}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
                   No categorized activity yet
                 </p>
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                <p className="text-[13px] tracking-[-0.01em] text-subtle">
                   Add a transaction to start seeing cash flow by category.
                 </p>
               </div>
@@ -320,13 +320,13 @@ export function CategoryMatrixTable({
                 <button
                   type="button"
                   onClick={onAddTransaction}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                 >
                   <HugeiconsIcon
                     icon={PlusSignIcon}
                     size={14}
                     strokeWidth={1.8}
-                    className="shrink-0 text-zinc-500"
+                    className="shrink-0 text-muted-foreground"
                     aria-hidden
                   />
                   Add transaction
@@ -337,15 +337,15 @@ export function CategoryMatrixTable({
             <>
               <table className="w-full table-fixed border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-white">
-                    <th className="w-[34%] rounded-l-lg bg-zinc-100/80 px-4 py-2 text-left text-sm font-normal text-zinc-700">
+                  <tr>
+                    <th className="w-[34%] rounded-l-lg bg-muted/80 px-4 py-2 text-left text-sm font-normal text-strong">
                       Financial ratios
                     </th>
                     {visibleIndices.map((monthIdx, i) => (
                       <th
                         key={months[monthIdx]}
                         className={cn(
-                          'bg-zinc-100/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-zinc-600',
+                          'bg-muted/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-secondary-text',
                           i === visibleIndices.length - 1 && 'rounded-r-lg'
                         )}
                       >
@@ -492,16 +492,16 @@ function SummarySeriesRow({
   signed?: boolean
 }) {
   return (
-    <tr className="border-b border-zinc-100">
-      <td className="px-4 py-2.5 text-left text-sm font-normal text-zinc-700">{label}</td>
+    <tr className="border-b border-border-soft">
+      <td className="px-4 py-2.5 text-left text-sm font-normal text-strong">{label}</td>
       {visibleIndices.map((monthIdx, i) => {
         const value = values[monthIdx]
         const tone =
           signed && value != null && value !== 0
             ? value > 0
-              ? 'text-emerald-600'
-              : 'text-rose-600'
-            : 'text-zinc-700'
+              ? 'text-emerald-ink'
+              : 'text-rose-ink'
+            : 'text-strong'
         return (
           <td
             // biome-ignore lint/suspicious/noArrayIndexKey: month index is the stable identity here
@@ -532,7 +532,7 @@ function KatexFormula({ tex }: { tex: string }) {
   )
   return (
     <span
-      className="block text-[14px] text-zinc-900"
+      className="block text-[14px] text-foreground"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX-generated markup from a static formula string
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -582,9 +582,9 @@ function MetricInfo({
         <button
           type="button"
           className={cn(
-            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300',
-            'transition-colors hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15',
-            open && 'text-zinc-600'
+            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-disabled',
+            'transition-colors hover:text-secondary-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15',
+            open && 'text-secondary-text'
           )}
           onPointerEnter={openPanel}
           onPointerLeave={scheduleClose}
@@ -604,8 +604,8 @@ function MetricInfo({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-64 rounded-md bg-white p-0 text-zinc-900',
-          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+          'w-64 rounded-md bg-background p-0 text-foreground',
+          'shadow-[0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))]',
           'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'
         )}
@@ -613,19 +613,19 @@ function MetricInfo({
         onPointerLeave={scheduleClose}
       >
         <div className="flex flex-col px-3 py-2.5">
-          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-            <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">{label}</span>
-            <span className="shrink-0 text-[10px] text-zinc-400">{badge}</span>
+          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgb(var(--surface-edge-rgb)/0.06)]">
+            <span className="min-w-0 truncate text-[11px] font-medium text-foreground">{label}</span>
+            <span className="shrink-0 text-[10px] text-subtle">{badge}</span>
           </div>
           <div className="flex flex-col py-1.5">
             <section className="py-1.5">
               <div className="flex items-center gap-2 pb-1.5">
-                <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
+                <p className="shrink-0 text-[10px] font-medium tracking-normal text-subtle">
                   Formula
                 </p>
-                <div className="h-px min-w-0 flex-1 bg-zinc-100" />
+                <div className="h-px min-w-0 flex-1 bg-muted" />
               </div>
-              <div className="overflow-x-auto rounded-md bg-zinc-50 px-3 py-2.5">
+              <div className="overflow-x-auto rounded-md bg-surface-soft px-3 py-2.5">
                 <div className="w-max min-w-full">
                   <span className="mx-auto block w-max">
                     <KatexFormula tex={tex} />
@@ -635,12 +635,12 @@ function MetricInfo({
             </section>
             <section className="py-1.5">
               <div className="flex items-center gap-2 pb-1.5">
-                <p className="shrink-0 text-[10px] font-medium tracking-normal text-zinc-400">
+                <p className="shrink-0 text-[10px] font-medium tracking-normal text-subtle">
                   Definition
                 </p>
-                <div className="h-px min-w-0 flex-1 bg-zinc-100" />
+                <div className="h-px min-w-0 flex-1 bg-muted" />
               </div>
-              <p className="text-[11px] leading-snug text-zinc-600">{description}</p>
+              <p className="text-[11px] leading-snug text-secondary-text">{description}</p>
             </section>
           </div>
         </div>
@@ -659,8 +659,8 @@ function SummaryComputedRow({
   info?: { tex: string; description: string; badge: string }
 }) {
   return (
-    <tr className="border-b border-zinc-100 last:border-b-0">
-      <td className="px-4 py-2.5 text-left text-sm font-normal text-zinc-700">
+    <tr className="border-b border-border-soft last:border-b-0">
+      <td className="px-4 py-2.5 text-left text-sm font-normal text-strong">
         <span className="inline-flex items-center gap-1.5">
           {label}
           {info ? (
@@ -682,7 +682,7 @@ function SummaryComputedRow({
           {c.symbol ? (
             <span className="flex w-full items-baseline justify-end gap-1">
               <span className="min-w-0 text-right">{c.text}</span>
-              <span className="shrink-0 text-zinc-400">{c.symbol}</span>
+              <span className="shrink-0 text-subtle">{c.symbol}</span>
             </span>
           ) : c.text === '—' ? (
             <AccountValueDash />
@@ -705,13 +705,13 @@ function SectionTotalRow({
   currency: string
 }) {
   return (
-    <tr className="border-b border-zinc-100 bg-zinc-50/70">
-      <td className="px-4 py-2.5 text-left text-sm font-normal text-zinc-700">{label}</td>
+    <tr className="border-b border-border-soft bg-surface-soft/70">
+      <td className="px-4 py-2.5 text-left text-sm font-normal text-strong">{label}</td>
       {values.map((value, i) => (
         <td
           // biome-ignore lint/suspicious/noArrayIndexKey: totals are positional by month
           key={`${label}-total-${i}`}
-          className="px-3 py-2.5 text-right text-sm font-medium tabular-nums text-zinc-900"
+          className="px-3 py-2.5 text-right text-sm font-medium tabular-nums text-foreground"
         >
           <AccountingAmount value={value} currency={currency} showSymbol={false} />
         </td>
@@ -751,7 +751,7 @@ function CategoryDataRow({
   const isChild = level > 1
 
   return (
-    <tr className="group border-b border-zinc-50 last:border-b-0 hover:bg-zinc-50/40">
+    <tr className="group border-b border-border-soft last:border-b-0 hover:bg-surface-soft/40">
       <td className="py-2 pr-2 text-left">
         <div className={cn('relative flex items-center', isChild ? 'pl-8' : 'pl-4')}>
           {hasChildren ? (
@@ -759,7 +759,7 @@ function CategoryDataRow({
               type="button"
               onClick={onToggle}
               aria-label={expanded ? 'Collapse' : 'Expand'}
-              className="flex min-w-0 items-center gap-1.5 rounded-sm text-left text-sm text-zinc-700 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15"
+              className="flex min-w-0 items-center gap-1.5 rounded-sm text-left text-sm text-strong transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15"
               title={row.category_path}
             >
               <span className="min-w-0 truncate">{row.category_name}</span>
@@ -768,14 +768,14 @@ function CategoryDataRow({
                 size={12}
                 strokeWidth={1.7}
                 className={cn(
-                  'shrink-0 text-zinc-400 transition-transform',
+                  'shrink-0 text-subtle transition-transform',
                   expanded && 'rotate-90'
                 )}
                 aria-hidden
               />
             </button>
           ) : (
-            <span className="min-w-0 truncate text-sm text-zinc-700" title={row.category_path}>
+            <span className="min-w-0 truncate text-sm text-strong" title={row.category_path}>
               {row.category_name}
             </span>
           )}
@@ -845,12 +845,12 @@ function CategoryCellButton({
       onClick={onClick}
       disabled={!drillable}
       className={cn(
-        'flex min-h-7 w-full flex-col items-end justify-center rounded-md px-2 py-1 text-right text-sm tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15',
-        formatted ? 'text-zinc-700' : 'text-zinc-300',
-        drillable && 'cursor-pointer hover:bg-zinc-100/80 active:bg-zinc-200/70',
+        'flex min-h-7 w-full flex-col items-end justify-center rounded-md px-2 py-1 text-right text-sm tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15',
+        formatted ? 'text-strong' : 'text-disabled',
+        drillable && 'cursor-pointer hover:bg-muted/80 active:bg-surface-pressed/70',
         !drillable && 'cursor-default',
         isSelected &&
-          'bg-[#504B04] text-white hover:bg-[#504B04] active:bg-[#504B04] focus-visible:ring-[#504B04]/25'
+          'bg-selection-accent text-selection-accent-foreground hover:bg-selection-accent active:bg-selection-accent focus-visible:ring-selection-accent/25'
       )}
     >
       <AccountingAmount value={value} currency={currency} showSymbol={showCurrencySymbol} />

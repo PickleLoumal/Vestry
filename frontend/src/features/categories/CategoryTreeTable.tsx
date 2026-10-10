@@ -149,9 +149,9 @@ export function CategoryTreeTable({
 
   if (sortedNodes.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-zinc-200 px-6 py-16 text-center">
-        <p className="text-[14px] font-medium text-zinc-800">No categories yet</p>
-        <p className="mt-1 text-[13px] text-zinc-500">
+      <div className="rounded-xl border border-dashed border-border px-6 py-16 text-center">
+        <p className="text-[14px] font-medium text-strong">No categories yet</p>
+        <p className="mt-1 text-[13px] text-muted-foreground">
           Create a category, then add subcategories.
         </p>
       </div>
@@ -159,9 +159,9 @@ export function CategoryTreeTable({
   }
 
   return (
-    <div className={`${tableMinWidth} overflow-visible bg-white`} data-category-table>
+    <div className={`${tableMinWidth} overflow-visible bg-background`} data-category-table>
       <div
-        className={`grid ${gridClassName} items-center gap-2 py-3 text-[11px] font-medium text-zinc-500`}
+        className={`grid ${gridClassName} items-center gap-2 py-3 text-[11px] font-medium text-muted-foreground`}
       >
         <div className="group/header relative" data-category-name-header>
           <CategorySelectionCheckbox

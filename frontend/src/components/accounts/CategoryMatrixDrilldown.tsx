@@ -71,18 +71,18 @@ function DrilldownBody({
 
   return (
     <>
-      <div className="shrink-0 border-b border-zinc-100 px-5 py-4 pr-12">
+      <div className="shrink-0 border-b border-border-soft px-5 py-4 pr-12">
         <SheetTitle className="truncate">{selected.categoryName}</SheetTitle>
-        <p className="mt-1 text-[11px] tabular-nums text-zinc-400">
+        <p className="mt-1 text-[11px] tabular-nums text-subtle">
           {range.label}
           {showPath ? <span className="ml-2 truncate">· {selected.categoryPath}</span> : null}
         </p>
         {hasTransactions ? (
           <div className="mt-3 flex items-baseline justify-between gap-3">
-            <span className="text-[11px] tabular-nums text-zinc-400">
+            <span className="text-[11px] tabular-nums text-subtle">
               {transactions.length} {transactions.length === 1 ? 'transaction' : 'transactions'}
             </span>
-            <span className="text-sm font-light tabular-nums tracking-tight text-zinc-900">
+            <span className="text-sm font-light tabular-nums tracking-tight text-foreground">
               {formatCurrency(total, totalCurrency, currencyMoneyOptions(totalCurrency))}
             </span>
           </div>
@@ -96,11 +96,11 @@ function DrilldownBody({
           transactions={transactions}
         />
       </div>
-      <div className="shrink-0 border-t border-zinc-100 p-3">
+      <div className="shrink-0 border-t border-border-soft p-3">
         <button
           type="button"
           onClick={() => navigate('/transactions')}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-100/70 px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 active:translate-y-px"
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-muted/70 px-3 py-2 text-sm font-medium text-strong transition-colors hover:bg-surface-pressed/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 active:translate-y-px"
         >
           Go to transactions
           <ArrowRight className="size-4" aria-hidden />
@@ -128,7 +128,7 @@ function DrilldownList({
   )
   if (isError) {
     return (
-      <div className="py-10 text-center text-sm text-zinc-500">Could not load transactions.</div>
+      <div className="py-10 text-center text-sm text-muted-foreground">Could not load transactions.</div>
     )
   }
   if (isLoading) {
@@ -138,7 +138,7 @@ function DrilldownList({
           <Skeleton
             // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton rows
             key={i}
-            className="h-12 w-full rounded-md bg-zinc-100"
+            className="h-12 w-full rounded-md bg-muted"
           />
         ))}
       </div>
@@ -146,7 +146,7 @@ function DrilldownList({
   }
   if (transactions.length === 0) {
     return (
-      <div className="py-10 text-center text-sm text-zinc-500">
+      <div className="py-10 text-center text-sm text-muted-foreground">
         No transactions for this category in {rangeLabel}.
       </div>
     )

@@ -56,6 +56,7 @@ const PRODUCT_VERSIONS = [
   '0.2.97',
   '0.2.98',
   '0.2.99',
+  '0.3.0',
 ] as const
 
 const NON_PRODUCT_VERSIONS = [
@@ -197,10 +198,10 @@ describe('product changelog data', () => {
     expect(timestamps).toEqual([...timestamps].sort((left, right) => left - right))
   })
 
-  it('classifies all 90 released or prepared versions as product or non-product', () => {
+  it('classifies all 91 released or prepared versions as product or non-product', () => {
     const classifiedVersions = new Set([...PRODUCT_VERSIONS, ...NON_PRODUCT_VERSIONS])
 
-    expect(classifiedVersions.size).toBe(90)
+    expect(classifiedVersions.size).toBe(91)
     expect(
       PRODUCT_VERSIONS.some((version) => NON_PRODUCT_VERSIONS.includes(version as never))
     ).toBe(false)

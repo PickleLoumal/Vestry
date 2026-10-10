@@ -31,6 +31,7 @@ import type { ChartData, ChartEvent, Chart as ChartJS, ChartOptions } from 'char
 import { getRelativePosition } from 'chart.js/helpers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Line } from 'react-chartjs-2'
+import { useTheme } from 'next-themes'
 
 const TOP_CATEGORY_COUNT = 5
 
@@ -58,7 +59,7 @@ function SpendChartHoverCard({
   const visibleCategories = categories.slice(0, 4)
   return (
     <div
-      className="pointer-events-none absolute z-20 min-w-[196px] rounded-[12px] border border-zinc-200/30 bg-white/95 px-3 py-2 text-left shadow-[0_1px_2px_rgba(0,0,0,0.025),0_6px_18px_rgba(0,0,0,0.04)] backdrop-blur transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)]"
+      className="pointer-events-none absolute z-20 min-w-[196px] rounded-[12px] border border-border/30 bg-background/95 px-3 py-2 text-left shadow-[0_1px_2px_rgba(0,0,0,calc(0.025*var(--shadow-strength))),0_6px_18px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] backdrop-blur transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)]"
       style={{ transform: `translate3d(${x}px, ${y}px, 0)` }}
     >
       <p className="text-[11px] font-normal text-muted-foreground">{label}</p>
@@ -300,7 +301,7 @@ function SpendSummaryChartHeadlineReserve({ reportingCurrency }: { reportingCurr
             {formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
           </p>
           <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums">
-            <span className="text-emerald-600">
+            <span className="text-emerald-ink">
               +{formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
             </span>
             <span className="text-muted-foreground">(0.0%) vs prior period</span>
@@ -313,7 +314,7 @@ function SpendSummaryChartHeadlineReserve({ reportingCurrency }: { reportingCurr
               {formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
-              <div className="size-6 shrink-0 rounded-full border border-zinc-200/80 bg-zinc-50 ring-1 ring-white" />
+              <div className="size-6 shrink-0 rounded-full border border-border/80 bg-surface-soft ring-1 ring-white" />
             </div>
           </div>
           <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
@@ -322,7 +323,7 @@ function SpendSummaryChartHeadlineReserve({ reportingCurrency }: { reportingCurr
               {formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
-              <div className="size-6 shrink-0 rounded-full border border-zinc-200/90 bg-zinc-100 ring-1 ring-white" />
+              <div className="size-6 shrink-0 rounded-full border border-border/90 bg-muted ring-1 ring-white" />
             </div>
           </div>
         </div>
@@ -347,13 +348,13 @@ function SpendChartEmptyLayout({
       <SpendSummaryChartHeadlineReserve reportingCurrency={reportingCurrency} />
       <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-zinc-200 text-sm text-muted-foreground [text-wrap:pretty]">
+          <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground [text-wrap:pretty]">
             {message}
           </div>
         </div>
         <Separator orientation="vertical" className="hidden lg:block lg:shrink-0" decorative />
         <aside
-          className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
+          className="flex w-full shrink-0 flex-col border-t border-border-soft pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
           aria-label={
             flowLabel === 'Expense'
               ? 'Top expense categories for the selected period'
@@ -430,7 +431,7 @@ function SpendHoverColumn({ dateLabel, amount, tone, reportingCurrency }: SpendH
       <span
         className={cn(
           'mb-1 text-xs font-normal',
-          isPrior ? 'text-zinc-400 dark:text-zinc-500' : 'text-muted-foreground'
+          isPrior ? 'text-subtle dark:text-zinc-500' : 'text-muted-foreground'
         )}
       >
         {dateLabel}
@@ -439,7 +440,7 @@ function SpendHoverColumn({ dateLabel, amount, tone, reportingCurrency }: SpendH
         className={cn(
           'text-xl font-light tabular-nums leading-none tracking-tight',
           /** Same token as headline KPI — never apply parent opacity here (opacity × zinc-900 ≈ gray). */
-          isPrior ? 'text-zinc-500 dark:text-zinc-400' : 'text-foreground'
+          isPrior ? 'text-muted-foreground dark:text-zinc-400' : 'text-foreground'
         )}
       >
         {formatCurrency(amount, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
@@ -539,6 +540,13 @@ export function SpendingSummaryCard({
   const timezone = useProfileTimezone()
   const { currency: savedReportingCurrency } = useReportingCurrency()
   const reportingCurrency = savedReportingCurrency ?? ''
+  const { resolvedTheme } = useTheme()
+  const chartRef = useRef<ChartJS<'line'>>(null)
+  // Canvas colors are resolved from the same CSS tokens after the root theme changes.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => chartRef.current?.update('none'))
+    return () => cancelAnimationFrame(frame)
+  }, [resolvedTheme])
   const [flowMode, setFlowMode] = useState<SpendFlowMode>('expense')
   const [chartHoverPoint, setChartHoverPoint] = useState<ChartHoverPoint | null>(null)
   const chartHoverActiveRef = useRef(false)
@@ -842,7 +850,7 @@ export function SpendingSummaryCard({
         border: { display: false },
         grid: { display: false },
         ticks: {
-          color: '#a1a1aa',
+          color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--muted-foreground').trim(),
           font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
           maxRotation: 0,
           maxTicksLimit: period === '1w' ? 7 : period === '1m' ? 8 : undefined,
@@ -851,11 +859,11 @@ export function SpendingSummaryCard({
       y: {
         border: { display: false },
         grid: {
-          color: flowMode === 'income' ? 'rgba(156, 189, 143, 0.2)' : 'rgba(161, 161, 170, 0.2)',
+          color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--border-soft').trim(),
           tickBorderDash: [4, 4],
         },
         ticks: {
-          color: '#a1a1aa',
+          color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--muted-foreground').trim(),
           font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
           callback: (value: string | number) =>
             formatCurrency(
@@ -866,7 +874,7 @@ export function SpendingSummaryCard({
         },
       },
     }),
-    [period, flowMode]
+    [period, reportingCurrency]
   )
 
   const lineChartOptions = useMemo((): ChartOptions<'line'> => {
@@ -902,7 +910,7 @@ export function SpendingSummaryCard({
         pointRadius: 0,
         pointHoverRadius: 3,
         pointHoverBorderWidth: 2,
-        pointHoverBackgroundColor: '#fff',
+        pointHoverBackgroundColor: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--card').trim(),
         pointHoverBorderColor: stroke,
         fill: true,
         backgroundColor: (ctx: { chart: ChartJS }) => {
@@ -930,9 +938,9 @@ export function SpendingSummaryCard({
 
   const deltaToneClass = (delta: number) => {
     if (flowMode === 'expense') {
-      return delta <= 0 ? 'text-emerald-600' : 'text-rose-600'
+      return delta <= 0 ? 'text-emerald-ink' : 'text-rose-ink'
     }
-    return delta >= 0 ? 'text-emerald-600' : 'text-rose-600'
+    return delta >= 0 ? 'text-emerald-ink' : 'text-rose-ink'
   }
 
   const tagFilterControl =
@@ -981,7 +989,7 @@ export function SpendingSummaryCard({
               <SpendSummaryChartHeadlineReserve reportingCurrency={reportingCurrency} />
               <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <Skeleton className="h-[320px] w-full rounded-lg bg-zinc-100" />
+                  <Skeleton className="h-[320px] w-full rounded-lg bg-muted" />
                 </div>
                 <Separator
                   orientation="vertical"
@@ -989,7 +997,7 @@ export function SpendingSummaryCard({
                   decorative
                 />
                 <aside
-                  className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
+                  className="flex w-full shrink-0 flex-col border-t border-border-soft pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
                   aria-hidden
                 >
                   <Skeleton className="h-3 w-24 rounded-sm" />
@@ -1071,7 +1079,7 @@ export function SpendingSummaryCard({
                   </div>
                   {focusValue != null ? (
                     <div
-                      className="flex w-full shrink-0 flex-row items-start gap-5 border-t border-zinc-100 pt-3 text-left lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
+                      className="flex w-full shrink-0 flex-row items-start gap-5 border-t border-border-soft pt-3 text-left lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
                       aria-live="polite"
                     >
                       <SpendHoverColumn
@@ -1108,7 +1116,7 @@ export function SpendingSummaryCard({
                         y={chartHoverPoint.y}
                       />
                     ) : null}
-                    <Line key={chartKey} data={lineChartData} options={lineChartOptions} />
+                    <Line ref={chartRef} key={chartKey} data={lineChartData} options={lineChartOptions} />
                   </div>
                 </div>
                 <Separator
@@ -1117,7 +1125,7 @@ export function SpendingSummaryCard({
                   decorative
                 />
                 <aside
-                  className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
+                  className="flex w-full shrink-0 flex-col border-t border-border-soft pt-5 lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
                   aria-label={
                     flowMode === 'expense'
                       ? 'Top expense categories for the selected period'
@@ -1180,21 +1188,21 @@ export function SpendingSummaryCard({
               className="flex w-full justify-center sm:w-auto sm:justify-start"
               aria-label="Expense or income"
             >
-              <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
+              <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-surface-soft p-1 shadow-[0_1px_2px_rgba(0,0,0,calc(0.018*var(--shadow-strength))),0_3px_8px_rgba(0,0,0,calc(0.018*var(--shadow-strength)))]">
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
+                  className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-background shadow-[0_1px_2px_rgba(0,0,0,calc(0.03*var(--shadow-strength))),0_5px_12px_rgba(0,0,0,calc(0.03*var(--shadow-strength)))] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
                   style={{ transform: `translateX(${flowModeIndex * 5}rem)` }}
                 />
                 <TabsTrigger
                   value="expense"
-                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-muted-foreground transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
                 >
                   Expense
                 </TabsTrigger>
                 <TabsTrigger
                   value="income"
-                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-muted-foreground transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
                 >
                   Income
                 </TabsTrigger>

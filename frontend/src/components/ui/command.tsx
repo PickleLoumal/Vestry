@@ -40,7 +40,7 @@ const CommandInput = React.forwardRef<
     showIcon?: boolean
   }
 >(({ className, showIcon = true, ...props }, ref) => (
-  <div className="flex items-center border-b border-zinc-100 px-3" cmdk-input-wrapper="">
+  <div className="flex items-center border-b border-border-soft px-3" cmdk-input-wrapper="">
     {showIcon ? <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" /> : null}
     <CommandPrimitive.Input
       ref={ref}
@@ -99,7 +99,7 @@ const CommandSeparator = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.Separator
     ref={ref}
-    className={cn('-mx-1 h-px bg-zinc-100', className)}
+    className={cn('-mx-1 h-px bg-muted', className)}
     {...props}
   />
 ))

@@ -27,23 +27,23 @@ const STEP_EASE = 'easeInOut' as const
 const STEP_DURATION = 0.2
 
 /** Fields: quiet ring only. Pills: same ring + a tight 1px soft lift (no wide spread). */
-const FIELD_SHADOW = 'shadow-[0_0_0_1px_rgba(0,0,0,0.04)]'
+const FIELD_SHADOW = 'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.04)]'
 const PILL_SHADOW =
-  'shadow-[0_0_0_1px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.04)]'
+  'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.04),0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]'
 const PILL_SHADOW_HOVER =
-  'hover:shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.06)]'
+  'hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]'
 
 function PillButton({ className, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type="button"
       className={cn(
-        'flex h-10 w-full items-center justify-center rounded-full border-0 bg-white px-5 text-[14px] font-medium tracking-tight text-zinc-900 transition-[transform,background-color,box-shadow] duration-150 ease-out',
+        'flex h-10 w-full items-center justify-center rounded-full border-0 bg-background px-5 text-[14px] font-medium tracking-tight text-foreground transition-[transform,background-color,box-shadow] duration-150 ease-out',
         PILL_SHADOW,
         PILL_SHADOW_HOVER,
-        'hover:bg-zinc-50',
+        'hover:bg-surface-soft',
         'active:scale-[0.96]',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/10 focus-visible:ring-offset-2 focus-visible:ring-offset-[#FBFBFC]',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/10 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-soft',
         'disabled:pointer-events-none disabled:opacity-50',
         className
       )}
@@ -133,7 +133,7 @@ export function LoginPage() {
   const motionProps = stepMotion(reduceMotion)
 
   return (
-    <main className="electron-no-drag relative min-h-screen w-full overflow-x-hidden bg-[#FBFBFC] font-sans text-zinc-950 antialiased">
+    <main className="electron-no-drag relative min-h-screen w-full overflow-x-hidden bg-surface-soft font-sans text-foreground antialiased">
       {/* Shared viewport anchor: logo + step stack share one top so headings stay put */}
       <div className="absolute left-1/2 top-[max(3.25rem,calc(50%-10rem))] w-full max-w-[320px] -translate-x-1/2 px-6">
         <div className="pointer-events-none flex justify-center" aria-hidden>
@@ -148,7 +148,7 @@ export function LoginPage() {
                 className="flex w-full flex-col items-center"
                 {...motionProps}
               >
-                <h1 className="mb-6 text-center text-[20px] font-medium tracking-[-0.02em] text-zinc-900 text-balance">
+                <h1 className="mb-6 text-center text-[20px] font-medium tracking-[-0.02em] text-foreground text-balance">
                   Welcome to Vestry
                 </h1>
                 <PillButton onClick={() => goTo('email')}>Continue with email</PillButton>
@@ -161,7 +161,7 @@ export function LoginPage() {
                 className="flex w-full flex-col items-center"
                 {...motionProps}
               >
-                <h1 className="mb-6 text-center text-[20px] font-medium tracking-[-0.02em] text-zinc-900 text-balance">
+                <h1 className="mb-6 text-center text-[20px] font-medium tracking-[-0.02em] text-foreground text-balance">
                   What&apos;s your email?
                 </h1>
                 <form
@@ -176,7 +176,7 @@ export function LoginPage() {
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                     className={cn(
-                      'h-10 rounded-xl border-0 bg-white px-4 text-[15px] tracking-tight text-zinc-950 placeholder:text-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-900/8 focus-visible:ring-offset-0',
+                      'h-10 rounded-xl border-0 bg-background px-4 text-[15px] tracking-tight text-foreground placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-foreground/8 focus-visible:ring-offset-0',
                       FIELD_SHADOW
                     )}
                     placeholder="Enter your email address..."
@@ -187,7 +187,7 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => goTo('methods')}
-                    className="text-[13px] font-normal tracking-tight text-zinc-700 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:underline"
+                    className="text-[13px] font-normal tracking-tight text-strong transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
                   >
                     Back to login
                   </button>
@@ -201,10 +201,10 @@ export function LoginPage() {
                 className="flex w-full flex-col items-center"
                 {...motionProps}
               >
-                <h1 className="mb-2 text-center text-[20px] font-medium tracking-[-0.02em] text-zinc-900 text-balance">
+                <h1 className="mb-2 text-center text-[20px] font-medium tracking-[-0.02em] text-foreground text-balance">
                   Enter your password
                 </h1>
-                <p className="mb-6 max-w-full truncate text-center text-[13px] tracking-tight text-zinc-500">
+                <p className="mb-6 max-w-full truncate text-center text-[13px] tracking-tight text-muted-foreground">
                   {email.trim()}
                 </p>
                 <form
@@ -221,14 +221,14 @@ export function LoginPage() {
                       onChange={(event) => setPassword(event.target.value)}
                       disabled={submitting}
                       className={cn(
-                        'h-10 rounded-xl border-0 bg-white px-4 pr-12 text-[15px] tracking-tight text-zinc-950 placeholder:text-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-900/8 focus-visible:ring-offset-0',
+                        'h-10 rounded-xl border-0 bg-background px-4 pr-12 text-[15px] tracking-tight text-foreground placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-foreground/8 focus-visible:ring-offset-0',
                         FIELD_SHADOW
                       )}
                       placeholder="Enter your password"
                     />
                     <button
                       type="button"
-                      className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-zinc-400 transition-colors hover:text-zinc-700 focus-visible:text-zinc-950 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+                      className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-subtle transition-colors hover:text-strong focus-visible:text-foreground focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
                       onClick={() => setShowPassword((visible) => !visible)}
                       disabled={submitting}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -245,7 +245,7 @@ export function LoginPage() {
 
                   {error ? (
                     <p
-                      className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] tracking-tight text-red-700"
+                      className="w-full rounded-xl border border-red-edge bg-red-soft px-4 py-3 text-[13px] tracking-tight text-red-ink"
                       role="alert"
                     >
                       {error}
@@ -255,14 +255,14 @@ export function LoginPage() {
                   <PillButton
                     type="submit"
                     disabled={submitting || password.length < 8}
-                    className="bg-zinc-950 text-white shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_1px_2px_-1px_rgba(0,0,0,0.12),0_2px_4px_0_rgba(0,0,0,0.08)] hover:bg-zinc-800 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.16),0_1px_2px_-1px_rgba(0,0,0,0.14),0_2px_4px_0_rgba(0,0,0,0.1)]"
+                    className="bg-inverse text-inverse-foreground shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.12),0_1px_2px_-1px_rgba(0,0,0,calc(0.12*var(--shadow-strength))),0_2px_4px_0_rgba(0,0,0,calc(0.08*var(--shadow-strength)))] hover:bg-inverse hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.16),0_1px_2px_-1px_rgba(0,0,0,calc(0.14*var(--shadow-strength))),0_2px_4px_0_rgba(0,0,0,calc(0.1*var(--shadow-strength)))]"
                   >
                     Continue
                   </PillButton>
                   <button
                     type="button"
                     onClick={() => goTo('email')}
-                    className="text-[13px] font-normal tracking-tight text-zinc-700 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:underline"
+                    className="text-[13px] font-normal tracking-tight text-strong transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
                   >
                     Back
                   </button>

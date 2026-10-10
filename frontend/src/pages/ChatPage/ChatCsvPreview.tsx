@@ -11,6 +11,8 @@ import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { csvWorkbook, decodeCsv } from '@/components/ledger-spreadsheet/csvWorkbook'
 import { Button } from '@/components/ui/Button'
+import { RunningSpinner } from '@/components/ui/spinner'
+import { VestryDecisionPill } from '@/components/ui/VestryDecisionBar'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
 import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
@@ -46,6 +48,7 @@ import { ConversationSourceLink } from '@/components/memory/ConversationSourceLi
 import { type ChatWorkspaceFile, proposalCsv } from './chatWorkspaceFiles'
 import { flushLedgerEditor } from '@/components/ledger-spreadsheet/pendingEdits'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
+import { proposalStatusLabel } from '@/components/tool-permission/ToolPermissionCard/shared/statusLabels'
 
 const ProposalSpreadsheet = lazy(() => import('@/components/ledger-spreadsheet/ProposalSpreadsheet'))
 const LedgerWorkbook = lazy(() => import('@/components/ledger-spreadsheet/LedgerWorkbook'))
@@ -66,7 +69,7 @@ export function isCsvAttachment(file: Pick<ChatFileAttachment, 'name' | 'mediaTy
   return /\.csv$/i.test(file.name) || file.mediaType.split(';')[0].trim() === 'text/csv'
 }
 export function ChatAttachmentIcon({ file }: { file: ChatWorkspaceFile }) {
-  return <WorkspaceIcon name={isCsvAttachment(file) ? 'spreadsheet' : 'document'} />
+  return <WorkspaceIcon name={isCsvAttachment(file) ? 'spreadsheet' : 'document'} className="!size-6 shrink-0" />
 }
 export function CsvPreviewButton({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
@@ -86,18 +89,34 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
   const csv = isCsvAttachment(file)
   return (
-    <div className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-zinc-200 bg-white p-3">
-      <span className="cw-attachment-icon flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-50">
-        <ChatAttachmentIcon file={file} />
-      </span>
+    <div className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-background p-3">
+      <ChatAttachmentIcon file={file} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-sm font-medium text-zinc-800" title={file.name}>
+        <span className="truncate text-sm font-medium text-strong" title={file.name}>
           {file.name}
         </span>
-        <span className="truncate text-xs text-zinc-500">
+        <span className="truncate text-xs text-muted-foreground">
           {csv ? 'Spreadsheet · CSV' : file.mediaType}
         </span>
       </span>
+      {'proposals' in file && (
+        <div className="flex shrink-0 items-center gap-2" role="group" aria-label="Approval status">
+          {[...new Set(file.proposals.map(({ proposalGroup }) => proposalGroup.status))].map((status) =>
+            status === 'approved' || status === 'rejected' ? (
+              <VestryDecisionPill
+                key={status}
+                outcome={status === 'approved' ? 'authorized' : 'declined'}
+                authorizedLabel="Approved"
+                declinedLabel="Rejected"
+              />
+            ) : (
+              <span key={status} className="text-xs text-muted-foreground">
+                {proposalStatusLabel(status)}
+              </span>
+            )
+          )}
+        </div>
+      )}
       {workspace && csv && (
         <Button
           type="button"
@@ -872,7 +891,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
             <WorkspaceButton
               icon="folder"
               label="File actions"
-              className="border! border-zinc-200!"
+              className="border! border-border!"
             >
               Download
               <WorkspaceIcon name="down" />
@@ -900,7 +919,9 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
         {'proposals' in file ? (
           <>
             <div className="h-full min-h-0 flex-col" style={{ display: source ? 'none' : 'flex' }}>
-              <Suspense fallback={null}><ProposalSpreadsheet {...file} /></Suspense>
+              <Suspense fallback={<PreviewLoading />}>
+                <ProposalSpreadsheet {...file} />
+              </Suspense>
             </div>
             {source && <pre className="cw-raw">{sourceText ?? data?.text}</pre>}
           </>
@@ -935,5 +956,9 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
   )
 }
 function PreviewLoading() {
-  return <output className="cw-status">Loading preview…</output>
+  return (
+    <div className="cw-status">
+      <RunningSpinner className="size-4" />
+    </div>
+  )
 }

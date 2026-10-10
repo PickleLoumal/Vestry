@@ -7,7 +7,6 @@ user/assistant turn pairs, so replay can rebuild the exact prompt stream.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Literal
 
@@ -204,11 +203,35 @@ class ContextCheckpointItem(RuntimeModel):
     type: Literal["context_checkpoint"] = "context_checkpoint"
     message: PreservedText = Field(min_length=1)
     replacement_history: list[ModelRolloutItem]
+    verification_context: tuple[ModelResponseItem, ...] = ()
     original_item_count: int = Field(ge=0)
     reason: str = Field(min_length=1)
     trigger: str = Field(min_length=1)
     created_for_run_id: str = Field(min_length=1)
     capsule: ContextCheckpointCapsule | None = None
+
+    @field_validator("verification_context", mode="before")
+    @classmethod
+    def normalize_verification_context(cls, value: object) -> object:
+        return tuple(value) if isinstance(value, list) else value
+
+    @field_validator("verification_context")
+    @classmethod
+    def validate_verification_context(
+        cls, value: tuple[ModelResponseItem, ...]
+    ) -> tuple[ModelResponseItem, ...]:
+        for item in value:
+            if (
+                not is_contextual_user_message(item.model_dump(mode="json"))
+                or not isinstance(item.content, str)
+                or not item.content.startswith(
+                    '<codex_internal_context source="answer_verification">'
+                )
+            ):
+                raise ValueError(
+                    "verification context must be internal verification data"
+                )
+        return value
 
 
 class AttributionFrontierItem(RuntimeModel):
@@ -405,23 +428,6 @@ def is_contextual_user_message(item: Mapping[str, object]) -> bool:
     )
 
 
-def _structured_answer_refs(
-    blocks: tuple[AnswerBlock, ...],
-) -> list[dict[str, str]]:
-    refs: list[dict[str, str]] = []
-    for block in blocks:
-        if isinstance(block, ProposalRefBlock):
-            refs.append({"type": "proposal_ref", "group_id": block.group_id})
-        elif isinstance(block, ArtifactRefBlock):
-            refs.append({"type": "artifact_ref", "artifact_id": block.artifact_id})
-        elif isinstance(block, ListBlock):
-            for item in block.items:
-                refs.extend(_structured_answer_refs(item.blocks))
-        elif isinstance(block, BlockquoteBlock):
-            refs.extend(_structured_answer_refs(block.blocks))
-    return refs
-
-
 def _escape_markdown_text(value: str, *, table_cell: bool = False) -> str:
     escaped = value.replace("\\", "\\\\")
     for token in ("`", "*", "_", "[", "]", "<", ">", "#", "~"):
@@ -557,7 +563,6 @@ def _blocks_markdown(
     *,
     evidence_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
-    structured_refs: bool = False,
 ) -> str:
     def render_inlines(
         inlines: tuple[InlineNode, ...], *, table_cell: bool = False
@@ -576,7 +581,6 @@ def _blocks_markdown(
             evidence_values,
             evidence_references=evidence_references,
             citation_references=citation_references,
-            structured_refs=structured_refs,
         )
 
     rendered_blocks: list[str] = []
@@ -633,9 +637,9 @@ def _blocks_markdown(
                 "> ",
             )
         elif isinstance(block, ProposalRefBlock):
-            rendered = proposal_anchor(block.group_id) if structured_refs else ""
+            rendered = proposal_anchor(block.group_id)
         elif isinstance(block, ArtifactRefBlock):
-            rendered = artifact_anchor(block.artifact_id) if structured_refs else ""
+            rendered = artifact_anchor(block.artifact_id)
         else:
             rendered = ""
         if rendered:
@@ -681,68 +685,52 @@ def model_visible_answer_text(
         evidence_references=evidence_references,
         citation_references=citation_references,
     ).strip()
-    refs = _structured_answer_refs(document.blocks)
-    structured_result = ""
-    if refs:
-        payload = json.dumps(
-            {"blocks": refs},
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
+    return markdown or document.plain_text.strip()
+
+
+def answer_verification_state(
+    attribution: AttributionGraphSnapshot,
+) -> dict[str, object] | None:
+    """Project internal verification data, never assistant answer prose."""
+    claims = {claim.claim_id: claim for claim in attribution.claims}
+    issues_by_claim: dict[str, list[str]] = {}
+    for issue in attribution.issues:
+        if issue.claim_id and issue.severity in {"warning", "error"}:
+            issues_by_claim.setdefault(issue.claim_id, []).append(issue.code)
+    limitations = []
+    semantic_pending = False
+    for assessment in attribution.assessments:
+        semantic_pending |= "SEMANTIC_CHECK_PENDING" in assessment.reason_codes
+        if assessment.claim_id not in claims:
+            continue
+        reasons = list(
+            dict.fromkeys(
+                code
+                for code in (
+                    *assessment.reason_codes,
+                    *issues_by_claim.get(assessment.claim_id, ()),
+                )
+                if code not in {"SEMANTIC_CHECK_PENDING", "VALUE_BINDINGS_CHECKED"}
+            )
         )
-        structured_result = f"Vestry structured result: {payload}"
-    parts = [
-        part
-        for part in (markdown or document.plain_text.strip(), structured_result)
-        if part
-    ]
-    if evidence_references is not None:
-        # Durable answer text remains the canonical document. Provider replay
-        # also carries its existing claim-local limits, so an unverified prior
-        # sentence cannot acquire authority merely by becoming history.
-        claims = {claim.claim_id: claim for claim in attribution.claims}
-        issues_by_claim: dict[str, list[str]] = {}
-        for issue in attribution.issues:
-            if issue.claim_id and issue.severity in {"warning", "error"}:
-                issues_by_claim.setdefault(issue.claim_id, []).append(issue.code)
-        limitations = []
-        semantic_pending = False
-        for assessment in attribution.assessments:
-            semantic_pending |= "SEMANTIC_CHECK_PENDING" in assessment.reason_codes
-            if assessment.claim_id not in claims:
-                continue
-            reasons = list(
-                dict.fromkeys(
-                    code
-                    for code in (
-                        *assessment.reason_codes,
-                        *issues_by_claim.get(assessment.claim_id, ()),
-                    )
-                    if code not in {"SEMANTIC_CHECK_PENDING", "VALUE_BINDINGS_CHECKED"}
-                )
+        if (
+            assessment.status in {"unsupported", "contradicted", "unverifiable"}
+            or assessment.claim_id in issues_by_claim
+        ) and (reasons or not assessment.reason_codes):
+            limitations.append(
+                {
+                    "claim_id": assessment.claim_id,
+                    "claim": claims[assessment.claim_id].claim_text,
+                    "status": assessment.status,
+                    "reasons": reasons,
+                }
             )
-            if (
-                assessment.status in {"unsupported", "contradicted", "unverifiable"}
-                or assessment.claim_id in issues_by_claim
-            ) and (reasons or not assessment.reason_codes):
-                limitations.append(
-                    {
-                        "claim": claims[assessment.claim_id].claim_text,
-                        "status": assessment.status,
-                        "reasons": reasons,
-                    }
-                )
-        if semantic_pending:
-            parts.append(
-                "Semantic support was not assessed for all claims in the preceding "
-                "answer. Value bindings alone do not verify surrounding prose."
-            )
-        if limitations:
-            parts.append(
-                "Known verification limits for the preceding answer: "
-                + json.dumps(limitations, ensure_ascii=False, separators=(",", ":"))
-            )
-    return "\n\n".join(parts)
+    if not semantic_pending and not limitations:
+        return None
+    return {
+        "semantic_assessment_pending": semantic_pending,
+        "claim_limits": limitations,
+    }
 
 
 def response_item_from_function_call(
@@ -884,6 +872,7 @@ __all__ = [
     "ModelResponseItem",
     "ModelRolloutItem",
     "ModelWebSearchCallItem",
+    "answer_verification_state",
     "contextual_user_message",
     "is_contextual_user_message",
     "model_message_text",

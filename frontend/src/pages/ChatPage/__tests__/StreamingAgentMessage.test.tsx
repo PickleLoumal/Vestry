@@ -30,7 +30,8 @@ describe('StreamingAgentMessage', () => {
     expect(screen.getByRole('cell', { name: '1.3%' })).toHaveClass(
       ...answerPresentation.tableBodyCell.split(' ')
     )
-    expect(screen.getByRole('table').parentElement).toHaveClass(
+    expect(screen.getByRole('table').parentElement).toHaveClass('vestry-data-table-shell')
+    expect(screen.getByRole('table').parentElement?.parentElement).toHaveClass(
       ...answerPresentation.tableViewport.split(' ')
     )
   })
@@ -47,6 +48,15 @@ describe('StreamingAgentMessage', () => {
       completed: [],
       pending: '```ts\nconst first = 1\n\nconst second = 2',
     })
+  })
+
+  it('uses parser boundaries for nested lists, long fences and document references', () => {
+    const nested = '- Parent\n\n  continuation\n\n  - Nested'
+    expect(splitStreamingMarkdown(nested)).toEqual({ completed: [], pending: nested })
+    const fence = '````js\n```\n\ninside\n````'
+    expect(splitStreamingMarkdown(fence)).toEqual({ completed: [], pending: fence })
+    const reference = '[Guide][docs]\n\n[docs]: https://example.com'
+    expect(splitStreamingMarkdown(reference)).toEqual({ completed: [], pending: reference })
   })
 
   it('paces a provider burst instead of painting the entire appended answer in one frame', async () => {

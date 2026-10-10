@@ -161,3 +161,37 @@
   mask-composite: exclude;
   pointer-events: none;
 }
+
+/* Shared tone pairs preserve the light materials and adapt their dark surfaces. */
+.dark .vestry-action-button[data-action-tone="light"],
+.dark .vestry-action-button[data-action-tone="silver"] {
+  --action-fill: var(--surface-pressed);
+  --action-ink: var(--foreground);
+}
+.dark .vestry-action-button[data-action-tone="green"] {
+  --action-fill: rgba(69, 145, 81, 0.82);
+  --action-ink: #fff;
+}
+.dark .vestry-action-button[data-action-tone="red"] {
+  --action-fill: rgba(226, 65, 45, 0.82);
+  --action-ink: #fff;
+}
+.dark .vestry-action-button[data-action-tone="cream"],
+.dark .vestry-action-button[data-action-tone="gold"] {
+  --action-fill: var(--amber-soft);
+  --action-ink: var(--amber-ink);
+}
+.dark .vestry-action-button[data-action-tone="steel"] {
+  --action-fill: var(--primary);
+  --action-ink: var(--primary-foreground);
+}
+.dark .vestry-fluid-label::before {
+  /* Keep the glass rim's light-dark-light profile instead of flattening it. */
+  background: linear-gradient(
+    178.8deg,
+    rgb(255 255 255 / 12%) 10.85%,
+    rgb(20 20 20 / 46%) 24.36%,
+    rgb(50 50 50 / 46%) 73.67%,
+    rgb(255 255 255 / 16%) 90.68%
+  );
+}

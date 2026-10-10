@@ -2,12 +2,11 @@ import {
   AccountCardArtPicker,
   AccountCardDesignControl,
 } from '@/components/accounts/AccountCardArtPicker'
-import { AccountCardColorPicker } from '@/components/accounts/AccountCardColorPicker'
+import { AccountCardPresetPicker } from '@/components/accounts/AccountCardPresetPicker'
 import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
 import { AccountConfirmationSummary } from '@/components/accounts/AccountConfirmationSummary'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
-import { type AccountCardColor, useAccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   ACCOUNT_DEBT_CLASS_OPTIONS,
   ACCOUNT_KIND_OPTIONS,
@@ -95,7 +94,6 @@ export interface CreateAccountMorphingSubmitData {
   notes?: string
   cardNetwork: CreateAccountCardNetwork
   cardLast4?: string | null
-  cardColor?: AccountCardColor
   cardArtId?: string | null
   creditCard?: CreditCardProfilePayload
   seedStatement?: SeedStatementPayload
@@ -112,7 +110,6 @@ export interface CreateAccountMorphingDraft {
   notes: string
   cardNetwork: CreateAccountCardNetwork
   cardLast4: string
-  cardColor: AccountCardColor
   cardArtId: string | null
   creditLimit: string
   statementDay: string
@@ -248,7 +245,6 @@ export function createAccountFromDraft(
     notes: draft.notes.trim() || undefined,
     cardNetwork: draft.cardNetwork,
     cardLast4: draft.cardLast4 || null,
-    cardColor: draft.cardColor,
     cardArtId: draft.cardArtId,
     creditCard:
       draft.accountType === 'credit_card'
@@ -362,15 +358,11 @@ export function CreateAccountMorphingFormSurface({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [shake, setShake] = useState(false)
 
-  const [cardColor, setCardColor] = useState<AccountCardColor>(
-    initialDraft?.cardColor ?? initialData?.cardColor ?? 'blue'
-  )
   const [cardArtId, setCardArtId] = useState<string | null>(
     initialDraft ? initialDraft.cardArtId : (initialData?.cardArtId ?? null)
   )
   const [cardExpanded, setCardExpanded] = useState(false)
   const previewId = useId()
-  const [savedCardColor, setSavedCardColor] = useAccountCardColor(existingAccountId ?? previewId)
   const [name, setName] = useState(initialDraft?.name ?? initialData?.name ?? '')
   const [accountKind, setAccountKind] = useState<CreateAccountKind>(
     initialDraft?.accountType ?? initialData?.accountType ?? 'asset'
@@ -454,7 +446,6 @@ export function CreateAccountMorphingFormSurface({
       notes,
       cardNetwork,
       cardLast4,
-      cardColor,
       cardArtId,
       creditLimit,
       statementDay,
@@ -474,7 +465,6 @@ export function CreateAccountMorphingFormSurface({
       notes,
       cardNetwork,
       cardLast4,
-      cardColor,
       cardArtId,
       creditLimit,
       statementDay,
@@ -623,7 +613,6 @@ export function CreateAccountMorphingFormSurface({
       const account = createAccountFromDraft(draft, timezone, initialData)
       // Existing account appearance is saved by the shared controls immediately.
       if (existingAccountId) {
-        delete account.cardColor
         delete account.cardArtId
       }
       if (createMore && onSubmitAndAddAnother) {
@@ -654,7 +643,7 @@ export function CreateAccountMorphingFormSurface({
               icon={ArrowDown01Icon}
               size={12}
               strokeWidth={1.7}
-              className="shrink-0 text-black/35"
+              className="shrink-0 text-foreground/35"
               aria-hidden
             />
           </Button>
@@ -705,7 +694,7 @@ export function CreateAccountMorphingFormSurface({
                     ref={ghost ? undefined : cardNumberInputRef}
                     id={id(cardNumberId)}
                     aria-label="Card number"
-                    className="ml-[0.75ch] w-[5ch] shrink-0 bg-transparent p-0 font-medium text-foreground tabular-nums outline-none placeholder:text-zinc-400"
+                    className="ml-[0.75ch] w-[5ch] shrink-0 bg-transparent p-0 font-medium text-foreground tabular-nums outline-none placeholder:text-subtle"
                     value={cardLast4}
                     placeholder="1234"
                     maxLength={4}
@@ -727,7 +716,7 @@ export function CreateAccountMorphingFormSurface({
                   />
                 </label>
                 <motion.span
-                  className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-emerald-600"
+                  className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-emerald-ink"
                   animate={
                     cardLast4.length === 4
                       ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
@@ -864,7 +853,7 @@ export function CreateAccountMorphingFormSurface({
                 <div className="relative">
                   <span
                     aria-hidden
-                    className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium tracking-[-0.01em] text-zinc-400"
+                    className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium tracking-[-0.01em] text-subtle"
                   >
                     {currencyCode}
                   </span>
@@ -974,7 +963,7 @@ export function CreateAccountMorphingFormSurface({
                           <HugeiconsIcon
                             icon={WalletCardsIcon}
                             size={15}
-                            className="text-zinc-400"
+                            className="text-subtle"
                             aria-hidden
                           />
                           <span className="min-w-0 flex-1 truncate text-left">
@@ -1094,14 +1083,14 @@ export function CreateAccountMorphingFormSurface({
                 }}
                 expanded={cardExpanded}
                 onExpandedChange={setCardExpanded}
-                color={existingAccountId ? undefined : cardColor}
                 artId={existingAccountId ? undefined : cardArtId}
                 artworkOnly={Boolean(existingAccountId) || navigationVariant === 'onboarding'}
                 animateBalance
               />
-              <AccountCardColorPicker
-                value={existingAccountId ? savedCardColor : cardColor}
-                onChange={existingAccountId ? setSavedCardColor : setCardColor}
+              <AccountCardPresetPicker
+                accountId={existingAccountId ?? previewId}
+                value={existingAccountId ? undefined : cardArtId}
+                onChange={existingAccountId ? undefined : setCardArtId}
               />
               <div className="flex justify-center">
                 {existingAccountId ? (
@@ -1117,7 +1106,7 @@ export function CreateAccountMorphingFormSurface({
               aria-label="Account setup steps"
             >
               <motion.span
-                className="absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-background shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)]"
+                className="absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-background shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_2px_4px_0_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]"
                 animate={{ x: `${step * 100}%` }}
                 transition={{ duration: reducedMotion ? 0 : 0.38, ease: EASE }}
                 aria-hidden

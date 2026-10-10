@@ -14,6 +14,77 @@ from vestry.memories.worker import ConsolidationCommands
 
 
 @pytest.mark.asyncio
+async def test_managed_commands_cannot_modify_sources_or_controls(tmp_path):
+    """A rejected source edit must not poison the later publication check."""
+    import platform
+
+    if platform.system() != "Darwin":
+        pytest.skip("Requires the native macOS sandbox")
+    sources = tmp_path / "sessions"
+    sources.mkdir()
+    evidence = sources / "thread.jsonl"
+    evidence.write_text("Original source\n")
+    controls = tmp_path / ".knowledge-control.json"
+    controls.write_text('{"learn_from_conversations":true}\n')
+    commands = ConsolidationCommands(tmp_path, parent_policy="managed")
+    try:
+        for target in (evidence, controls):
+            result = await commands.exec(
+                {
+                    "cmd": f"printf 'rewritten' > {shlex.quote(str(target))}",
+                    "login": False,
+                }
+            )
+            assert result["exit_code"] != 0
+        assert evidence.read_text() == "Original source\n"
+        assert controls.read_text() == '{"learn_from_conversations":true}\n'
+        result = await commands.exec(
+            {
+                "cmd": "mkdir -p knowledge/topics; "
+                "printf 'Reviewed topic' > knowledge/topics/current.md",
+                "login": False,
+            }
+        )
+        assert result["exit_code"] == 0
+        assert (
+            tmp_path / "knowledge/topics/current.md"
+        ).read_text() == "Reviewed topic"
+    finally:
+        await commands.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("workdir", [None, ".", "knowledge", "~", "~/nested"])
+async def test_managed_workdir_uses_memory_root_and_sandbox_home(
+    tmp_path, monkeypatch, workdir
+):
+    import platform
+
+    if platform.system() != "Darwin":
+        pytest.skip("Requires the native macOS sandbox")
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    root = tmp_path / "memory"
+    root.mkdir()
+    home = root / ".git/memory-command-runtime/home"
+    (home / "nested").mkdir(parents=True)
+    monkeypatch.chdir(backend)
+    commands = ConsolidationCommands(root, parent_policy="managed")
+    expected = (
+        home / "nested" if workdir == "~/nested" else home if workdir == "~"
+        else root / "knowledge" if workdir == "knowledge" else root
+    )
+    try:
+        result = await commands.exec(
+            {"cmd": "pwd -P", "workdir": workdir, "login": False}
+        )
+        assert result["exit_code"] == 0
+        assert result["output"].strip() == str(expected.resolve())
+    finally:
+        await commands.close()
+
+
+@pytest.mark.asyncio
 async def test_model_activity_is_visible_before_consolidation_finishes(
     tmp_path, monkeypatch
 ):

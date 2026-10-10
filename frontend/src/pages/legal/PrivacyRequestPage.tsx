@@ -54,7 +54,7 @@ export function PrivacyRequestPage() {
       <LegalSection title="Learn more">
         <p>
           Read the full{' '}
-          <Link className="font-medium text-zinc-950 underline underline-offset-4" to="/privacy">
+          <Link className="font-medium text-foreground underline underline-offset-4" to="/privacy">
             Vestry privacy notice
           </Link>{' '}
           for details about local data, service providers, diagnostics, and retention.

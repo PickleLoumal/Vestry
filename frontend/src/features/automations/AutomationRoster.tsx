@@ -62,7 +62,7 @@ function relativeNextRun(value: string | null) {
 function TaskMarker({ status }: { status: AutomationStatus }) {
   if (status === 'paused') {
     return (
-      <span className="flex size-3 items-center justify-center rounded-full border border-zinc-300 text-zinc-400">
+      <span className="flex size-3 items-center justify-center rounded-full border border-border-strong text-subtle">
         <HugeiconsIcon icon={PauseIcon} size={6} strokeWidth={2.2} aria-hidden />
       </span>
     )
@@ -70,8 +70,8 @@ function TaskMarker({ status }: { status: AutomationStatus }) {
   return (
     <span
       className={cn(
-        'block size-3 rounded-full border bg-white',
-        status === 'completed' ? 'border-zinc-300' : 'border-zinc-400'
+        'block size-3 rounded-full border bg-background',
+        status === 'completed' ? 'border-border-strong' : 'border-subtle'
       )}
       aria-hidden
     />
@@ -103,7 +103,7 @@ function AutomationActions({
           type="button"
           variant="ghost"
           size="icon-xs"
-          className="absolute right-2.5 top-3 size-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-400 opacity-0 hover:bg-white hover:text-zinc-900 group-hover:opacity-100 data-[state=open]:bg-white data-[state=open]:opacity-100"
+          className="absolute right-2.5 top-3 size-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-subtle opacity-0 hover:bg-background hover:text-foreground group-hover:opacity-100 data-[state=open]:bg-background data-[state=open]:opacity-100"
           aria-label={`Actions for ${automation.name}`}
         >
           <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.7} />
@@ -157,7 +157,7 @@ function AutomationActions({
             showCheck={false}
             onSelect={() => runAction(onDelete)}
             disabled={isBusy}
-            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+            className="text-red-ink hover:bg-red-soft hover:text-red-ink"
             aria-label={`Delete ${automation.name}`}
             icon={<HugeiconsIcon icon={Delete02Icon} size={13} strokeWidth={1.8} />}
           />
@@ -178,8 +178,8 @@ function AutomationRosterRow({
   return (
     <div
       className={cn(
-        'group relative rounded-xl transition-colors hover:bg-zinc-50',
-        selectedId === automation.id && 'bg-zinc-100 hover:bg-zinc-100',
+        'group relative rounded-xl transition-colors hover:bg-surface-soft',
+        selectedId === automation.id && 'bg-muted hover:bg-muted',
         automation.status === 'completed' && 'opacity-55'
       )}
       data-testid={`automation-card-${automation.id}`}
@@ -187,24 +187,24 @@ function AutomationRosterRow({
       <button
         type="button"
         onClick={() => onSelect(automation)}
-        className="flex min-h-[68px] w-full items-start gap-3 rounded-xl px-3 py-3 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-1"
+        className="flex min-h-[68px] w-full items-start gap-3 rounded-xl px-3 py-3 pr-11 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle focus-visible:ring-offset-1"
       >
         <span className="flex h-5 shrink-0 items-center">
           <TaskMarker status={automation.status} />
         </span>
         <span className="min-w-0">
-          <span className="flex items-center gap-2 text-[13px] font-medium leading-5 text-zinc-900">
+          <span className="flex items-center gap-2 text-[13px] font-medium leading-5 text-foreground">
             <span className="truncate">{automation.name}</span>
             {unreadCount > 0 ? (
               <span
                 aria-label={`${unreadCount} unread ${unreadCount === 1 ? 'run' : 'runs'}`}
-                className="shrink-0 rounded-full bg-blue-50 px-1.5 text-[11px] font-medium text-blue-600"
+                className="shrink-0 rounded-full bg-blue-soft px-1.5 text-[11px] font-medium text-blue-ink"
               >
                 {unreadCount} unread
               </span>
             ) : null}
           </span>
-          <span className="mt-0.5 block truncate text-[12px] leading-4 text-zinc-400">
+          <span className="mt-0.5 block truncate text-[12px] leading-4 text-subtle">
             {automation.trigger_summary}
             {nextRun && automation.status === 'active' ? ` · Next run ${nextRun}` : ''}
           </span>
@@ -288,7 +288,7 @@ export function AutomationRoster({
       <div className="mt-7 space-y-1" aria-live="polite">
         {loading ? (
           [0, 1, 2].map((item) => (
-            <div key={item} className="h-[68px] animate-pulse rounded-xl bg-zinc-50" />
+            <div key={item} className="h-[68px] animate-pulse rounded-xl bg-surface-soft" />
           ))
         ) : visibleAutomations.length ? (
           visibleAutomations.map((automation) => (
@@ -318,11 +318,11 @@ export function AutomationRoster({
                 icon={WorkflowCircle06Icon}
                 size={20}
                 strokeWidth={1.6}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
             )}
-            <p className="text-[13px] font-normal tracking-[-0.01em] text-zinc-500">
+            <p className="text-[13px] font-normal tracking-[-0.01em] text-muted-foreground">
               {hasActiveFilter
                 ? 'No scheduled tasks matching the filters'
                 : 'No scheduled tasks yet'}
@@ -331,13 +331,13 @@ export function AutomationRoster({
               <button
                 type="button"
                 onClick={onCreateAutomation}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
               >
                 <HugeiconsIcon
                   icon={PlusSignIcon}
                   size={14}
                   strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
+                  className="shrink-0 text-muted-foreground"
                   aria-hidden
                 />
                 Create automation

@@ -2,8 +2,10 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
+import { setTimeout as retryDelay } from 'node:timers/promises'
 import { Updater } from 'tuf-js'
 import policy from '../config/business-update-policy.json'
+import { isTransientUpdateError } from './update-network'
 
 export interface BusinessUpdateConfig {
   enabled: boolean
@@ -178,20 +180,36 @@ export class BusinessUpdates {
     this.checking = this.checkOnce().finally(() => { this.checking = null })
     return this.checking
   }
+  private async downloadPackage(): Promise<{ id: string; pkg: BusinessPackage } | null> {
+    for (let attempt = 1; ; attempt++) {
+      if (this.runtime.isStopping()) return null
+      const updater = new Updater({ metadataDir: this.metadataDir, metadataBaseUrl: this.config.repositoryUrl,
+        targetDir: path.join(this.home, 'downloads'), targetBaseUrl: this.config.repositoryUrl,
+        config: { fetchTimeout: 30_000, fetchRetry: 0, maxRootRotations: 32 } })
+      try {
+        await updater.refresh()
+        const target = await updater.getTargetInfo('business.json.gz')
+        if (!target) return null
+        const id = target.hashes.sha256
+        if (!DIGEST.test(id) || target.length > policy.maxCompressedBytes) throw new Error('Invalid business target')
+        if (id === this.selection.active || this.selection.rejected.includes(id)) return null
+        const archive = this.archive(id)
+        if (!await updater.findCachedTarget(target, archive)) await updater.downloadTarget(target, archive)
+        return { id, pkg: this.load(id) }
+      } catch (error) {
+        if (this.runtime.isStopping()) return null
+        if (attempt >= 2 || !isTransientUpdateError(error)) throw error
+        // tuf-js's fetch retry ends at the headers. Retry the entire verified
+        // download so a timeout while consuming the body is covered as well.
+        this.runtime.onEvent('download_retry', { attempt: attempt + 1, error: String(error) })
+        await retryDelay(1_000)
+      }
+    }
+  }
   private async checkOnce(): Promise<void> {
-    if (this.runtime.isStopping()) return
-    const updater = new Updater({ metadataDir: this.metadataDir, metadataBaseUrl: this.config.repositoryUrl,
-      targetDir: path.join(this.home, 'downloads'), targetBaseUrl: this.config.repositoryUrl,
-      config: { fetchTimeout: 15_000, fetchRetry: 1, maxRootRotations: 32 } })
-    await updater.refresh()
-    const target = await updater.getTargetInfo('business.json.gz')
-    if (!target) return
-    const id = target.hashes.sha256
-    if (!DIGEST.test(id) || target.length > policy.maxCompressedBytes) throw new Error('Invalid business target')
-    if (id === this.selection.active || this.selection.rejected.includes(id)) return
-    const archive = this.archive(id)
-    if (!await updater.findCachedTarget(target, archive)) await updater.downloadTarget(target, archive)
-    const pkg = this.load(id)
+    const downloaded = await this.downloadPackage()
+    if (!downloaded) return
+    const { id, pkg } = downloaded
     if (pkg.sourceSha === this.contract.baseSha && !this.selection.active) return
     if (this.runtime.isStopping()) return
     // Finish expensive staging before closing backend admission.

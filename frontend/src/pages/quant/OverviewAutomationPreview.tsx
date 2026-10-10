@@ -61,7 +61,7 @@ const EXPERT_TEAM_BACKGROUNDS = [
 ] as const
 const BUDGET_RING_TICK_COUNT = 96
 const BUDGET_RING_TICKS = Array.from({ length: BUDGET_RING_TICK_COUNT }, (_, tick) => tick)
-const BUDGET_RING_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const BUDGET_RING_EMPTY_FILL = 'color-mix(in srgb, var(--progress-track) 70%, transparent)'
 const BUDGET_RING_MARKER_FILL = '#f2b705'
 const BUDGET_RING_PROJECTED_FILL = '#8b7cf0'
 const BUDGET_RING_CRITICAL_FILL = '#dc2626'
@@ -184,12 +184,12 @@ function BudgetRingMarkerHotspot({
           <button
             type="button"
             aria-label={label}
-            className="size-3 cursor-help rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            className="size-3 cursor-help rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           />
         </TooltipTrigger>
         <TooltipContent
           side="top"
-          className="rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-zinc-700 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+          className="rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-strong shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
         >
           {description}
         </TooltipContent>
@@ -212,10 +212,10 @@ function BudgetRingAmountTooltip({
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
       <span>{title}</span>
-      <span className="tabular-nums text-zinc-900">
+      <span className="tabular-nums text-foreground">
         <MoneyParts amount={amount} currency={currency} options={currencyMoneyOptions(currency)} />
       </span>
-      {suffix ? <span className="text-zinc-500">{suffix}</span> : null}
+      {suffix ? <span className="text-muted-foreground">{suffix}</span> : null}
     </span>
   )
 }
@@ -287,7 +287,7 @@ function AutomationExpertCover({ backgroundIndex }: { backgroundIndex: number })
       <div
         className={cn(
           EXPERT_SURFACE_RADIUS_CLASS,
-          'h-36 bg-zinc-100 bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,0.18)]'
+          'h-36 bg-muted bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,calc(0.18*var(--shadow-strength)))]'
         )}
         style={{ backgroundImage: `url("${background}")` }}
       />
@@ -511,9 +511,9 @@ function BudgetProgressHero({
               type="button"
               aria-label="Open profile settings"
               onClick={onOpenProfile}
-              className="relative rounded-full outline-none transition-transform hover:scale-[1.015] focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
+              className="relative rounded-full outline-none transition-transform hover:scale-[1.015] focus-visible:ring-2 focus-visible:ring-subtle focus-visible:ring-offset-2"
             >
-              <Avatar className="size-[108px] border border-white/80 bg-zinc-100 shadow-sm">
+              <Avatar className="size-[108px] border border-background/80 bg-muted shadow-sm">
                 {avatarUrl ? (
                   <AvatarImage
                     src={avatarUrl}
@@ -521,7 +521,7 @@ function BudgetProgressHero({
                     className="object-cover"
                   />
                 ) : null}
-                <AvatarFallback className="bg-zinc-100 text-[30px] font-medium text-zinc-600">
+                <AvatarFallback className="bg-muted text-[30px] font-medium text-secondary-text">
                   {initial}
                 </AvatarFallback>
               </Avatar>
@@ -536,7 +536,7 @@ function BudgetProgressHero({
               </>
             ) : (
               <>
-                <div className="flex items-baseline justify-center gap-1 text-zinc-950 sm:justify-start">
+                <div className="flex items-baseline justify-center gap-1 text-foreground sm:justify-start">
                   <span
                     className="font-normal tracking-[-0.055em] tabular-nums"
                     style={{ fontSize: 48, lineHeight: 1 }}
@@ -545,7 +545,7 @@ function BudgetProgressHero({
                   </span>
                   {normalizedProgress == null ? null : (
                     <span
-                      className="font-normal text-zinc-700"
+                      className="font-normal text-strong"
                       style={{ fontSize: 20, lineHeight: 1 }}
                     >
                       %
@@ -553,7 +553,7 @@ function BudgetProgressHero({
                   )}
                 </div>
                 <p
-                  className="mt-3 font-normal tracking-[-0.02em] text-zinc-500"
+                  className="mt-3 font-normal tracking-[-0.02em] text-muted-foreground"
                   style={{ fontSize: 14, lineHeight: 1.35 }}
                 >
                   {amountProgress}
@@ -626,7 +626,7 @@ function ExpertAutomationCard({
       className={cn(
         EXPERT_CARD_WIDTH_CLASS,
         EXPERT_SURFACE_RADIUS_CLASS,
-        'group shrink-0 snap-start overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_6px_18px_rgba(0,0,0,0.06)]',
+        'group shrink-0 snap-start overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.055),0_6px_18px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]',
         OVERVIEW_OUTER_CARD_SHADOW_CLASS
       )}
     >
@@ -635,7 +635,7 @@ function ExpertAutomationCard({
         onClick={() => onOpen?.(item)}
         className={cn(
           EXPERT_SURFACE_RADIUS_CLASS,
-          'flex h-full w-full origin-center flex-col text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset active:scale-[0.98]'
+          'flex h-full w-full origin-center flex-col text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle focus-visible:ring-inset active:scale-[0.98]'
         )}
         aria-label={`Open ${title}`}
       >
@@ -651,20 +651,20 @@ function ExpertAutomationCard({
             </div>
           ) : (
             <>
-              <h3 className="line-clamp-2 text-[20px] leading-[1.25] font-medium tracking-[-0.025em] text-pretty text-zinc-950">
+              <h3 className="line-clamp-2 text-[20px] leading-[1.25] font-medium tracking-[-0.025em] text-pretty text-foreground">
                 {title}
               </h3>
               {summary ? (
-                <p className="mt-2 line-clamp-3 text-[13px] leading-[1.45] tracking-[-0.01em] text-pretty text-zinc-500">
+                <p className="mt-2 line-clamp-3 text-[13px] leading-[1.45] tracking-[-0.01em] text-pretty text-muted-foreground">
                   {summary}
                 </p>
               ) : publicationUnavailable ? (
-                <p className="mt-2 text-[13px] leading-[1.45] text-zinc-500">
+                <p className="mt-2 text-[13px] leading-[1.45] text-muted-foreground">
                   Quick preview unavailable. Open the full report for details.
                 </p>
               ) : null}
               {memoryFailed ? (
-                <p className="mt-2 text-[12px] leading-[1.4] text-amber-700">
+                <p className="mt-2 text-[12px] leading-[1.4] text-amber-ink">
                   Report ready · memory was not updated
                 </p>
               ) : null}
@@ -672,10 +672,10 @@ function ExpertAutomationCard({
           )}
 
           <div className="mt-auto flex min-w-0 items-center gap-2 pt-4">
-            <span className="vestry-fluid-label relative mr-auto min-w-0 truncate px-2.5 py-1 text-[12px] text-zinc-600">
+            <span className="vestry-fluid-label relative mr-auto min-w-0 truncate px-2.5 py-1 text-[12px] text-secondary-text">
               {item.automation.name}
             </span>
-            <span className="shrink-0 text-[11px] text-zinc-400">
+            <span className="shrink-0 text-[11px] text-subtle">
               {item.run ? (
                 <time dateTime={item.run.updated_at}>{formatRunTime(item.run.updated_at)}</time>
               ) : (
@@ -686,7 +686,7 @@ function ExpertAutomationCard({
               icon={ArrowRight01Icon}
               size={14}
               strokeWidth={1.8}
-              className="translate-x-px shrink-0 text-zinc-500 transition-transform duration-200 ease-out group-hover:translate-x-1"
+              className="translate-x-px shrink-0 text-muted-foreground transition-transform duration-200 ease-out group-hover:translate-x-1"
               aria-hidden
             />
           </div>
@@ -769,10 +769,10 @@ export function OverviewExpertTeamView({
               icon={PlusSignIcon}
               size={18}
               strokeWidth={1.7}
-              className="text-zinc-400"
+              className="text-subtle"
               aria-hidden
             />
-            <span className="block text-[13px] font-medium text-zinc-400">
+            <span className="block text-[13px] font-medium text-subtle">
               Shape another expert
             </span>
           </Link>
@@ -785,7 +785,7 @@ export function OverviewExpertTeamView({
           variant="ghost"
           size="icon-sm"
           onClick={() => scrollExperts(-1)}
-          className="relative size-8 rounded-full border border-zinc-200/80 text-zinc-500 after:absolute after:-inset-1 after:content-[''] hover:bg-zinc-100 hover:text-zinc-950"
+          className="relative size-8 rounded-full border border-border/80 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:bg-muted hover:text-foreground"
           aria-label="Previous experts"
         >
           <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.8} />
@@ -795,7 +795,7 @@ export function OverviewExpertTeamView({
           variant="ghost"
           size="icon-sm"
           onClick={() => scrollExperts(1)}
-          className="relative size-8 rounded-full border border-zinc-200/80 text-zinc-500 after:absolute after:-inset-1 after:content-[''] hover:bg-zinc-100 hover:text-zinc-950"
+          className="relative size-8 rounded-full border border-border/80 text-muted-foreground after:absolute after:-inset-1 after:content-[''] hover:bg-muted hover:text-foreground"
           aria-label="Next experts"
         >
           <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} />

@@ -17,6 +17,7 @@ import {
   PaymentAmountEditor,
   PaymentCompletion,
   PaymentFundingAccount,
+  type PaymentFundingAccountOption,
   PaymentMoney,
   PaymentPanel,
   PaymentPreset,
@@ -48,7 +49,7 @@ export type CreditCardRepaymentResult = { remainingAmount: number }
 type CreditCardRepaymentDialogProps = {
   open: boolean
   cardAccount: AccountOption
-  fundingAccounts: AccountOption[]
+  fundingAccounts: PaymentFundingAccountOption[]
   defaultFundingAccountId?: string | null
   cycleStartDate: string
   closingDate: string
@@ -223,7 +224,7 @@ export function CreditCardRepaymentDialog({
               if (pending) event.preventDefault()
             }}
           >
-            <div className="flex min-h-0 flex-col overflow-y-auto rounded-[18px] bg-[#f5f5f5] p-2.5 shadow-[0_24px_80px_rgba(15,23,42,0.2)] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle]">
+            <div className="flex min-h-0 flex-col overflow-y-auto rounded-[18px] bg-surface-soft p-2.5 shadow-[0_24px_80px_rgba(15,23,42,calc(0.2*var(--shadow-strength)))] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle]">
               <button
                 type="button"
                 disabled={pending}
@@ -249,7 +250,7 @@ export function CreditCardRepaymentDialog({
                       <PaymentCompletion accountName={cardAccount.name} />
                     ) : (
                       <>
-                        <p className="vestry-type-small text-zinc-500">Payment amount</p>
+                        <p className="vestry-type-small text-muted-foreground">Payment amount</p>
                         <PaymentAmountEditor
                           value={receivedAmount}
                           currency={destinationCurrency}
@@ -261,7 +262,7 @@ export function CreditCardRepaymentDialog({
                       </>
                     )}
                   </PaymentSheetSection>
-                  <div className="mb-1.5 mt-5 h-px bg-black/[0.08]" />
+                  <div className="mb-1.5 mt-5 h-px bg-foreground/[0.08]" />
                   <PaymentSheetSection name={settled ? 'summary' : 'presets'}>
                     {settled ? (
                       <dl>
@@ -337,7 +338,7 @@ export function CreditCardRepaymentDialog({
                             Choose the amount the card receives
                           </PaymentPreset>
                         </div>
-                        <div className="mt-4 flex items-center justify-between gap-2 text-sm text-zinc-500">
+                        <div className="mt-4 flex items-center justify-between gap-2 text-sm text-muted-foreground">
                           <span>Payment date</span>
                           <VestryDatePicker
                             ariaLabel="Payment date"
@@ -349,7 +350,7 @@ export function CreditCardRepaymentDialog({
                         </div>
                         {crossCurrency && (
                           <div className="mt-4 border-t border-black/[0.08] pt-4">
-                            <label className="flex flex-col gap-2 text-sm text-zinc-500">
+                            <label className="flex flex-col gap-2 text-sm text-muted-foreground">
                               Account debit · {sourceCurrency}
                               <input
                                 aria-label={`Account debit in ${sourceCurrency}`}
@@ -358,10 +359,10 @@ export function CreditCardRepaymentDialog({
                                 value={fundingAmount}
                                 disabled={pending}
                                 onChange={(event) => changeFundingAmount(event.target.value)}
-                                className="w-full rounded-xl border border-zinc-200 bg-transparent px-3 py-2 text-base tabular-nums text-zinc-950 outline-none focus:border-zinc-400 aria-[invalid=true]:border-red-500 aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-red-500"
+                                className="w-full rounded-xl border border-border bg-transparent px-3 py-2 text-base tabular-nums text-foreground outline-none focus:border-subtle aria-[invalid=true]:border-red-500 aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-red-500"
                               />
                             </label>
-                            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                            <p className="mt-2 text-xs leading-relaxed text-subtle">
                               Enter the actual debit from your account.
                             </p>
                           </div>
@@ -372,7 +373,7 @@ export function CreditCardRepaymentDialog({
                 </>
               </PaymentPanel>
               {!settled && (localError || error) && (
-                <p role="alert" className="mb-3 px-4 text-xs text-red-600">
+                <p role="alert" className="mb-3 px-4 text-xs text-red-ink">
                   {localError || error}
                 </p>
               )}

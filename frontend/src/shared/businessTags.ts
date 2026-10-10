@@ -73,6 +73,10 @@ export function businessTagKeysForLookup(label: string): string[] {
   return Array.from(keys)
 }
 
+export function transactionRequiresBudgetTag(type: string): boolean {
+  return type === 'expense'
+}
+
 export function ledgerBusinessTagCoveredByOptions(tag: string, tagOptions: string[]): boolean {
   const want = longBusinessTagLabel(tag)
   return tagOptions.some((opt) => longBusinessTagLabel(opt) === want)

@@ -633,7 +633,7 @@ function FieldIssueIcon({ message }: { message: string; blocker?: boolean }) {
         icon={AlertCircleIcon}
         size={14}
         strokeWidth={1.7}
-        className="text-amber-500"
+        className="text-amber-ink"
         aria-hidden
       />
     </motion.span>
@@ -939,7 +939,7 @@ function InitialRowsSkeleton() {
       aria-label="Loading import rows"
     >
       {[0, 1, 2, 3, 4, 5].map((item) => (
-        <div key={item} className="flex h-14 items-center gap-4 border-b border-zinc-100 px-2">
+        <div key={item} className="flex h-14 items-center gap-4 border-b border-border-soft px-2">
           <Skeleton className="h-3 w-8" />
           <Skeleton className="h-3 flex-1" />
           <Skeleton className="h-3 w-16" />
@@ -961,7 +961,7 @@ function ReviewFilterGroup({
   return (
     <fieldset className="grid min-h-7 grid-cols-[76px_minmax(0,1fr)] items-start gap-3">
       <legend className="sr-only">{ariaLabel}</legend>
-      <span aria-hidden className="pt-[6px] text-[10px] font-normal tracking-normal text-zinc-400">
+      <span aria-hidden className="pt-[6px] text-[10px] font-normal tracking-normal text-subtle">
         {label}
       </span>
       <div className="flex min-w-0 flex-wrap gap-2">{children}</div>
@@ -1018,7 +1018,7 @@ function needsUserCapabilityLabel(capability: CsvReviewResolutionItem['capabilit
 }
 
 const REVIEW_FLAG_ROW_CLASS_NAME =
-  'flex min-h-10 w-full items-start gap-2.5 rounded-md px-1 py-2 text-[13px] leading-5 text-zinc-600'
+  'flex min-h-10 w-full items-start gap-2.5 rounded-md px-1 py-2 text-[13px] leading-5 text-secondary-text'
 
 function NeedsUserMetaItem({ item }: { item: CsvReviewResolutionItem }) {
   if (!item.required_input) return null
@@ -1035,12 +1035,12 @@ function NeedsUserMetaItem({ item }: { item: CsvReviewResolutionItem }) {
         icon={AlertCircleIcon}
         size={14}
         strokeWidth={1.7}
-        className="mt-[3px] shrink-0 text-amber-500"
+        className="mt-[3px] shrink-0 text-amber-ink"
         aria-hidden
       />
       <span className="min-w-0">
-        <span className="block font-medium text-zinc-800">{label}</span>
-        <span className="block text-pretty text-zinc-600">{item.required_input.prompt}</span>
+        <span className="block font-medium text-strong">{label}</span>
+        <span className="block text-pretty text-secondary-text">{item.required_input.prompt}</span>
       </span>
     </li>
   )
@@ -1100,7 +1100,7 @@ function RecurringSelectPill<T extends string>({
   return (
     <span
       className={cn(
-        metaPillClassName(!dashed, 'relative gap-1 pr-2 text-[12px] font-medium text-zinc-700'),
+        metaPillClassName(!dashed, 'relative gap-1 pr-2 text-[12px] font-medium text-strong'),
         disabled && 'pointer-events-none opacity-40'
       )}
     >
@@ -1109,7 +1109,7 @@ function RecurringSelectPill<T extends string>({
         icon={ArrowDown01Icon}
         size={11}
         strokeWidth={1.7}
-        className="pointer-events-none text-zinc-600"
+        className="pointer-events-none text-secondary-text"
         aria-hidden
       />
       <select
@@ -1187,7 +1187,7 @@ function RecurringValuePill({
             }
           }}
           className={cn(
-            'h-6 min-w-0 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] tabular-nums text-zinc-700 outline-none transition-colors hover:border-zinc-400 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200',
+            'h-6 min-w-0 rounded-full border border-dashed border-border-strong bg-background px-2.5 text-[12px] tabular-nums text-strong outline-none transition-colors hover:border-subtle focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border',
             inputType === 'number' ? 'w-14' : 'w-32'
           )}
         />
@@ -1195,7 +1195,7 @@ function RecurringValuePill({
           type="button"
           disabled={disabled || !draftIsValid}
           onClick={save}
-          className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+          className="h-6 rounded-full bg-inverse px-2.5 text-[12px] font-medium text-inverse-foreground transition-[background-color,transform] hover:bg-inverse/90 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
         >
           Save
         </button>
@@ -1203,7 +1203,7 @@ function RecurringValuePill({
           type="button"
           disabled={disabled}
           onClick={cancel}
-          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-muted-foreground transition-colors hover:text-strong disabled:pointer-events-none"
         >
           Cancel
         </button>
@@ -1230,7 +1230,7 @@ function RecurringValuePill({
         onDismiss={() => setEditing(true)}
       >
         <span className="tabular-nums">{value}</span>
-        {suffix ? <span className="font-normal text-zinc-400">{suffix}</span> : null}
+        {suffix ? <span className="font-normal text-subtle">{suffix}</span> : null}
       </PrefillPill>
     )
   }
@@ -1240,10 +1240,10 @@ function RecurringValuePill({
       disabled={disabled}
       onClick={() => setEditing(true)}
       aria-label={`Edit ${fieldLabel.toLowerCase()}`}
-      className={metaPillClassName(true, 'tabular-nums text-zinc-700 hover:text-zinc-900')}
+      className={metaPillClassName(true, 'tabular-nums text-strong hover:text-foreground')}
     >
       {value}
-      {suffix ? <span className="ml-1 text-zinc-400">{suffix}</span> : null}
+      {suffix ? <span className="ml-1 text-subtle">{suffix}</span> : null}
     </button>
   )
 }
@@ -1312,8 +1312,8 @@ function RecurringMoneyPill({
             }
           }}
           className={cn(
-            'h-6 w-24 rounded-full bg-white px-2.5 text-[12px] tabular-nums text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200',
-            draft ? 'border-[0.5px] border-black/[0.08]' : 'border border-dashed border-zinc-300'
+            'h-6 w-24 rounded-full bg-background px-2.5 text-[12px] tabular-nums text-strong outline-none focus-visible:ring-2 focus-visible:ring-border',
+            draft ? 'border-[0.5px] border-black/[0.08]' : 'border border-dashed border-border-strong'
           )}
         />
         <CurrencyPicker
@@ -1331,7 +1331,7 @@ function RecurringMoneyPill({
           type="button"
           disabled={disabled || !isPositiveDecimalString(draft) || !draftCurrency}
           onClick={save}
-          className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+          className="h-6 rounded-full bg-inverse px-2.5 text-[12px] font-medium text-inverse-foreground transition-[background-color,transform] hover:bg-inverse/90 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
         >
           Save
         </button>
@@ -1339,7 +1339,7 @@ function RecurringMoneyPill({
           type="button"
           disabled={disabled}
           onClick={cancel}
-          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-muted-foreground transition-colors hover:text-strong disabled:pointer-events-none"
         >
           Cancel
         </button>
@@ -1378,7 +1378,7 @@ function RecurringMoneyPill({
       disabled={disabled}
       onClick={() => setEditing(true)}
       aria-label={`Edit ${fieldLabel.toLowerCase()}`}
-      className={metaPillClassName(true, 'tabular-nums text-zinc-700 hover:text-zinc-900')}
+      className={metaPillClassName(true, 'tabular-nums text-strong hover:text-foreground')}
     >
       {moneyValue}
     </button>
@@ -1552,7 +1552,7 @@ function RecurringReviewProperties({
           <HugeiconsIcon icon={RepeatIcon} size={12} strokeWidth={1.7} aria-hidden />
           <span>{suggestionLabel}</span>
           <span
-            className="font-normal text-zinc-400"
+            className="font-normal text-subtle"
             title={suggestion.action.confirmed_fields.join(', ')}
           >
             {suggestion.action.confirmed_fields.length.toLocaleString()}{' '}
@@ -1781,7 +1781,7 @@ function RecurringReviewProperties({
           >
             <span className="flex w-full min-w-0 items-center gap-2">
               {details.fee_basis === 'none' ? (
-                <span className={metaPillClassName(true, 'text-[12px] text-zinc-500')}>
+                <span className={metaPillClassName(true, 'text-[12px] text-muted-foreground')}>
                   Not applicable
                 </span>
               ) : (
@@ -2073,20 +2073,20 @@ function RowDetail({
             />
           </span>
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="min-w-0 text-pretty break-words text-[15px] font-medium leading-5 tracking-[-0.015em] text-zinc-950 [overflow-wrap:anywhere]">
+            <h2 className="min-w-0 text-pretty break-words text-[15px] font-medium leading-5 tracking-[-0.015em] text-foreground [overflow-wrap:anywhere]">
               {rowTitle(row)}
             </h2>
             {row.recurring ? (
               <span
                 aria-label={`${row.recurring.occurrences} recurring occurrences`}
-                className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-zinc-100 px-1.5 text-[11px] tabular-nums text-zinc-600"
+                className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-secondary-text"
               >
                 {row.recurring.occurrences.toLocaleString()}
                 <HugeiconsIcon
                   icon={RepeatIcon}
                   size={11}
                   strokeWidth={1.6}
-                  className="text-zinc-400"
+                  className="text-subtle"
                   aria-hidden
                 />
               </span>
@@ -2097,7 +2097,7 @@ function RowDetail({
       headerEnd={<RowStatusRing row={row} />}
     >
       <section aria-labelledby="csv-row-properties-title">
-        <h3 id="csv-row-properties-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+        <h3 id="csv-row-properties-title" className="mb-2 text-[12px] font-medium text-muted-foreground">
           Properties
         </h3>
         <dl className="space-y-0.5">
@@ -2150,7 +2150,7 @@ function RowDetail({
                   icon={ArrowLeftRightIcon}
                   size={12}
                   strokeWidth={1.7}
-                  className="shrink-0 text-zinc-400"
+                  className="shrink-0 text-subtle"
                   aria-hidden
                 />
                 <span className="min-w-0">
@@ -2205,7 +2205,7 @@ function RowDetail({
                       aria-label={`Edit received amount for row ${row.row_number}`}
                       className={metaPillClassName(
                         true,
-                        'tabular-nums text-zinc-700 hover:text-zinc-900'
+                        'tabular-nums text-strong hover:text-foreground'
                       )}
                     >
                       <MoneyDisplayParts
@@ -2234,10 +2234,10 @@ function RowDetail({
                         aria-label={`Received amount for row ${row.row_number}`}
                         placeholder="Amount"
                         className={cn(
-                          'h-6 w-24 rounded-full bg-white px-2.5 text-[12px] text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200',
+                          'h-6 w-24 rounded-full bg-background px-2.5 text-[12px] text-strong outline-none focus-visible:ring-2 focus-visible:ring-border',
                           settlementAmount
                             ? 'border-[0.5px] border-black/[0.08]'
-                            : 'border border-dashed border-zinc-300'
+                            : 'border border-dashed border-border-strong'
                         )}
                       />
                       <CurrencyPicker
@@ -2268,7 +2268,7 @@ function RowDetail({
                         type="button"
                         disabled={!settlementSaveReady}
                         onClick={saveSettlement}
-                        className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+                        className="h-6 rounded-full bg-inverse px-2.5 text-[12px] font-medium text-inverse-foreground transition-[background-color,transform] hover:bg-inverse/90 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
                       >
                         Save
                       </button>
@@ -2277,7 +2277,7 @@ function RowDetail({
                           type="button"
                           disabled={pending}
                           onClick={() => setSettlementEditing(false)}
-                          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+                          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-muted-foreground transition-colors hover:text-strong disabled:pointer-events-none"
                         >
                           Cancel
                         </button>
@@ -2362,11 +2362,11 @@ function RowDetail({
                       account={accountMetaFor(accountReferenceEntity(proposedSourceAccount))}
                     />
                     <span>{proposedSourceAccount.name}</span>
-                    <span className="font-normal text-zinc-400">
+                    <span className="font-normal text-subtle">
                       {proposedSourceAccount.currency}
                     </span>
                     {proposedSourceAccount.reference_kind === 'pending_account' ? (
-                      <span className="font-normal text-zinc-400">New</span>
+                      <span className="font-normal text-subtle">New</span>
                     ) : null}
                   </PrefillPill>
                 ) : (
@@ -2386,7 +2386,7 @@ function RowDetail({
                   icon={ArrowLeftRightIcon}
                   size={12}
                   strokeWidth={1.7}
-                  className="shrink-0 text-zinc-400"
+                  className="shrink-0 text-subtle"
                   aria-hidden
                 />
                 {destinationSuggestion && proposedDestinationAccount ? (
@@ -2401,11 +2401,11 @@ function RowDetail({
                       account={accountMetaFor(accountReferenceEntity(proposedDestinationAccount))}
                     />
                     <span>{proposedDestinationAccount.name}</span>
-                    <span className="font-normal text-zinc-400">
+                    <span className="font-normal text-subtle">
                       {proposedDestinationAccount.currency}
                     </span>
                     {proposedDestinationAccount.reference_kind === 'pending_account' ? (
-                      <span className="font-normal text-zinc-400">New</span>
+                      <span className="font-normal text-subtle">New</span>
                     ) : null}
                   </PrefillPill>
                 ) : (
@@ -2445,11 +2445,11 @@ function RowDetail({
                       account={accountMetaFor(accountReferenceEntity(proposedSourceAccount))}
                     />
                     <span>{proposedSourceAccount.name}</span>
-                    <span className="font-normal text-zinc-400">
+                    <span className="font-normal text-subtle">
                       {proposedSourceAccount.currency}
                     </span>
                     {proposedSourceAccount.reference_kind === 'pending_account' ? (
-                      <span className="font-normal text-zinc-400">New</span>
+                      <span className="font-normal text-subtle">New</span>
                     ) : null}
                   </PrefillPill>
                 ) : (
@@ -2495,7 +2495,7 @@ function RowDetail({
               {!typeSuggestion &&
               row.semantic?.classification &&
               row.semantic.classification.replaceAll('_', ' ') !== row.transaction_type ? (
-                <span className="truncate text-[12px] text-zinc-400">{classification}</span>
+                <span className="truncate text-[12px] text-subtle">{classification}</span>
               ) : null}
               {directionIssue ? (
                 <FieldIssueIcon message={directionIssue.message} blocker={directionIssue.blocker} />
@@ -2507,7 +2507,7 @@ function RowDetail({
 
       {!transfer ? (
         <section className="mt-8" aria-labelledby="csv-row-category-title">
-          <h3 id="csv-row-category-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+          <h3 id="csv-row-category-title" className="mb-2 text-[12px] font-medium text-muted-foreground">
             Category
           </h3>
           {categorySuggestion && suggestedCategoryName ? (
@@ -2522,7 +2522,7 @@ function RowDetail({
                 <CategoryTreeMarker color={defaultColorForName(suggestedCategoryName)} />
                 <span>{suggestedCategoryName}</span>
                 {proposedCategory?.reference_kind === 'pending_category' ? (
-                  <span className="font-normal text-zinc-400">New</span>
+                  <span className="font-normal text-subtle">New</span>
                 ) : null}
               </PrefillPill>
               {categoryIssue ? (
@@ -2614,7 +2614,7 @@ function RowDetail({
 
       {reasons.length > 0 || mappingSuggestion || requiredInputSuggestions.length > 0 ? (
         <section className="mt-8" aria-labelledby="csv-row-review-title">
-          <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+          <h3 id="csv-row-review-title" className="mb-2 text-[12px] font-medium text-muted-foreground">
             Review
           </h3>
           {reasons.length > 0 || requiredInputSuggestions.length > 0 ? (
@@ -2630,7 +2630,7 @@ function RowDetail({
                     icon={AlertCircleIcon}
                     size={14}
                     strokeWidth={1.7}
-                    className="mt-[3px] shrink-0 text-amber-500"
+                    className="mt-[3px] shrink-0 text-amber-ink"
                     aria-hidden
                   />
                   <span className="min-w-0 flex-1 text-pretty">{reason.message}</span>
@@ -2663,18 +2663,18 @@ function RowDetail({
       ) : null}
 
       <section className="mt-8" aria-labelledby="csv-row-actions-title">
-        <h3 id="csv-row-actions-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+        <h3 id="csv-row-actions-title" className="mb-2 text-[12px] font-medium text-muted-foreground">
           Actions
         </h3>
         <div className="flex min-h-9 items-center justify-between gap-3">
           {dispositionSuggestion ? (
-            <span className="min-w-0 text-[13px] leading-5 text-zinc-700">
+            <span className="min-w-0 text-[13px] leading-5 text-strong">
               Suggested disposition
             </span>
           ) : (
             <label
               htmlFor={`csv-row-${row.id}-include`}
-              className="min-w-0 text-[13px] leading-5 text-zinc-700"
+              className="min-w-0 text-[13px] leading-5 text-strong"
             >
               {row.decision === 'include' ? 'Include row' : 'Exclude row'}
             </label>
@@ -2698,7 +2698,7 @@ function RowDetail({
               aria-label="Include row"
               className={cn(
                 'h-4 w-7 focus-visible:ring-0 focus-visible:ring-offset-0',
-                'data-[state=checked]:bg-zinc-900 data-[state=unchecked]:bg-zinc-200',
+                'data-[state=checked]:bg-inverse data-[state=unchecked]:bg-surface-pressed',
                 '[&>span]:h-3 [&>span]:w-3 [&>span]:shadow-sm',
                 '[&>span[data-state=checked]]:translate-x-3',
                 '[&>span[data-state=unchecked]]:translate-x-0'
@@ -2710,7 +2710,7 @@ function RowDetail({
 
       {(row.semantic?.related_row_numbers.length ?? 0) > 0 || row.duplicate_status !== 'none' ? (
         <section className="mt-8" aria-labelledby="csv-row-related-title">
-          <h3 id="csv-row-related-title" className="mb-2 text-[12px] font-medium text-zinc-500">
+          <h3 id="csv-row-related-title" className="mb-2 text-[12px] font-medium text-muted-foreground">
             Related
           </h3>
           <div className="space-y-0.5">
@@ -2741,9 +2741,9 @@ function RowDetail({
               return (
                 <div
                   key={rowNumber}
-                  className="flex min-h-10 items-start gap-2.5 rounded-md text-[13px] text-zinc-700"
+                  className="flex min-h-10 items-start gap-2.5 rounded-md text-[13px] text-strong"
                 >
-                  <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
+                  <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-subtle">
                     <HugeiconsIcon
                       icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
                       size={14}
@@ -2768,7 +2768,7 @@ function RowDetail({
                             variant="account"
                             size="xs"
                             className="max-w-full"
-                            textClassName="max-w-[10rem] text-zinc-700"
+                            textClassName="max-w-[10rem] text-strong"
                           />
                         ) : null}
                         {sourceLabel && destinationLabel ? (
@@ -2776,7 +2776,7 @@ function RowDetail({
                             icon={transfer ? ArrowLeftRightIcon : ArrowRight01Icon}
                             size={11}
                             strokeWidth={1.7}
-                            className="shrink-0 text-zinc-400"
+                            className="shrink-0 text-subtle"
                             aria-hidden
                           />
                         ) : null}
@@ -2789,13 +2789,13 @@ function RowDetail({
                             variant="account"
                             size="xs"
                             className="max-w-full"
-                            textClassName="max-w-[10rem] text-zinc-700"
+                            textClassName="max-w-[10rem] text-strong"
                           />
                         ) : null}
                       </span>
                     ) : null}
                     {factParts.length > 0 || relatedAmount ? (
-                      <span className="block truncate text-[12px] tabular-nums text-zinc-500">
+                      <span className="block truncate text-[12px] tabular-nums text-muted-foreground">
                         {factParts.join(' · ')}
                         {relatedAmount ? (
                           <>
@@ -2813,7 +2813,7 @@ function RowDetail({
                       </span>
                     ) : null}
                     {reason ? (
-                      <span className="block text-pretty text-[12px] leading-5 text-zinc-500">
+                      <span className="block text-pretty text-[12px] leading-5 text-muted-foreground">
                         {reason}
                       </span>
                     ) : null}
@@ -2847,11 +2847,11 @@ function RowDetail({
                     return (
                       <div
                         key={matchKey}
-                        className="rounded-md px-1 py-2 text-[13px] text-zinc-700"
+                        className="rounded-md px-1 py-2 text-[13px] text-strong"
                         data-testid={`csv-row-${row.id}-duplicate-match-${matchKey}`}
                       >
                         <div className="flex min-h-10 items-start gap-2.5">
-                          <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-zinc-400">
+                          <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-subtle">
                             <HugeiconsIcon
                               icon={
                                 row.duplicate_status === 'exact'
@@ -2872,7 +2872,7 @@ function RowDetail({
                                 : 'Existing transaction'}
                             </span>
                             {match && (detailParts.length > 0 || hasAmount) ? (
-                              <span className="mt-0.5 block truncate text-[12px] tabular-nums text-zinc-500">
+                              <span className="mt-0.5 block truncate text-[12px] tabular-nums text-muted-foreground">
                                 {detailParts.join(' · ')}
                                 {hasAmount ? (
                                   <>
@@ -2922,7 +2922,7 @@ function RowDetail({
                                         match?.transaction_id ?? null
                                       )
                                     }
-                                    className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                                    className="h-6 rounded-full border border-dashed border-border-strong bg-background px-2.5 text-[12px] font-medium text-strong transition-[background-color,transform] hover:bg-surface-soft active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-muted"
                                   >
                                     Not a duplicate
                                   </button>
@@ -2936,18 +2936,18 @@ function RowDetail({
                                         match?.transaction_id ?? null
                                       )
                                     }
-                                    className="h-6 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-zinc-100"
+                                    className="h-6 rounded-full border border-dashed border-border-strong bg-background px-2.5 text-[12px] font-medium text-strong transition-[background-color,transform] hover:bg-surface-soft active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-pressed:border-solid aria-pressed:bg-muted"
                                   >
                                     Skip as duplicate
                                   </button>
                                 </>
                               )}
                               {matchDecision === 'not_duplicate' ? (
-                                <span className="text-[12px] text-zinc-400">
+                                <span className="text-[12px] text-subtle">
                                   Kept — marked not a duplicate
                                 </span>
                               ) : matchDecision === 'confirmed_duplicate' ? (
-                                <span className="text-[12px] text-zinc-400">
+                                <span className="text-[12px] text-subtle">
                                   Excluded as a duplicate
                                 </span>
                               ) : null}
@@ -3062,29 +3062,29 @@ function FileSetup({
       <div className="relative min-h-0 flex-1 overflow-y-auto pb-24">
         <div className="flex min-h-full flex-col">
           {hasSecondarySetup ? (
-            <div className="shrink-0 border-b border-zinc-100 px-6 py-4 lg:px-10">
+            <div className="shrink-0 border-b border-border-soft px-6 py-4 lg:px-10">
               <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
                 {answerableQuestions.length > 0 ? (
                   <section aria-labelledby="csv-setup-questions-title">
                     <h3
                       id="csv-setup-questions-title"
-                      className="text-xs font-medium text-zinc-900"
+                      className="text-xs font-medium text-foreground"
                     >
                       Required answers
                     </h3>
-                    <div className="mt-3 divide-y divide-zinc-100 border-y border-zinc-100">
+                    <div className="mt-3 divide-y divide-border-soft border-y border-border-soft">
                       {answerableQuestions.map((question) => (
                         <label
                           key={question.id}
                           className="grid gap-2 py-4 sm:grid-cols-[minmax(0,1fr)_260px] sm:items-center sm:gap-8"
                         >
-                          <span className="text-xs leading-5 text-zinc-700">{question.prompt}</span>
+                          <span className="text-xs leading-5 text-strong">{question.prompt}</span>
                           <select
                             aria-label={question.prompt}
                             value={questionAnswers[question.id] ?? ''}
                             disabled={pending}
                             onChange={(event) => onQuestionChange(question.id, event.target.value)}
-                            className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800 outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200"
+                            className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-strong outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border"
                           >
                             <option value="">Choose an answer</option>
                             {optionsForQuestion(question, rawHeaders).map((option) => (
@@ -3101,12 +3101,12 @@ function FileSetup({
 
                 {reviewOnlyQuestions.length > 0 ? (
                   <section aria-labelledby="csv-setup-review-title">
-                    <h3 id="csv-setup-review-title" className="text-xs font-medium text-zinc-900">
+                    <h3 id="csv-setup-review-title" className="text-xs font-medium text-foreground">
                       Mapping review required
                     </h3>
-                    <div className="mt-3 divide-y divide-zinc-100 border-y border-zinc-100">
+                    <div className="mt-3 divide-y divide-border-soft border-y border-border-soft">
                       {reviewOnlyQuestions.map((question) => (
-                        <p key={question.id} className="py-4 text-xs leading-5 text-zinc-700">
+                        <p key={question.id} className="py-4 text-xs leading-5 text-strong">
                           {question.prompt}
                         </p>
                       ))}
@@ -3116,16 +3116,16 @@ function FileSetup({
 
                 {session.mapping?.requires_historical_fx_input && optionalFxFields.length > 0 ? (
                   <section aria-labelledby="csv-fx-mapping-title">
-                    <h3 id="csv-fx-mapping-title" className="text-xs font-medium text-zinc-900">
+                    <h3 id="csv-fx-mapping-title" className="text-xs font-medium text-foreground">
                       FX settlement
                     </h3>
-                    <div className="mt-3 divide-y divide-zinc-100 border-y border-zinc-100">
+                    <div className="mt-3 divide-y divide-border-soft border-y border-border-soft">
                       {optionalFxFields.map((field) => (
                         <label
                           key={field}
                           className="grid gap-2 py-3 sm:grid-cols-[180px_minmax(0,1fr)] sm:items-center sm:gap-8"
                         >
-                          <span className="text-xs font-medium text-zinc-700">
+                          <span className="text-xs font-medium text-strong">
                             {FIELD_LABELS[field]}
                           </span>
                           <select
@@ -3133,7 +3133,7 @@ function FileSetup({
                             value={mappingEdits[field] ?? ''}
                             disabled={pending}
                             onChange={(event) => updateColumnAssignment(event.target.value, field)}
-                            className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-xs text-zinc-800 outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200"
+                            className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-strong outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border"
                           >
                             <option value="">Not mapped</option>
                             {rawHeaders.map((header) => (
@@ -3159,11 +3159,11 @@ function FileSetup({
               <div className="mb-10 max-w-xl text-center">
                 <h2
                   id="csv-column-mapping-title"
-                  className="text-[28px] font-medium tracking-[-0.04em] text-zinc-950"
+                  className="text-[28px] font-medium tracking-[-0.04em] text-foreground"
                 >
                   Column mapping
                 </h2>
-                <p className="mt-3 text-sm leading-6 text-zinc-500">
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">
                   Each column of your file feeds the Vestry field above it. Change a pill to remap.
                 </p>
               </div>
@@ -3201,7 +3201,7 @@ function FileSetup({
                             className="flex justify-center pb-1 pt-2"
                           >
                             <span
-                              className={cn('h-6 w-px', assigned ? 'bg-zinc-300' : 'bg-zinc-100')}
+                              className={cn('h-6 w-px', assigned ? 'bg-surface-strong' : 'bg-muted')}
                             />
                           </div>
                         )
@@ -3209,13 +3209,13 @@ function FileSetup({
                     </div>
                     <div className="relative mt-1">
                       <div
-                        className="grid gap-x-4 border-b border-zinc-200 pb-2"
+                        className="grid gap-x-4 border-b border-border pb-2"
                         style={mappingGridStyle}
                       >
                         {mappingColumns.map((header) => (
                           <div
                             key={`header-${header}`}
-                            className="min-w-0 truncate px-1.5 text-xs font-medium text-zinc-700"
+                            className="min-w-0 truncate px-1.5 text-xs font-medium text-strong"
                             title={header}
                           >
                             {header}
@@ -3228,24 +3228,24 @@ function FileSetup({
                             <div
                               // biome-ignore lint/suspicious/noArrayIndexKey: preview rows are positional file excerpts.
                               key={`cell-${rowIndex}-${header}`}
-                              className="min-w-0 truncate px-1.5 py-2 text-xs tabular-nums text-zinc-600"
+                              className="min-w-0 truncate px-1.5 py-2 text-xs tabular-nums text-secondary-text"
                               title={row[header] ?? undefined}
                             >
                               {row[header]?.trim() ? row[header] : '—'}
                             </div>
                           ))
                         )}
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white to-transparent" />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-background to-transparent" />
                       </div>
                     </div>
                     {previewRows.length === 0 ? (
                       <div className="mt-3 flex justify-center">
-                        <output className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-transparent px-2.5 py-1 text-xs text-zinc-500">
+                        <output className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-transparent px-2.5 py-1 text-xs text-muted-foreground">
                           <HugeiconsIcon
                             icon={AlertCircleIcon}
                             size={13}
                             strokeWidth={1.8}
-                            className="shrink-0 text-amber-500"
+                            className="shrink-0 text-amber-ink"
                             aria-hidden
                           />
                           File preview is unavailable until the first analysis finishes.
@@ -3256,17 +3256,17 @@ function FileSetup({
                 </div>
                 <div
                   aria-hidden
-                  className="pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-white to-transparent"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-background to-transparent"
                 />
                 <div
                   aria-hidden
-                  className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-white to-transparent"
+                  className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-background to-transparent"
                 />
               </div>
             </section>
           ) : (
             <div className="flex flex-1 items-center justify-center px-6 py-16">
-              <p className="max-w-sm text-center text-sm leading-6 text-zinc-500">
+              <p className="max-w-sm text-center text-sm leading-6 text-muted-foreground">
                 Column mapping appears here after the first analysis finishes.
               </p>
             </div>
@@ -3347,7 +3347,7 @@ function ColumnMappingPicker({
         disabled={occupied}
         className={
           occupied
-            ? 'cursor-not-allowed text-zinc-400 [&>span:last-child]:text-zinc-300'
+            ? 'cursor-not-allowed text-subtle [&>span:last-child]:text-disabled'
             : undefined
         }
         onSelect={() => pickRole(role)}
@@ -3365,11 +3365,11 @@ function ColumnMappingPicker({
           aria-expanded={open}
           disabled={pending}
           className={cn(
-            'inline-flex h-6 max-w-full items-center gap-2 truncate rounded-full bg-white pl-3 pr-2.5 text-xs font-medium outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-200 disabled:opacity-50',
+            'inline-flex h-6 max-w-full items-center gap-2 truncate rounded-full bg-background pl-3 pr-2.5 text-xs font-medium outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-border disabled:opacity-50',
             assigned
-              ? 'border-[0.5px] border-black/[0.12] text-zinc-800'
-              : 'border border-dashed border-zinc-300 text-zinc-400 hover:border-zinc-400',
-            open && 'bg-zinc-100'
+              ? 'border-[0.5px] border-black/[0.12] text-strong'
+              : 'border border-dashed border-border-strong text-subtle hover:border-subtle',
+            open && 'bg-muted'
           )}
         >
           <span className="truncate">{value ? MAPPING_ROLE_LABELS[value] : 'Not imported'}</span>
@@ -3377,7 +3377,7 @@ function ColumnMappingPicker({
             icon={ArrowDown01Icon}
             size={12}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-400"
+            className="shrink-0 text-subtle"
             aria-hidden
           />
         </button>
@@ -3492,7 +3492,7 @@ function ReviewApprovePill({
         icon={AlertCircleIcon}
         size={13}
         strokeWidth={1.8}
-        className="shrink-0 text-amber-500"
+        className="shrink-0 text-amber-ink"
         aria-hidden
       />
       {pendingCount.toLocaleString()} to review
@@ -3545,18 +3545,18 @@ function CommittingSurface({
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-12 text-center">
       <div className="w-full max-w-md">
-        <p className="text-[13px] font-medium leading-5 text-zinc-800">
+        <p className="text-[13px] font-medium leading-5 text-strong">
           {handoffPending ? 'Starting import…' : 'Importing to ledger'}
         </p>
         <p
-          className="mt-1 text-[12px] leading-5 tabular-nums text-zinc-500"
+          className="mt-1 text-[12px] leading-5 tabular-nums text-muted-foreground"
           aria-live="polite"
           aria-atomic
         >
           {valueText}
         </p>
         <div
-          className="mx-auto mt-5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100"
+          className="mx-auto mt-5 h-1.5 w-full overflow-hidden rounded-full bg-muted"
           role="progressbar"
           tabIndex={0}
           aria-label="Background import progress"
@@ -3566,7 +3566,7 @@ function CommittingSurface({
           aria-valuetext={valueText}
         >
           <motion.div
-            className="h-full rounded-full bg-[#504B04]"
+            className="h-full rounded-full bg-selection-accent"
             initial={false}
             animate={{ width: `${percent}%` }}
             transition={{ duration: reduceMotion ? 0 : 0.28, ease: [0.2, 0, 0, 1] }}
@@ -3617,15 +3617,15 @@ function ReceiptSurface({
             icon={CheckmarkCircle02Icon}
             size={28}
             strokeWidth={1.5}
-            className="text-zinc-500"
+            className="text-muted-foreground"
             aria-hidden
           />
-          <h2 className="mt-4 text-2xl font-medium tracking-[-0.03em] text-zinc-950">
+          <h2 className="mt-4 text-2xl font-medium tracking-[-0.03em] text-foreground">
             {typeof committed === 'number'
               ? `${transactionLabel(committed)} imported`
               : 'Import complete'}
           </h2>
-          <p className="mt-2 text-xs text-zinc-500">{session.filename}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{session.filename}</p>
           <div className="mt-6 grid grid-cols-2 gap-3">
             {(
               [
@@ -3639,7 +3639,7 @@ function ReceiptSurface({
                 headerClassName="h-auto px-4 pt-3.5"
                 contentClassName="px-4 pb-3.5 pt-2.5"
               >
-                <p className="text-[22px] font-light leading-none tabular-nums tracking-tight text-zinc-950">
+                <p className="text-[22px] font-light leading-none tabular-nums tracking-tight text-foreground">
                   {count.toLocaleString()}
                 </p>
               </MetricCard>
@@ -3647,10 +3647,10 @@ function ReceiptSurface({
           </div>
           {session.reconciliation_accounts?.length ? (
             <section
-              className="mt-6 border-t border-zinc-100 pt-5"
+              className="mt-6 border-t border-border-soft pt-5"
               aria-labelledby="csv-reconcile-title"
             >
-              <h3 id="csv-reconcile-title" className="text-xs font-medium text-zinc-900">
+              <h3 id="csv-reconcile-title" className="text-xs font-medium text-foreground">
                 Reconcile opening balances
               </h3>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -3666,24 +3666,24 @@ function ReceiptSurface({
           ) : null}
           {hasProposalReview ? (
             <section
-              className="mt-8 border-t border-zinc-100 pt-6"
+              className="mt-8 border-t border-border-soft pt-6"
               aria-labelledby="csv-recurring-review-title"
             >
               <div className="flex items-baseline justify-between gap-4">
-                <h3 id="csv-recurring-review-title" className="text-sm font-medium text-zinc-950">
+                <h3 id="csv-recurring-review-title" className="text-sm font-medium text-foreground">
                   Recurring items to review
                 </h3>
                 {proposalLoading ? (
-                  <output className="text-[10px] text-zinc-400">Loading…</output>
+                  <output className="text-[10px] text-subtle">Loading…</output>
                 ) : null}
               </div>
               {proposalError ? (
-                <p className="mt-3 text-xs leading-5 text-red-700" role="alert">
+                <p className="mt-3 text-xs leading-5 text-red-ink" role="alert">
                   {proposalError}
                 </p>
               ) : null}
               {session.proposal_warnings?.length ? (
-                <ul className="mt-3 space-y-1 text-xs leading-5 text-zinc-600">
+                <ul className="mt-3 space-y-1 text-xs leading-5 text-secondary-text">
                   {session.proposal_warnings.map((warning) => (
                     <li key={warning}>{warning}</li>
                   ))}
@@ -5491,14 +5491,14 @@ export function CsvImportReviewWorkspace({
   const commitFailure = isCommitFailure(session, displayedFailure)
   const reviewViewControls = (
     <div className="electron-no-drag flex items-center gap-2">
-      {refreshing ? <output className="text-[10px] text-zinc-400">Updating rows…</output> : null}
+      {refreshing ? <output className="text-[10px] text-subtle">Updating rows…</output> : null}
       {session.mapping?.fields.length ? (
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => setShowSetup(true)}
-          className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none hover:bg-zinc-50"
+          className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none hover:bg-surface-soft"
         >
           Mapping
         </Button>
@@ -5511,7 +5511,7 @@ export function CsvImportReviewWorkspace({
         aria-label={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
         title={detailSidebarOpen ? 'Hide row details' : 'Show row details'}
         onClick={() => setDetailSidebarOpen((open) => !open)}
-        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-background p-0 text-muted-foreground shadow-none hover:bg-surface-soft hover:text-strong"
       >
         <HugeiconsIcon
           icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
@@ -5526,7 +5526,7 @@ export function CsvImportReviewWorkspace({
   return (
     <section
       aria-label="CSV review workspace"
-      className="flex h-full min-h-0 w-full flex-1 flex-col bg-white"
+      className="flex h-full min-h-0 w-full flex-1 flex-col bg-background"
     >
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {actionAnnouncement}
@@ -5539,11 +5539,11 @@ export function CsvImportReviewWorkspace({
               icon={AlertCircleIcon}
               size={24}
               strokeWidth={1.5}
-              className="mx-auto text-red-600"
+              className="mx-auto text-red-ink"
               aria-hidden
             />
-            <h2 className="mt-4 text-xl font-medium text-zinc-950">Import paused</h2>
-            <p role="alert" className="mt-2 text-xs leading-5 text-zinc-600">
+            <h2 className="mt-4 text-xl font-medium text-foreground">Import paused</h2>
+            <p role="alert" className="mt-2 text-xs leading-5 text-secondary-text">
               {userFacingImportFailure(session, displayedFailure)}
             </p>
             <Button
@@ -5615,7 +5615,7 @@ export function CsvImportReviewWorkspace({
                       label: 'To review',
                       count: pendingCount,
                       icon: AlertCircleIcon,
-                      iconClassName: 'text-amber-500',
+                      iconClassName: 'text-amber-ink',
                     },
                     {
                       value: 'all' as const,
@@ -5683,7 +5683,7 @@ export function CsvImportReviewWorkspace({
                         icon={option.icon}
                         size={13}
                         strokeWidth={1.8}
-                        className="shrink-0 text-zinc-500"
+                        className="shrink-0 text-muted-foreground"
                         aria-hidden
                       />
                     }
@@ -5725,7 +5725,7 @@ export function CsvImportReviewWorkspace({
                           icon={option.icon}
                           size={13}
                           strokeWidth={1.8}
-                          className="shrink-0 text-zinc-500"
+                          className="shrink-0 text-muted-foreground"
                           aria-hidden
                         />
                       }
@@ -5741,7 +5741,7 @@ export function CsvImportReviewWorkspace({
                       value: 'unprocessed' as const,
                       label: 'Unprocessed',
                       icon: CircleIcon,
-                      iconClassName: 'text-zinc-400',
+                      iconClassName: 'text-subtle',
                       iconSize: 12,
                       iconStroke: 1.8,
                     },
@@ -5749,7 +5749,7 @@ export function CsvImportReviewWorkspace({
                       value: 'resolved' as const,
                       label: 'Resolved',
                       icon: GitPullRequestCreateArrow,
-                      iconClassName: 'text-emerald-500',
+                      iconClassName: 'text-emerald-ink',
                       iconSize: 14,
                       iconStroke: 1.8,
                     },
@@ -5757,7 +5757,7 @@ export function CsvImportReviewWorkspace({
                       value: 'applied' as const,
                       label: 'Applied',
                       icon: GitMergeIcon,
-                      iconClassName: 'text-violet-500',
+                      iconClassName: 'text-violet-ink',
                       iconSize: 14,
                       iconStroke: 1.8,
                     },
@@ -5765,7 +5765,7 @@ export function CsvImportReviewWorkspace({
                       value: 'needs_user' as const,
                       label: 'Needs you',
                       icon: GitPullRequestClosedIcon,
-                      iconClassName: 'text-amber-500',
+                      iconClassName: 'text-amber-ink',
                       iconSize: 13,
                       iconStroke: 1.8,
                     },
@@ -5773,7 +5773,7 @@ export function CsvImportReviewWorkspace({
                       value: 'failed' as const,
                       label: 'Failed',
                       icon: Alert02Icon,
-                      iconClassName: 'text-red-500',
+                      iconClassName: 'text-red-ink',
                       iconSize: 13,
                       iconStroke: 1.8,
                     },
@@ -5807,7 +5807,7 @@ export function CsvImportReviewWorkspace({
                     />
                   )
                 })}
-                <span aria-hidden className="mx-0.5 h-4 w-px self-center bg-zinc-200" />
+                <span aria-hidden className="mx-0.5 h-4 w-px self-center bg-surface-pressed" />
                 <VestryFilterPill
                   label="Recurring"
                   count={recurringCandidateCount}
@@ -5823,7 +5823,7 @@ export function CsvImportReviewWorkspace({
                       icon={RepeatIcon}
                       size={13}
                       strokeWidth={1.7}
-                      className="shrink-0 text-zinc-500"
+                      className="shrink-0 text-muted-foreground"
                       aria-hidden
                     />
                   }
@@ -5838,12 +5838,12 @@ export function CsvImportReviewWorkspace({
           </div>
 
           {requestNotice ? (
-            <output className="block shrink-0 border-b border-zinc-100 px-6 py-2 text-xs text-zinc-600 lg:px-8">
+            <output className="block shrink-0 border-b border-border-soft px-6 py-2 text-xs text-secondary-text lg:px-8">
               {requestNotice}
             </output>
           ) : null}
           {session.status === 'needs_input' && (session.counts.committed ?? 0) > 0 ? (
-            <output className="block shrink-0 border-b border-zinc-100 px-6 py-2 text-xs tabular-nums text-zinc-600 lg:px-8">
+            <output className="block shrink-0 border-b border-border-soft px-6 py-2 text-xs tabular-nums text-secondary-text lg:px-8">
               {`${(session.counts.committed ?? 0).toLocaleString()} transactions are already imported. Fix the flagged rows below, then approve again to import the rest.`}
             </output>
           ) : null}
@@ -5855,10 +5855,10 @@ export function CsvImportReviewWorkspace({
                     icon={CheckmarkCircle02Icon}
                     size={22}
                     strokeWidth={1.5}
-                    className="mx-auto text-zinc-400"
+                    className="mx-auto text-subtle"
                     aria-hidden
                   />
-                  <p className="mt-3 text-sm font-medium text-zinc-800">
+                  <p className="mt-3 text-sm font-medium text-strong">
                     No rows match this filter
                   </p>
                 </div>
@@ -5960,7 +5960,7 @@ export function CsvImportReviewWorkspace({
                 aria-hidden={!detailSidebarOpen}
                 inert={!detailSidebarOpen ? true : undefined}
                 className={cn(
-                  'relative flex min-h-0 flex-col overflow-hidden border-t border-zinc-100 xl:shrink-0 xl:border-t-0',
+                  'relative flex min-h-0 flex-col overflow-hidden border-t border-border-soft xl:shrink-0 xl:border-t-0',
                   reduceMotion
                     ? 'transition-none'
                     : 'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out',

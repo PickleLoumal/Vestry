@@ -225,9 +225,10 @@ export function workbookPatches(
         )
       remaining.delete(id)
       const patch: Record<string, unknown> = {}
+      const originalValues = proposalRowValues(item)
       sheet.fields.forEach((field, col) => {
         const cell = cells[col]
-        const original = proposalRowValues(item)[field.key]
+        const original = originalValues[field.key]
         if (cell?.f || cell?.t === 4) parseValue(cell, field, lookup)
         if (String(cell?.v ?? '') === String(displayValue(original, field, lookup))) return
         if (item.status !== 'pending') throw new Error('Only pending proposal rows can be edited.')

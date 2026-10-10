@@ -1,13 +1,62 @@
 .subscription-calendar-day {
+  --calendar-day-wash: radial-gradient(ellipse at 0% 78%, rgb(207 221 211 / 24%), transparent 52%),
+    radial-gradient(ellipse at 100% 82%, rgb(210 204 229 / 22%), transparent 54%),
+    radial-gradient(ellipse at 50% 100%, rgb(199 222 237 / 30%), transparent 70%);
+  --calendar-day-glow: radial-gradient(
+      ellipse 80% 20% at 50% 100%,
+      rgb(255 255 255 / 85%) 0%,
+      rgb(247 251 253 / 55%) 40%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 115% 48% at 50% 100%,
+      rgb(183 216 232 / 46%) 0%,
+      rgb(207 229 239 / 28%) 45%,
+      rgb(226 240 247 / 10%) 75%,
+      transparent 100%
+    );
+  --calendar-day-background: #fafafa;
+  --calendar-day-hover: #f4f4f5;
+  --calendar-day-shadow: 0 3px 7px rgb(59 74 99 / 7%);
   isolation: isolate;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease-out,
     background-color 200ms ease-out;
 }
 
-.subscription-calendar-day[data-selected-single="true"] {
+
+.dark .subscription-calendar-day {
+  --calendar-day-background: #2a2a2f;
+  --calendar-day-hover: #323238;
+  --calendar-day-shadow: 0 3px 7px rgb(0 0 0 / 22%);
+  --calendar-day-wash: radial-gradient(ellipse at 0% 78%, rgb(101 151 126 / 22%), transparent 52%),
+    radial-gradient(ellipse at 100% 82%, rgb(137 116 181 / 24%), transparent 54%),
+    radial-gradient(ellipse at 50% 100%, rgb(110 159 188 / 30%), transparent 70%);
+  --calendar-day-glow: radial-gradient(ellipse 80% 20% at 50% 100%, rgb(174 200 214 / 28%) 0%, rgb(132 169 192 / 18%) 40%, transparent 100%),
+    radial-gradient(ellipse 115% 48% at 50% 100%, rgb(104 154 183 / 30%) 0%, rgb(117 156 180 / 18%) 45%, rgb(135 165 189 / 8%) 75%, transparent 100%);
+}
+
+.subscription-calendar-day:not([data-outside="true"]) {
+  background-color: var(--calendar-day-background);
+}
+.subscription-calendar-day:not([data-outside="true"]):hover {
+  background-color: var(--calendar-day-hover);
+}
+.subscription-calendar-day[data-today="true"]:not([data-selected-single="true"]) {
+  color: var(--primary-ink);
+}
+.subscription-calendar-day[data-today="true"]:not([data-selected-single="true"])::before {
+  opacity: 0.45;
+}
+.subscription-calendar-day[data-today="true"]:not([data-selected-single="true"])::after {
+  opacity: 0.25;
+}
+
+.subscription-calendar-day[data-selected-single="true"],
+.subscription-calendar-day[data-selected-single="true"]:hover {
   transform: translateY(-1px);
-  box-shadow: 0 3px 7px rgb(59 74 99 / 7%);
-  background-color: rgb(255 255 255 / 70%);
+  box-shadow: var(--calendar-day-shadow);
+  background-color: var(--calendar-selected);
+  color: var(--calendar-selected-foreground);
 }
 
 /* Fill the tile's rounded surface without clipping the lifted artwork. */
@@ -19,9 +68,7 @@
   border-radius: inherit;
   corner-shape: inherit;
   pointer-events: none;
-  background: radial-gradient(ellipse at 0% 78%, rgb(207 221 211 / 24%), transparent 52%),
-    radial-gradient(ellipse at 100% 82%, rgb(210 204 229 / 22%), transparent 54%),
-    radial-gradient(ellipse at 50% 100%, rgb(199 222 237 / 30%), transparent 70%);
+  background: var(--calendar-day-wash);
   opacity: 0;
   transition: opacity 240ms ease-out;
 }
@@ -35,19 +82,7 @@
   border-radius: inherit;
   corner-shape: inherit;
   pointer-events: none;
-  background: radial-gradient(
-      ellipse 80% 20% at 50% 100%,
-      rgb(255 255 255 / 85%) 0%,
-      rgb(247 251 253 / 55%) 40%,
-      transparent 100%
-    ),
-    radial-gradient(
-      ellipse 115% 48% at 50% 100%,
-      rgb(183 216 232 / 46%) 0%,
-      rgb(207 229 239 / 28%) 45%,
-      rgb(226 240 247 / 10%) 75%,
-      transparent 100%
-    );
+  background: var(--calendar-day-glow);
   opacity: 0;
   transition: opacity 240ms ease-out;
 }
@@ -58,8 +93,8 @@
 }
 
 .subscription-calendar-day [data-day-overflow] {
-  background-color: #f4f4f5;
-  color: var(--color-zinc-600);
+  background-color: var(--muted);
+  color: var(--secondary-text);
   font-size: 12px;
   font-weight: 400;
   line-height: 18px;

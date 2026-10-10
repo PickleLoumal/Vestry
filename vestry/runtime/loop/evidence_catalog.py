@@ -102,13 +102,21 @@ def _catalog_line(
             ensure_ascii=False,
         )
     marker = cell.get("value_marker") or cell["citation_marker"]
-    qualifiers = [f"field={item.locator}"]
+    qualifiers = [f"field={item.locator}", f"origin_run={item.origin_run_id}"]
     for key in (
         "dimension",
         "unit",
         "per_unit",
         "analysis_value_kind",
         "semantic_role",
+        "definition",
+        "statement_id",
+        "closing_date",
+        "cycle_start_date",
+        "due_date",
+        "payment_date",
+        "proposal_revision_id",
+        "proposal_status",
     ):
         if key in cell:
             if key == "semantic_role" and cell[key] == "observation":

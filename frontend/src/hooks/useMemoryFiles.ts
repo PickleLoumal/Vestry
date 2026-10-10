@@ -20,7 +20,8 @@ export function useMemoryWiki(userId: string | null) {
     queryFn: ({ signal }) => userClient.get<WikiCatalog>('/memory/knowledge', { signal }),
     enabled: Boolean(userId),
     retry: false,
-    refetchInterval: (query) => (query.state.data?.state === 'updating' ? 2000 : false),
+    refetchInterval: (query) =>
+      ['waiting', 'updating'].includes(query.state.data?.state ?? '') ? 2000 : false,
   })
 }
 
@@ -40,7 +41,8 @@ export function useMemoryEdit(userId: string | null) {
       if (change.rebuild) return userClient.post<WikiOrganization>('/memory/knowledge/rebuild')
       if (change.restore)
         return userClient.post<WikiPage>('/memory/knowledge-restore', change.restore)
-      if (!change.data) return userClient.delete<MemoryDeletionResponse>(`/memory/knowledge/${change.id}`)
+      if (!change.data)
+        return userClient.delete<MemoryDeletionResponse>(`/memory/knowledge/${change.id}`)
       return change.id
         ? userClient.put<WikiPage>(`/memory/knowledge/${change.id}`, change.data)
         : userClient.post<WikiPage>('/memory/knowledge', change.data)

@@ -133,10 +133,10 @@ function RecentActivityBody({
           icon={TransactionIcon}
           size={20}
           strokeWidth={1.6}
-          className="text-zinc-500"
+          className="text-muted-foreground"
           aria-hidden
         />
-        <p className="mt-2 text-[13px] tracking-[-0.01em] text-zinc-500">No recent activity.</p>
+        <p className="mt-2 text-[13px] tracking-[-0.01em] text-muted-foreground">No recent activity.</p>
       </div>
     )
   }
@@ -146,9 +146,9 @@ function RecentActivityBody({
       <div aria-label="Loading recent activity" className="space-y-3 py-1">
         {['one', 'two', 'three'].map((key) => (
           <div className="flex h-9 items-center gap-3" key={key}>
-            <span className="size-1.5 rounded-full bg-zinc-200" />
-            <span className="h-3 w-24 animate-pulse rounded-sm bg-zinc-100" />
-            <span className="ms-auto h-3 w-20 animate-pulse rounded-sm bg-zinc-100" />
+            <span className="size-1.5 rounded-full bg-surface-pressed" />
+            <span className="h-3 w-24 animate-pulse rounded-sm bg-muted" />
+            <span className="ms-auto h-3 w-20 animate-pulse rounded-sm bg-muted" />
           </div>
         ))}
       </div>
@@ -173,7 +173,7 @@ function RecentActivityBody({
                   <TransactionCard
                     className={cn(
                       '[&>:first-child]:hidden',
-                      'rounded-[10px] px-2 -mx-2 outline-none hover:bg-zinc-50/80 focus-visible:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-zinc-200',
+                      'rounded-[10px] px-2 -mx-2 outline-none hover:bg-surface-soft/80 focus-visible:bg-surface-soft focus-visible:ring-2 focus-visible:ring-border',
                       compact ? 'py-2 [&_[data-transaction-meta]]:hidden' : 'py-3'
                     )}
                     key={transaction.id}

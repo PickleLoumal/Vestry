@@ -67,6 +67,9 @@
 .landing-proposal-glass [class*="bg-zinc-50"],
 .landing-proposal-glass [class*="bg-zinc-100"],
 .landing-proposal-glass [class*="bg-muted"],
+.landing-proposal-glass [class*="bg-surface-soft"],
+.landing-proposal-glass [class*="bg-emerald-soft"],
+.landing-proposal-glass [class*="bg-amber-soft"],
 .landing-proposal-glass [class*="bg-secondary"],
 .landing-proposal-glass [class*="bg-emerald-50"],
 .landing-proposal-glass [class*="bg-amber-50"] {
@@ -75,6 +78,7 @@
 
 .landing-proposal-glass [class*="text-card-foreground"],
 .landing-proposal-glass [class*="text-foreground"],
+.landing-proposal-glass [class*="text-strong"],
 .landing-proposal-glass [class*="text-zinc-950"],
 .landing-proposal-glass [class*="text-zinc-900"],
 .landing-proposal-glass [class*="text-zinc-800"],
@@ -83,6 +87,8 @@
 }
 
 .landing-proposal-glass [class*="text-muted-foreground"],
+.landing-proposal-glass [class*="text-secondary-text"],
+.landing-proposal-glass [class*="text-subtle"],
 .landing-proposal-glass [class*="text-zinc-600"],
 .landing-proposal-glass [class*="text-zinc-500"],
 .landing-proposal-glass [class*="text-zinc-400"] {

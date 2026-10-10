@@ -214,8 +214,8 @@ class TransactionUpdateRequest(BaseModel):
 # =============================================================================
 
 
-class TransactionResponse(BaseModel):
-    """Response schema for a single transaction."""
+class TransactionReceipt(BaseModel):
+    """Committed transaction facts, independent of reporting-currency valuation."""
 
     model_config = ConfigDict(strict=True, populate_by_name=True)
 
@@ -224,17 +224,6 @@ class TransactionResponse(BaseModel):
     transaction_type: Annotated[str, Field(alias="type")]
     amount: float
     currency: str
-    amount_base: float = Field(
-        ...,
-        description=(
-            "Absolute flow magnitude in ledger reporting currency "
-            "(for consistent E/I aggregates)"
-        ),
-    )
-    reporting_currency: str = Field(
-        ...,
-        description="Ledger reporting currency used for amount_base.",
-    )
     entry_kind: str
     installment_kind: Literal["charge", "fee", "adjustment"] | None = Field(
         default=None, description="Installment business role from journal provenance."
@@ -277,6 +266,22 @@ class TransactionResponse(BaseModel):
     tags: list[str] = Field(default_factory=list)
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
+
+
+class TransactionResponse(TransactionReceipt):
+    """Read model enriched with reporting-currency valuation."""
+
+    amount_base: float = Field(
+        ...,
+        description=(
+            "Absolute flow magnitude in ledger reporting currency "
+            "(for consistent E/I aggregates)"
+        ),
+    )
+    reporting_currency: str = Field(
+        ...,
+        description="Ledger reporting currency used for amount_base.",
+    )
 
 
 class TransactionListResponse(BaseModel):
@@ -344,7 +349,7 @@ class TransactionCreateResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     success: bool
-    transaction: TransactionResponse | None = None
+    transaction: TransactionReceipt | None = None
     message: str
 
 
@@ -379,18 +384,8 @@ class AccountOption(BaseModel):
     name: str
     account_type: Annotated[str, Field(alias="type")]
     currency_code: str
-    current_balance: float
     card_network: str = "generic"
     card_last4: str | None = None
-
-
-class AccountsForTypeResponse(BaseModel):
-    """Response with accounts suitable for a transaction type."""
-
-    model_config = ConfigDict(strict=True)
-
-    source_accounts: list[AccountOption]
-    destination_accounts: list[AccountOption]
 
 
 class AllAccountsResponse(BaseModel):

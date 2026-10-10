@@ -127,8 +127,16 @@ struct CaptureView: View {
     }
 
     private var kindPicker: some View {
-        Button {
-            present(.kind)
+        Menu {
+            Picker("流水类型", selection: Binding(
+                get: { viewModel.draft.kind },
+                set: { viewModel.selectKind($0, accounts: accounts) }
+            )) {
+                ForEach(TransactionKind.allCases) { kind in
+                    Label(kind.title, systemImage: kind.symbol).tag(kind)
+                }
+            }
+            .pickerStyle(.inline)
         } label: {
             Label(viewModel.draft.kind.title, systemImage: viewModel.draft.kind.symbol)
                 .font(.footnote.weight(.semibold))
@@ -453,15 +461,6 @@ struct CaptureView: View {
 
     private func pickerOptions(for picker: CapturePicker) -> [CapturePickerOption] {
         switch picker {
-        case .kind:
-            TransactionKind.allCases.map { kind in
-                CapturePickerOption(
-                    id: kind.rawValue,
-                    title: kind.title,
-                    systemImage: kind.symbol,
-                    isSelected: viewModel.draft.kind == kind
-                )
-            }
         case .sourceAccount:
             accounts.filter { !$0.isArchived }.map { account in
                 CapturePickerOption(
@@ -584,10 +583,6 @@ struct CaptureView: View {
 
     private func select(_ option: CapturePickerOption, for picker: CapturePicker) {
         switch picker {
-        case .kind:
-            if let kind = TransactionKind(rawValue: option.id) {
-                viewModel.selectKind(kind, accounts: accounts)
-            }
         case .sourceAccount:
             if let account = accounts.first(where: { $0.id == option.id }) {
                 viewModel.selectAccount(account)
@@ -693,7 +688,6 @@ private struct PresentationDidAppearObserver: UIViewControllerRepresentable {
 }
 
 private enum CapturePicker: String, Identifiable, Equatable {
-    case kind
     case sourceAccount
     case destinationAccount
     case currency
@@ -706,7 +700,6 @@ private enum CapturePicker: String, Identifiable, Equatable {
 
     var title: String {
         switch self {
-        case .kind: "流水类型"
         case .sourceAccount: "账户"
         case .destinationAccount: "转入账户"
         case .currency: "货币"

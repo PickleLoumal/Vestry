@@ -24,7 +24,7 @@ if (!HTMLElement.prototype.hasPointerCapture) {
 }
 
 const transactionApiMocks = vi.hoisted(() => ({
-  useAccountsForType: vi.fn(),
+  useTransactionAccounts: vi.fn(),
 }))
 
 const sharedApiMocks = vi.hoisted(() => ({
@@ -36,7 +36,7 @@ const businessTagsMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/transactions/api', () => ({
-  useAccountsForType: transactionApiMocks.useAccountsForType,
+  useTransactionAccounts: transactionApiMocks.useTransactionAccounts,
 }))
 
 vi.mock('@/shared/api', () => ({
@@ -53,7 +53,7 @@ vi.mock('@/components/transactions/useTransactionBusinessTags', async (original)
 }))
 
 export function setupToolPermissionCardMocks() {
-  transactionApiMocks.useAccountsForType.mockImplementation((_type, options) => {
+  transactionApiMocks.useTransactionAccounts.mockImplementation((options) => {
     if (options?.enabled === false) {
       return { data: undefined }
     }

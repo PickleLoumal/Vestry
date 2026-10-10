@@ -17,8 +17,7 @@ import { cn } from '@/lib/utils'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { BookOpen02Icon, Tick02Icon, WorkflowCircle06Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { MemoryMarkdownRenderer } from '@/components/memory/MemoryMarkdownRenderer'
 import type { ToolPermissionState } from '../../types'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { formatCellValue, humanizeKey } from '../shared/formatters'
@@ -199,26 +198,26 @@ const AutomationPermissionPreview = ({ permission }: { permission: ToolPermissio
 
   return (
     <div className="px-5 py-4">
-      <dl className="divide-y divide-zinc-100 rounded-xl border border-zinc-100 bg-white">
+      <dl className="divide-y divide-border-soft rounded-xl border border-border-soft bg-background">
         {rows.map(([label, value]) => (
           <div
             key={label}
             className="grid gap-1 px-4 py-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"
           >
-            <dt className="text-[12px] font-medium text-zinc-500">{label}</dt>
-            <dd className="min-w-0 whitespace-pre-wrap break-words text-[13px] leading-5 text-zinc-900">
+            <dt className="text-[12px] font-medium text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 whitespace-pre-wrap break-words text-[13px] leading-5 text-foreground">
               {String(value)}
             </dd>
           </div>
         ))}
       </dl>
       {args.action === 'delete' ? (
-        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[11px] leading-4 text-red-700">
+        <p className="mt-3 rounded-lg bg-red-soft px-3 py-2 text-[11px] leading-4 text-red-ink">
           The definition will be deleted. Its memory.md will be archived locally and existing Chats
           will remain.
         </p>
       ) : capabilities.length > 0 ? (
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-800">
+        <p className="mt-3 rounded-lg bg-amber-soft px-3 py-2 text-[11px] leading-4 text-amber-ink">
           Capabilities that require interaction may pause an attempt until you authorize them in
           Chat.
         </p>
@@ -235,9 +234,9 @@ const RememberPermissionPreview = ({ permission }: { permission: ToolPermissionS
 
   return (
     <div className="px-6 pb-6 pt-0">
-      <div className="prose prose-sm prose-zinc max-w-none text-[13px] leading-6 text-zinc-700 prose-p:my-0 prose-p:leading-6 prose-strong:font-semibold prose-strong:text-zinc-900 prose-ul:my-2 prose-ol:my-2 prose-li:my-0">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{normalizeMemoryMarkdown(body)}</ReactMarkdown>
-      </div>
+      <MemoryMarkdownRenderer className="prose-sm text-[13px] leading-6 text-strong prose-p:my-0 prose-p:leading-6 prose-strong:font-semibold prose-strong:text-foreground prose-ul:my-2 prose-ol:my-2 prose-li:my-0">
+        {normalizeMemoryMarkdown(body)}
+      </MemoryMarkdownRenderer>
     </div>
   )
 }
@@ -255,20 +254,20 @@ const GenericPermissionPreview = ({
 }) => (
   <div className="flex flex-col gap-0 px-5 py-4">
     {argumentEntries.length === 0 ? (
-      <div className="rounded-xl border border-zinc-100 bg-zinc-50 px-4 py-6 text-center text-sm text-zinc-500">
+      <div className="rounded-xl border border-border-soft bg-surface-soft px-4 py-6 text-center text-sm text-muted-foreground">
         No parameters on this request.
       </div>
     ) : (
-      <dl className="divide-y divide-zinc-100 rounded-xl border border-zinc-100 bg-white">
+      <dl className="divide-y divide-border-soft rounded-xl border border-border-soft bg-background">
         {argumentEntries.map(([key, value]) => (
           <div
             key={key}
             className="grid gap-1 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"
           >
-            <dt className="text-[12px] font-medium text-zinc-500">{humanizeKey(key)}</dt>
+            <dt className="text-[12px] font-medium text-muted-foreground">{humanizeKey(key)}</dt>
             <dd
               className={cn(
-                'min-w-0 whitespace-pre-wrap break-words text-[13px] leading-5 text-zinc-900',
+                'min-w-0 whitespace-pre-wrap break-words text-[13px] leading-5 text-foreground',
                 (key === 'amount' || key.endsWith('_amount')) && 'tabular-nums'
               )}
             >
@@ -277,9 +276,9 @@ const GenericPermissionPreview = ({
           </div>
         ))}
         {hasTotal ? (
-          <div className="grid gap-1 border-t border-zinc-200 bg-zinc-50/70 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
-            <dt className="text-[12px] font-semibold text-zinc-700">Total</dt>
-            <dd className="text-[13px] font-semibold tabular-nums text-zinc-900">
+          <div className="grid gap-1 border-t border-border bg-surface-soft/70 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+            <dt className="text-[12px] font-semibold text-strong">Total</dt>
+            <dd className="text-[13px] font-semibold tabular-nums text-foreground">
               <MoneyParts
                 amount={amountRaw as number}
                 currency={String(currencyRaw).trim()}
@@ -305,22 +304,22 @@ const PermissionHeader = ({
 }) => (
   <CardHeader
     className={cn(
-      'flex flex-col gap-3 space-y-0 bg-white sm:flex-row sm:items-start sm:justify-between',
-      isRemember ? 'px-6 pb-4 pt-6' : 'border-b border-zinc-100 px-5 py-4'
+      'flex flex-col gap-3 space-y-0 bg-background sm:flex-row sm:items-start sm:justify-between',
+      isRemember ? 'px-6 pb-4 pt-6' : 'border-b border-border-soft px-5 py-4'
     )}
   >
     <div className="flex min-w-0 flex-col gap-1">
       {!isRemember ? (
-        <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-zinc-400">
+        <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-subtle">
           Tool permission
         </p>
       ) : null}
-      <CardTitle className="text-base font-semibold leading-snug tracking-tight text-zinc-950">
+      <CardTitle className="text-base font-semibold leading-snug tracking-tight text-foreground">
         {title}
       </CardTitle>
     </div>
     {isRemember && status === 'allowed' ? (
-      <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-700">
+      <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-ink">
         <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
           <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
         </span>
@@ -348,8 +347,8 @@ const PermissionFooter = ({
 }) => (
   <CardFooter
     className={cn(
-      'flex flex-col gap-3 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-end',
-      !isRemember && 'border-t border-zinc-100'
+      'flex flex-col gap-3 bg-background px-5 py-4 sm:flex-row sm:items-center sm:justify-end',
+      !isRemember && 'border-t border-border-soft'
     )}
   >
     <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
@@ -468,14 +467,14 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
   }
 
   return (
-    <Card className="w-full overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
+    <Card className="w-full overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_10px_24px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]">
       <PermissionHeader isRemember={isRemember} title={headerTitle} status={permission.status} />
 
       <CardContent className="p-0">
         {shouldShowReason ? (
-          <div className="border-b border-zinc-100 px-5 py-3">
-            <p className="text-[11px] font-medium text-zinc-500">Review note</p>
-            <p className="mt-1 text-[13px] leading-relaxed text-zinc-800">{permission.reason}</p>
+          <div className="border-b border-border-soft px-5 py-3">
+            <p className="text-[11px] font-medium text-muted-foreground">Review note</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-strong">{permission.reason}</p>
           </div>
         ) : null}
 
@@ -494,8 +493,8 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
 
         {shouldShowMatchedRule ? (
           <>
-            <Separator className="bg-zinc-100" />
-            <p className="px-5 py-3 text-[11px] leading-relaxed text-zinc-500">
+            <Separator className="bg-muted" />
+            <p className="px-5 py-3 text-[11px] leading-relaxed text-muted-foreground">
               Policy match · {permission.matchedRule}
             </p>
           </>

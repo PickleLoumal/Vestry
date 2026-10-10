@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import groupby
 from typing import Any
 
 from pydantic import ValidationError
@@ -212,6 +213,75 @@ class ChatProtocolProjector:
 
     def __init__(self, turn_control: ChatTurnControl) -> None:
         self._turn_control = turn_control
+
+    async def project_batch(
+        self,
+        records: list[ChatRunEventRecord],
+        *,
+        user_id: str,
+        thread_id: str,
+    ) -> list[tuple[ChatRunEventRecord, tuple[ChatProtocolRecord, ...]]]:
+        """Commit adjacent deltas together, keeping lifecycle reads ordered.
+
+        Completion reads the preceding persisted deltas to assemble the item.
+        Flush those deltas before projecting a completion or another structural
+        event; don't change source identities, replay order or text boundaries.
+        """
+        projected = []
+        for (_, is_delta), group in groupby(
+            records,
+            key=lambda record: (
+                record.run_id,
+                record.item_kind == ITEM_KIND_EMITTED_EVENT
+                and record.event.get("event")
+                in {"reasoning_delta", "assistant_message_delta"},
+            ),
+        ):
+            if not is_delta:
+                for record in group:
+                    projected.append(
+                        (
+                            record,
+                            await self.project(
+                                record, user_id=user_id, thread_id=thread_id
+                            ),
+                        )
+                    )
+                continue
+            pending = [
+                (
+                    record,
+                    await self._record_writes(
+                        record, user_id=user_id, thread_id=thread_id
+                    ),
+                )
+                for record in group
+            ]
+            writes = tuple(write for _, items in pending for write in items)
+            canonical = (
+                await self._turn_control.append_protocol_records(
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    turn_id=pending[0][0].run_id,
+                    records=writes,
+                )
+                if writes
+                else ()
+            )
+            by_source = {
+                (item.source_key, item.source_sequence): item for item in canonical
+            }
+            projected.extend(
+                (
+                    record,
+                    tuple(
+                        by_source[(write.source_key, write.source_sequence)]
+                        for write in items
+                    ),
+                )
+                for record, items in pending
+            )
+        return projected
 
     async def project(
         self,

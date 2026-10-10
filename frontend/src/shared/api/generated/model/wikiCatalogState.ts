@@ -11,6 +11,7 @@ export type WikiCatalogState = (typeof WikiCatalogState)[keyof typeof WikiCatalo
 export const WikiCatalogState = {
   empty: 'empty',
   ready: 'ready',
+  waiting: 'waiting',
   updating: 'updating',
   failed: 'failed',
   migration_needed: 'migration_needed',

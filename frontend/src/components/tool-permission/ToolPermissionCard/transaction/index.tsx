@@ -150,7 +150,7 @@ function transactionAccountNetwork(
 
 function transactionAccountMention(accountId: unknown, name: string, network: string | null) {
   return (
-    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle text-[10px] font-medium leading-none text-zinc-900">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle text-[10px] font-medium leading-none text-foreground">
       <AccountCardThumbnail
         account={{
           id: typeof accountId === 'string' ? accountId.trim() : '',
@@ -192,7 +192,7 @@ function transactionAccountNode(
           sourceName,
           transactionAccountNetwork(sourceAccount, details.source_account_card_network)
         )}
-        <span className="text-zinc-300">→</span>
+        <span className="text-disabled">→</span>
         {transactionAccountMention(
           payload.destination_account_id,
           destinationName,
@@ -408,14 +408,14 @@ export function TransactionProposalTable({
       <thead>
         <tr>
           <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
-            <p className="text-[11px] text-zinc-500">No. of transactions</p>
-            <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
+            <p className="text-[11px] text-muted-foreground">No. of transactions</p>
+            <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-foreground">
               {items.length}
             </p>
           </th>
           <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
-            <p className="text-[11px] text-zinc-500">Date</p>
-            <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
+            <p className="text-[11px] text-muted-foreground">Date</p>
+            <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-foreground">
               {invoiceDate ?? '—'}
             </p>
           </th>
@@ -478,7 +478,7 @@ export function TransactionProposalTable({
                         line.tagLabels.map((tag) => (
                           <span
                             key={tag}
-                            className="vestry-type-xs inline-flex shrink-0 items-center rounded-sm bg-zinc-50 px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground"
+                            className="vestry-type-xs inline-flex shrink-0 items-center rounded-sm bg-surface-soft px-1.5 py-px text-[10px] font-normal leading-none text-muted-foreground"
                           >
                             {hashTagLabel(tag)}
                           </span>
@@ -637,7 +637,7 @@ export function TransactionProposalTable({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+                          className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-muted-foreground hover:text-strong"
                           disabled={savingEdit}
                           onClick={cancelEdit}
                         >

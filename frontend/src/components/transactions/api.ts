@@ -7,7 +7,6 @@
  */
 
 import { customFetch } from '@/shared/api/fetcher'
-import { toast } from 'sonner'
 import {
   getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey,
   getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey,
@@ -16,19 +15,20 @@ import {
   quantDeepscanQuantDeepscanPost,
   quantOverviewPeriodQuantOverviewPeriodGet,
 } from '@/shared/api/generated/endpoints/quant/quant'
-import type { QuantDeepScanRequest } from '@/shared/api/generated/model'
 import { suggestTransactionDefaultsTransactionsSuggestDefaultsPost } from '@/shared/api/generated/endpoints/transactions/transactions'
+import type { AllAccountsResponse, QuantDeepScanRequest } from '@/shared/api/generated/model'
 import type { TransactionSummaryResponse } from '@/shared/api/generated/model/transactionSummaryResponse'
-import { showTransactionDeletedToast } from './transactionDeletedToast'
 import {
   type QueryClient,
+  type QueryFilters,
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { showTransactionDeletedToast } from './transactionDeletedToast'
 import type {
-  AccountsForTypeResponse,
   CategoryMatrixResponse,
   TransactionCategoryBreakdownResponse,
   TransactionCreateRequest,
@@ -91,7 +91,7 @@ export const transactionKeys = {
   }) => [...transactionKeys.all, 'summary', params] as const,
   categoryBreakdown: (params: { startDate?: string; endDate?: string; tag?: string }) =>
     [...transactionKeys.all, 'categoryBreakdown', params] as const,
-  accounts: (type: TransactionType) => ['accounts', 'forType', type] as const,
+  accounts: ['accounts', 'transactionOptions'] as const,
 }
 
 /**
@@ -103,21 +103,27 @@ export const transactionKeys = {
  * pick up the new balance after a transaction is created or updated from any
  * transaction-writing surface (the shared transaction composer, agent tools, etc.).
  */
-export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
+export async function invalidateLedgerDerivedQueries(
+  queryClient: QueryClient,
+  { reset = false }: { reset?: boolean } = {}
+) {
+  // Currency changes cannot retain totals calculated in the previous currency.
+  const refresh = (filters: QueryFilters) =>
+    reset ? queryClient.resetQueries(filters) : queryClient.invalidateQueries(filters)
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
-    queryClient.invalidateQueries({ queryKey: ['/categories'] }),
-    queryClient.invalidateQueries({ queryKey: ['quant'] }),
-    queryClient.invalidateQueries({ queryKey: ['goals'] }),
-    queryClient.invalidateQueries({
+    refresh({ queryKey: transactionKeys.all }),
+    refresh({ queryKey: ['/categories'] }),
+    refresh({ queryKey: ['quant'] }),
+    refresh({ queryKey: ['goals'] }),
+    refresh({
       queryKey: getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey(),
     }),
-    queryClient.invalidateQueries({
+    refresh({
       queryKey: getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey(),
     }),
-    queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] }),
-    queryClient.invalidateQueries({ queryKey: ['/budgets/comparison'] }),
-    queryClient.invalidateQueries({
+    refresh({ queryKey: ['/budgets/plan'] }),
+    refresh({ queryKey: ['/budgets/comparison'] }),
+    refresh({
       predicate: (query) => {
         const head = query.queryKey[0]
         if (typeof head !== 'string') return false
@@ -164,8 +170,11 @@ export const QUANT_OVERVIEW_CASH_FLOW_MONTHS: QuantCashFlowMonths = 12
 function overviewPeriodQueryOptions(startDate: string, endDate: string) {
   return {
     queryKey: quantKeys.overviewPeriod(startDate, endDate),
-    queryFn: () =>
-      quantOverviewPeriodQuantOverviewPeriodGet({ start_date: startDate, end_date: endDate }),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      quantOverviewPeriodQuantOverviewPeriodGet(
+        { start_date: startDate, end_date: endDate },
+        { signal }
+      ),
     staleTime: 5 * 60_000,
   }
 }
@@ -292,12 +301,12 @@ export function useCategoryMatrix(
   return useQuery({
     queryKey: quantKeys.categoryMatrix({ months, tag: tagNorm ?? null }),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const searchParams = new URLSearchParams({ months: String(months) })
       if (tagNorm) searchParams.set('tag', tagNorm)
       return customFetch<CategoryMatrixResponse>(
         `/quant/category-matrix?${searchParams.toString()}`,
-        { method: 'GET' }
+        { method: 'GET', signal }
       )
     },
     placeholderData: keepPreviousData,
@@ -339,7 +348,7 @@ export function useTransactionSummary(
       categoryOperator,
     }),
     enabled,
-    queryFn: async () => {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const searchParams = new URLSearchParams()
       if (accountId) searchParams.set('account_id', accountId)
       if (startDate) searchParams.set('start_date', startDate)
@@ -354,7 +363,7 @@ export function useTransactionSummary(
       const query = searchParams.toString()
       return customFetch<TransactionSummaryResponse>(
         query ? `/transactions/summary?${query}` : '/transactions/summary',
-        { method: 'GET' }
+        { method: 'GET', signal }
       )
     },
     placeholderData: accountId ? undefined : keepPreviousData,
@@ -376,7 +385,7 @@ function transactionCategoryBreakdownQueryOptions(
 
   return {
     queryKey: transactionKeys.categoryBreakdown({ startDate, endDate, tag }),
-    queryFn: async () => {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const searchParams = new URLSearchParams()
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
@@ -385,7 +394,7 @@ function transactionCategoryBreakdownQueryOptions(
       const query = searchParams.toString()
       return customFetch<TransactionCategoryBreakdownResponse>(
         query ? `/transactions/category-breakdown?${query}` : '/transactions/category-breakdown',
-        { method: 'GET' }
+        { method: 'GET', signal }
       )
     },
     staleTime: 30_000,
@@ -499,7 +508,7 @@ export function useQuantDeepscan(
       overviewAnchorDate: overviewAnchorDateNorm ?? null,
       overviewRangeStart: overviewRangeStartNorm ?? null,
     }),
-    queryFn: async () => {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const body: QuantDeepScanRequest = {
         cash_flow_months: cashFlowMonths,
         account_activity_days: accountActivityDays,
@@ -517,7 +526,7 @@ export function useQuantDeepscan(
       if (overviewRangeStartNorm) {
         body.overview_range_start = overviewRangeStartNorm
       }
-      return quantDeepscanQuantDeepscanPost(body)
+      return quantDeepscanQuantDeepscanPost(body, { signal })
     },
     enabled,
     staleTime: 5 * 60_000,
@@ -525,17 +534,18 @@ export function useQuantDeepscan(
 }
 
 /**
- * Fetch accounts suitable for a transaction type.
+ * Fetch one account identity catalogue shared by all transaction pickers.
  */
-export function useAccountsForType(type: TransactionType, options?: { enabled?: boolean }) {
+export function useTransactionAccounts(options?: { enabled?: boolean }) {
   return useQuery({
-    queryKey: transactionKeys.accounts(type),
+    queryKey: transactionKeys.accounts,
     enabled: options?.enabled ?? true,
-    queryFn: async () => {
-      return customFetch<AccountsForTypeResponse>(
-        `/transactions/accounts/for-type?transaction_type=${type}`,
-        { method: 'GET' }
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const { accounts } = await customFetch<AllAccountsResponse>(
+        '/transactions/accounts/all',
+        { method: 'GET', signal }
       )
+      return { source_accounts: accounts, destination_accounts: accounts }
     },
     staleTime: 5 * 60_000, // 5 minutes (accounts don't change often)
   })
@@ -623,7 +633,9 @@ export function useDeleteTransaction() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (transaction: Pick<TransactionResponse, 'id' | 'journal_entry_id' | 'description'>) => {
+    mutationFn: async (
+      transaction: Pick<TransactionResponse, 'id' | 'journal_entry_id' | 'description'>
+    ) => {
       const { id, journal_entry_id: revision } = transaction
       if (!revision) throw new Error('Reload the transaction before deleting it.')
       const response = await customFetch<TransactionDeleteResponse>(
@@ -646,7 +658,10 @@ export function useDeleteTransaction() {
   })
 }
 
-export async function undoDeletedTransaction(transactionId: string, journalEntryId: string): Promise<void> {
+export async function undoDeletedTransaction(
+  transactionId: string,
+  journalEntryId: string
+): Promise<void> {
   const response = await customFetch<TransactionCreateResponse>(
     `/transactions/${encodeURIComponent(transactionId)}/restore`,
     { method: 'POST', body: { expected_journal_entry_id: journalEntryId } }

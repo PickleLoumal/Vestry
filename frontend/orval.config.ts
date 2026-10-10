@@ -66,6 +66,12 @@ export default defineConfig({
 
         // Operation-specific overrides
         operations: {
+          profile_avatar_sync_avatar_get: {
+            mutator: {
+              path: './src/shared/api/fetcher.ts',
+              name: 'customFetchBinary',
+            },
+          },
           // Skip streaming endpoints - we handle these manually
           chat_stream_agents_chat_stream_post: {
             query: {

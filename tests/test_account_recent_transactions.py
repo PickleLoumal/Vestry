@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.presentation.routers import transactions
 
@@ -41,7 +42,9 @@ async def test_account_filter_applies_to_count_and_page_before_limit(monkeypatch
     monkeypatch.setattr(
         "vestry.ledger.repositories.transaction.session_scope", session_scope
     )
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(repo, "_map_many", AsyncMock(return_value=[]))
     _, total = await repo.get_page(page=1, limit=10, account_id=str(account_id))

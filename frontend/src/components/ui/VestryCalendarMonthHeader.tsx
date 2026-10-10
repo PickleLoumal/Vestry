@@ -29,14 +29,14 @@ export function VestryCalendarMonthHeader({
     displayedDate.getFullYear() === currentMonth.getFullYear() &&
     displayedDate.getMonth() === currentMonth.getMonth()
   const navigationButtonClassName =
-    'flex size-7 items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50'
+    'flex size-7 items-center justify-center rounded-md text-secondary-text transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50'
 
   return (
     <div
       {...props}
       className={cn(className, 'flex w-full items-center justify-between gap-3 pl-1')}
     >
-      <span className={cn('select-none text-[12px] font-medium text-zinc-800', labelClassName)}>
+      <span className={cn('select-none text-[12px] font-medium text-strong', labelClassName)}>
         {displayedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-2">

@@ -58,7 +58,7 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          'fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden rounded-[18px] border-0 bg-white p-6 shadow-[0_24px_80px_rgba(15,23,42,0.2)] sm:rounded-[18px]',
+          'fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-hidden rounded-[18px] border-0 bg-background p-6 shadow-[0_24px_80px_rgba(15,23,42,calc(0.2*var(--shadow-strength)))] sm:rounded-[18px]',
           motion === 'default' &&
             'duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]',
           className
@@ -67,7 +67,7 @@ const DialogContent = React.forwardRef<
       >
         {children}
         {showClose ? (
-          <DialogClose className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform,opacity] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:pointer-events-none disabled:opacity-40">
+          <DialogClose className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-subtle transition-[color,background-color,transform,opacity] duration-150 hover:bg-muted hover:text-strong active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:pointer-events-none disabled:opacity-40">
             <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
             <span className="sr-only">Close</span>
           </DialogClose>

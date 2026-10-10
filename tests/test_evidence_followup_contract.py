@@ -13,6 +13,7 @@ from vestry.attribution.references import (
 )
 from vestry.attribution.run import AttributionRun
 from vestry.runtime.chat_run_events import ChatRunEventRecord
+from vestry.runtime.loop.compaction import build_compacted_history
 from vestry.runtime.loop.context_assembly import (
     CanonicalChatTranscriptStore,
     ContextAssembler,
@@ -25,6 +26,7 @@ from vestry.runtime.loop.execution import _compile_answer_for_delivery
 from vestry.runtime.transcript_items import (
     ContextCheckpointCapsule,
     ContextCheckpointItem,
+    is_contextual_user_message,
     model_visible_answer_text,
     response_item_from_function_call,
     response_item_from_function_call_output,
@@ -152,16 +154,52 @@ def test_followup_carries_local_verification_limits_without_repeating_pending_cl
     final = next(
         item["content"] for item in history if item.get("phase") == "final_answer"
     )
-    assert "UNCITED_VERIFIABLE_CLAIM" in final
-    assert "unsupported" in final
+    assert "UNCITED_VERIFIABLE_CLAIM" not in final
+    assert "Semantic support was not assessed" not in final
+    assert "Known verification limits" not in final
     assert "There is HKD 42.00 left over." in final
-    assert final.count("Semantic support was not assessed") == 1
-    assert "SEMANTIC_CHECK_PENDING" not in final
-    limits = json.loads(
-        final.split("Known verification limits for the preceding answer: ")[1]
+    assert final == model_visible_answer_text(
+        answer.document,
+        answer.attribution,
+        evidence_references=ModelEvidenceReferenceIndex.from_snapshot(
+            _target(origin)
+        ).reference_by_evidence_id,
     )
+    context = ContextAssembler(
+        system_prompt="system",
+        query="Explain the account balance.",
+        transcript_store=store,
+        attribution_snapshot=_target(origin),
+    ).assemble()
+    messages = context.provider_input()
+    internal = [item for item in messages if is_contextual_user_message(item)]
+    assert len(internal) == 1
+    assert internal[0]["role"] == "user"
+    assert 'source="answer_verification"' in internal[0]["content"]
+    state = json.loads(internal[0]["content"].split("\n", 2)[2].rsplit("\n", 1)[0])
+    assert state["answers"][0]["run_id"] == origin.run_id
+    assert state["answers"][0]["semantic_assessment_pending"] is True
+    limits = state["answers"][0]["claim_limits"]
+    assert any("UNCITED_VERIFIABLE_CLAIM" in item["reasons"] for item in limits)
+    assert all(item["claim_id"] for item in limits)
     assert all("SEMANTIC_CHECK_PENDING" not in item["reasons"] for item in limits)
     assert not any(item["claim"] == "The service has reopened." for item in limits)
+    assert messages[-1] == {"role": "user", "content": "Explain the account balance."}
+    assert context.budget.component("verification").item_count == 1
+    compacted = build_compacted_history(
+        messages,
+        summary_text="Keep relevant financial limitations.",
+        max_user_message_tokens=1000,
+        created_for_run_id="next-run",
+    )
+    assert not any("answer_verification" in str(item.content) for item in compacted)
+    assert (
+        store.history_messages()
+        == CanonicalChatTranscriptStore(records=tuple(records)).history_messages()
+    )
+    assert all(
+        "answer_verification" not in str(record.event) for record in store.records
+    )
     assert answer.document.model_dump_json() == original_document
     assert answer.attribution.model_dump_json() == original_graph
 
@@ -406,3 +444,32 @@ def test_live_compiler_never_guesses_provenance_from_matching_raw_numbers():
     )
     assert bound.document.plain_text == plain.document.plain_text
     assert bound.attribution.edges
+
+
+def test_pending_verification_is_internal_even_without_evidence_rebinding():
+    store, _ = _store()
+    context = ContextAssembler(
+        system_prompt="system", query="Continue.", transcript_store=store
+    ).assemble()
+    messages = context.provider_input()
+    internal = [item for item in messages if is_contextual_user_message(item)]
+    assert len(internal) == 1
+    assert '"semantic_assessment_pending":true' in internal[0]["content"]
+    assert '"claim_limits":[]' in internal[0]["content"]
+    assert all(
+        "semantic_assessment_pending" not in str(item["content"])
+        for item in messages
+        if item.get("role") == "assistant"
+    )
+    assert len(store.verification_context_for_replay()) == 1
+    assert store.verification_context_for_replay() == internal
+
+
+def test_uncommitted_answer_does_not_contribute_verification_context():
+    store, _ = _store()
+    store = CanonicalChatTranscriptStore(
+        records=tuple(
+            record for record in store.records if record.item_kind != "emitted_event"
+        )
+    )
+    assert store.verification_context_for_replay() == []

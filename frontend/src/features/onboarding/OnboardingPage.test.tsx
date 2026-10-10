@@ -132,7 +132,6 @@ vi.mock('./CsvOnboardingFlow', () => ({
                   accountType: 'asset',
                   currencyCode: 'HKD',
                   cardNetwork: 'generic',
-                  cardColor: 'pine',
                   cardArtId: 'cardentify:487:1040',
                 },
               ],
@@ -187,7 +186,6 @@ vi.mock('./CsvOnboardingFlow', () => ({
                   accountType: 'asset',
                   currencyCode: 'HKD',
                   cardNetwork: 'generic',
-                  cardColor: 'pine',
                 },
               ],
               categories: [],
@@ -421,7 +419,6 @@ describe('OnboardingPage', () => {
       expect.objectContaining({ timezone: 'America/New_York' })
     )
     await waitFor(() => expect(mocks.updateState).toHaveBeenCalledWith(completedState))
-    expect(window.localStorage.getItem('vestry:account-card-color:created-cash')).toBe('pine')
     expect(window.localStorage.getItem('vestry:account-card-art:created-cash')).toBe(
       'cardentify:487:1040'
     )

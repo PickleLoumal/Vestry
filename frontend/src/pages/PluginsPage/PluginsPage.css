@@ -129,7 +129,7 @@
   color: var(--plugins-surface);
 }
 .plugins-page-root .text-token-error {
-  color: #dc2626;
+  color: var(--red-ink);
 }
 
 .plugins-page-root .bg-token-main-surface-primary {

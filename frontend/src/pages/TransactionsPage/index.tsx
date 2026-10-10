@@ -183,7 +183,7 @@ export function TransactionsPage() {
     transactionDialog?.mode === 'edit' ? transactionDialog.transaction : null
 
   return (
-    <div className="vestry-type-normal flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
+    <div className="vestry-type-normal flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground selection:bg-inverse selection:text-inverse-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Transactions' }]} />
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">

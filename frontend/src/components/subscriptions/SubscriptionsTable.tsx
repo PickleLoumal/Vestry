@@ -91,7 +91,7 @@ export function SubscriptionsTable({
                       icon={RepeatIcon}
                       size={12}
                       strokeWidth={1.8}
-                      className="size-3 shrink-0 text-emerald-600"
+                      className="size-3 shrink-0 text-emerald-ink"
                       aria-label="Automatic posting enabled"
                     />
                   ) : null}
@@ -100,7 +100,7 @@ export function SubscriptionsTable({
                       icon={PauseIcon}
                       size={12}
                       strokeWidth={1.8}
-                      className="size-3 shrink-0 text-zinc-400"
+                      className="size-3 shrink-0 text-subtle"
                       aria-label="Paused"
                     />
                   ) : null}
@@ -113,7 +113,7 @@ export function SubscriptionsTable({
               </td>
               <td
                 className={
-                  classifyDue(days) === 'overdue' ? 'text-rose-600' : 'vestry-holdings-muted'
+                  classifyDue(days) === 'overdue' ? 'text-rose-ink' : 'vestry-holdings-muted'
                 }
               >
                 {dueText}

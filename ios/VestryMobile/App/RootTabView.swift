@@ -1,4 +1,5 @@
 import LocalAuthentication
+import SwiftData
 import SwiftUI
 
 enum AppTab: Hashable {

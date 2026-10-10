@@ -160,7 +160,7 @@ export function SubscriptionCalendarView({
             />
           </div>
 
-          <div className="flex min-h-[360px] flex-col gap-5 lg:border-l lg:border-zinc-100 lg:pl-8">
+          <div className="flex min-h-[360px] flex-col gap-5 lg:border-l lg:border-border-soft lg:pl-8">
             <div className="-mx-3 min-h-0 flex-1 overflow-y-auto px-3">
               {occurrencesFailed ? (
                 <p role="alert" className="py-6 text-sm text-muted-foreground">
@@ -172,14 +172,14 @@ export function SubscriptionCalendarView({
                     icon={Calendar03Icon}
                     size={20}
                     strokeWidth={1.6}
-                    className="text-zinc-500"
+                    className="text-muted-foreground"
                     aria-hidden
                   />
                   <div className="flex max-w-sm flex-col gap-1.5">
-                    <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                    <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
                       No bills on this date
                     </p>
-                    <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                    <p className="text-[13px] tracking-[-0.01em] text-subtle">
                       Pick a marked day in the calendar to inspect charges.
                     </p>
                   </div>

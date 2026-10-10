@@ -230,20 +230,21 @@ async def test_incomplete_call_cannot_execute_or_be_replayed():
             answer(),
         ]
     )
-    try:
-        with pytest.raises(RuntimeError, match="incomplete"):
-            _ = [
-                e
-                async for e in ModelToolLoop(
-                    client=client,
-                    tool_registry=_tool_snapshot({"mutate": mutate}),
-                    provider_retry_policy=retry_policy(),
-                ).run(
-                    model="deepseek-v4-pro",
-                    input=[{"role": "user", "content": "Work."}],
-                    metadata={"provider": "deepseek"},
-                )
-            ]
-    finally:
-        assert calls == []
-    assert len(client.create_calls) == 1
+    events = [
+        e
+        async for e in ModelToolLoop(
+            client=client,
+            tool_registry=_tool_snapshot({"mutate": mutate}),
+            provider_retry_policy=retry_policy(),
+        ).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "Work."}],
+            metadata={"provider": "deepseek"},
+        )
+    ]
+    assert calls == []
+    assert len(client.create_calls) == 2
+    assert client.create_calls[0] == client.create_calls[1]
+    terminal = next(e for e in events if isinstance(e, RuntimeCompleted))
+    assert terminal.response_id == "final"
+    assert "uncommitted" not in repr(terminal.response_items)

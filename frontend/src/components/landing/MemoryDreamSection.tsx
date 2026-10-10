@@ -46,25 +46,25 @@ function MemoryVignette() {
   return (
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3 mb-3.5">
-        <span className="text-[11px] text-zinc-400 tracking-tight">
+        <span className="text-[11px] text-subtle tracking-tight">
           What Vestry knows about you
         </span>
-        <span className="text-[11px] text-zinc-400 tracking-tight">4 examples</span>
+        <span className="text-[11px] text-subtle tracking-tight">4 examples</span>
       </div>
       <ul className="space-y-3">
         {DEMO_MEMORY.map((m) => (
           <li key={m.text} className="flex items-baseline gap-3">
-            <span className="shrink-0 text-[10px] text-zinc-400 tracking-tight w-[84px]">
+            <span className="shrink-0 text-[10px] text-subtle tracking-tight w-[84px]">
               {m.kind}
             </span>
-            <span className="text-[12px] text-zinc-700 leading-[1.55] tracking-tight">
+            <span className="text-[12px] text-strong leading-[1.55] tracking-tight">
               {m.text}
             </span>
           </li>
         ))}
       </ul>
-      <div className="mt-4 pt-3 border-t border-zinc-100">
-        <span className="text-[11px] text-zinc-500 tracking-tight">
+      <div className="mt-4 pt-3 border-t border-border-soft">
+        <span className="text-[11px] text-muted-foreground tracking-tight">
           Your preferences and decisions, linked to their sources
         </span>
       </div>
@@ -77,16 +77,16 @@ function DreamProfileVignette() {
   return (
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3 mb-3.5">
-        <span className="text-[12px] font-medium tracking-tight text-zinc-900">
+        <span className="text-[12px] font-medium tracking-tight text-foreground">
           Dream financial profile
         </span>
-        <span className="text-[11px] text-zinc-400 tracking-tight">rev. 14</span>
+        <span className="text-[11px] text-subtle tracking-tight">rev. 14</span>
       </div>
       <ul className="space-y-3">
         {DREAM_PROFILE.map((s) => (
           <li key={s.title}>
-            <div className="text-[12px] font-medium text-zinc-800 tracking-tight">{s.title}</div>
-            <div className="text-[12px] text-zinc-600 leading-[1.55] tracking-tight">
+            <div className="text-[12px] font-medium text-strong tracking-tight">{s.title}</div>
+            <div className="text-[12px] text-secondary-text leading-[1.55] tracking-tight">
               {s.content}
             </div>
           </li>
@@ -100,14 +100,14 @@ function DreamProfileVignette() {
 function DreamRunVignette() {
   return (
     <AppWindow>
-      <div className="flex items-center gap-2.5 pb-3.5 border-b border-zinc-100">
-        <span className="w-1.5 h-1.5 rounded-full bg-zinc-300" />
-        <span className="text-[13px] font-medium tracking-tight text-zinc-900">
+      <div className="flex items-center gap-2.5 pb-3.5 border-b border-border-soft">
+        <span className="w-1.5 h-1.5 rounded-full bg-surface-strong" />
+        <span className="text-[13px] font-medium tracking-tight text-foreground">
           Profile maintenance · idle
         </span>
-        <span className="ml-auto text-[11px] text-zinc-400 tracking-tight">last run updated 4</span>
+        <span className="ml-auto text-[11px] text-subtle tracking-tight">last run updated 4</span>
       </div>
-      <ul className="divide-y divide-zinc-100">
+      <ul className="divide-y divide-border-soft">
         {DREAM_RUNS.map((r) => (
           <li key={r.when} className="flex items-baseline gap-3 py-2.5">
             <span
@@ -115,8 +115,8 @@ function DreamRunVignette() {
                 r.needsEvidence ? 'bg-amber-500/90' : 'bg-emerald-600/80'
               }`}
             />
-            <span className="text-[12px] text-zinc-700 tracking-tight">{r.when}</span>
-            <span className="ml-auto shrink-0 text-[11px] text-zinc-500 tabular-nums tracking-tight">
+            <span className="text-[12px] text-strong tracking-tight">{r.when}</span>
+            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums tracking-tight">
               {r.needsEvidence
                 ? `${r.candidates} candidates · needs evidence`
                 : `${r.updated} of ${r.candidates} fields updated`}
@@ -124,8 +124,8 @@ function DreamRunVignette() {
           </li>
         ))}
       </ul>
-      <div className="mt-3 pt-3 border-t border-zinc-100">
-        <span className="text-[11px] text-zinc-500 tracking-tight">
+      <div className="mt-3 pt-3 border-t border-border-soft">
+        <span className="text-[11px] text-muted-foreground tracking-tight">
           Runs while you sleep — refreshes profile fields from ledger-backed evidence
         </span>
       </div>
@@ -135,7 +135,7 @@ function DreamRunVignette() {
 
 export function MemoryDreamSection() {
   return (
-    <section id="memory" className="bg-white px-6 md:px-12 py-20 md:py-28">
+    <section id="memory" className="bg-background px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
           title="It remembers — and sharpens itself overnight."
@@ -172,7 +172,7 @@ export function MemoryDreamSection() {
             body="Every run logs source fields, derived updates, and revision history, so the profile remains traceable."
           >
             <AppWindow>
-              <div className="text-[11px] text-zinc-400 tracking-tight mb-3">
+              <div className="text-[11px] text-subtle tracking-tight mb-3">
                 The gate, last Thursday
               </div>
               <div className="space-y-2.5">
@@ -182,15 +182,15 @@ export function MemoryDreamSection() {
                   { label: 'Needs evidence', value: '2' },
                 ].map((r) => (
                   <div key={r.label} className="flex items-baseline gap-3">
-                    <span className="text-[12px] text-zinc-500 tracking-tight">{r.label}</span>
-                    <span className="ml-auto text-[12px] text-zinc-900 tabular-nums tracking-tight">
+                    <span className="text-[12px] text-muted-foreground tracking-tight">{r.label}</span>
+                    <span className="ml-auto text-[12px] text-foreground tabular-nums tracking-tight">
                       {r.value}
                     </span>
                   </div>
                 ))}
               </div>
-              <div className="mt-3.5 pt-3 border-t border-zinc-100">
-                <span className="text-[11px] text-zinc-500 tracking-tight">
+              <div className="mt-3.5 pt-3 border-t border-border-soft">
+                <span className="text-[11px] text-muted-foreground tracking-tight">
                   No source, no profile change
                 </span>
               </div>

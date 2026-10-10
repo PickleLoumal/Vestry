@@ -17,8 +17,8 @@ export function AutomationModelRows({
 }) {
   return (
     <div className={cn(GROUPED_FORM_SURFACE_CLASS, className)}>
-      <div className="flex h-[46px] items-center justify-between gap-6 px-4 text-[12px] hover:bg-zinc-50">
-        <span className="text-zinc-700">Model</span>
+      <div className="flex h-[46px] items-center justify-between gap-6 px-4 text-[12px] hover:bg-surface-soft">
+        <span className="text-strong">Model</span>
         <ChatModelEffortPicker
           model={modeId}
           onModelChange={onModeChange}

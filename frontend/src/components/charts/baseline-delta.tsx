@@ -291,7 +291,7 @@ export function BaselineDeltaChrome({
         x2={innerWidth}
         y1={baselineY}
         y2={baselineY}
-        stroke="var(--chart-foreground-muted, #a1a1aa)"
+        stroke="var(--chart-foreground-muted, var(--muted-foreground))"
         strokeWidth={1}
         strokeDasharray="4,4"
         strokeOpacity={0.9}
@@ -306,7 +306,7 @@ export function BaselineDeltaChrome({
                 x={TICK_LABEL_INSET}
                 y={row.y - 5}
                 fontSize={10}
-                fill="var(--chart-label, #a1a1aa)"
+                fill="var(--chart-label, var(--muted-foreground))"
                 className="tabular-nums"
               >
                 {tickFormatter(row.absValue)}
@@ -323,8 +323,8 @@ export function BaselineDeltaChrome({
             width={pillWidth}
             height={PILL_HEIGHT}
             rx={PILL_HEIGHT / 2}
-            fill="#fafafa"
-            stroke="#e4e4e7"
+            fill="var(--surface-soft)"
+            stroke="var(--border)"
             strokeWidth={1}
           />
           <text
@@ -332,7 +332,7 @@ export function BaselineDeltaChrome({
             y={pillY + PILL_HEIGHT / 2 + 3.5}
             textAnchor="middle"
             fontSize={PILL_FONT_SIZE}
-            fill="#52525b"
+            fill="var(--strong)"
             className="tabular-nums"
           >
             {pillText}

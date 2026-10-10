@@ -28,7 +28,7 @@ function CalendarRoot({ className, rootRef, ...props }: RootProps) {
     if (!element || captionLayout === 'label') return
     const labels = element.querySelectorAll<HTMLElement>('.rdp-caption_label')
     if (labels.length >= 2) {
-      labels[labels.length - 1].style.color = '#a1a1aa'
+      labels[labels.length - 1].style.color = 'var(--muted-foreground)'
     }
   })
 
@@ -68,8 +68,8 @@ export const calendarEnlargedClassNames = {
   months: 'relative flex w-full flex-col',
   month: 'flex w-full flex-col gap-3',
   month_caption: 'flex h-7 w-full items-center',
-  weekdays: 'flex border-b border-zinc-200 pb-2',
-  weekday: 'flex-1 select-none text-center text-[12px] font-normal text-zinc-500',
+  weekdays: 'flex border-b border-border pb-2',
+  weekday: 'flex-1 select-none text-center text-[12px] font-normal text-muted-foreground',
   week: 'mt-1 flex h-[--cell-size] w-full items-center',
 } as const
 
@@ -98,7 +98,7 @@ function Calendar({
             weekStartsOn={weekStartsOn}
             showOutsideDays={showOutsideDays}
             className={cn(
-              'bg-background group/calendar p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent',
+              'bg-transparent group/calendar p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent',
               String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
               String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
               className
@@ -275,10 +275,12 @@ function CalendarDayButton({
         ref={ref}
         variant="ghost"
         data-day-tile
+        data-today={modifiers.today || undefined}
+        data-outside={modifiers.outside || undefined}
         data-selected-single={isSelected || undefined}
         className={cn(
-          'relative flex h-full w-full flex-col justify-between gap-1 rounded-[14px] supports-[corner-shape:squircle]:rounded-[calc(14px*1.8)] border-0 bg-zinc-50 px-1 py-2 text-foreground hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-primary/50',
-          modifiers.outside && 'bg-transparent text-zinc-300 hover:bg-transparent',
+          'relative flex h-full w-full flex-col justify-between gap-1 rounded-[14px] supports-[corner-shape:squircle]:rounded-[calc(14px*1.8)] border-0 bg-surface-soft px-1 py-2 text-foreground hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-primary/50',
+          modifiers.outside && 'bg-transparent text-disabled hover:bg-transparent',
           className
         )}
       >
@@ -322,7 +324,7 @@ function CalendarDayButton({
           data-day-range-highlight
           aria-hidden
           className={cn(
-            'pointer-events-none absolute z-0 -translate-y-1/2 bg-zinc-100 supports-[corner-shape:squircle]:[corner-shape:squircle]',
+            'pointer-events-none absolute z-0 -translate-y-1/2 bg-muted supports-[corner-shape:squircle]:[corner-shape:squircle]',
             hasDayBalancesCtx ? 'top-1/2 h-8' : 'top-[calc(50%-3px)] h-7',
             rangeHighlightClass
           )}
@@ -339,8 +341,8 @@ function CalendarDayButton({
           >
             <span
               className={cn(
-                'pb-px border-b-[1.5px] border-transparent group-hover/day:border-zinc-300 transition-colors',
-                modifiers.today && !isSelected && 'border-zinc-300',
+                'pb-px border-b-[1.5px] border-transparent group-hover/day:border-border-strong transition-colors',
+                modifiers.today && !isSelected && 'border-border-strong',
                 isSelected && 'border-primary'
               )}
             >
@@ -356,7 +358,7 @@ function CalendarDayButton({
             <span className="flex h-[9px] items-center justify-center text-[7px] leading-none text-red-400">
               {hasBalance && bal.expense > 0 ? `−${fmtCompact(bal.expense)}` : '\u00A0'}
             </span>
-            <span className="flex h-[9px] items-center justify-center text-[7px] leading-none text-emerald-500">
+            <span className="flex h-[9px] items-center justify-center text-[7px] leading-none text-emerald-ink">
               {hasBalance && bal.income > 0 ? `+${fmtCompact(bal.income)}` : '\u00A0'}
             </span>
           </div>
@@ -366,8 +368,8 @@ function CalendarDayButton({
           <span
             data-day-highlight
             className={cn(
-              'flex size-7 shrink-0 items-center justify-center rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] supports-[corner-shape:squircle]:[corner-shape:squircle] text-xs tabular-nums transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
-              modifiers.today && !isSelected && 'bg-zinc-100 font-medium text-zinc-900',
+              'flex size-7 shrink-0 items-center justify-center rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] supports-[corner-shape:squircle]:[corner-shape:squircle] text-xs tabular-nums transition-[background-color,color,box-shadow] group-hover/day:bg-muted group-focus-visible/day:ring-2 group-focus-visible/day:ring-subtle/40',
+              modifiers.today && !isSelected && 'bg-muted font-medium text-foreground',
               isMarked && !shouldHighlightDay && 'font-medium text-foreground',
               shouldHighlightDay &&
                 'bg-primary font-medium text-primary-foreground group-hover/day:bg-primary group-focus-visible/day:ring-primary/35'

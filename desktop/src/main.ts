@@ -14,10 +14,11 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  nativeTheme,
   session,
   shell,
 } from 'electron'
-import { enrichSentryEvent } from '../../packages/telemetry/sentry'
+import { enrichSentryEvent, parseDiagnosticUser } from '../../packages/telemetry/sentry'
 import { buildDesktopCsp } from './csp'
 import {
   type DesktopPreferences,
@@ -52,6 +53,7 @@ import {
 import { SidecarManager, resolvePackagedApiPort } from './sidecar'
 import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
 import { setupAutoUpdater } from './updater'
+import { ChannelGitHubProvider } from './github-update-provider'
 
 const isHeadlessCi = process.env.CI === 'true' && process.env.VESTRY_DESKTOP_HEADLESS === '1'
 const headlessCiDataHome = isHeadlessCi ? process.env.VESTRY_DESKTOP_DATA_HOME?.trim() : undefined
@@ -123,12 +125,6 @@ function ensureDesktopStartupToken(dataHome: string): string {
   fs.writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 })
   fs.chmodSync(tokenFile, 0o600)
   return token
-}
-
-function boundedPositiveInteger(value: unknown, fallback: number, maximum: number): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.min(maximum, Math.max(1, Math.floor(value)))
-    : fallback
 }
 
 function validateBackupPassphrase(value: unknown): string {
@@ -275,9 +271,10 @@ initializeDesktopSentry()
 
 const SPLASH_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
 <html><head><meta charset="utf-8"><style>
-  html,body{height:100%;margin:0;background:#F3F3F4;
+  html,body{height:100%;margin:0;background:#F3F3F4;color-scheme:light dark;
     display:flex;align-items:center;justify-content:center;
     -webkit-app-region:drag;-webkit-user-select:none;user-select:none}
+  @media (prefers-color-scheme:dark){html,body{background:#111114}}
   .logo{width:64px;height:auto;overflow:visible;
     filter:drop-shadow(0 2px 3px rgb(0 0 0 / 0.06))}
   .shimmer{animation:shimmer 1700ms cubic-bezier(0.4,0,0.2,1) infinite;
@@ -332,7 +329,7 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
       : {}),
-    backgroundColor: '#F3F3F4',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -545,6 +542,17 @@ function registerTrustedIpcHandler(channel: string, handler: TrustedIpcHandler):
 }
 
 function registerIpc(): void {
+  registerTrustedIpcHandler('appearance:set-theme', (_event, theme: unknown) => {
+    if (theme !== 'light' && theme !== 'dark' && theme !== 'system') {
+      throw new Error('Invalid appearance preference')
+    }
+    nativeTheme.themeSource = theme
+  })
+  nativeTheme.on('updated', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4')
+    }
+  })
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
   registerTrustedIpcHandler('backend:restart', async () => {
     assertRuntimeAvailable()
@@ -633,12 +641,6 @@ function registerIpc(): void {
     platform: process.platform,
     architecture: process.arch,
     packaged: app.isPackaged,
-    feedback: {
-      enabled: appConfig.feedback?.enabled !== false,
-      apiUrl: appConfig.feedback?.apiUrl ?? null,
-      maxQueuedItems: boundedPositiveInteger(appConfig.feedback?.maxQueuedItems, 20, 20),
-      queueTtlDays: boundedPositiveInteger(appConfig.feedback?.queueTtlDays, 7, 7),
-    },
     privacy: {
       supabaseRegion: appConfig.privacy?.supabaseRegion ?? 'See published Privacy Notice',
       supabaseRetention: appConfig.privacy?.supabaseRetention ?? 'See published Privacy Notice',
@@ -660,16 +662,13 @@ function registerIpc(): void {
   }))
 
   registerTrustedIpcHandler('telemetry:user:set', (_event, user: unknown) => {
-    if (user === null) {
-      Sentry.setUser(null)
-      Sentry.getIsolationScope().clearBreadcrumbs()
-      return
+    const identity = parseDiagnosticUser(user)
+    const scope = Sentry.getIsolationScope()
+    if (scope.getUser()?.id !== identity?.id) {
+      scope.clearBreadcrumbs()
+      scope.setLastEventId(undefined)
     }
-    if (typeof user !== 'object' || !('id' in user) || !('username' in user) ||
-        typeof user.id !== 'string' || typeof user.username !== 'string') {
-      throw new Error('Invalid diagnostic user')
-    }
-    Sentry.setUser({ id: user.id, username: user.username })
+    Sentry.setUser(identity)
   })
   registerTrustedIpcHandler('telemetry:preferences:get', () => readTelemetryPreferences())
   registerTrustedIpcHandler('telemetry:preferences:set', (_event, value: unknown) => {
@@ -1111,6 +1110,13 @@ async function boot(): Promise<void> {
   mainWindow = createWindow()
   void mainWindow.loadURL(SPLASH_HTML)
   if (app.isPackaged && appConfig.updates?.enabled) {
+    if (!updateE2E?.appRepositoryUrl) {
+      autoUpdater.setFeedURL({
+        provider: 'custom', updateProvider: ChannelGitHubProvider,
+        owner: 'PickleLoumal', repo: 'Vestry-Releases',
+        channel: appConfig.updates.channel === 'stable' ? 'latest' : 'beta',
+      })
+    }
     void setupAutoUpdater(
       appConfig.updates,
       mainWindow,

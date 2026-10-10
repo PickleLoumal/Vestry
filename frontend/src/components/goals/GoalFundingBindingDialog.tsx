@@ -12,7 +12,7 @@ import {
   useUnbindGoalFunding,
 } from '@/components/goals/api'
 import { createGoalCommandIdempotencyKey } from '@/components/goals/goalCommand'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -47,7 +47,7 @@ export function GoalFundingBindingDialog({
   const previewBinding = usePreviewGoalFundingBinding()
   const rebind = useRebindGoalFunding(goal.id)
   const unbind = useUnbindGoalFunding(goal.id)
-  const accountsQuery = useAccountsForType('transfer', { enabled: action !== 'unbind' })
+  const accountsQuery = useTransactionAccounts({ enabled: action !== 'unbind' })
   const [fundingMode, setFundingMode] = useState<GoalFundingMode>(
     action === 'rebind' && goal.funding?.funding_mode === 'virtual' ? 'existing' : 'virtual'
   )
@@ -186,13 +186,13 @@ export function GoalFundingBindingDialog({
         onPointerDownOutside={(event) => busy && event.preventDefault()}
       >
         <DialogHeader className="px-6 pb-3 pt-5 pr-14 text-left">
-          <DialogTitle className="text-[14px] font-medium text-zinc-950">{title}</DialogTitle>
+          <DialogTitle className="text-[14px] font-medium text-foreground">{title}</DialogTitle>
           <button
             type="button"
             aria-label={`Close ${title.toLowerCase()}`}
             onClick={close}
             disabled={busy}
-            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-subtle transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-strong active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:opacity-40"
           >
             <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
           </button>
@@ -231,15 +231,15 @@ export function GoalFundingBindingDialog({
             </div>
 
             {fundingMode === 'virtual' ? (
-              <div className="rounded-xl bg-zinc-50 px-4 py-3">
-                <p className="text-xs text-zinc-500">Funding currency</p>
-                <p className="mt-1 text-sm font-medium text-zinc-950">
+              <div className="rounded-xl bg-surface-soft px-4 py-3">
+                <p className="text-xs text-muted-foreground">Funding currency</p>
+                <p className="mt-1 text-sm font-medium text-foreground">
                   {plan?.currency ?? 'Unavailable'}
                 </p>
               </div>
             ) : (
               <div className="space-y-2">
-                <label className="block text-[12px] text-zinc-500" htmlFor="goal-funding-account">
+                <label className="block text-[12px] text-muted-foreground" htmlFor="goal-funding-account">
                   Existing {plan?.currency ?? ''} account
                 </label>
                 <AccountIdentityPicker
@@ -256,9 +256,9 @@ export function GoalFundingBindingDialog({
                   loading={accountsQuery.isLoading}
                   emptyMessage={`No ${plan?.currency ?? ''} asset accounts found.`}
                 />
-                <div className="flex min-h-10 items-center justify-between gap-4 border-t border-zinc-100 pt-3">
+                <div className="flex min-h-10 items-center justify-between gap-4 border-t border-border-soft pt-3">
                   <label
-                    className="text-[13px] text-zinc-700"
+                    className="text-[13px] text-strong"
                     htmlFor="goal-include-account-balance"
                   >
                     Include account balance
@@ -276,7 +276,7 @@ export function GoalFundingBindingDialog({
                 </div>
                 {accountsQuery.isError ? (
                   <div
-                    className="flex items-center justify-between gap-3 text-[13px] text-red-600"
+                    className="flex items-center justify-between gap-3 text-[13px] text-red-ink"
                     role="alert"
                   >
                     <span>Accounts could not be loaded.</span>
@@ -290,7 +290,7 @@ export function GoalFundingBindingDialog({
                     </Button>
                   </div>
                 ) : !accountsQuery.isLoading && accounts.length === 0 ? (
-                  <output className="text-[13px] text-zinc-500">
+                  <output className="text-[13px] text-muted-foreground">
                     Add a {plan?.currency ?? ''} asset account or use a virtual account.
                   </output>
                 ) : null}
@@ -298,7 +298,7 @@ export function GoalFundingBindingDialog({
             )}
             {action === 'rebind' ? (
               <div className="space-y-2">
-                <p className="text-[12px] text-zinc-500">Existing Goal funds</p>
+                <p className="text-[12px] text-muted-foreground">Existing Goal funds</p>
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     type="button"
@@ -329,14 +329,14 @@ export function GoalFundingBindingDialog({
             ) : null}
           </div>
         ) : (
-          <div className="px-6 pb-4 pt-1 text-[13px] leading-5 text-zinc-600">
+          <div className="px-6 pb-4 pt-1 text-[13px] leading-5 text-secondary-text">
             {goal.funding?.funding_account.name ?? 'The current funding account'} will no longer
             contribute to this Goal’s funding progress.
           </div>
         )}
 
         {requestError ? (
-          <p role="alert" className="px-6 pb-3 text-[13px] leading-5 text-red-600">
+          <p role="alert" className="px-6 pb-3 text-[13px] leading-5 text-red-ink">
             {requestError}
           </p>
         ) : null}

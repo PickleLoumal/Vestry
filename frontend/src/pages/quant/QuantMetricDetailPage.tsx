@@ -65,7 +65,7 @@ export function QuantMetricDetailPage() {
   return (
     <div
       style={DETAIL_TYPOGRAPHY_STYLE}
-      className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground"
+      className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground"
     >
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Overview', to: '/quant' }, { label: config.label }]}
@@ -99,7 +99,7 @@ export function QuantMetricDetailPage() {
             baseCurrency={reportingCurrency ?? undefined}
             metric={config.metric}
             showMetricToggle={false}
-            className="[&>div]:ring-1 [&>div]:ring-black/[0.035] [&>div]:shadow-[0_1px_4px_rgba(0,0,0,0.012)]"
+            className="[&>div]:ring-1 [&>div]:ring-black/[0.035] [&>div]:shadow-[0_1px_4px_rgba(0,0,0,calc(0.012*var(--shadow-strength)))]"
           />
         </main>
       </div>

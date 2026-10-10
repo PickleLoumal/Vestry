@@ -132,7 +132,7 @@ function InstallmentSelect<Value extends string>({
             icon={ArrowDown01Icon}
             size={13}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-400"
+            className="shrink-0 text-subtle"
             aria-hidden
           />
         </button>
@@ -699,7 +699,7 @@ export function InstallmentCreateForm({
                 onChange={(event) => update('notes', event.target.value)}
                 rows={3}
                 placeholder="Optional audit context"
-                className="min-h-20 resize-y rounded-[9px] border border-zinc-200 bg-white px-2.5 py-2 text-[13px] leading-5 text-zinc-900 shadow-none outline-none focus-visible:border-zinc-300 focus-visible:ring-2 focus-visible:ring-zinc-300"
+                className="min-h-20 resize-y rounded-[9px] border border-border bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground shadow-none outline-none focus-visible:border-border-strong focus-visible:ring-2 focus-visible:ring-border-strong"
               />
             </Field>
             <div className="flex items-center justify-between gap-4 py-1">

@@ -235,7 +235,9 @@ export function useChatPageController({
   const activeRunId = snapshot.activeRunId
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
-  const isSessionHistoryLoading = !historyReady
+  const sessionHistoryError = snapshot.historyError
+  const isSessionHistoryLoading = !historyReady && !sessionHistoryError
+  const retrySessionHistory = useCallback(() => connect(sessionId), [connect, sessionId])
 
   useEffect(() => {
     if (!queuedEditDraft || queuedEditDraft.threadId === sessionId) return
@@ -1169,6 +1171,7 @@ export function useChatPageController({
 
   const isEmptySession =
     !isSessionHistoryLoading &&
+    !sessionHistoryError &&
     (chatHistory.length === 0 ||
       (chatHistory.length === 1 &&
         chatHistory[0].role === 'strategist' &&
@@ -1193,6 +1196,8 @@ export function useChatPageController({
     activeRunId,
     turnQueueSnapshot,
     isSessionHistoryLoading,
+    sessionHistoryError,
+    retrySessionHistory,
     isEmptySession,
     abortActiveStream: handleStopGeneration,
     handleSteerQueuedTurn,

@@ -18,7 +18,7 @@ export const VestrySearchInput = forwardRef<HTMLInputElement, VestrySearchInputP
         icon={Search01Icon}
         size={14}
         strokeWidth={1.7}
-        className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-zinc-400"
+        className="pointer-events-none absolute left-3.5 top-1/2 z-10 -translate-y-1/2 text-subtle"
         aria-hidden
       />
       <span className="sr-only">{label}</span>
@@ -27,8 +27,8 @@ export const VestrySearchInput = forwardRef<HTMLInputElement, VestrySearchInputP
         type="search"
         aria-label={label}
         className={cn(
-          'h-9 rounded-full border-zinc-200 bg-white py-0 pl-9 pr-4 text-[13px] shadow-none placeholder:text-zinc-400',
-          'focus-visible:border-zinc-400 focus-visible:ring-0 focus-visible:ring-offset-0',
+          'h-9 rounded-full border-border bg-background py-0 pl-9 pr-4 text-[13px] shadow-none placeholder:text-subtle',
+          'focus-visible:border-subtle focus-visible:ring-0 focus-visible:ring-offset-0',
           '[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none',
           className
         )}

@@ -25,8 +25,10 @@ function subscribe(listener: () => void) {
   }
 }
 
-/** Same device-local, globally unique account scope as the existing color preference. */
+/** Device-local card-face preference, scoped to the globally unique account ID. */
 export function setAccountCardArt(accountId: string, id: string | null) {
+  // Retired designs can still arrive from persisted onboarding drafts.
+  if (id === 'vestry:mist' || id === 'vestry:letterhead') id = null
   if (id !== null && !findCardArtwork(id)) throw new Error('This card design is unavailable.')
   try {
     if (id === null) window.localStorage.removeItem(`${PREFIX}${accountId}`)

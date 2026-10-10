@@ -83,6 +83,15 @@ class AnalysisWorkspaceExecutor(Protocol):
         self, request: AnalysisWriteRequest
     ) -> AnalysisExecutionResult: ...
 
+    def resolve_artifact(
+        self,
+        workspace_id: str,
+        execution_id: str,
+        artifact_id: str,
+        *,
+        expected_session_scope_id: str,
+    ) -> tuple[AnalysisArtifact, BinaryIO]: ...
+
     async def cancel_session(self, *, owner_id: str, session_id: str) -> None: ...
 
     async def prepare_session_deletion(

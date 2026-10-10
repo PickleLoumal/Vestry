@@ -2,23 +2,21 @@ import type { AccountResponse } from '@/shared/api'
 import { type CSSProperties, useState } from 'react'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { useAccountCardArt } from './accountCardArt'
-import { ACCOUNT_CARD_COLORS, type AccountCardColor, useAccountCardColor } from './accountCardColor'
-import { cardArtworkUrl, findCardArtwork } from './card-art/catalogue'
+import { cardArtworkImageStyle, cardArtworkUrl, DEFAULT_CARD_ARTWORK, resolveCardArtwork } from './card-art/catalogue'
 import { resolveCardNetwork } from './cardNetwork'
 import './account-card-face.css'
 
 /** Compact account appearance, backed by the same preferences as the full card. */
-export function AccountCardThumbnail({ account, width = 30, artId, color }: {
+export function AccountCardThumbnail({ account, width = 30, artId }: {
   account: Pick<AccountResponse, 'id' | 'name'> & { card_network?: string | null }
   width?: number
   artId?: string | null
-  color?: AccountCardColor
 }) {
   const savedArtId = useAccountCardArt(account.id)
-  const [savedColor] = useAccountCardColor(account.id)
-  const [failedArtId, setFailedArtId] = useState<string | null>(null)
-  const artwork = findCardArtwork(artId === undefined ? savedArtId : artId)
-  const showArtwork = artwork && artwork.id !== failedArtId
+  const [failedArtIds, setFailedArtIds] = useState<Set<string>>(() => new Set())
+  const selectedArtwork = resolveCardArtwork(artId === undefined ? savedArtId : artId)
+  const artwork = failedArtIds.has(selectedArtwork.id) ? DEFAULT_CARD_ARTWORK : selectedArtwork
+  const showArtwork = artwork && !failedArtIds.has(artwork.id)
 
   return (
     <span
@@ -30,23 +28,23 @@ export function AccountCardThumbnail({ account, width = 30, artId, color }: {
         {
           width,
           '--card-thumbnail-scale': width / 30,
-          '--card-face-color': ACCOUNT_CARD_COLORS.find((entry) => entry.id === (color ?? savedColor))?.value,
         } as CSSProperties
       }
     >
       {showArtwork ? (
         <img
           src={cardArtworkUrl(artwork)}
+          style={cardArtworkImageStyle(artwork)}
           alt=""
           draggable={false}
           decoding="async"
           className="absolute inset-0 size-full object-fill"
-          onError={() => setFailedArtId(artwork.id)}
+          onError={() => setFailedArtIds((ids) => new Set(ids).add(artwork.id))}
         />
       ) : (
         <>
-          <span className="absolute left-[10%] top-[18%] h-[5.3%] w-[26.7%] rounded-full bg-white/60" />
-          <span className="absolute left-[10%] top-1/2 h-[5.3%] w-[40%] rounded-full bg-white/80" />
+          <span className="absolute left-[10%] top-[18%] h-[5.3%] w-[26.7%] rounded-full bg-background/60" />
+          <span className="absolute left-[10%] top-1/2 h-[5.3%] w-[40%] rounded-full bg-background/80" />
           <CardNetworkLogo
             network={resolveCardNetwork(account.card_network, account.name)}
             surface="dark"

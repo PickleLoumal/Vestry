@@ -30,6 +30,7 @@ import { toast } from 'sonner'
 import type { AgentActivityState } from './AgentActivityPill'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
+import { ChatNavigationRail } from './ChatNavigationRail'
 import { ChatScrollLayoutProvider } from './ChatScrollLayoutContext'
 import { collectChatSources } from './chatSources'
 import { proposalSource } from './chatWorkspaceFiles'
@@ -95,6 +96,12 @@ export default function ChatPage({
   const prefersReducedMotion = useReducedMotion()
   const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<ChatSuggestion | null>(null)
   const [missionArmed, setMissionArmed] = useState(false)
+  const [dropOverlayContainer, setDropOverlayContainer] = useState<HTMLElement | null>(null)
+  const attachDropOverlayContainer = useCallback((node: HTMLElement | null) => {
+    // The workspace panel owns the visible rounded edge; the inner chat main
+    // is rectangular and cannot supply that contour to a portalled overlay.
+    setDropOverlayContainer(node?.closest<HTMLElement>('#workspace-tab-panel') ?? node)
+  }, [])
   const [composerReservePx, setComposerReservePx] = useState(160)
   const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
   const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
@@ -206,6 +213,8 @@ export default function ChatPage({
     activeRunId,
     turnQueueSnapshot,
     isSessionHistoryLoading,
+    sessionHistoryError,
+    retrySessionHistory,
     isEmptySession,
     isEditingMessage,
     composerFocusKey,
@@ -696,12 +705,26 @@ export default function ChatPage({
     return () => setChatSessionApi(null)
   }, [sessionId, sessionRefreshTrigger, handleSessionDeleted, setChatSessionApi])
 
+  const handleNavigationJump = useCallback(() => {
+    handleUserScrollIntent({ type: 'pointerdown' })
+  }, [handleUserScrollIntent])
+
+  const messageTurnIds = useMemo(() => {
+    let turnId: number | undefined
+    return chatHistory.map((message) => {
+      if (message.role === 'user') turnId = message.id
+      return turnId
+    })
+  }, [chatHistory])
+
   const transcriptRows = useMemo(
     () =>
       chatHistory.map((msg, index) => (
         <div
           key={msg.id}
           data-chat-message-role={msg.role}
+          data-chat-message-id={msg.id}
+          data-chat-turn-id={messageTurnIds[index]}
           className={cn(
             index > 0 &&
               (msg.role === 'strategist' && chatHistory[index - 1]?.role === 'user'
@@ -740,6 +763,7 @@ export default function ChatPage({
     [
       chatHistory,
       latestTurnAnchorIndex,
+      messageTurnIds,
       handleActiveMessageRef,
       pendingQuestion?.permission.callId,
       pendingToolPermission?.permission.callId,
@@ -785,7 +809,7 @@ export default function ChatPage({
           {csvImportError ? (
             <p
               role="alert"
-              className="mb-2 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[11px] text-red-700"
+              className="mb-2 rounded-[12px] border border-red-edge bg-red-soft px-3 py-2 text-[11px] text-red-ink"
             >
               {csvImportError}
             </p>
@@ -890,6 +914,7 @@ export default function ChatPage({
             />
           </div>
           <ChatInput
+            dropOverlayContainer={dropOverlayContainer}
             sessionId={sessionId}
             input={input}
             setInput={setInput}
@@ -897,6 +922,7 @@ export default function ChatPage({
             setMentions={setMentions}
             isProcessing={isProcessing}
             handleSend={handleComposerSend}
+            sendDisabled={Boolean(sessionHistoryError)}
             onStopGeneration={abortActiveStream}
             turnQueue={turnQueueSnapshot}
             onSteerQueuedTurn={handleSteerQueuedTurn}
@@ -941,16 +967,25 @@ export default function ChatPage({
     >
       <div
         data-testid="chat-page-surface"
-        className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white"
+        className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background [font-family:var(--font-family-sans)] selection:bg-inverse selection:text-inverse-foreground"
       >
         <div className="flex min-h-0 flex-1 flex-col">
           <main
+            ref={attachDropOverlayContainer}
             data-testid="chat-main-surface"
-            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white"
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
           >
             {isSessionHistoryLoading ? (
               <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
                 <RunningSpinner className="size-4" />
+              </div>
+            ) : null}
+            {sessionHistoryError ? (
+              <div role="alert" className="mx-auto flex items-center gap-3 px-5 py-3 text-sm text-muted-foreground">
+                <span>{sessionHistoryError}</span>
+                <button type="button" className="text-foreground underline underline-offset-4" onClick={retrySessionHistory}>
+                  Try again
+                </button>
               </div>
             ) : null}
             {isEmptySession ? (
@@ -996,6 +1031,12 @@ export default function ChatPage({
                       className="cw-chat-top-fade"
                     />
 
+                    <ChatNavigationRail
+                      key={sessionId ?? 'new-session'}
+                      messages={chatHistory}
+                      scrollContainerRef={scrollContainerRef}
+                      onNavigate={handleNavigationJump}
+                    />
                     {/* Sources live in the workspace panel; the transcript stays visible. */}
                     <div
                       ref={scrollContainerRef}
@@ -1010,6 +1051,7 @@ export default function ChatPage({
                         <div ref={scrollViewportContentRef} className="px-8 pt-12 md:px-16">
                           <div
                             ref={scrollContentRef}
+                            data-chat-navigation-content
                             className="mx-auto w-full max-w-3xl"
                             style={{
                               paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
@@ -1028,7 +1070,7 @@ export default function ChatPage({
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
                   <div
                     data-testid="chat-composer-background"
-                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-background via-background/95 to-transparent"
                     aria-hidden
                   />
                   {renderComposerStack({

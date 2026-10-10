@@ -34,7 +34,7 @@ export const FinancialValue = ({
   return (
     <span className={`${className} tabular-nums`}>
       {isNegative && '-'}
-      {showCurrency && <span className="text-zinc-400 font-normal">{currency}</span>}
+      {showCurrency && <span className="text-subtle font-normal">{currency}</span>}
       {formatted}
     </span>
   )

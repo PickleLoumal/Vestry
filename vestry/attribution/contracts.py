@@ -702,6 +702,7 @@ class ProposalRefBlock(AttributionModel):
 
 
 class TableCell(AttributionModel):
+    alignment: Literal["left", "center", "right"] | None = None
     cell_id: str = Field(min_length=1)
     inlines: tuple[InlineNode, ...] = ()
 
@@ -714,6 +715,7 @@ class TableBlock(AttributionModel):
 
 
 class ListItem(AttributionModel):
+    checked: bool | None = None
     item_id: str = Field(min_length=1)
     blocks: tuple[AnswerBlock, ...] = ()
 

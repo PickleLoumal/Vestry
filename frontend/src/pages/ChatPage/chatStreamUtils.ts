@@ -545,26 +545,35 @@ export const normalizeStoredToolPermissions = (value: unknown): ToolPermissionSt
  */
 export function createBatchedThrottle<T>(
   fn: (items: T[]) => void,
-  interval: number
+  interval: number,
+  replacesPending?: (previous: T, next: T) => boolean
 ): { add: (item: T) => void; flush: () => void } {
   let batch: T[] = []
   let timeoutId: ReturnType<typeof setTimeout> | null = null
   let lastExecution = 0
 
   const flushBatch = () => {
-    if (batch.length > 0) {
-      fn(batch)
-      batch = []
-      lastExecution = Date.now()
-    }
+    // Clear the drained batch before notifying subscribers: a subscriber may
+    // synchronously export a checkpoint, which flushes these same throttles.
     if (timeoutId) {
       clearTimeout(timeoutId)
       timeoutId = null
     }
+    if (batch.length > 0) {
+      const pending = batch
+      batch = []
+      lastExecution = Date.now()
+      fn(pending)
+    }
   }
 
   const add = (item: T) => {
-    batch.push(item)
+    const previous = batch.at(-1)
+    if (previous !== undefined && replacesPending?.(previous, item)) {
+      batch[batch.length - 1] = item
+    } else {
+      batch.push(item)
+    }
 
     const now = Date.now()
     const timeSinceLastExecution = now - lastExecution

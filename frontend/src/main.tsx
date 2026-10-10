@@ -2,6 +2,7 @@ import { ThemeProvider } from 'next-themes'
 import { type ComponentType, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RootErrorBoundary, RootFatalErrorScreen } from './components/errors/RootErrorBoundary'
+import { DesktopThemeBridge } from './components/desktop/DesktopThemeBridge'
 import '@fontsource-variable/inter/index.css'
 import '@fontsource/instrument-serif/400.css'
 import './index.css'
@@ -53,7 +54,8 @@ async function bootstrap() {
           reportRendererFailure(error, 'renderer_tree_failed', info.componentStack)
         }
       >
-        <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          <DesktopThemeBridge />
           <App />
         </ThemeProvider>
       </RootErrorBoundary>

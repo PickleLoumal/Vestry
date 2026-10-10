@@ -19,6 +19,7 @@ from vestry.agents.ledger.evidence import (
     extract_card_statement_read_evidence,
     extract_categories_read_evidence,
     extract_credit_card_payment_options_evidence,
+    extract_credit_card_proposal_evidence,
     extract_installments_read_evidence,
     extract_merchant_spending_summary_evidence,
     extract_subscriptions_read_evidence,
@@ -59,6 +60,14 @@ class ToolEvidenceConfig:
 
 
 TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
+    "propose_credit_card_statement_control": ToolEvidenceConfig(
+        extractors=(extract_credit_card_proposal_evidence,),
+        summary="Statement control proposal and current ledger facts; awaiting approval",
+    ),
+    "propose_credit_card_payment": ToolEvidenceConfig(
+        extractors=(extract_credit_card_proposal_evidence,),
+        summary="Prepared statement-payment proposal; awaiting approval",
+    ),
     "bookkeeping_suggest_defaults": ToolEvidenceConfig(
         extractors=(extract_bookkeeping_defaults_evidence,),
         summary="Checking recent transaction patterns",
@@ -159,7 +168,7 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     ),
     "ledger_card_statement_read": ToolEvidenceConfig(
         extractors=(extract_card_statement_read_evidence,),
-        summary="Card statement preview",
+        summary="Complete credit-card statement history",
         fail_on_unresolved_locator=True,
     ),
     "ledger_credit_card_payment_options_read": ToolEvidenceConfig(

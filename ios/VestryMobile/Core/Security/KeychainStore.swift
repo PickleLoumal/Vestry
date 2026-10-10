@@ -63,7 +63,7 @@ enum KeychainStore {
 }
 
 struct VestryCredentials: Codable, Sendable {
-    let baseURL: URL
+    var baseURL: URL
     let accessToken: String
     let accountEmail: String
     var certificateSHA256: String?
