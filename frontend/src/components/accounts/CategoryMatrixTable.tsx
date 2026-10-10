@@ -337,8 +337,8 @@ export function CategoryMatrixTable({
             <>
               <table className="w-full table-fixed border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-white">
-                    <th className="w-[34%] rounded-l-lg bg-zinc-100/80 px-4 py-2 text-left text-sm font-normal text-zinc-700">
+                  <tr>
+                    <th className="w-[34%] rounded-l-lg bg-muted/80 px-4 py-2 text-left text-sm font-normal text-strong">
                       Financial ratios
                     </th>
                     {visibleIndices.map((monthIdx, i) => (
@@ -604,8 +604,8 @@ function MetricInfo({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-64 rounded-md bg-white p-0 text-zinc-900',
-          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+          'w-64 rounded-md bg-background p-0 text-foreground',
+          'shadow-[0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))]',
           'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'
         )}
@@ -613,9 +613,9 @@ function MetricInfo({
         onPointerLeave={scheduleClose}
       >
         <div className="flex flex-col px-3 py-2.5">
-          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-            <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">{label}</span>
-            <span className="shrink-0 text-[10px] text-zinc-400">{badge}</span>
+          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgb(var(--surface-edge-rgb)/0.06)]">
+            <span className="min-w-0 truncate text-[11px] font-medium text-foreground">{label}</span>
+            <span className="shrink-0 text-[10px] text-subtle">{badge}</span>
           </div>
           <div className="flex flex-col py-1.5">
             <section className="py-1.5">
@@ -850,7 +850,7 @@ function CategoryCellButton({
         drillable && 'cursor-pointer hover:bg-muted/80 active:bg-surface-pressed/70',
         !drillable && 'cursor-default',
         isSelected &&
-          'bg-[#504B04] text-white hover:bg-[#504B04] active:bg-[#504B04] focus-visible:ring-[#504B04]/25'
+          'bg-selection-accent text-selection-accent-foreground hover:bg-selection-accent active:bg-selection-accent focus-visible:ring-selection-accent/25'
       )}
     >
       <AccountingAmount value={value} currency={currency} showSymbol={showCurrencySymbol} />

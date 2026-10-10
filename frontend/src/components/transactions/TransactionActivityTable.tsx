@@ -1,5 +1,5 @@
 import type { AccountAssignmentLedgerAccount } from '@/components/accounts/AccountAssignmentPicker'
-import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
+import { TransactionAccountPill, TransactionCategoryPill } from './TransactionMetadataPills'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type MutableRefObject, useMemo } from 'react'
-import { splitCategoryPath } from './categoryUi'
+import type { CategoryRecord } from '@/features/categories/types'
 import { type TransactionResponse, isBalanceReconciliationTransaction } from './types'
 
 export type TransactionActivityAmountBasis = 'transaction' | 'reporting'
@@ -48,15 +48,6 @@ function transactionTitle(transaction: TransactionResponse): string {
   return EMPTY_VALUE_MARK
 }
 
-function categoryLabel(transaction: TransactionResponse): string | null {
-  const display =
-    transaction.category_path ?? transaction.category_name ?? transaction.category ?? null
-  if (!display) return null
-  const meta = splitCategoryPath(display)
-  if (!meta) return display
-  return [meta.parent, meta.child].filter(Boolean).join(' · ') || null
-}
-
 function ActivityAccountPill({
   name,
   accountId,
@@ -66,17 +57,11 @@ function ActivityAccountPill({
   accountId?: string | null
   accountsById: ReadonlyMap<string, AccountAssignmentLedgerAccount>
 }) {
-  const accountName = name?.trim()
-  if (!accountName) return null
-  const account = accountId ? accountsById.get(accountId) : undefined
   return (
-    <VestryAccountPill
-      value={accountName}
-      accountName={accountName}
-      cardLast4={account?.card_last4}
-      network={account?.card_network}
-      variant="account"
-      size="sm"
+    <TransactionAccountPill
+      account={accountId ? accountsById.get(accountId) : undefined}
+      accountId={accountId}
+      fallback={name}
     />
   )
 }
@@ -322,6 +307,7 @@ function ActivityLoadingRows({
 export function TransactionActivityTable({
   transactions,
   accounts = null,
+  categories = null,
   amountBasis = 'transaction',
   loading = false,
   activeTransactionId = null,
@@ -339,6 +325,7 @@ export function TransactionActivityTable({
 }: {
   transactions: TransactionResponse[]
   accounts?: AccountAssignmentLedgerAccount[] | null
+  categories?: readonly Pick<CategoryRecord, 'id' | 'color'>[] | null
   amountBasis?: TransactionActivityAmountBasis
   loading?: boolean
   activeTransactionId?: string | null
@@ -355,6 +342,10 @@ export function TransactionActivityTable({
   density?: TransactionActivityDensity
   className?: string
 }) {
+  const categoryColors = useMemo(
+    () => new Map((categories ?? []).map((category) => [category.id, category.color])),
+    [categories]
+  )
   const compact = density === 'compact'
   const rowHeightClass = compact ? 'h-9' : 'h-11'
   const cellPadClass = compact ? 'py-1' : 'py-2'
@@ -433,7 +424,8 @@ export function TransactionActivityTable({
             const selectedAbove = selectedAdjacency.get(transaction.id)?.above ?? false
             const selectedBelow = selectedAdjacency.get(transaction.id)?.below ?? false
             const title = transactionTitle(transaction)
-            const category = categoryLabel(transaction)
+            const category =
+              transaction.category_path ?? transaction.category_name ?? transaction.category
 
             return (
               <TableRow
@@ -523,8 +515,8 @@ export function TransactionActivityTable({
                       }}
                       className={cn(
                         '-ml-1.5 box-border block h-6 max-w-full rounded-md bg-transparent px-1.5 text-left text-[13px] font-medium leading-5 outline-none transition-[background-color,box-shadow] duration-150 ease-out',
-                        readOnly ? 'text-zinc-500' : 'text-zinc-900',
-                        'hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]'
+                        readOnly ? 'text-muted-foreground' : 'text-foreground',
+                        'hover:bg-background hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.08),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] focus:bg-background focus:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.12),0_0_0_3px_rgb(var(--surface-edge-rgb)/0.05)]'
                       )}
                     >
                       <span className="block truncate">{title}</span>
@@ -543,8 +535,19 @@ export function TransactionActivityTable({
                   </TableCell>
                 ) : null}
                 {showCategory ? (
-                  <TableCell className={cn('min-w-0 truncate px-2 text-zinc-900', cellPadClass)}>
-                    {category ?? <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>}
+                  <TableCell className={cn('min-w-0 truncate px-2 text-foreground', cellPadClass)}>
+                    {category ? (
+                      <TransactionCategoryPill
+                        display={category}
+                        color={
+                          transaction.category_id
+                            ? categoryColors.get(transaction.category_id)
+                            : undefined
+                        }
+                      />
+                    ) : (
+                      <span className="text-disabled">{EMPTY_VALUE_MARK}</span>
+                    )}
                   </TableCell>
                 ) : null}
                 <TableCell

@@ -421,9 +421,6 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             row = await session.get(CategoryModel, self._coerce_uuid(category_id))
             if row is None or row.ledger_id != ledger_id or row.archived_at is not None:
                 return None
-            await LedgerBudgetRepository._lock_budget_plan_write(
-                session=session, ledger_id=ledger_id
-            )
             before = self._undo_snapshot(row)
             budgets_before = await self._undo_budget_snapshot(session, ledger_id)
             with ledger_unit_of_work_scope(session):
@@ -513,9 +510,6 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 raise ValueError(
                     "A category with this name already exists in the group"
                 )
-            await LedgerBudgetRepository._lock_budget_plan_write(
-                session=session, ledger_id=ledger_id
-            )
             if payload["budget_removed"] or payload["budget_added"]:
                 current = await self._undo_budget_snapshot(session, ledger_id)
                 if self._undo_budget_fingerprint(current) != payload["budget_after"]:

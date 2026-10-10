@@ -47,6 +47,7 @@ import {
   ledgerBusinessTagCoveredByOptions,
   longBusinessTagLabel,
   shortBusinessTagLabel,
+  transactionRequiresBudgetTag,
 } from '@/shared/businessTags'
 import currencyCodes from '@/shared/currency-codes.json'
 import {
@@ -92,7 +93,7 @@ import {
   invalidateLedgerDerivedQueries,
   undoCreatedTransaction,
   undoUpdatedTransaction,
-  useAccountsForType,
+  useTransactionAccounts,
   useBookkeepingSuggestions,
   useCreateTransaction,
   useUpdateTransaction,
@@ -209,16 +210,19 @@ function updateDecimalInput(value: string, update: (next: string) => void) {
   if (normalized === '' || /^\d*\.?\d*$/.test(normalized)) update(normalized)
 }
 
+// These labels describe calendar dates, so UTC construction/formatting avoids
+// dependence on the device's timezone while sharing the ICU formatters.
+const chipDateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
+const chipDateYearFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' })
+const menuDateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+
 function formatDateChipLabel(value: string, timeZone: string): string {
   const todayKey = getLocalDateKey(new Date(), timeZone)
   if (value === todayKey) return 'Today'
   const [year, month, day] = value.split('-').map(Number)
   if (!year || !month || !day) return 'Date'
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: year === Number(todayKey.slice(0, 4)) ? undefined : 'numeric',
-  }).format(new Date(year, month - 1, day))
+  const formatter = year === Number(todayKey.slice(0, 4)) ? chipDateFormat : chipDateYearFormat
+  return formatter.format(new Date(Date.UTC(year, month - 1, day)))
 }
 
 function parseLocalDateKey(value: string): Date | undefined {
@@ -278,11 +282,7 @@ function getRelativeLocalDateKey(dayOffset: number, timeZone: string): string {
 function formatDateMenuLabel(value: string): string {
   const date = parseLocalDateKey(value)
   if (!date) return value
-  return new Intl.DateTimeFormat('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(date)
+  return menuDateFormat.format(new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())))
 }
 
 function getPreviousMonthStart(): Date {
@@ -1339,7 +1339,7 @@ export function AccountTransactionCreateForm({
   const suggestionsReady =
     suggestionInputKey !== '' && suggestionInputKey === requestedSuggestionInputKey
 
-  const accountsQuery = useAccountsForType(type)
+  const accountsQuery = useTransactionAccounts()
   const suggestionsQuery = useBookkeepingSuggestions({
     query: trimmedDescription,
     amount: suggestionAmount,
@@ -1479,7 +1479,7 @@ export function AccountTransactionCreateForm({
   const sourceInvalid = !selectedSourceAccount
   const categoryInvalid =
     type !== 'transfer' && !categoryRows.some((category) => category.id === categoryId)
-  const tagInvalid = type !== 'transfer' && !formTag.trim()
+  const tagInvalid = transactionRequiresBudgetTag(type) && !formTag.trim()
   const destinationInvalid =
     type === 'transfer' && (!selectedDestinationAccount || destinationAccountId === sourceAccountId)
   const hasNoAccounts = !accountsLoading && !accountsError && sourceAccounts.length === 0
@@ -1899,7 +1899,7 @@ export function AccountTransactionCreateForm({
               <TagPicker
                 invalid={submitAttempted && tagInvalid}
                 value={formTag}
-                options={tagOptions}
+                options={transactionRequiresBudgetTag(type) ? tagOptions : ['', ...tagOptions]}
                 onValueChange={(value) => {
                   setTagTouched(true)
                   setFormTag(value)
@@ -1933,7 +1933,7 @@ export function AccountTransactionCreateForm({
       role={formStatus.role}
       data-testid="transaction-form-status"
       className={cn(
-        'flex min-w-0 items-center gap-2 rounded-full px-3.5 py-2.5 text-[12px] leading-snug text-zinc-600 shadow-[0_8px_24px_-18px_rgba(0,0,0,0.45)] backdrop-blur-[2px]',
+        'flex min-w-0 items-center gap-2 rounded-full px-3.5 py-2.5 text-[12px] leading-snug text-secondary-text shadow-[0_8px_24px_-18px_rgba(0,0,0,calc(0.45*var(--shadow-strength)))] backdrop-blur-[2px]',
         // Dialog: absolutely positioned against DialogContent (fixed), below the card.
         // Stays inside the Radix content subtree so the modal focus trap and
         // body pointer-events lock do not swallow clicks.

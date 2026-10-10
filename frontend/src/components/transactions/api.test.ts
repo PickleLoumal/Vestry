@@ -6,9 +6,9 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { type ReactNode, createElement } from 'react'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERIOD_PRESET_OPTIONS } from './PeriodSelector'
-import { toast } from 'sonner'
 import { getPeriodDates } from './periodRange'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
@@ -18,12 +18,15 @@ vi.mock('@/shared/api/fetcher', () => ({ customFetch: apiMocks.customFetch }))
 import { prefetchOverviewPresetData } from '@/pages/quant/overviewPeriodPrefetch'
 import {
   invalidateLedgerDerivedQueries,
+  quantKeys,
   undoCreatedTransaction,
   undoUpdatedTransaction,
-  quantKeys,
   useBookkeepingSuggestions,
+  useCategoryMatrix,
   useDeleteTransaction,
+  useQuantDeepscan,
   useQuantOverviewPeriod,
+  useTransactionAccounts,
   useTransactionSummary,
   useTransactionsList,
 } from './api'
@@ -256,11 +259,9 @@ describe('invalidateLedgerDerivedQueries', () => {
       apiMocks.customFetch.mockResolvedValueOnce({ transactions: [{ id: 'first' }], total: 1 })
       const next = deferred<unknown>()
       apiMocks.customFetch.mockImplementationOnce(() => next.promise)
+      const useAccountRead = kind === 'list' ? useTransactionsList : useTransactionSummary
       const { result, rerender } = renderHook(
-        ({ accountId }) =>
-          kind === 'list'
-            ? useTransactionsList({ accountId, limit: 10, page: 1 })
-            : useTransactionSummary({ accountId }),
+        ({ accountId }) => useAccountRead({ accountId, limit: 10, page: 1 }),
         {
           initialProps: { accountId: 'account-a' },
           wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
@@ -526,4 +527,78 @@ it('loads every account-scoped page instead of truncating statement activity at 
     '/transactions/list?page=2&limit=2&account_id=card',
   ])
   expect(apiMocks.customFetch.mock.calls[1][1].signal).toBeInstanceOf(AbortSignal)
+})
+
+function useTestOverview() {
+  return useQuantOverviewPeriod('2026-09-01', '2026-09-30')
+}
+
+describe('report query cancellation', () => {
+  it.each(['deepscan', 'matrix', 'overview'] as const)(
+    'aborts unused %s requests',
+    async (kind) => {
+      apiMocks.customFetch.mockReset().mockImplementation(() => new Promise(() => {}))
+      const useReport = {
+        deepscan: useQuantDeepscan,
+        matrix: useCategoryMatrix,
+        overview: useTestOverview,
+      }[kind]
+      const { unmount } = renderHook(() => useReport(), { wrapper: queryWrapper })
+      await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(1))
+      const signal = apiMocks.customFetch.mock.calls[0][1].signal as AbortSignal
+      expect(signal.aborted).toBe(false)
+      unmount()
+      expect(signal.aborted).toBe(true)
+    }
+  )
+})
+
+it('drops old currency totals before fetching the new reporting currency', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const key = quantKeys.overviewPeriod('2026-09-01', '2026-09-30')
+  client.setQueryData(key, { reporting_currency: 'HKD', expense: 800 })
+  client.setQueryData(['unrelated'], { value: 'keep' })
+  await invalidateLedgerDerivedQueries(client, { reset: true })
+  expect(client.getQueryData(key)).toBeUndefined()
+  expect(client.getQueryData(['unrelated'])).toEqual({ value: 'keep' })
+})
+
+it('does not display old totals while an active report changes currency', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const key = quantKeys.overviewPeriod('2026-09-01', '2026-09-30')
+  client.setQueryData(key, { reporting_currency: 'HKD', expense: 800 })
+  const next = deferred<unknown>()
+  apiMocks.customFetch.mockReset().mockReturnValue(next.promise)
+  const { result } = renderHook(() => useTestOverview(), {
+    wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+  })
+  expect(result.current.data).toEqual({ reporting_currency: 'HKD', expense: 800 })
+  act(() => {
+    void invalidateLedgerDerivedQueries(client, { reset: true })
+  })
+  await waitFor(() => expect(result.current.isPending).toBe(true))
+  expect(result.current.data).toBeUndefined()
+  next.resolve({ reporting_currency: 'USD', expense: 100 })
+  await waitFor(() =>
+    expect(result.current.data).toEqual({ reporting_currency: 'USD', expense: 100 })
+  )
+})
+
+
+it('shares one balance-free account query across transaction consumers', async () => {
+  apiMocks.customFetch.mockReset()
+  const accounts = [{ id: 'cny', name: 'Cash', type: 'asset', currency_code: 'CNY' }]
+  apiMocks.customFetch.mockResolvedValue({ accounts })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { result, unmount } = renderHook(() => [
+    useTransactionAccounts(), useTransactionAccounts(), useTransactionAccounts(),
+  ], { wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children) })
+  await waitFor(() => expect(result.current.every(q => q.isSuccess)).toBe(true))
+  expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
+  expect(apiMocks.customFetch).toHaveBeenCalledWith('/transactions/accounts/all', {
+    method: 'GET', signal: expect.any(AbortSignal),
+  })
+  expect(result.current[0].data).toEqual({ source_accounts: accounts, destination_accounts: accounts })
+  unmount()
+  client.clear()
 })

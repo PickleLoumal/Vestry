@@ -359,7 +359,6 @@ export function AccountTransactionDetailSidebar({
       card_last4: account.card_last4,
       card_network: account.card_network,
       currency_code: account.currency_code,
-      current_balance: account.current_balance,
     }))
   }, [accountsRes])
 

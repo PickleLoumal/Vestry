@@ -17,6 +17,7 @@ from vestry.application.services.journal import (
     Money,
     build_journal_spec,
 )
+from vestry.application.services.transaction_import_source import import_write_payload
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.currencies import quantize_currency_amount
@@ -37,8 +38,6 @@ from vestry.ledger.models import (
     TransactionAggregateModel,
     TransactionSourceIdentityModel,
 )
-from vestry.ledger.reporting_context import load_reporting_currency
-from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
@@ -142,6 +141,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         session=None,
         ledger_id=None,
     ) -> dict[str, Any]:
+        payload = import_write_payload(payload)
         if session is not None:
             resolved_ledger_id = ledger_id or await self._resolve_ledger_id(session)
             return await self._create_transaction_idempotently(
@@ -421,6 +421,13 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         if expected_revision is not None and str(current.journal_entry_id) != str(
             expected_revision
         ):
+            committed = await session.get(JournalEntryModel, current.journal_entry_id)
+            if (
+                committed is not None
+                and str(committed.supersedes_journal_entry_id) == str(expected_revision)
+                and committed.mutation_fingerprint == self._request_fingerprint(payload)
+            ):
+                return await self._build_response(session, current)
             raise ValueError(
                 "Transaction revision conflict; "
                 "review the computer version before overwriting"
@@ -489,6 +496,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             aggregate=aggregate,
             normalized=normalized,
             supersedes_journal_entry_id=previous.id,
+            mutation_fingerprint=self._request_fingerprint(payload),
         )
         await self._assert_primary_source_identity_unchanged(
             session=session,
@@ -631,6 +639,22 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             return False
         current = await self._load_current_transaction(session, aggregate.id)
         if current is None:
+            if expected_journal_entry_id is not None:
+                previous = await session.get(
+                    JournalEntryModel, self._coerce_uuid(expected_journal_entry_id)
+                )
+                if (
+                    previous is not None
+                    and previous.transaction_id == aggregate.id
+                    and previous.status == "voided"
+                    and previous.status_change_reason == "transaction_deleted"
+                    and not await session.scalar(
+                        select(JournalEntryModel.id).where(
+                            JournalEntryModel.supersedes_journal_entry_id == previous.id
+                        )
+                    )
+                ):
+                    return True
             return False
         if (
             expected_journal_entry_id is not None
@@ -797,6 +821,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         )
         journal = JournalEntryModel(
             ledger_id=resolved,
+            created_at=datetime.now(UTC),
             transaction_id=aggregate.id,
             entry_kind=previous.entry_kind,
             occurred_at=previous.occurred_at,
@@ -989,10 +1014,14 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         aggregate: TransactionAggregateModel,
         normalized: dict[str, Any],
         supersedes_journal_entry_id,
+        mutation_fingerprint: str | None = None,
     ) -> JournalEntryModel:
         spec = normalized["journal_spec"]
         journal = JournalEntryModel(
             ledger_id=aggregate.ledger_id,
+            # Match snapshot/status-change system time. PostgreSQL now() is
+            # transaction-start time and can predate a snapshot in this UoW.
+            created_at=datetime.now(UTC),
             transaction_id=aggregate.id,
             entry_kind=spec.entry_kind,
             occurred_at=spec.occurred_at,
@@ -1003,6 +1032,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             exclude_from_budget=spec.exclude_from_budget,
             exclude_from_ei=spec.exclude_from_ei,
             status=spec.status,
+            mutation_fingerprint=mutation_fingerprint,
             supersedes_journal_entry_id=supersedes_journal_entry_id,
         )
         session.add(journal)
@@ -1121,10 +1151,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         transaction_id = str(transaction.get("id") or "").strip()
         if not transaction_id:
             raise ValueError("transaction event requires an id")
-        payload = {
-            **transaction,
-            "reporting_amount": transaction.get("amount_base"),
-        }
+        payload = dict(transaction)
         ledger_id = self._coerce_uuid(transaction.get("ledger_id") or self._ledger_id)
         if ledger_id is None:
             raise ValueError("transaction event requires a ledger id")
@@ -1886,24 +1913,6 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
         )
 
-        analytics = LedgerAnalyticsRepository(
-            ledger_id=self._ledger_id,
-            market_data_provider=self._market_data_provider,
-            owner_user_id=self._owner_user_id,
-        )
-        amounts_base = await analytics.convert_projection_amounts_to_base(
-            [
-                (
-                    self._to_decimal(tx_row.amount),
-                    str(tx_row.currency),
-                    tx_row.date,
-                )
-            ],
-            session=session,
-            ledger_id=tx_row.ledger_id,
-        )
-        amount_base = float(amounts_base[0]) if amounts_base else float(tx_row.amount)
-        reporting_currency = await load_reporting_currency(session, tx_row.ledger_id)
         category_snapshot = tx_row.category_snapshot or {}
         category_name = category_snapshot.get("name")
         category_path = category_snapshot.get("path")
@@ -1915,8 +1924,6 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             "type": tx_row.type,
             "amount": float(tx_row.amount),
             "currency": tx_row.currency,
-            "amount_base": amount_base,
-            "reporting_currency": reporting_currency,
             "entry_kind": tx_row.entry_kind,
             "source_type": tx_row.source_type,
             "source_id": tx_row.source_id,

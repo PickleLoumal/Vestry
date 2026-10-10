@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.automation import event_relay as relay_module
 from vestry.automation.event_relay import AutomationEventRelay
 
@@ -64,8 +65,15 @@ async def test_relay_releases_ledger_claim_before_cross_database_ingest(
     service.ingest_event.side_effect = ingest_event
     monkeypatch.setattr(relay_module, "session_scope", fake_session_scope)
 
+    monkeypatch.setattr(
+        AutomationEventRelay,
+        "_reporting_event",
+        AsyncMock(side_effect=lambda event: event),
+    )
+
     delivered = await AutomationEventRelay(
         service=service,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         worker_id="relay-1",
         clock=lambda: now,
     ).run_once()

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select, update
 
@@ -13,8 +14,11 @@ from vestry.automation.events import AutomationDomainEvent
 from vestry.automation.service import AutomationService
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AutomationEventOutboxModel
+from vestry.ledger.reporting_context import load_reporting_currency
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
+from vestry.market.tools import MarketDataProvider
 
 logger = get_logger(__name__)
 
@@ -34,6 +38,7 @@ class AutomationEventRelay:
         self,
         *,
         service: AutomationService,
+        market_data_provider: MarketDataProvider,
         batch_size: int = 100,
         worker_id: str | None = None,
         lease_duration: timedelta = timedelta(minutes=5),
@@ -42,6 +47,7 @@ class AutomationEventRelay:
         if lease_duration <= timedelta(0):
             raise ValueError("lease_duration must be positive")
         self._service = service
+        self._market_data_provider = market_data_provider
         self._batch_size = max(1, min(batch_size, 500))
         self._worker_id = worker_id or f"automation-relay:{uuid4()}"
         self._lease_duration = lease_duration
@@ -85,6 +91,39 @@ class AutomationEventRelay:
             await session.flush()
         return claimed
 
+    async def _reporting_event(
+        self, event: AutomationDomainEvent
+    ) -> AutomationDomainEvent:
+        """Value the committed event after releasing the ledger write transaction."""
+        payload = event.payload
+        ledger_id = UUID(payload["ledger_id"])
+        analytics = LedgerAnalyticsRepository(
+            ledger_id=str(ledger_id),
+            owner_user_id=event.user_id,
+            market_data_provider=self._market_data_provider,
+        )
+        amounts = await analytics.convert_projection_amounts_to_base(
+            [
+                (
+                    Decimal(str(payload["amount"])),
+                    payload["currency"],
+                    date.fromisoformat(payload["date"]),
+                )
+            ],
+            ledger_id=ledger_id,
+        )
+        async with session_scope() as session:
+            reporting_currency = await load_reporting_currency(session, ledger_id)
+        return replace(
+            event,
+            payload={
+                **payload,
+                "amount_base": float(amounts[0]),
+                "reporting_amount": float(amounts[0]),
+                "reporting_currency": reporting_currency,
+            },
+        )
+
     async def run_once(self) -> int:
         now = self._clock().astimezone(timezone.utc)
         claimed = await self._claim_batch(now=now)
@@ -93,7 +132,8 @@ class AutomationEventRelay:
         for item in claimed:
             try:
                 with ledger_owner_scope(item.event.user_id):
-                    await self._service.ingest_event(item.event)
+                    event = await self._reporting_event(item.event)
+                    await self._service.ingest_event(event)
                 delivered += 1
                 outcomes.append((item, None))
             except Exception as exc:

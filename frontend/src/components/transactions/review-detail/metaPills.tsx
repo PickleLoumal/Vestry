@@ -8,7 +8,8 @@ import { type ButtonHTMLAttributes, type ReactNode, forwardRef } from 'react'
 export const META_PILL_EMPTY =
   'border border-dashed border-border-strong text-muted-foreground hover:border-subtle hover:text-strong'
 /** Filled meta control: solid outline + still editable (matches CurrencyPicker pill). */
-export const META_PILL_FILLED = 'border-[0.5px] border-black/[0.08] text-zinc-700 hover:bg-zinc-50'
+export const META_PILL_FILLED =
+  'border-[0.5px] border-border/70 dark:border-border-strong text-strong hover:bg-surface-soft'
 export const META_PILL_BASE =
   'inline-flex h-6 items-center gap-1.5 rounded-full bg-background px-2.5 text-[12px] font-medium transition-[background-color,border-color,color,transform] active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40'
 
@@ -157,7 +158,7 @@ export function MetaStaticPill({
     <span
       data-testid={testId}
       className={cn(
-        'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] font-medium text-zinc-700',
+        'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border-[0.5px] border-border/70 dark:border-border-strong bg-background px-2.5 text-[12px] font-medium text-strong',
         className
       )}
     >

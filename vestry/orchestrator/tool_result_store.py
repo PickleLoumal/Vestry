@@ -340,7 +340,7 @@ def _project_model_evidence(
             cell = model_evidence_cell(
                 reference, canonical_evidence[reference].model_dump(mode="json")
             )
-            output["value_marker"] = cell["value_marker"]
+            output.update(cell)
             output.pop("display_value", None)
         # Retained tool history uses the same display contract as fresh output.
         # Only authoring cells lose copies; business payloads keep their values.
@@ -367,7 +367,6 @@ def _project_model_evidence(
         metadata = item.get("metadata") or {}
         cell: dict[str, Any] = model_evidence_cell(reference, item)
         cell.update(
-            label=item.get("label"),
             kind=item.get("kind"),
             field=item.get("locator"),
         )
@@ -409,11 +408,14 @@ def project_model_output(
     if not isinstance(output, dict):
         return output
     if model_view == "interaction_ref":
-        return {
+        projected = {
             key: output[key]
             for key in ("summary", "answer_part", "answer_token", "render_contract")
             if key in output
         }
+        if output.get("evidence"):
+            projected["evidence"] = output["evidence"]
+        return _project_model_evidence(projected, canonical_evidence)
     if model_view != "evidence_only":
         return _project_model_evidence(output, canonical_evidence)
     if output.get("error") is True:

@@ -48,7 +48,7 @@ export function CategoryBulkBar({
   return (
     <div
       className={cn(
-        'absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-zinc-200/90 bg-white/95 p-1.5 pl-4 shadow-[0_12px_36px_-12px_rgba(0,0,0,0.28)] backdrop-blur-xl',
+        'absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-border/90 bg-background/95 p-1.5 pl-4 shadow-[0_12px_36px_-12px_rgba(0,0,0,calc(0.28*var(--shadow-strength)))] backdrop-blur-xl',
         className
       )}
       data-category-selection-toolbar
@@ -74,7 +74,7 @@ export function CategoryBulkBar({
           side="top"
           align="center"
           sideOffset={10}
-          className="w-80 rounded-2xl border-zinc-200 bg-white p-2 shadow-[0_18px_54px_-18px_rgba(0,0,0,0.35)]"
+          className="w-80 rounded-2xl border-border bg-background p-2 shadow-[0_18px_54px_-18px_rgba(0,0,0,calc(0.35*var(--shadow-strength)))]"
           data-category-actions-menu
         >
           <div className="px-2 pb-2 pt-1">

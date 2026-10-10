@@ -1,10 +1,12 @@
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
-import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import {
+  TransactionAccountPill,
+  TransactionCategoryPill,
+  type TransactionAccountMeta,
+} from './TransactionMetadataPills'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { defaultColorForName } from '@/features/categories/categoryTree'
 import { BalanceScaleIcon, Calendar03Icon, Coins01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { Pencil, Trash2 } from 'lucide-react'
@@ -19,7 +21,6 @@ import { useDeleteTransaction } from './api'
 import { resolveCategoryIcon } from './categoryResolve'
 import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from './categoryUi'
 import {
-  type AccountOption,
   type TransactionResponse,
   isBalanceReconciliationTransaction,
 } from './types'
@@ -59,9 +60,7 @@ interface TransactionCardProps {
   className?: string
 }
 
-type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'card_last4'> & {
-  system_purpose?: string | null
-}
+
 
 function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: string }) {
   const count = useSubscriptionYearChargeCount(subscriptionId)
@@ -111,31 +110,31 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
     specialMark = {
       icon: Calendar03Icon,
       kind: 'installment',
-      className: 'bg-[#F3EFF7] text-[#766887]',
+      className: 'bg-purple-soft text-purple-ink',
     }
   } else if (transaction.installment_kind === 'fee') {
     specialMark = {
       icon: Coins01Icon,
       kind: 'installment_fee',
-      className: 'bg-[#EEF3F6] text-[#4B6F86]',
+      className: 'bg-sky-soft text-sky-ink',
     }
   } else if (transaction.installment_kind === 'adjustment') {
     specialMark = {
       icon: BalanceScaleIcon,
       kind: 'installment_adjustment',
-      className: 'bg-[#EEF2F8] text-[#506B95]',
+      className: 'bg-blue-soft text-blue-ink',
     }
   } else if (kind === 'reconciliation') {
     specialMark = {
       icon: BalanceScaleIcon,
       kind: 'reconciliation',
-      className: 'bg-[#F3F1EA] text-[#7A6E4F]',
+      className: 'bg-amber-soft text-amber-ink',
     }
   } else if (type === 'transfer' || kind === 'fx_exchange') {
     specialMark = {
       icon: ArrowLeftRightIcon,
       kind: 'transfer',
-      className: 'bg-[#EEF2F8] text-[#506B95]',
+      className: 'bg-blue-soft text-blue-ink',
     }
   }
 
@@ -166,49 +165,14 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
   return (
     <span
       data-transaction-category-mark
-      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-[#EEF3F6]"
+      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-transaction-icon-surface"
       aria-hidden
     >
-      <CategoryIcon {...CATEGORY_ICON_DISPLAY} size={12} className="text-[#4B6F86]" />
+      <CategoryIcon {...CATEGORY_ICON_DISPLAY} size={12} className="text-sky-ink" />
     </span>
   )
 }
 
-function TransactionAccountPill({
-  account,
-  accountId,
-  fallback,
-}: {
-  account?: TransactionAccountMeta
-  accountId?: string | null
-  fallback?: string | null
-}) {
-  const accountName = account?.name?.trim() || fallback?.trim()
-  if (!accountName) return null
-
-  return (
-    <AccountCardPill
-      value={accountName}
-      accountName={accountName}
-      cardLast4={account?.card_last4}
-      network={account?.card_network}
-      leading={
-        <AccountCardThumbnail
-          account={{
-            id: accountId ?? '',
-            name: accountName,
-            card_network: account?.card_network ?? null,
-          }}
-          width={20}
-        />
-      }
-      variant="account"
-      size="sm"
-      className="max-w-[12rem] overflow-visible border-zinc-200/70 bg-transparent"
-      textClassName="max-w-[8rem]"
-    />
-  )
-}
 
 /**
  * One journal line in the statement-activity language: flat rows,
@@ -228,10 +192,6 @@ export const TransactionCard = memo(function TransactionCard({
   const canEdit = !readOnly && Boolean(onEdit)
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
-  const categoryMeta = splitCategoryPath(categoryDisplay)
-  const categoryLabel = categoryMeta
-    ? [categoryMeta.parent, categoryMeta.child].filter(Boolean).join(' \u00b7 ')
-    : null
   const visibleTags = (transaction.tags ?? []).filter(Boolean)
   const installmentProgress = resolveInstallmentProgress(transaction)
   const subscriptionId =
@@ -337,22 +297,7 @@ export const TransactionCard = memo(function TransactionCard({
           className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle"
           data-transaction-meta
         >
-          {categoryLabel ? (
-            <span
-              className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-zinc-200/70 bg-transparent px-2.5 py-0.5 text-[12px] font-medium leading-4 text-zinc-600"
-              title={categoryLabel}
-              data-transaction-category-pill
-            >
-              <span
-                aria-hidden
-                className="size-1.5 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: categoryColor || defaultColorForName(categoryMeta?.child ?? categoryMeta?.parent ?? categoryLabel),
-                }}
-              />
-              <span className="min-w-0 truncate">{categoryLabel}</span>
-            </span>
-          ) : null}
+          <TransactionCategoryPill display={categoryDisplay} color={categoryColor} />
           {readOnly || transaction.installment_kind === 'adjustment' ? (
             <TransactionAccountPill
               account={systemEntryUsesDestination ? destinationAccount : sourceAccount}
@@ -464,7 +409,7 @@ export const TransactionCard = memo(function TransactionCard({
               </TooltipTrigger>
               <TooltipContent
                 side="top"
-                className="flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-none text-zinc-900 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+                className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
               >
                 <CurrencyFlag code={originalCurrency} variant="small" appearance="picker" className="size-3" />
                 <MoneyParts

@@ -74,8 +74,8 @@ class Repository:
         assert kwargs["limit"] == 1000
         return self.history
 
-    async def get_accounts_for_type(self, _type):
-        return {"source_accounts": self.accounts, "destination_accounts": self.accounts}
+    async def get_account_identities(self):
+        return self.accounts
 
     async def get_categories(self):
         return self.categories
@@ -140,7 +140,12 @@ async def test_independent_jev_choices_and_code_owned_habit():
     call = client.calls[0]
     assert call["model"] == "jev-1.13.0"
     assert set(call["questions"]) == {"category", "explicit_account", "tag", "history"}
-    assert set(call["questions"]["category"].criteria) == {"coffee", "client", "none"}
+    assert set(call["questions"]["category"].criteria) == {
+        "coffee",
+        "client",
+        "parent",
+        "none",
+    }
     assert "usage" not in str(call["state"])
 
 
@@ -308,3 +313,11 @@ async def test_uncertain_unstated_account_does_not_trigger_habit():
     )
     assert result["top_account"] is None
     assert result["top_category"]["id"] == "coffee"
+
+
+@pytest.mark.asyncio
+async def test_parent_category_can_be_suggested():
+    result = await service(client=Client(category="parent")).suggest(
+        query="Dining", amount=None, transaction_type="expense"
+    )
+    assert result["top_category"]["id"] == "parent"

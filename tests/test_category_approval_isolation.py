@@ -175,3 +175,22 @@ def test_nonstructural_edit_does_not_depend_on_budgets(state):
         )
         == before
     )
+
+
+def test_sibling_creation_does_not_invalidate_review_but_parent_edit_does(state):
+    parent = state["categories"][0]
+    parent["is_leaf"] = True
+    change = {"action": "create", "name": "new child", "parent_id": parent["id"]}
+    before = category_state_revision(state, change)
+    parent["is_leaf"] = False
+    state["categories"].append(
+        {
+            "id": "sibling",
+            "name": "sibling",
+            "parent_id": parent["id"],
+            "type": "expense",
+        }
+    )
+    assert category_state_revision(state, change) == before
+    parent["name"] = "Renamed parent"
+    assert category_state_revision(state, change) != before

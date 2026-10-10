@@ -447,3 +447,57 @@ async def test_query_snapshot_guard_compares_source_not_display(
         # Guard ablation admits a real change; correct placement only admits
         # harmless display normalization, with journal identity unchanged.
         assert page.rows[0].journal_entry_id == str(frontier.journal_entry_id)
+
+
+@pytest.mark.asyncio
+async def test_imported_source_links_are_batched_without_inventing_a_payment_number():
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    ledger_id = uuid4()
+    rows = [
+        CurrentTransactionModel(
+            id=uuid4(),
+            ledger_id=ledger_id,
+            account_id=uuid4(),
+            journal_entry_id=uuid4(),
+            amount=Decimal("1184.57"),
+            currency="HKD",
+            type="expense",
+            date=date(2026, 3, 16),
+            description="Same merchant",
+            tags=[],
+            external_ref="imported-row",
+            entry_kind="expense",
+            source_type="cookie_csv",
+            source_id="imported-row",
+            exclude_from_budget=False,
+            exclude_from_ei=False,
+        )
+        for _ in range(2)
+    ]
+    plan_ids = sorted([str(uuid4()), str(uuid4())])
+
+    class Session(_SourceSession):
+        link_reads = 0
+
+        async def scalar(self, statement):
+            if "jsonb_agg" in str(statement):
+                self.link_reads += 1
+                params = statement.compile().params
+                assert ledger_id in params.values()
+                assert [r.id for r in rows] in params.values()
+                return [
+                    {"transaction_id": str(rows[0].id), "plan_id": p}
+                    for p in reversed(plan_ids)
+                ]
+            return None
+
+    session = Session({})
+    linked, unrelated = await repo._map_many(session, rows)
+    assert session.link_reads == 1
+    assert linked.installment_source_plan_ids == plan_ids
+    assert linked.installment_kind is None
+    assert linked.installment_payment_number is None
+    assert unrelated.installment_source_plan_ids == []
+    assert rows[0].description == "Same merchant"

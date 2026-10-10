@@ -191,8 +191,9 @@ async def test_outbox_event_is_staged_in_the_writer_session() -> None:
         transaction={
             "id": str(uuid4()),
             "ledger_id": str(ledger_id),
-            "amount_base": 128.21,
-            "reporting_currency": "HKD",
+            "amount": 100,
+            "currency": "CNY",
+            "date": "2025-07-04",
         },
     )
 
@@ -200,7 +201,9 @@ async def test_outbox_event_is_staged_in_the_writer_session() -> None:
     row = session.added[0]
     assert isinstance(row, AutomationEventOutboxModel)
     assert row.user_id == "user-1"
-    assert row.payload["reporting_amount"] == 128.21
+    assert row.payload["amount"] == 100
+    assert row.payload["currency"] == "CNY"
+    assert "reporting_amount" not in row.payload
 
 
 @pytest.mark.asyncio

@@ -644,23 +644,6 @@ def _lock_and_fail_closed_preflight() -> None:
                     invalid_count;
             END IF;
 
-            SELECT count(*) INTO invalid_count
-            FROM categories AS category
-            WHERE EXISTS (
-                SELECT 1
-                FROM transactions AS transaction
-                WHERE transaction.category_id = category.id
-            )
-              AND EXISTS (
-                SELECT 1
-                FROM categories AS child
-                WHERE child.parent_id = category.id
-            );
-            IF invalid_count > 0 THEN
-                RAISE EXCEPTION
-                    'canonical transaction migration refused: % parent categories are assigned to transactions; map them to leaves first',
-                    invalid_count;
-            END IF;
         END
         $$;
         """
@@ -3898,13 +3881,9 @@ def _install_shape_gate_and_rls() -> None:
                    OR category_row.type <> (
                        CASE WHEN journal_row.entry_kind = 'income'
                             THEN 'income' ELSE 'expense' END
-                   )
-                   OR EXISTS (
-                       SELECT 1 FROM categories AS child
-                       WHERE child.parent_id = journal_row.primary_category_id
                    ) THEN
                     RAISE EXCEPTION
-                        'Journal % uses an invalid or non-leaf primary category',
+                        'Journal % uses an invalid primary category',
                         target_journal_id;
                 END IF;
             END IF;

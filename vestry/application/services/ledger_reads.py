@@ -22,6 +22,7 @@ from vestry.application.services.installment_policy import (
     scheduled_due_date,
     scheduled_installment_amount,
 )
+from vestry.application.services.ledger_read_contract import LedgerStatementHistoryItem
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionQueryArgumentError,
     decode_ledger_transaction_cursor,
@@ -909,6 +910,11 @@ class LedgerReadService:
             "tags": normalize_tags_for_api(tx.tags),
             "subscription_id": tx.subscription_id,
             "subscription_name": tx.subscription_name,
+            "installment_kind": tx.installment_kind,
+            "installment_plan_id": tx.installment_plan_id,
+            "installment_source_plan_ids": tx.installment_source_plan_ids,
+            "installment_payment_number": tx.installment_payment_number,
+            "installment_payments_total": tx.installment_payments_total,
             "exclude_from_ei": tx.exclude_from_ei,
             "exclude_from_budget": tx.exclude_from_budget,
         }
@@ -1053,6 +1059,49 @@ class LedgerReadService:
             for (active, frequency, currency), amount in sorted(totals.items())
         ]
 
+    async def card_statements(self, *, account_id: str | None = None) -> dict[str, Any]:
+        """Read every canonical cycle, including settled and suppressed history."""
+        as_of = self._today()
+        ledger_id = await self._account_repo.resolved_ledger_id()
+        cards = []
+        for account in await self._all_accounts(as_of=as_of):
+            card_id = str(account["id"])
+            if account.get("type") != "credit_card" or (
+                account_id is not None and card_id != account_id
+            ):
+                continue
+            rows = await self._statement_repo.list_statements(card_id, as_of=as_of)
+            cards.append(
+                {
+                    **self._account_identity(account),
+                    "currency": self._required_currency(
+                        account.get("currency_code"), source="account"
+                    ),
+                    "statements": [
+                        {
+                            field: row[field]
+                            for field in LedgerStatementHistoryItem.model_fields
+                        }
+                        for row in rows
+                    ],
+                }
+            )
+        return {
+            "cards": cards,
+            "count": len(cards),
+            "query_scope": scope_payload_with_fingerprint(
+                {
+                    "ledger_id": ledger_id,
+                    "entity_scope": f"account:{account_id}"
+                    if account_id
+                    else f"ledger:{ledger_id}",
+                    "account_id": account_id,
+                    "as_of": as_of.isoformat(),
+                    "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                }
+            ),
+        }
+
     async def card_statement_preview(
         self,
         *,
@@ -1105,7 +1154,7 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         """Return authoritative inputs for an explicit statement-payment decision.
 
-        A statement is payment-eligible while its effective FIFO settlement
+        A statement is payment-eligible while its post-closing settlement
         remainder is positive, whether the cycle is finalized or still open —
         an open-cycle payment is a mid-cycle prepayment against the accruing
         forecast, the same transfer the account detail page performs.
@@ -1168,14 +1217,12 @@ class LedgerReadService:
                     row.get("statement_balance"), currency
                 )
                 remaining_due = self._normalize_amount(
-                    row.get("settlement_remaining_due"), currency
+                    row.get("remaining_due"), currency
                 )
                 minimum_payment_due = self._normalize_amount(
                     row.get("minimum_payment_due"), currency
                 )
-                effective_paid_amount = self._normalize_amount(
-                    row.get("effective_paid_amount"), currency
-                )
+                paid_amount = self._normalize_amount(row.get("paid_amount"), currency)
                 payable.append(
                     {
                         "statement_id": str(row.get("id") or ""),
@@ -1184,7 +1231,10 @@ class LedgerReadService:
                         "statement_balance": statement_balance,
                         "remaining_due": remaining_due,
                         "minimum_payment_due": minimum_payment_due,
-                        "effective_paid_amount": effective_paid_amount,
+                        "paid_amount": paid_amount,
+                        "cash_paid_amount": self._normalize_amount(
+                            row["cash_paid_amount"], currency
+                        ),
                         "is_confirmed": bool(row.get("is_confirmed")),
                         "cycle_state": row.get("cycle_state"),
                         "obligation_state": row.get("obligation_state"),
@@ -1208,9 +1258,8 @@ class LedgerReadService:
                                 currency=currency,
                                 statement_balance=Decimal(str(statement_balance)),
                                 minimum_payment_due=Decimal(str(minimum_payment_due)),
-                                effective_paid_amount=Decimal(
-                                    str(effective_paid_amount)
-                                ),
+                                paid_amount=Decimal(str(paid_amount)),
+                                cash_paid_amount=Decimal(str(row["cash_paid_amount"])),
                                 remaining_due=Decimal(str(remaining_due)),
                             )
                         ),
@@ -2004,7 +2053,7 @@ class LedgerReadService:
                 actionable,
                 key=lambda item: self._parse_date(item.get("due_date")) or date.max,
             )
-            remaining = Decimal(str(row.get("settlement_remaining_due") or 0))
+            remaining = Decimal(str(row.get("remaining_due") or 0))
             payload = {
                 "id": str(row.get("id") or ""),
                 "account_id": account_id,
@@ -2017,9 +2066,7 @@ class LedgerReadService:
                 "minimum_payment_due": self._normalize_amount(
                     row.get("minimum_payment_due"), currency
                 ),
-                "paid_amount": self._normalize_amount(
-                    row.get("effective_paid_amount"), currency
-                ),
+                "paid_amount": self._normalize_amount(row.get("paid_amount"), currency),
                 "status": str(row.get("reminder_state") or "upcoming"),
                 "source": str(row.get("source") or "credit_card_statement"),
                 "is_confirmed": bool(row.get("is_confirmed")),
@@ -2053,8 +2100,8 @@ class LedgerReadService:
                     {
                         **statement,
                         "account_id": account_id,
-                        "remaining_due": statement.get("settlement_remaining_due"),
-                        "paid_amount": statement.get("effective_paid_amount"),
+                        "remaining_due": statement.get("remaining_due"),
+                        "paid_amount": statement.get("paid_amount"),
                         "status": statement.get("reminder_state"),
                     }
                 )

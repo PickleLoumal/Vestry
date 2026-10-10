@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from pydantic_core import to_jsonable_python
 from sqlalchemy import select
 
@@ -41,11 +41,15 @@ class CategoryDelete(BaseModel):
     category_id: str
 
 
+CategoryChange = Annotated[
+    CategoryCreate | CategoryUpdate | CategoryDelete, Field(discriminator="action")
+]
+_CATEGORY_CHANGE = TypeAdapter(CategoryChange)
+
+
 class CategoryProposalArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    change: Annotated[
-        CategoryCreate | CategoryUpdate | CategoryDelete, Field(discriminator="action")
-    ]
+    changes: list[CategoryChange] = Field(min_length=1, max_length=100)
 
 
 class CategoryRecord(BaseModel):
@@ -157,7 +161,10 @@ def category_state_revision(state: dict[str, Any], change: dict[str, Any]) -> st
         {
             key: value
             for key, value in row.items()
-            if key not in {"transaction_count", "last_applied_at"}
+            # Activity and child-derived presentation fields change when an
+            # independent sibling is added. They are not edits to the reviewed
+            # category; structural constraints are checked by the writer.
+            if key not in {"transaction_count", "last_applied_at", "is_leaf"}
         }
         for row in state["categories"]
         if row["id"] in ids
@@ -210,9 +217,9 @@ def category_state_revision(state: dict[str, Any], change: dict[str, Any]) -> st
 async def prepare_category_change(
     change: dict[str, Any], *, previous: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    normalized = CategoryProposalArguments.model_validate(
-        {"change": change}
-    ).change.model_dump(mode="json", exclude_unset=True)
+    normalized = _CATEGORY_CHANGE.validate_python(change).model_dump(
+        mode="json", exclude_unset=True
+    )
     repo = LedgerCategoryRepository()
     async with session_scope() as session:
         ledger_id = await repo._resolve_ledger_id(session)
@@ -335,7 +342,7 @@ async def normalize_category_payload(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             "Category proposal lacks its reviewed state; create a fresh proposal"
         )
-    CategoryProposalArguments.model_validate({"change": payload["change"]})
+    _CATEGORY_CHANGE.validate_python(payload["change"])
     return payload
 
 

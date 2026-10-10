@@ -85,6 +85,7 @@ from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
     ProposalRevisionContent,
     ProposalService,
+    proposal_validation_cache,
     require_proposal_execution_context,
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
@@ -199,7 +200,7 @@ async def _account_currency(
         raise ValueError("account_id is required before resolving currency")
     accounts = await LedgerTransactionRepository(
         market_data_provider=market_data_provider
-    ).get_all_accounts()
+    ).get_account_identities()
     account = next(
         (row for row in accounts if str(row.get("id") or "") == normalized_id),
         None,
@@ -289,11 +290,36 @@ def _account_change_parameters() -> dict[str, Any]:
                 "description": "Exact ID from ledger_accounts_read; required for update/delete.",
             },
             "fields": {
-                "anyOf": [inline(create), inline(update)],
                 "description": "Create fields or only changed update fields. Omit for delete. Supply monetary values as exact decimal strings.",
             },
         },
         "required": ["action"],
+        "oneOf": [
+            {
+                "properties": {
+                    "action": {"enum": ["create"]},
+                    "account_id": {"enum": [""]},
+                    "fields": inline(create),
+                },
+                "required": ["fields"],
+            },
+            {
+                "properties": {
+                    "action": {"enum": ["update"]},
+                    "account_id": {"minLength": 1},
+                    "fields": {**inline(update), "minProperties": 1},
+                },
+                "required": ["account_id", "fields"],
+            },
+            {
+                "properties": {
+                    "action": {"enum": ["delete"]},
+                    "account_id": {"minLength": 1},
+                    "fields": {"maxProperties": 0},
+                },
+                "required": ["account_id"],
+            },
+        ],
         "additionalProperties": False,
     }
 
@@ -514,20 +540,6 @@ def _account_context(
             currency = str(row.get("currency_code") or "").strip().upper()
             return name, currency
     return aid, ""
-
-
-def _account_current_balance(
-    account_id: str | None,
-    accounts: list[dict[str, Any]],
-) -> Decimal | None:
-    """Return the tenant-scoped live balance when the account projection exposes it."""
-
-    aid = str(account_id or "").strip()
-    for row in accounts:
-        if str(row.get("id")) != aid or row.get("current_balance") is None:
-            continue
-        return Decimal(str(row["current_balance"]))
-    return None
 
 
 def _category_display_name(category_id: str, categories: list[dict[str, Any]]) -> str:
@@ -777,10 +789,18 @@ async def _normalize_cross_currency_transfer_settlement(
             raise ValueError("currency must match the source account currency")
         if transaction_type == "transfer":
             normalized["currency"] = source_currency
-            normalized["amount"] = float(original_amount)
+            normalized["amount"] = (
+                format(original_amount, "f")
+                if isinstance(resolved["amount"], str)
+                else float(original_amount)
+            )
         else:
             normalized["currency"] = provided_currency
-            normalized["amount"] = float(original_amount)
+            normalized["amount"] = (
+                format(original_amount, "f")
+                if isinstance(resolved["amount"], str)
+                else float(original_amount)
+            )
 
     if transaction_type != "transfer":
         if (
@@ -880,11 +900,15 @@ async def _resolve_transaction_references(
     arguments: dict[str, Any],
     *,
     market_data_provider: MarketDataProvider,
+    references: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     resolved_arguments = dict(arguments)
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-    accounts = await repo.get_all_accounts()
-    categories = await repo.get_categories()
+    if references is None:
+        accounts = await repo.get_account_identities()
+        categories = await repo.get_categories()
+    else:
+        accounts, categories = references
     transaction_type = str(arguments.get("type") or "").strip().lower() or None
 
     source_account_reference = str(arguments.get("source_account_id") or "").strip()
@@ -937,7 +961,7 @@ async def _resolve_installment_references(
     account_reference = str(arguments.get("account_id") or "").strip()
     category_reference = str(arguments.get("category_id") or "").strip()
     # UUIDs still need ledger rows for the proposal's human-readable details.
-    accounts = await repo.get_all_accounts() if account_reference else []
+    accounts = await repo.get_account_identities() if account_reference else []
     categories = await repo.get_categories() if category_reference else []
 
     if account_reference and not _is_uuid_reference(account_reference):
@@ -980,7 +1004,7 @@ async def _resolve_subscription_references(
 
     account_reference = str(arguments.get("account_id") or "").strip()
     if account_reference and not _is_uuid_reference(account_reference):
-        accounts = await repo.get_all_accounts()
+        accounts = await repo.get_account_identities()
         matched_account = _match_account_reference(account_reference, accounts)
         if matched_account is not None and matched_account.get("id"):
             resolved_arguments["account_id"] = str(matched_account["id"])
@@ -1441,7 +1465,10 @@ async def _transaction_change_content(
 ):
     del previous_revision
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-    accounts, categories = await repo.get_all_accounts(), await repo.get_categories()
+    accounts, categories = (
+        await repo.get_account_identities(),
+        await repo.get_categories(),
+    )
     return ProposalRevisionContent(
         summary=str(payload["_after"].get("description") or "Transaction change"),
         details={
@@ -1465,7 +1492,7 @@ async def _transaction_revision_content(
     market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-    accounts = await repo.get_all_accounts()
+    accounts = await repo.get_account_identities()
     categories = await repo.get_categories()
     details = _build_transaction_display_details(
         payload,
@@ -1570,7 +1597,7 @@ async def _subscription_revision_content(
     market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-    accounts = await repo.get_all_accounts()
+    accounts = await repo.get_account_identities()
     categories = await repo.get_categories() if payload.get("category_id") else []
     summary = str(
         payload.get("name") or previous_revision.summary or "Subscription"
@@ -1613,7 +1640,7 @@ async def _subscription_update_details(
     if "account_id" in after or "category_id" in after:
         repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
         if "account_id" in after:
-            accounts = await repo.get_all_accounts()
+            accounts = await repo.get_account_identities()
             before["account_display"] = _account_display_name(
                 str(before.get("account_id") or ""), accounts
             )
@@ -1694,7 +1721,7 @@ async def _installment_revision_content(
         payload.get("name") or previous_revision.summary or "Installment"
     ).strip()
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-    accounts = await repo.get_all_accounts()
+    accounts = await repo.get_account_identities()
     categories = await repo.get_categories()
     return ProposalRevisionContent(
         summary=summary or "Installment",
@@ -2118,14 +2145,9 @@ async def _normalize_transaction_payload(
             )
             batch.accounts_checked.add(destination)
     if resolved_arguments.get("category_id"):
-        await _assert_category_exists(
-            str(resolved_arguments["category_id"]),
-            market_data_provider=market_data_provider,
-            expected_type=(
-                "income"
-                if str(resolved_arguments.get("type") or "").lower() == "income"
-                else "expense"
-            ),
+        category_id = str(resolved_arguments["category_id"])
+        expected_type = (
+            "income" if resolved_arguments.get("type") == "income" else "expense"
         )
         if (category_id, expected_type) not in batch.categories_checked:
             await _assert_category_exists(
@@ -3554,6 +3576,7 @@ def create_ledger_proposal_tools(
     proposal_service: ProposalService,
     *,
     market_data_provider: MarketDataProvider,
+    analysis_workspace_service: AnalysisWorkspaceExecutor | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, ProposalToolHandler]]:
     tools = [
         _function_tool(
@@ -3819,6 +3842,7 @@ def create_ledger_proposal_tools(
                     "items": {
                         "type": "array",
                         "minItems": 1,
+                        "maxItems": 10000,
                         "items": {
                             "type": "object",
                             "properties": {
@@ -3865,9 +3889,10 @@ def create_ledger_proposal_tools(
                                     "type": "array",
                                     "items": {"type": "string"},
                                     "description": (
-                                        "Required for expense or income rows. Include exactly one budget tag: "
+                                        "For expense rows include exactly one budget tag: "
                                         "Fixed Expenses, Daily Expenses, or Unexpected Expenses. "
                                         "Use the exact canonical label. "
+                                        "Income does not require an expense tag; preserve confirmed refund tags. "
                                         "Extra strings are allowed as free-form labels."
                                     ),
                                 },
@@ -3898,7 +3923,10 @@ def create_ledger_proposal_tools(
                         "additionalProperties": False,
                     },
                 },
-                "required": ["items"],
+                "oneOf": [
+                    {"required": ["items"]},
+                    {"required": ["items_artifact"]},
+                ],
                 "additionalProperties": False,
             },
         ),
@@ -3983,9 +4011,10 @@ def create_ledger_proposal_tools(
                         "type": "array",
                         "items": {"type": "string"},
                         "description": (
-                            "Required for expense or income proposals. Include exactly one budget tag: "
+                            "For expense proposals include exactly one budget tag: "
                             "Fixed Expenses, Daily Expenses, or Unexpected Expenses. "
                             "Use the exact canonical label. "
+                            "Income does not require an expense tag; preserve confirmed refund tags. "
                             "Extra strings are allowed as free-form labels."
                         ),
                     },
@@ -4563,7 +4592,8 @@ def create_ledger_proposal_tools(
             ),
             minimum_due=Decimal(str(statement["minimum_payment_due"])),
             statement_balance=Decimal(str(statement["statement_balance"])),
-            paid_amount=Decimal(str(statement["effective_paid_amount"])),
+            paid_amount=Decimal(str(statement["paid_amount"])),
+            minimum_paid_amount=Decimal(str(statement["cash_paid_amount"])),
             currency=card_currency,
         )
         if resolved_amount <= Decimal("0"):
@@ -4808,9 +4838,14 @@ def create_ledger_proposal_tools(
         else:
             if action == "update" and not fields:
                 raise ValueError("Choose at least one account field to update")
-            fields = _account_change_request(action, fields).model_dump(
-                mode="json", exclude_unset=True
-            )
+            try:
+                fields = _account_change_request(action, fields).model_dump(
+                    mode="json", exclude_unset=True
+                )
+            except ValidationError as exc:
+                raise ToolInputContractError(
+                    "propose_account_change", cause=exc, path_prefix=("fields",)
+                ) from exc
         name = str(fields.get("name") or (current or {}).get("name") or account_id)
         summary = f"{action.capitalize()} account {name}"
         return await _grouped_single_item_result(
@@ -5192,7 +5227,7 @@ def create_ledger_proposal_tools(
                 repo = LedgerTransactionRepository(
                     market_data_provider=market_data_provider
                 )
-                accounts = await repo.get_all_accounts()
+                accounts = await repo.get_account_identities()
                 categories = await repo.get_categories()
 
             def _augment(values: dict[str, Any]) -> dict[str, Any]:
@@ -5326,7 +5361,7 @@ def create_ledger_proposal_tools(
                 market_data_provider=market_data_provider
             )
             if account_id and not accounts:
-                accounts = await display_repo.get_all_accounts()
+                accounts = await display_repo.get_account_identities()
             if category_id and not categories:
                 categories = await display_repo.get_categories()
         return {
@@ -5354,21 +5389,32 @@ def create_ledger_proposal_tools(
             validated = CategoryProposalArguments.model_validate(arguments)
         except ValidationError as exc:
             raise ToolInputContractError("propose_category_change", cause=exc) from exc
-        payload = await prepare_category_change(
-            validated.change.model_dump(mode="json", exclude_unset=True)
-        )
-        content = await category_revision_content(payload)
-        return await _grouped_single_item_result(
-            context=context,
-            action_type="category_change",
+        entries = []
+        for change in validated.changes:
+            payload = await prepare_category_change(
+                change.model_dump(mode="json", exclude_unset=True)
+            )
+            content = await category_revision_content(payload)
+            entries.append(
+                {
+                    "action_type": "category_change",
+                    "payload": payload,
+                    "summary": content.summary,
+                    "details": content.details,
+                    "impact_snapshot": content.impact_snapshot,
+                }
+            )
+        doc = await proposal_service.create_group(
+            session_id=context.session_id,
+            actor=context.actor,
             kind="category_change",
-            title="Category change",
-            group_summary="",
-            item_summary=content.summary,
-            tool_summary="Prepared category change for approval",
-            payload=payload,
-            details=content.details,
-            impact_snapshot=content.impact_snapshot,
+            title=f"{len(entries)} category changes ready",
+            summary="",
+            entries=entries,
+        )
+        return grouped_tool_result(
+            document=doc,
+            summary=f"Prepared {len(entries)} category changes for approval",
         )
 
     async def propose_subscription_change(

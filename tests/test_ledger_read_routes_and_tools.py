@@ -12,6 +12,7 @@ from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
+from vestry.agents.guardian import GuardianAgent
 from vestry.agents.ledger.evidence import extract_accounts_read_evidence
 from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
@@ -26,9 +27,13 @@ from vestry.orchestrator.tools.evidence import (
     _evidence_spec_for_tool,
 )
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
-from vestry.orchestrator.tools.model_projection import project_card_statement_for_model
+from vestry.orchestrator.tools.model_projection import (
+    project_card_statement_for_model,
+    project_credit_card_payment_options_for_model,
+)
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import accounts, ledgers, subscriptions, transactions
+from vestry.runtime.loop.execution import _compile_answer_for_delivery
 
 
 def _runtime_tool_defs(*names: str) -> tuple[ToolDef, ...]:
@@ -222,6 +227,9 @@ class _FakeReadService:
             "as_of": "2026-06-10",
             "duplicate_groups": [],
         }
+
+    async def card_statements(self, **_kwargs):
+        return _statement_history_payload()
 
     async def card_statement_preview(self, **_kwargs):
         return {
@@ -594,7 +602,8 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
             common = {
                 "statement_balance": 1000.0,
                 "minimum_payment_due": 200.0,
-                "effective_paid_amount": 100.0,
+                "paid_amount": 100.0,
+                "cash_paid_amount": 100.0,
                 "payment_attribution_basis": "posting_date",
                 "reminder_reason": "user_suppressed",
                 "recommendation_allowed": False,
@@ -605,7 +614,7 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
                     "id": "open-1",
                     "closing_date": "2026-06-30",
                     "due_date": "2026-07-10",
-                    "settlement_remaining_due": 900.0,
+                    "remaining_due": 900.0,
                     "cycle_state": "open",
                     "obligation_state": "forecast",
                     "reminder_state": "not_eligible",
@@ -615,9 +624,22 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
                     "id": "closed-1",
                     "closing_date": "2026-05-31",
                     "due_date": "2026-06-10",
-                    "settlement_remaining_due": 900.0,
+                    "remaining_due": 900.0,
                     "cycle_state": "naturally_closed",
                     "obligation_state": "partially_paid",
+                    "reminder_state": "upcoming",
+                    "recommendation_allowed": True,
+                    "reminder_reason": "positive_remaining_before_or_on_due_date",
+                },
+                {
+                    **common,
+                    "id": "manually-closed-1",
+                    "closing_date": "2026-04-30",
+                    "due_date": "2026-05-10",
+                    "remaining_due": 900.0,
+                    "cycle_state": "naturally_closed",
+                    "obligation_state": "partially_paid",
+                    "manually_closed": True,
                     "reminder_state": "suppressed",
                 },
             ]
@@ -631,7 +653,7 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
 
     statements = result["cards"][0]["payable_statements"]
     assert [row["statement_id"] for row in statements] == ["closed-1", "open-1"]
-    assert statements[0]["recommendation_allowed"] is False
+    assert statements[0]["recommendation_allowed"] is True
     assert statements[0]["payment_eligible"] is True
     open_cycle = statements[1]
     assert open_cycle["cycle_state"] == "open"
@@ -669,9 +691,10 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
                                 "closing_date": "2026-05-31",
                                 "due_date": "2026-06-10",
                                 "statement_balance": Decimal("1000"),
-                                "remaining_due": Decimal("900"),
+                                "remaining_due": Decimal("700"),
                                 "minimum_payment_due": Decimal("200"),
-                                "effective_paid_amount": Decimal("100"),
+                                "paid_amount": Decimal("300"),
+                                "cash_paid_amount": Decimal("100"),
                                 "cycle_state": "naturally_closed",
                                 "obligation_state": "partially_paid",
                                 "payment_attribution_basis": "posting_date",
@@ -725,13 +748,14 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
     ).public_payload()
 
     labels = [entry["item"]["label"] for entry in output["evidence"]]
-    assert "HSBC Pulse remaining due" in labels
-    assert "HSBC Pulse minimum payment due" in labels
+    assert "HSBC Pulse 2026-05-31 remaining due" in labels
+    assert "HSBC Pulse 2026-05-31 minimum payment due" in labels
+    assert "HSBC Pulse 2026-05-31 post-closing cash payments" in labels
     assert "HSBC current ledger account balance" in labels
     statement_evidence = next(
         entry["item"]
         for entry in output["evidence"]
-        if entry["item"]["label"] == "HSBC Pulse remaining due"
+        if entry["item"]["label"] == "HSBC Pulse 2026-05-31 remaining due"
     )
     assert statement_evidence["metadata"]["scope_fingerprint"] == scope_fingerprint(
         {
@@ -740,6 +764,33 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
             if key != "scope_fingerprint"
         }
     )
+    view = project_credit_card_payment_options_for_model(output)["cards"][0][
+        "payable_statements"
+    ][0]
+    for field, display in (
+        ("paid_amount", "300.00 HKD"),
+        ("cash_paid_amount", "100.00 HKD"),
+    ):
+        cell = view[field]
+        assert cell["value_marker"] == f"[{display}](value:{cell['ref']})"
+    assert view["paid_amount"]["ref"] != view["cash_paid_amount"]["ref"]
+    cash = next(
+        entry["item"]
+        for entry in output["evidence"]
+        if entry["item"]["locator"].endswith(".cash_paid_amount")
+    )
+    assert cash["quantity"]["measure"] == "post_closing_cash_payment_amount"
+    assert cash["metadata"]["statement_id"] == "statement-1"
+    assert cash["metadata"]["closing_date"] == "2026-05-31"
+    # A settlement credit cannot be relabelled as cash paid using the cash ref.
+    answer, _ = _compile_answer_for_delivery(
+        draft=f"Cash paid: [300.00 HKD](value:{view['cash_paid_amount']['ref']}).",
+        snapshot=attribution_run.freeze(),
+        visibility="user",
+    )
+    assert "VALUE_LABEL_MISMATCH" in {
+        issue.code for issue in GuardianAgent().validate(answer).issues
+    }
 
 
 @pytest.mark.asyncio
@@ -844,130 +895,103 @@ async def test_transaction_query_replaces_unsafe_cross_currency_amount_sort(
     ]
 
 
-@pytest.mark.asyncio
-async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -> None:
-    class _FakeCardStatementReadService:
-        async def card_statement_preview(self, **_kwargs):
-            return {
-                "query_scope": scope_payload_with_fingerprint(
-                    {
-                        "ledger_id": "ledger-test",
-                        "entity_scope": "ledger:ledger-test",
-                        "as_of": "2026-06-10",
-                        "timezone": "Asia/Hong_Kong",
-                    }
-                ),
-                "cards": [
-                    {
-                        "account_id": "card-1",
-                        "account_name": "HSBC Pulse HKD",
-                        "card_network": "visa",
-                        "card_last4": "4242",
-                        "currency": "HKD",
-                        "forecast": {
-                            "statement_amount": 1200.0,
-                            "new_charges": 300.0,
-                            "previous_balance": 1000.0,
-                            "payments_credits": 0.0,
-                            "statement_balance": 1300.0,
-                            "paid_amount": 100.0,
-                            "excluded_carry_amount": 0.0,
-                            "balance_correction_amount": 0.0,
-                            "cycle_start": "2026-05-18",
-                            "cycle_end": "2026-06-18",
-                            "due_date": "2026-07-02",
-                            "source": "open_cycle_forecast",
-                        },
-                        "pending_statement": {
-                            "id": "statement-1",
-                            "account_id": "card-1",
-                            "closing_date": "2026-05-18",
-                            "statement_balance": 100.0,
-                            "remaining_due": 88.5,
-                            "minimum_payment_due": 20.0,
-                            "paid_amount": 11.5,
-                            "due_date": "2026-06-12",
-                            "status": "pending",
-                            "source": "persisted",
-                            "is_confirmed": True,
-                        },
-                    }
-                ],
-                "count": 1,
+def _statement_history_payload():
+    row = {
+        "id": "statement-1",
+        "cycle_start_date": "2026-04-18",
+        "closing_date": "2026-05-18",
+        "due_date": "2026-06-02",
+        "previous_balance": Decimal("1000"),
+        "new_charges": Decimal("300"),
+        "payments_credits": Decimal("100"),
+        "statement_balance": Decimal("1200"),
+        "paid_amount": Decimal("100"),
+        "cash_paid_amount": Decimal("70"),
+        "remaining_due": Decimal("1100"),
+        "minimum_payment_due": Decimal("200"),
+        "excluded_carry_amount": Decimal("200"),
+        "planned_payment_amount": Decimal("900"),
+        "balance_correction_amount": Decimal("0"),
+        "cycle_state": "naturally_closed",
+        "obligation_state": "partially_paid",
+        "reminder_state": "suppressed",
+        "manually_closed": True,
+        "carry_forward_disabled": True,
+        "is_confirmed": True,
+        "payment_attribution_basis": "posting_date",
+    }
+    return {
+        "cards": [
+            {
+                "account_id": "card-1",
+                "account_name": "HSBC Pulse HKD",
+                "card_network": "visa",
+                "card_last4": "1234",
+                "currency": "HKD",
+                "statements": [row],
             }
+        ],
+        "count": 1,
+        "query_scope": scope_payload_with_fingerprint(
+            {
+                "ledger_id": "ledger-test",
+                "entity_scope": "account:card-1",
+                "as_of": "2026-06-10",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    }
+
+
+@pytest.mark.asyncio
+async def test_card_statement_read_keeps_closed_history_and_exact_evidence(monkeypatch):
+    class HistoryService:
+        async def card_statements(self, **_kwargs):
+            return _statement_history_payload()
 
     monkeypatch.setattr(
-        ledger_read_handlers,
-        "LedgerReadService",
-        lambda **_kwargs: _FakeCardStatementReadService(),
+        ledger_read_handlers, "LedgerReadService", lambda **_kwargs: HistoryService()
     )
-    attribution_run = AttributionRun.open(run_id="run-card", session_id="session")
+    run = AttributionRun.open(run_id="run-card", session_id="session")
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
-            "ledger_card_statement_read": (
-                ledger_read_handlers.build_ledger_read_handlers(
-                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-                )["ledger_card_statement_read"]
-            )
+            "ledger_card_statement_read": ledger_read_handlers.build_ledger_read_handlers(
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+            )["ledger_card_statement_read"]
         },
         tool_defs=_runtime_tool_defs("ledger_card_statement_read"),
-        attribution_run=attribution_run,
+        attribution_run=run,
     )
-
     output = (
-        await handlers["ledger_card_statement_read"]({}, call_id="call-card")
+        await handlers["ledger_card_statement_read"]({}, call_id="read")
     ).public_payload()
-
-    labels = [entry["item"]["label"] for entry in output["evidence"]]
-    assert labels == [
-        "Credit-card statement preview count",
-        "HSBC Pulse HKD next statement forecast",
-        "HSBC Pulse HKD open-cycle new charges",
-        "HSBC Pulse HKD open-cycle carried balance",
-        "HSBC Pulse HKD open-cycle credits",
-        "HSBC Pulse HKD open-cycle statement balance",
-        "HSBC Pulse HKD open-cycle paid amount",
-        "HSBC Pulse HKD open-cycle excluded carry",
-        "HSBC Pulse HKD open-cycle balance correction",
-        "HSBC Pulse HKD pending statement remaining due",
-        "HSBC Pulse HKD pending statement balance",
-        "HSBC Pulse HKD pending statement paid amount",
-    ]
-    first_item = output["evidence"][1]["item"]
-    assert first_item["evidence_id"].startswith("ev_run-card_")
-    assert first_item["display_value"] == "1,200.00 HKD"
-    assert first_item["locator"] == "cards.0.forecast.statement_amount"
-    assert first_item["metadata"]["source_record_key"] == "card-1"
-    pending_item = next(
-        entry["item"]
-        for entry in output["evidence"]
-        if entry["item"]["locator"] == "cards.0.pending_statement.remaining_due"
+    statement = project_card_statement_for_model(output)["cards"][0]["statements"][0]
+    assert statement["id"] == "statement-1"
+    assert statement["reminders_enabled"] is False
+    assert "manually_closed" not in statement
+    assert statement["carry_forward_disabled"]
+    assert statement["obligation_state"]["value"] == "partially_paid"
+    assert statement["reminder_state"]["value"] == "suppressed"
+    assert statement["reminder_state"]["citation_marker"]
+    assert statement["cycle_start_date"] == "2026-04-18"
+    assert (
+        "forecast" not in output["cards"][0]
+        and "pending_statement" not in output["cards"][0]
     )
-    assert pending_item["metadata"]["source_record_key"] == "statement-1"
-    view = project_card_statement_for_model(output)["cards"][0]
-    for section, field, display in [
-        ("pending_statement", "remaining_due", "88.50 HKD"),
-        ("forecast", "remaining_balance_including_carry", "1,200.00 HKD"),
-        ("forecast", "new_charges", "300.00 HKD"),
-        ("forecast", "excluded_carry_amount", "0.00 HKD"),
-    ]:
-        cell = view[section][field]
-        assert cell["value_marker"] == f"[{display}](value:{cell['ref']})"
-        assert "display_value" not in cell
-    assert [item.display_value for item in attribution_run.freeze().evidence] == [
-        "1",
-        "1,200.00 HKD",
-        "300.00 HKD",
-        "1,000.00 HKD",
-        "0.00 HKD",
-        "1,300.00 HKD",
-        "100.00 HKD",
-        "0.00 HKD",
-        "0.00 HKD",
-        "88.50 HKD",
-        "100.00 HKD",
-        "11.50 HKD",
-    ]
+    for field, amount in (
+        ("paid_amount", "100.00"),
+        ("cash_paid_amount", "70.00"),
+        ("remaining_due", "1,100.00"),
+        ("planned_payment_amount", "900.00"),
+    ):
+        cell = statement[field]
+        assert cell["value_marker"] == f"[{amount} HKD](value:{cell['ref']})"
+        evidence = next(
+            e["item"] for e in output["evidence"] if e["model_ref"] == cell["ref"]
+        )
+        assert evidence["metadata"]["statement_id"] == "statement-1"
+        assert evidence["quantity"]["entity_scope"] == "statement-1"
+        assert evidence["quantity"]["temporal_scope"] == "2026-05-18"
 
 
 @pytest.mark.asyncio
@@ -1367,6 +1391,9 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 ],
             }
 
+        async def card_statements(self, **_kwargs):
+            return _statement_history_payload()
+
         async def card_statement_preview(self, **_kwargs):
             return {
                 "query_scope": scope_payload_with_fingerprint(
@@ -1515,7 +1542,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         in labels
     )
     assert "Netflix subscription amount" in labels
-    assert "HSBC Pulse HKD next statement forecast" in labels
+    assert "HSBC Pulse HKD 2026-05-18 statement balance" in labels
     assert "Netflix debt charge (2026-06-12)" in labels
     recent_item = next(
         item for item in evidence if item.label == "Coffee expense (2026-06-10)"
@@ -1537,7 +1564,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
     for label in (
         "HSBC Pulse HKD signed balance including unposted installment commitments",
         "Netflix subscription amount",
-        "HSBC Pulse HKD next statement forecast",
+        "HSBC Pulse HKD 2026-05-18 statement balance",
         "Netflix debt charge (2026-06-12)",
     ):
         item = next(item for item in evidence if item.label == label)

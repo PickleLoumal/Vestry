@@ -54,6 +54,8 @@ class Transaction:
     tags: list[str] = field(default_factory=list)
     external_id: str | None = None
     installment_kind: Literal["charge", "fee", "adjustment"] | None = None
+    installment_plan_id: str | None = None
+    installment_source_plan_ids: list[str] = field(default_factory=list)
     installment_payment_number: int | None = None
     installment_payments_total: int | None = None
     subscription_id: str | None = None

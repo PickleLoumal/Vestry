@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from vestry.orchestrator.tool_policy import PermissionDecision
 
 TOOL_OUTCOME_SCHEMA_VERSION = 2
-TOOL_INVOCATION_PIPELINE_REVISION = "4"
+TOOL_INVOCATION_PIPELINE_REVISION = "5"
 _DURABLE_OUTCOME_KIND = "vestry_tool_outcome"
 
 
@@ -173,6 +173,10 @@ class ToolOutcome:
     canonical_output: object | None = field(default=None, repr=False)
     details: Mapping[str, Any] = field(default_factory=dict, repr=False)
     internal_error_type: str | None = field(default=None, repr=False)
+    # Only the live scheduler uses this; public and durable payloads omit it.
+    diagnostic_exception: Exception | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         tool_name = self.tool_name.strip()
@@ -345,7 +349,6 @@ class ToolOutcome:
             execution_mode=execution_mode,
         )
 
-
     @classmethod
     def permission_denied(
         cls,
@@ -441,6 +444,7 @@ class ToolOutcome:
         execution_mode: ExecutionMode = ExecutionMode.READ,
         error_code: str = "tool_execution_failed",
         summary: str | None = None,
+        diagnostic_exception: Exception | None = None,
     ) -> ToolOutcome:
         return cls(
             tool_name=tool_name,
@@ -455,6 +459,7 @@ class ToolOutcome:
             summary=summary or f"{tool_name} failed during execution.",
             error_code=error_code,
             internal_error_type=error_type,
+            diagnostic_exception=diagnostic_exception,
         )
 
     @classmethod

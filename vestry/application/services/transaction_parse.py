@@ -81,7 +81,7 @@ async def load_transaction_parse_context(*, market_data_provider: MarketDataProv
 
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts, categories, currency = await asyncio.gather(
-        repo.get_all_accounts(),
+        repo.get_account_identities(),
         repo.get_categories(),
         LedgerRepository().get_reporting_currency(),
     )

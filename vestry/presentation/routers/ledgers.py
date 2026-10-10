@@ -130,11 +130,14 @@ async def update_ledger(
     ledger_id: UUID = Path(..., description="Canonical ledger ID"),
 ) -> LedgerResponse:
     repo = LedgerRepository(owner_user_id=current_user.actor)
-    updated = await repo.update_ledger(
-        str(ledger_id),
-        name=request.name,
-        reporting_currency=request.reporting_currency,
-    )
+    try:
+        updated = await repo.update_ledger(
+            str(ledger_id),
+            name=request.name,
+            reporting_currency=request.reporting_currency,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if updated is None:
         raise HTTPException(status_code=404, detail="Ledger not found")
     return LedgerResponse.model_validate(updated)

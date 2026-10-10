@@ -9,7 +9,7 @@ from typing import Any
 from vestry.application.services.category_tools import read_categories
 from vestry.application.services.ledger_read_contract import (
     LedgerAccountsReadResponse,
-    LedgerCardStatementReadResponse,
+    LedgerCardStatementHistoryReadResponse,
     LedgerCreditCardPaymentOptionsReadResponse,
     LedgerInstallmentsReadResponse,
     LedgerMerchantSpendingSummaryResponse,
@@ -162,10 +162,10 @@ def build_ledger_read_handlers(
         return result
 
     async def ledger_card_statement_read(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await read_service().card_statement_preview(
+        result = await read_service().card_statements(
             account_id=arguments.get("account_id")
         )
-        result = LedgerCardStatementReadResponse.model_validate(result).model_dump(
+        result = LedgerCardStatementHistoryReadResponse.model_validate(result).model_dump(
             mode="json"
         )
         return result

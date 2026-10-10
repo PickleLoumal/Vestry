@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+from unittest.mock import sentinel
 from uuid import UUID, uuid4
 
 import pytest
@@ -32,6 +34,9 @@ def _app(actor_id: UUID) -> FastAPI:
     app.include_router(categories.router, prefix="/categories")
     app.include_router(subscriptions.router, prefix="/subscriptions")
     app.dependency_overrides[get_current_user] = _current_user(actor_id)
+    app.dependency_overrides[ledger_dependencies.get_market_data_engine] = (
+        lambda: sentinel.market_data_provider
+    )
     return app
 
 
@@ -40,11 +45,18 @@ def test_accounts_route_constructs_actor_scoped_repo(monkeypatch) -> None:
     captured: dict[str, str | None] = {}
 
     class _Repo:
-        def __init__(self, *, owner_user_id: str | None = None) -> None:
+        def __init__(
+            self, *, market_data_provider, owner_user_id: str | None = None
+        ) -> None:
+            assert market_data_provider is sentinel.market_data_provider
             captured["owner_user_id"] = owner_user_id
 
-        async def list_accounts(self, account_type: str):
+        async def list_accounts(
+            self, account_type: str, *, archived: bool, include_balance_changes: bool
+        ):
             assert account_type == "asset"
+            assert archived is False
+            assert include_balance_changes is True
             return []
 
     monkeypatch.setattr(ledger_dependencies, "LedgerAccountRepository", _Repo)
@@ -60,7 +72,10 @@ def test_budgets_route_constructs_actor_scoped_repo(monkeypatch) -> None:
     captured: dict[str, str | None] = {}
 
     class _Repo:
-        def __init__(self, *, owner_user_id: str | None = None) -> None:
+        def __init__(
+            self, *, market_data_provider, owner_user_id: str | None = None
+        ) -> None:
+            assert market_data_provider is sentinel.market_data_provider
             captured["owner_user_id"] = owner_user_id
 
         async def list(self, *, period_type=None, scope_family=None):
@@ -126,16 +141,20 @@ def test_subscriptions_route_constructs_actor_scoped_repo(monkeypatch) -> None:
     captured: dict[str, str | None] = {}
 
     class _Repo:
-        def __init__(self, *, owner_user_id: str | None = None) -> None:
+        def __init__(
+            self, *, market_data_provider, owner_user_id: str | None = None
+        ) -> None:
+            assert market_data_provider is sentinel.market_data_provider
             captured["owner_user_id"] = owner_user_id
 
-        async def list(self, *, active_only: bool):
+        async def list(self, *, as_of: date, active_only: bool):
+            assert as_of == date(2026, 10, 9)
             assert active_only is True
             return []
 
     monkeypatch.setattr(ledger_dependencies, "LedgerSubscriptionRepository", _Repo)
 
-    response = TestClient(_app(actor_id)).get("/subscriptions")
+    response = TestClient(_app(actor_id)).get("/subscriptions?as_of=2026-10-09")
 
     assert response.status_code == 200
     assert captured["owner_user_id"] == str(actor_id)
