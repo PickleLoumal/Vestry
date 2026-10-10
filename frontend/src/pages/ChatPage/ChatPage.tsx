@@ -96,6 +96,12 @@ export default function ChatPage({
   const prefersReducedMotion = useReducedMotion()
   const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<ChatSuggestion | null>(null)
   const [missionArmed, setMissionArmed] = useState(false)
+  const [dropOverlayContainer, setDropOverlayContainer] = useState<HTMLElement | null>(null)
+  const attachDropOverlayContainer = useCallback((node: HTMLElement | null) => {
+    // The workspace panel owns the visible rounded edge; the inner chat main
+    // is rectangular and cannot supply that contour to a portalled overlay.
+    setDropOverlayContainer(node?.closest<HTMLElement>('#workspace-tab-panel') ?? node)
+  }, [])
   const [composerReservePx, setComposerReservePx] = useState(160)
   const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
   const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
@@ -908,6 +914,7 @@ export default function ChatPage({
             />
           </div>
           <ChatInput
+            dropOverlayContainer={dropOverlayContainer}
             sessionId={sessionId}
             input={input}
             setInput={setInput}
@@ -964,6 +971,7 @@ export default function ChatPage({
       >
         <div className="flex min-h-0 flex-1 flex-col">
           <main
+            ref={attachDropOverlayContainer}
             data-testid="chat-main-surface"
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
           >

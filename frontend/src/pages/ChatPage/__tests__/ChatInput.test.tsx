@@ -72,6 +72,16 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 }
 
 describe('ChatInput', () => {
+  it('keeps the draft when sending is disabled after a history failure', async () => {
+    const props = renderChatInput({ sendDisabled: true })
+    const editor = screen.getByRole('textbox')
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    await waitFor(() => expect(editor).toHaveTextContent('hello'))
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(props.handleSend).not.toHaveBeenCalled()
+    expect(props.setInput).not.toHaveBeenCalledWith('')
+    expect(editor).toHaveTextContent('hello')
+  })
   it('toggles the mention menu closed and open again with the same plus button', async () => {
     renderChatInput({ input: '' })
     const user = userEvent.setup()
@@ -88,14 +98,18 @@ describe('ChatInput', () => {
     expect(await screen.findByRole('listbox', { name: 'Mention' })).toBeInTheDocument()
   })
 
-  it('shows the composer drop target when files enter anywhere in the window and attaches once', async () => {
-    const props = renderChatInput({ input: '' })
+  it('shows the drop target in the main container outside the composer and attaches once', async () => {
+    render(<main data-testid="drop-main" />)
+    const main = screen.getByTestId('drop-main')
+    const props = renderChatInput({ input: '', dropOverlayContainer: main })
     const button = screen.getByRole('button', { name: 'Add files or mentions' })
     const shell = button.closest('[data-chat-input-mode]') as HTMLElement
     const file = new File(['image'], 'receipt.png', { type: 'image/png' })
     const dataTransfer = { types: ['Files'], files: [file], items: [], dropEffect: 'none' }
     fireEvent.dragEnter(document.body, { dataTransfer })
     expect(screen.getByRole('status')).toHaveTextContent('Drop to attach')
+    expect(screen.getByRole('status').parentElement).toBe(main)
+    expect(shell).not.toContainElement(screen.getByRole('status'))
     const leave = createEvent.dragLeave(shell, { dataTransfer })
     Object.defineProperty(leave, 'relatedTarget', { value: document.body })
     fireEvent(shell, leave)
@@ -166,6 +180,21 @@ describe('ChatInput', () => {
     await user.click(screen.getByRole('button', { name: 'Remove preview.png' }))
     expect(screen.queryByRole('button', { name: 'Preview preview.png' })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Image preview' })).not.toBeInTheDocument()
+  })
+
+  it('stages and sends a PDF as a file attachment without a MIME label', async () => {
+    const props = renderChatInput({ input: '' })
+    const file = new File(['%PDF-1.7 sample'], 'statement.pdf', { type: 'application/pdf' })
+    fireEvent.drop(document.body, {
+      dataTransfer: { types: ['Files'], files: [file], items: [] },
+    })
+    expect(await screen.findByText('statement.pdf')).toBeInTheDocument()
+    expect(screen.queryByText('application/pdf')).not.toBeInTheDocument()
+    expect(uploadChatAttachmentMock).toHaveBeenCalledWith('session-chat-input', file)
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(props.handleSend).toHaveBeenCalledWith(expect.objectContaining({
+      files: [expect.objectContaining({ name: 'statement.pdf', mediaType: 'application/pdf' })],
+    }))
   })
 
   it('places the caret at the end when external text is applied', async () => {
@@ -400,18 +429,15 @@ describe('ChatInput', () => {
     expect(onStopGeneration).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the composer available while hiding model controls in focus mode', () => {
-    renderChatInput({ focusMode: true, composerPlaceholder: '' })
+  it('keeps standard composer controls available with an empty placeholder', () => {
+    renderChatInput({ composerPlaceholder: '' })
 
-    expect(screen.getByLabelText('Send message')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeVisible()
     expect(screen.queryByText('Ask a follow-up')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Select model' })).not.toBeInTheDocument()
-    expect(document.querySelector('[data-chat-input-mode="focus"]')).toHaveClass(
-      'min-h-11',
-      'flex-row',
-      'rounded-full'
-    )
-    expect(document.querySelector('[contenteditable]')).toHaveClass('min-h-7', 'max-h-[120px]')
+    expect(screen.getByRole('button', { name: 'Select model' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Add files or mentions' })).toBeVisible()
+    expect(screen.getByRole('textbox')).toBeVisible()
+    expect(document.querySelector('[data-chat-input-mode="default"]')).toBeInTheDocument()
   })
 
   it('does not expose a web search toggle (search is always on)', () => {
