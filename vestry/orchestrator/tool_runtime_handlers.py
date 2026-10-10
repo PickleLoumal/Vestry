@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import json
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -328,20 +328,24 @@ def _validation_issues(
     exc: ValidationError,
     *,
     arguments: dict[str, Any] | None,
+    path_prefix: tuple[str, ...] = (),
 ) -> list[dict[str, str]]:
     return [
         {
-            "path": _validation_error_path(
+            "path": render_json_path((*path_prefix, *issue.get("loc", ())))
+            if path_prefix
+            else _validation_error_path(
                 tuple(issue.get("loc") or ()),
                 arguments=arguments,
             ),
             "code": str(issue.get("type") or "validation_error"),
+            "message": str(issue["msg"]),
         }
         for issue in exc.errors(
             include_url=False,
             include_context=False,
             include_input=False,
-        )[:8]
+        )
     ]
 
 
@@ -379,32 +383,38 @@ def _tool_failure_outcome(
     if isinstance(exc, ToolInputContractError):
         if not isinstance(exc.cause, ValidationError):
             raise TypeError("ToolInputContractError requires a ValidationError cause")
-        issues = _validation_issues(exc.cause, arguments=arguments)
+        issues = _validation_issues(
+            exc.cause, arguments=arguments, path_prefix=exc.path_prefix
+        )
         first_issue = issues[0]
-        logger.warning(
+        logger.info(
             "tool_contract_validation_failed",
             tool_name=tool_name,
             error_count=exc.cause.error_count(),
             validation_path=first_issue["path"],
             validation_keyword=first_issue["code"],
+            validation_issues=issues,
+            schema=exc.cause.title,
         )
         return ToolOutcome.input_rejected(
             tool_name=tool_name,
             summary=(
-                f"Tool '{tool_name}' rejected invalid structured data at "
-                f"{first_issue['path']} ({first_issue['code']}). Revise that "
-                "field using the declared schema."
+                f"Tool '{tool_name}' needs corrected input: "
+                + "; ".join(f"{issue['path']}: {issue['message']}" for issue in issues)
+                + ". Use known information from the conversation; ask the user for "
+                "missing facts before calling again."
             ),
             details={
                 "error_type": "tool_contract_validation",
                 "validation_path": first_issue["path"],
                 "validation_keyword": first_issue["code"],
                 "validation_issues": issues,
+                "schema": exc.cause.title,
             },
         )
     if isinstance(exc, ValidationError):
         issues = _validation_issues(exc, arguments=None)
-        logger.warning(
+        logger.info(
             "tool_handler_contract_validation_failed",
             tool_name=tool_name,
             error_count=exc.error_count(),
@@ -415,6 +425,7 @@ def _tool_failure_outcome(
             error_type=type(exc).__name__,
             execution_mode=execution_mode,
             error_code="tool_internal_contract_invalid",
+            diagnostic_exception=exc,
             summary=(
                 f"Tool '{tool_name}' encountered an internal contract failure. "
                 "Do not retry with different arguments; report this tool as "
@@ -428,7 +439,7 @@ def _tool_failure_outcome(
             error_code=exc.error_code,
             execution_mode=execution_mode,
         )
-    logger.warning(
+    logger.info(
         "tool_handler_failed",
         tool_name=tool_name,
         error_type=type(exc).__name__,
@@ -448,11 +459,13 @@ def _tool_failure_outcome(
             execution_mode=execution_mode,
             error_code="tool_domain_rejection",
             summary=f"{tool_name} rejected the request: {exc}",
+            diagnostic_exception=exc,
         )
     return ToolOutcome.handler_failed(
         tool_name=tool_name,
         error_type=type(exc).__name__,
         execution_mode=execution_mode,
+        diagnostic_exception=exc,
     )
 
 
@@ -631,10 +644,13 @@ def build_runtime_tool_handlers(
                     elif flight.waiters == 0 and not flight.task.done():
                         flight.task.cancel()
                         read_flights.pop(semantic_key, None)
-                return ToolOutcome.from_durable_payload(
-                    thaw_json_value(
-                        freeze_json_value(shared_outcome.to_durable_payload())
-                    )
+                return replace(
+                    ToolOutcome.from_durable_payload(
+                        thaw_json_value(
+                            freeze_json_value(shared_outcome.to_durable_payload())
+                        )
+                    ),
+                    diagnostic_exception=shared_outcome.diagnostic_exception,
                 )
             decision = None
             if journal_enabled:

@@ -35,6 +35,7 @@ _SHA256_PATTERN = r"^[a-f0-9]{64}$"
 _DECIMAL_PATTERN = re.compile(r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
 # Match the NAME tokens consumed by expression_variables, including Unicode.
 ANALYSIS_VARIABLE_PATTERN = r"^[^\W\d]\w*$"
+DEFAULT_ANALYSIS_OUTPUT_TOKENS = 2_000
 # macOS /bin/sh is Bash 3.2: its heredocs ignore TMPDIR and fall back to
 # the current directory. zsh supports an explicitly scoped TMPPREFIX.
 DEFAULT_ANALYSIS_SHELL = "/bin/zsh" if sys.platform == "darwin" else "/bin/sh"
@@ -387,7 +388,6 @@ def _materialize_analysis_value(
         if result.get("currency") not in {None, currency}:
             raise ValueError("analysis currency and unit declare different currencies")
         result["currency"] = currency
-        result.setdefault("per_unit", None)
         result.pop("unit")
     elif unit == "currency" and result.get("currency"):
         result.pop("unit")
@@ -888,6 +888,8 @@ class AnalysisExecutionPolicy(AnalysisContract):
     max_file_bytes: int = Field(default=256 * 1024**2, ge=1024**2)
     max_workspace_bytes: int = Field(default=1024**3, ge=16 * 1024**2)
     max_output_bytes: int = Field(default=1024**2, ge=4096, le=16 * 1024**2)
+    # The request default is concise; explicit diagnostic reads may expand up
+    # to the original policy ceiling.
     max_output_tokens: int = Field(default=10_000, ge=1, le=262_144)
     workspace_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=3600)
 
@@ -1126,7 +1128,9 @@ class AnalysisExecRequest(AnalysisContract):
     # analysis without canonical financial sources retains its execution proof.
     require_source_derivations: bool = False
     yield_time_ms: int = Field(default=10_000, ge=250, le=30_000)
-    max_output_tokens: int = Field(default=10_000, ge=1, le=262_144)
+    max_output_tokens: int = Field(
+        default=DEFAULT_ANALYSIS_OUTPUT_TOKENS, ge=1, le=262_144
+    )
 
     @model_validator(mode="after")
     def validate_request(self) -> AnalysisExecRequest:
@@ -1154,7 +1158,9 @@ class AnalysisWriteRequest(AnalysisContract):
     session_id: int = Field(ge=1)
     chars: str = Field(default="", max_length=1024 * 1024)
     yield_time_ms: int = Field(default=5_000, ge=250, le=300_000)
-    max_output_tokens: int = Field(default=10_000, ge=1, le=262_144)
+    max_output_tokens: int = Field(
+        default=DEFAULT_ANALYSIS_OUTPUT_TOKENS, ge=1, le=262_144
+    )
     terminate: bool = False
 
     @model_validator(mode="after")

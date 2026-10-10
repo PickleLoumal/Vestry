@@ -435,6 +435,29 @@ async def test_registered_command_failure_keeps_diagnostics_and_allows_repair(tm
         assert proof_tasks["repaired-command"].done()
         assert proof_tasks["repaired-command"].result().status == "available"
 
+        # A valid heredoc remains valid when a structured artifact recipe is
+        # supplied alongside cmd. Publication must not join the PY delimiter.
+        published = await handlers["analysis_exec"](
+            {
+                "cmd": (
+                    "python3 <<'PY'\n"
+                    "import os\nfrom pathlib import Path\n"
+                    "Path(os.environ['VESTRY_OUTPUTS_DIR'], 'sample.json')"
+                    ".write_text('{}')\nPY"
+                ),
+                "artifacts": [
+                    {
+                        "artifact_id": "synthetic",
+                        "relative_path": "sample.json",
+                        "mime_type": "application/json",
+                    }
+                ],
+            },
+            call_id="heredoc-artifact",
+        )
+        assert published.succeeded, published.public_payload()
+        assert published.public_payload()["artifacts"][0]["artifact_id"] == "synthetic"
+
         closed_stdin = await handlers["analysis_write"](
             {"session_id": repaired.public_payload()["session_id"], "chars": "input"},
             call_id="closed-stdin",

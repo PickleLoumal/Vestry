@@ -10,7 +10,6 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import sentry_sdk
-from pydantic import ValidationError
 from sentry_sdk.tracing import Span
 
 from vestry.logging import get_logger
@@ -18,9 +17,6 @@ from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     ClarificationInputError,
     normalize_ask_user_question_arguments,
-)
-from vestry.orchestrator.mission_tool_outcomes import (
-    financial_mission_conflict_outcome,
 )
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
@@ -652,10 +648,11 @@ class ToolSchedulerV2:
                 ToolOutcomeKind.BLOCKED,
                 ToolOutcomeKind.DEFERRED,
                 ToolOutcomeKind.CANCELLED,
+                ToolOutcomeKind.INPUT_REJECTED,
             }
             else logger.error
         )
-        exc = raw_result.exception
+        exc = raw_result.exception or outcome.diagnostic_exception
         with sentry_sdk.new_scope() as scope:
             if raw_result.diagnostic_span is not None:
                 scope.span = raw_result.diagnostic_span
@@ -666,11 +663,20 @@ class ToolSchedulerV2:
                 session_id=session_id,
                 tool_ref=raw_result.call.tool_ref,
                 provider_turn=raw_result.call.provider_turn,
-                stage="tool_execution",
-                summary=outcome.summary,
-                details={**failure_details, **outcome.details},
-                arguments=dict(raw_result.call.arguments),
-                result=canonical_output,
+                stage=(
+                    "input_validation"
+                    if outcome.kind is ToolOutcomeKind.INPUT_REJECTED
+                    else "tool_execution"
+                ),
+                action=raw_result.call.arguments.get("action"),
+                summary=outcome.summary[:1000],
+                # Full payloads belong to the canonical result/proof stores.
+                # Logging them duplicates multi-megabyte financial evidence.
+                argument_keys=sorted(raw_result.call.arguments),
+                result_keys=sorted(canonical_output)
+                if isinstance(canonical_output, Mapping)
+                else [],
+                detail_keys=sorted({**failure_details, **outcome.details}),
                 **_tool_code_location(raw_result.call.handler),
                 exc_info=(type(exc), exc, exc.__traceback__) if exc else None,
             )
@@ -965,7 +971,14 @@ class ToolSchedulerV2:
             )
         except Exception as exc:
             exception = exc
-            outcome = _handler_failure_outcome(call, exc)
+            from vestry.orchestrator.tool_runtime_handlers import _tool_failure_outcome
+
+            outcome = _tool_failure_outcome(
+                call.effective_tool_name,
+                exc,
+                execution_mode=_execution_mode(call),
+                arguments=call.arguments,
+            )
         else:
             try:
                 outcome = ToolOutcome.from_handler_output(
@@ -990,45 +1003,6 @@ class ToolSchedulerV2:
             execution_group=execution_group,
             exception=exception,
         )
-
-
-def _handler_failure_outcome(
-    call: BufferedToolCall,
-    exc: Exception,
-) -> ToolOutcome:
-    if isinstance(exc, ValidationError):
-        return ToolOutcome.handler_failed(
-            tool_name=call.effective_tool_name,
-            error_type=type(exc).__name__,
-            execution_mode=_execution_mode(call),
-            error_code="tool_contract_validation",
-            summary=(
-                f"{call.effective_tool_name} rejected invalid structured data. "
-                "Revise the arguments using its declared schema."
-            ),
-        )
-    mission_conflict = financial_mission_conflict_outcome(
-        tool_name=call.effective_tool_name,
-        exc=exc,
-        arguments=call.arguments,
-    )
-    if mission_conflict is not None:
-        return mission_conflict
-    if isinstance(exc, ValueError):
-        # Domain validation authored the message; surfacing it lets the model
-        # correct the request instead of dead-ending on an opaque failure.
-        return ToolOutcome.handler_failed(
-            tool_name=call.effective_tool_name,
-            error_type=type(exc).__name__,
-            execution_mode=_execution_mode(call),
-            error_code="tool_domain_rejection",
-            summary=f"{call.effective_tool_name} rejected the request: {exc}",
-        )
-    return ToolOutcome.handler_failed(
-        tool_name=call.effective_tool_name,
-        error_type=type(exc).__name__,
-        execution_mode=_execution_mode(call),
-    )
 
 
 def _execution_group_for_call(

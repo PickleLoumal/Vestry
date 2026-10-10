@@ -405,11 +405,12 @@ async def test_scheduler_does_not_expose_pydantic_validation_details() -> None:
     assert tool_result.output == {
         "error": True,
         "kind": "tool_error",
-        "error_code": "tool_contract_validation",
+        "error_code": "tool_internal_contract_invalid",
         "tool_name": "submit_attribution_plan",
         "summary": (
-            "submit_attribution_plan rejected invalid structured data. "
-            "Revise the arguments using its declared schema."
+            "Tool 'submit_attribution_plan' encountered an internal contract failure. "
+            "Do not retry with different arguments; report this tool as "
+            "temporarily unavailable."
         ),
     }
     assert "ValidationError" not in str(tool_result.output)

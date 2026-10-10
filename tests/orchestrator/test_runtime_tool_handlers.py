@@ -619,7 +619,7 @@ async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
     warnings: list[tuple[str, dict[str, object]]] = []
     monkeypatch.setattr(
         runtime_handlers.logger,
-        "warning",
+        "info",
         lambda event, **details: warnings.append((event, details)),
     )
 
@@ -658,7 +658,7 @@ async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
     assert output["validation_path"] == "$.evidence_ref"
     assert output["validation_keyword"] == "missing"
     assert output["validation_issues"] == [
-        {"path": "$.evidence_ref", "code": "missing"}
+        {"path": "$.evidence_ref", "code": "missing", "message": "Field required"}
     ]
     assert "ValidationError" not in str(output)
     assert "pydantic.dev" not in str(output)
@@ -680,6 +680,7 @@ async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
         {
             "path": "$.evidence_ref",
             "code": "string_type",
+            "message": "Input should be a valid string",
         }
     ]
     assert "input" not in internal_warning
