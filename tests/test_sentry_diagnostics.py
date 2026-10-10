@@ -286,7 +286,7 @@ async def test_concurrent_requests_keep_user_and_request_context_isolated(monkey
         return auth.CurrentUser(
             id=UUID(user_id),
             username=f"beta-{user_id[-1]}",
-            display_name=None,
+            display_name=f"User {user_id[-1]}",
             avatar_url=None,
             is_admin=False,
         )
@@ -331,6 +331,7 @@ async def test_concurrent_requests_keep_user_and_request_context_isolated(monkey
     for event in events:
         assert event["user"]["id"] == event["contexts"]["http_request"]["request_id"]
         assert event["user"]["username"] in event["exception"]["values"][0]["value"]
+        assert event["user"]["name"] == f"User {event['user']['id'][-1]}"
 
 
 def test_background_runtime_identity_overrides_stale_request_user():
@@ -426,3 +427,30 @@ async def test_unhandled_http_exception_retains_request_context():
         event["exception"]["values"][-1]["value"]
         == "Unhandled database connection failure"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "actor", ["legacy-secret", "00000000-0000-0000-0000-000000000001"]
+)
+async def test_legacy_bearer_principal_clears_diagnostic_user(monkeypatch, actor):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from vestry.presentation.dependencies import auth
+
+    monkeypatch.setattr(
+        auth,
+        "_resolve_current_user",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                id=actor,
+                username="legacy",
+                display_name=None,
+            )
+        ),
+    )
+    set_user = Mock()
+    monkeypatch.setattr(auth.sentry_sdk, "set_user", set_user)
+    await auth.get_current_user()
+    set_user.assert_called_once_with(None)

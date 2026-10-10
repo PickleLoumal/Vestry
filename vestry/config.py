@@ -979,26 +979,6 @@ class Settings(BaseSettings):
         ),
         description="Supabase Storage bucket for public user avatars.",
     )
-    slack_beta_feedback_webhook_url: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "slack_beta_feedback_webhook_url",
-            "SLACK_BETA_FEEDBACK_WEBHOOK_URL",
-        ),
-        description=(
-            "Server-only Slack webhook consumed by the hosted feedback outbox worker."
-        ),
-    )
-    feedback_notification_poll_seconds: float = Field(
-        default=10.0,
-        ge=1.0,
-        le=300.0,
-        validation_alias=AliasChoices(
-            "feedback_notification_poll_seconds",
-            "FEEDBACK_NOTIFICATION_POLL_SECONDS",
-        ),
-        description="Polling interval for the hosted feedback notification outbox.",
-    )
     runtime_schema_bootstrap_override: bool | None = Field(
         default=None,
         validation_alias=AliasChoices(

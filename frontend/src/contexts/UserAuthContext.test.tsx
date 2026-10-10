@@ -1,3 +1,4 @@
+import { setTelemetryUser } from '@/lib/telemetry'
 import { UserApiError } from '@/lib/userClient'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { act, render, screen, waitFor } from '@testing-library/react'
@@ -21,6 +22,12 @@ const userClientMocks = vi.hoisted(() => ({
   onUserUnauthorized: vi.fn(
     (_handler: (detail: { url: string; requestStartedAt: number }) => void) => () => undefined
   ),
+}))
+
+vi.mock('@/lib/telemetry', () => ({
+  setTelemetryUser: vi.fn(),
+  captureTelemetryError: vi.fn(),
+  captureTelemetryEvent: vi.fn(),
 }))
 
 vi.mock('@/lib/supabaseClient', () => ({
@@ -166,6 +173,11 @@ describe('UserAuthContext Supabase auth', () => {
     )
     expect(screen.getByTestId('email').textContent).toBe('j@example.test')
     expect(screen.getByTestId('dream-capability')).toHaveTextContent('enabled')
+    expect(setTelemetryUser).toHaveBeenLastCalledWith({
+      id: 'auth-user-1',
+      username: 'j@example.test',
+      name: 'J',
+    })
   })
 
   it('bootstraps and clears the local session in local-app mode', async () => {
@@ -193,6 +205,7 @@ describe('UserAuthContext Supabase auth', () => {
 
     expect(userClientMocks.post).toHaveBeenCalledWith('/auth/logout')
     expect(supabaseAuthMocks.signOut).toHaveBeenCalled()
+    expect(setTelemetryUser).toHaveBeenLastCalledWith(null)
   })
 
   it('falls back to the signed local session when Electron cannot reach Supabase', async () => {
@@ -284,6 +297,7 @@ describe('UserAuthContext Supabase auth', () => {
     const staleRefresh = deferred<ReturnType<typeof meResponse>>()
     userClientMocks.patch.mockResolvedValue({
       ...meResponse(),
+      display_name: 'Updated name',
       timezone: 'America/New_York',
     })
 
@@ -310,5 +324,10 @@ describe('UserAuthContext Supabase auth', () => {
 
     expect(screen.getByTestId('timezone').textContent).toBe('America/New_York')
     expect(getActiveProfileTimezone()).toBe('America/New_York')
+    expect(setTelemetryUser).toHaveBeenLastCalledWith({
+      id: 'auth-user-1',
+      username: 'j@example.test',
+      name: 'Updated name',
+    })
   })
 })

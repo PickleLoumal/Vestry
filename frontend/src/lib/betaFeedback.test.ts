@@ -1,24 +1,14 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { UserApiError } from './userClient'
+import { FeedbackDeliveryError } from './telemetry'
 
-const post = vi.hoisted(() => vi.fn())
+const sendFeedback = vi.hoisted(() => vi.fn())
 const randomUUID = vi.hoisted(() => vi.fn())
 
-vi.mock('@/lib/supabaseClient', () => ({
-  getSupabaseAccessToken: vi.fn(async () => 'supabase-access-token'),
-}))
-
-vi.mock('@/lib/userClient', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/userClient')>()),
-  userClient: { post },
-}))
-
-vi.mock('@/shared/api/runtime', () => ({ isLocalAppMode: () => false }))
-
-vi.mock('@/lib/telemetry', () => ({
+vi.mock('@/lib/telemetry', async (original) => ({
+  ...(await original<typeof import('./telemetry')>()),
   captureTelemetryEvent: vi.fn(),
-  captureTelemetryFeedback: vi.fn(),
+  sendTelemetryFeedback: sendFeedback,
   getInstallationId: () => '00000000-0000-4000-8000-000000000001',
   getLastSentryEventId: () => null,
   getRecentTelemetryEvents: () => [],
@@ -26,9 +16,7 @@ vi.mock('@/lib/telemetry', () => ({
 
 describe('beta feedback outbox', () => {
   beforeEach(async () => {
-    const { captureTelemetryFeedback } = await import('./telemetry')
-    vi.mocked(captureTelemetryFeedback).mockClear()
-    post.mockReset()
+    sendFeedback.mockReset()
     randomUUID.mockReset()
     randomUUID.mockReturnValue('00000000-0000-4000-8000-000000000002')
     vi.stubGlobal('crypto', { randomUUID })
@@ -44,64 +32,89 @@ describe('beta feedback outbox', () => {
     vi.useRealTimers()
   })
 
-  it('queues a submission when the Vestry feedback API is unreachable', async () => {
-    post.mockRejectedValueOnce(new TypeError('offline'))
+  it('retains and delivers a legacy outbox item only for its original owner', async () => {
+    const createdAt = new Date().toISOString()
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('vestry-beta-feedback', 1)
+      request.onupgradeneeded = () => request.result.createObjectStore('outbox', { keyPath: 'id' })
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction('outbox', 'readwrite')
+        tx.objectStore('outbox').put({
+          id: '00000000-0000-4000-8000-000000000099', ownerId: 'user-a',
+          payload: { message: 'Queued before upgrade', category: 'bug', source: 'settings', reasons: ['incorrect'], diagnostics: null, context: { session_id: 'private-session' } },
+          createdAt, expiresAt: new Date(Date.now() + 60_000).toISOString(), attempts: 0,
+          nextAttemptAt: createdAt, state: 'pending',
+        })
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => reject(tx.error)
+      }
+      request.onerror = () => reject(request.error)
+    })
+    const { flushBetaFeedbackQueue, listQueuedFeedback } = await import('./betaFeedback')
+    await flushBetaFeedbackQueue('user-b')
+    expect(sendFeedback).not.toHaveBeenCalled()
+    expect(await listQueuedFeedback('user-a')).toHaveLength(1)
+    sendFeedback.mockResolvedValueOnce('00000000000040008000000000000099')
+    await flushBetaFeedbackQueue('user-a')
+    expect(sendFeedback).toHaveBeenCalledWith({ id: '00000000000040008000000000000099', ownerId: 'user-a', message: 'Queued before upgrade', category: 'bug', source: 'settings', reasons: ['incorrect'], diagnostics: null, context: undefined })
+    expect(await listQueuedFeedback('user-a')).toEqual([])
+  })
+
+  it('queues a submission when Sentry is unreachable', async () => {
+    sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError())
     const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
 
     const receipt = await submitBetaFeedback({
       category: 'bug',
       source: 'settings',
       message: 'The import stopped before completion.',
-      allowContact: false,
       includeDiagnostics: false,
       ownerId: 'user-a',
     })
 
-    const { captureTelemetryFeedback } = await import('./telemetry')
-    expect(captureTelemetryFeedback).not.toHaveBeenCalled()
     expect(receipt.state).toBe('queued_offline')
     expect(await listQueuedFeedback('user-a')).toEqual([
       expect.objectContaining({
-        id: '00000000-0000-4000-8000-000000000002',
+        id: '00000000000040008000000000000002',
         attempts: 0,
       }),
     ])
   })
 
-  it('mirrors opted-in feedback once with the exact failed tool across hosted retries', async () => {
+  it('preserves the exact failed tool and feedback ID across Sentry retries', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-09-28T10:00:00Z'))
-    const { captureTelemetryFeedback } = await import('./telemetry')
     const { submitBetaFeedback, flushBetaFeedbackQueue } = await import('./betaFeedback')
-    post.mockRejectedValueOnce(new TypeError('offline'))
+    sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError())
     await submitBetaFeedback({
       category: 'bug',
-      source: 'chat',
+      source: 'settings',
       message: 'Tool failed.',
-      allowContact: false,
       includeDiagnostics: true,
       ownerId: 'user-a',
       context: { sessionId: 'session-1', callId: 'call-1', toolName: 'analysis_exec' },
     })
-    expect(captureTelemetryFeedback).toHaveBeenCalledWith('Tool failed.', {
-      feedbackId: '00000000-0000-4000-8000-000000000002',
-      sessionId: 'session-1',
-      callId: 'call-1',
-      toolName: 'analysis_exec',
-    })
+    expect(sendFeedback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'Tool failed.',
+        id: '00000000000040008000000000000002',
+        context: expect.objectContaining({
+          session_id: 'session-1',
+          call_id: 'call-1',
+          tool_name: 'analysis_exec',
+        }),
+      })
+    )
     vi.setSystemTime(new Date('2026-09-28T10:01:00Z'))
-    post.mockResolvedValueOnce({
-      id: 'server-id',
-      shortId: 'SERVER',
-      state: 'received',
-      createdAt: '2026-09-28T10:01:00Z',
-    })
+    sendFeedback.mockResolvedValueOnce('00000000000040008000000000000002')
     await flushBetaFeedbackQueue('user-a')
-    expect(captureTelemetryFeedback).toHaveBeenCalledTimes(1)
+    expect(sendFeedback).toHaveBeenCalledTimes(2)
+    expect(sendFeedback.mock.calls[1]).toEqual(sendFeedback.mock.calls[0])
   })
 
-  it('surfaces a permanent function response instead of mislabeling it as offline', async () => {
-    post.mockRejectedValueOnce(new UserApiError(400, 'Invalid feedback', null))
+  it('surfaces a permanent Sentry response instead of mislabeling it as offline', async () => {
+    sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError(400))
     const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
 
     await expect(
@@ -109,28 +122,10 @@ describe('beta feedback outbox', () => {
         category: 'bug',
         source: 'settings',
         message: 'The import stopped before completion.',
-        allowContact: false,
         includeDiagnostics: false,
         ownerId: 'user-a',
       })
-    ).rejects.toThrow('Invalid feedback')
-    expect(await listQueuedFeedback('user-a')).toEqual([])
-  })
-
-  it('does not queue a malformed successful response', async () => {
-    post.mockResolvedValueOnce(null)
-    const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
-
-    await expect(
-      submitBetaFeedback({
-        category: 'bug',
-        source: 'settings',
-        message: 'The import stopped before completion.',
-        allowContact: false,
-        includeDiagnostics: false,
-        ownerId: 'user-a',
-      })
-    ).rejects.toThrow('invalid receipt')
+    ).rejects.toThrow('400')
     expect(await listQueuedFeedback('user-a')).toEqual([])
   })
 
@@ -140,9 +135,9 @@ describe('beta feedback outbox', () => {
     randomUUID
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000011')
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000012')
-    post
-      .mockRejectedValueOnce(new TypeError('offline'))
-      .mockRejectedValueOnce(new TypeError('offline'))
+    sendFeedback
+      .mockRejectedValueOnce(new FeedbackDeliveryError())
+      .mockRejectedValueOnce(new FeedbackDeliveryError())
     const { flushBetaFeedbackQueue, listQueuedFeedback, submitBetaFeedback } = await import(
       './betaFeedback'
     )
@@ -150,37 +145,31 @@ describe('beta feedback outbox', () => {
       category: 'bug' as const,
       source: 'settings' as const,
       message: 'The import stopped before completion.',
-      allowContact: false,
       includeDiagnostics: false,
       ownerId: 'user-a',
     }
     await submitBetaFeedback(submission)
     await submitBetaFeedback(submission)
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
-    post
-      .mockRejectedValueOnce(new UserApiError(400, 'Invalid feedback', null))
-      .mockResolvedValueOnce({
-        id: '00000000-0000-4000-8000-000000000099',
-        shortId: 'SERVER',
-        state: 'received',
-        createdAt: '2026-07-16T10:01:00Z',
-      })
+    sendFeedback
+      .mockRejectedValueOnce(new FeedbackDeliveryError(400))
+      .mockResolvedValueOnce('00000000000040008000000000000002')
 
     await flushBetaFeedbackQueue('user-a')
 
     expect(await listQueuedFeedback('user-a')).toEqual([
       expect.objectContaining({
-        id: '00000000-0000-4000-8000-000000000011',
+        id: '00000000000040008000000000000011',
         state: 'failed',
         lastErrorCode: 'http_400',
       }),
     ])
   })
 
-  it('keeps queued feedback pending when authentication can be refreshed', async () => {
+  it('keeps queued feedback pending when Sentry rate limits delivery', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
-    post.mockRejectedValueOnce(new TypeError('offline'))
+    sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError())
     const { flushBetaFeedbackQueue, listQueuedFeedback, submitBetaFeedback } = await import(
       './betaFeedback'
     )
@@ -188,12 +177,11 @@ describe('beta feedback outbox', () => {
       category: 'bug',
       source: 'settings',
       message: 'The import stopped before completion.',
-      allowContact: false,
       includeDiagnostics: false,
       ownerId: 'user-a',
     })
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
-    post.mockRejectedValueOnce(new UserApiError(401, 'Unauthorized', null))
+    sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError(429))
 
     await flushBetaFeedbackQueue('user-a')
 
@@ -203,12 +191,7 @@ describe('beta feedback outbox', () => {
   })
 
   it('links detailed thumbs-down feedback to the originating chat response', async () => {
-    post.mockResolvedValueOnce({
-      id: '00000000-0000-4000-8000-000000000099',
-      shortId: 'SERVER',
-      state: 'received',
-      createdAt: '2026-07-16T10:01:00Z',
-    })
+    sendFeedback.mockResolvedValueOnce('00000000000040008000000000000002')
     const { submitBetaFeedback } = await import('./betaFeedback')
 
     await submitBetaFeedback({
@@ -216,8 +199,7 @@ describe('beta feedback outbox', () => {
       source: 'thumbs_down',
       reasons: ['incorrect', 'missing_context'],
       message: 'The cited balance is wrong.',
-      allowContact: false,
-      includeDiagnostics: false,
+      includeDiagnostics: true,
       ownerId: 'user-a',
       context: {
         sessionId: 'session-123',
@@ -226,17 +208,16 @@ describe('beta feedback outbox', () => {
       },
     })
 
-    expect(post).toHaveBeenCalledWith(
-      '/feedback',
+    expect(sendFeedback).toHaveBeenCalledWith(
       expect.objectContaining({
+        message: 'The cited balance is wrong.',
         reasons: ['incorrect', 'missing_context'],
         context: {
           session_id: 'session-123',
           interaction_id: 'interaction-456',
           message_id: 'message-789',
         },
-      }),
-      { headers: { Authorization: 'Bearer supabase-access-token' } }
+      })
     )
   })
 
@@ -246,13 +227,12 @@ describe('beta feedback outbox', () => {
       sequence += 1
       return `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`
     })
-    post.mockRejectedValue(new TypeError('offline'))
+    sendFeedback.mockRejectedValue(new FeedbackDeliveryError())
     const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
     const submission = {
       category: 'bug' as const,
       source: 'settings' as const,
       message: 'The import stopped before completion.',
-      allowContact: false,
       includeDiagnostics: false,
       ownerId: 'user-a',
     }
@@ -266,7 +246,7 @@ describe('beta feedback outbox', () => {
   it("never submits one user's queued feedback under another user", async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
-    post.mockRejectedValueOnce(new TypeError('offline'))
+    sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError())
     const { flushBetaFeedbackQueue, listQueuedFeedback, submitBetaFeedback } = await import(
       './betaFeedback'
     )
@@ -274,29 +254,27 @@ describe('beta feedback outbox', () => {
       category: 'bug',
       source: 'settings',
       message: 'Private feedback from user A.',
-      allowContact: false,
       includeDiagnostics: false,
       ownerId: 'user-a',
     })
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
-    post.mockClear()
+    sendFeedback.mockClear()
 
     await flushBetaFeedbackQueue('user-b')
 
-    expect(post).not.toHaveBeenCalled()
+    expect(sendFeedback).not.toHaveBeenCalled()
     expect(await listQueuedFeedback('user-a')).toHaveLength(1)
   })
 
   it('deletes expired feedback without requiring an authenticated owner', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
-    post.mockRejectedValueOnce(new TypeError('offline'))
+    sendFeedback.mockRejectedValueOnce(new FeedbackDeliveryError())
     const { pruneExpiredBetaFeedbackQueue, submitBetaFeedback } = await import('./betaFeedback')
     await submitBetaFeedback({
       category: 'bug',
       source: 'settings',
       message: 'This local body must expire.',
-      allowContact: false,
       includeDiagnostics: false,
       ownerId: 'user-a',
     })

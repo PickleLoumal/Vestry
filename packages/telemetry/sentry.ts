@@ -1,5 +1,30 @@
 // Shared renderer/Electron diagnostics. Preserve content and the SDK exception graph.
 type RecordValue = Record<string, unknown>
+
+export interface DiagnosticUser {
+  id: string
+  username: string
+  name?: string
+}
+
+// The IPC boundary accepts only the same identity fields as the renderer SDK.
+export function parseDiagnosticUser(value: unknown): DiagnosticUser | null {
+  if (value === null) return null
+  const user = record(value)
+  if (
+    typeof user.id !== 'string' ||
+    !user.id ||
+    typeof user.username !== 'string' ||
+    (user.name !== undefined && typeof user.name !== 'string')
+  ) {
+    throw new Error('Invalid diagnostic user')
+  }
+  return {
+    id: user.id,
+    username: user.username,
+    ...(user.name ? { name: user.name } : {}),
+  }
+}
 export interface SentryHint {
   originalException?: unknown
   attachments?: unknown[]

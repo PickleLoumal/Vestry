@@ -14,6 +14,23 @@ from uuid import UUID
 
 import httpx
 
+
+def diagnostic_user(
+    actor: object, username: str | None = None, display_name: str | None = None
+) -> dict[str, str] | None:
+    """Project an account identity without leaking legacy bearer principals."""
+    try:
+        account_id = str(UUID(str(actor)))
+    except (ValueError, TypeError):
+        return None
+    user = {"id": account_id}
+    if username:
+        user["username"] = username
+    if display_name:
+        user["name"] = display_name
+    return user
+
+
 _PROVIDERS = {
     "qwen",
     "deepseek",
@@ -154,18 +171,21 @@ def diagnostic_message(event: Mapping[str, Any]) -> str:
     name = str(event.get("event", "runtime.log"))
     identity = [
         f"{key}={event[key]}"
-        for key in ("tool_name", "path", "stage", "error_code")
+        for key in ("tool_name", "action", "path", "stage", "error_code")
         if event.get(key) is not None
     ]
     reason = event.get("error_message") or event.get("error") or event.get("summary")
     exc_info = event.get("exc_info")
     if (
-        not reason
-        and isinstance(exc_info, tuple)
+        isinstance(exc_info, tuple)
         and isinstance(exc_info[1], BaseException)
     ):
         reason = exception_summary(exc_info[1])
-    return " | ".join([name, *identity, *([str(reason)] if reason else [])])
+    if name == "tool_invocation_completed" and event.get("kind") not in {
+        "succeeded", "blocked", "deferred", "cancelled"
+    }:
+        name = f"{event.get('tool_name', 'Tool')} failed"
+    return " | ".join([name, *([str(reason)] if reason else []), *identity])
 
 
 def structure_sentry_breadcrumb(
@@ -261,6 +281,7 @@ def enrich_sentry_event(
             "user_id",
             "request_id",
             "tool_name",
+            "action",
             "call_id",
             "tool_ref",
             "provider_turn",
@@ -309,13 +330,9 @@ def enrich_sentry_event(
             tags[key] = value
     actor = run_context["user_id"] or tags.get("user_id")
     if actor:
-        try:
-            account_id = str(UUID(str(actor)))
-        except ValueError:
-            pass
-        else:
-            if (event.get("user") or {}).get("id") != account_id:
-                event["user"] = {"id": account_id}
+        identity = diagnostic_user(actor)
+        if identity is None or (event.get("user") or {}).get("id") != identity["id"]:
+            event["user"] = identity or {}
     # SDK/Sentry context limits are a transport concern, never a content filter.
     # Keep the complete diagnostic document as a native attachment when large.
     if event.get("type") != "transaction" and (

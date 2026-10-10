@@ -1,8 +1,10 @@
 import * as Sentry from '@sentry/react'
 import {
   type DiagnosticAttachment,
+  type DiagnosticUser,
   diagnosticValue,
   enrichSentryEvent,
+  parseDiagnosticUser,
 } from '../../../packages/telemetry/sentry'
 
 const PREFERENCES_KEY = 'vestry_telemetry_preferences_v1'
@@ -109,9 +111,10 @@ const defaults: TelemetryPreferences = {
 
 let preferences = readPreferences()
 let sentryInitialized = false
-let diagnosticUser: { id: string; username: string } | null = null
+let diagnosticUser: DiagnosticUser | null = null
 
-export function setTelemetryUser(user: { id: string; username: string } | null): void {
+export function setTelemetryUser(identity: DiagnosticUser | null): void {
+  const user = parseDiagnosticUser(identity)
   const changed = diagnosticUser?.id !== user?.id
   diagnosticUser = user
   if (changed) {
@@ -392,39 +395,97 @@ export function captureTelemetryError(
   return eventId
 }
 
-export function captureTelemetryFeedback(
-  message: string,
-  reference: {
-    feedbackId: string
-    sessionId?: string
-    interactionId?: string
-    callId?: string
-    toolName?: string
-    eventId?: string
+export class FeedbackDeliveryError extends Error {
+  readonly status?: number
+
+  constructor(status?: number) {
+    super(status ? `Feedback delivery failed (${status})` : 'Feedback could not reach Sentry')
+    this.name = 'FeedbackDeliveryError'
+    this.status = status
   }
-): string | null {
-  if (!sentryInitialized || !preferences.crashReports) return null
-  // Never attach the global lastEventId: it may belong to a different run/user.
-  try {
-    return Sentry.captureFeedback(
-      {
-        message,
-        associatedEventId: reference.eventId,
-        source: 'vestry-beta-feedback',
-        tags: {
-          feedback_id: reference.feedbackId,
-          ...(reference.sessionId ? { session_id: reference.sessionId } : {}),
-          ...(reference.interactionId ? { interaction_id: reference.interactionId } : {}),
-          ...(reference.callId ? { call_id: reference.callId } : {}),
-          ...(reference.toolName ? { tool_name: reference.toolName } : {}),
-        },
-      },
-      { includeReplay: false }
+
+  get retryable(): boolean {
+    return (
+      this.status === undefined || this.status === 408 || this.status === 429 || this.status >= 500
     )
-  } catch (error) {
-    // The optional diagnostic copy must not prevent hosted feedback submission.
-    console.warn('Sentry feedback capture failed', error)
-    return null
+  }
+}
+
+export interface FeedbackPayload {
+  id: string
+  ownerId: string
+  message: string
+  category: string
+  source: string
+  reasons: string[]
+  context?: Record<string, unknown>
+  diagnostics?: Record<string, unknown> | null
+}
+
+export async function sendTelemetryFeedback(reference: FeedbackPayload): Promise<string> {
+  // Explicit user submission is independent of automatic crash-report consent.
+  initializeSentry()
+  const client = Sentry.getClient()
+  if (!client?.getTransport()) throw new Error('Feedback is not configured in this build')
+  const eventId = reference.id
+  const user =
+    diagnosticUser?.id === reference.ownerId ? { ...diagnosticUser } : { id: reference.ownerId }
+  const context = reference.context ?? {}
+  const { sentry_event_id: associatedEventId, ...diagnostics } = reference.diagnostics ?? {}
+  const tags: Record<string, string> = {
+    feedback_id: reference.id,
+    category: reference.category,
+    source: reference.source,
+  }
+  if (reference.diagnostics) {
+    for (const key of ['session_id', 'interaction_id', 'message_id', 'call_id', 'tool_name']) {
+      if (typeof context[key] === 'string') tags[key] = context[key]
+    }
+  }
+  // Send a prepared feedback envelope through the existing SDK transport. No
+  // ambient breadcrumbs, attachments, or another user's scope are inherited.
+  const event: Sentry.Event = {
+    event_id: eventId,
+    type: 'feedback',
+    level: 'info',
+    timestamp: Date.now() / 1000,
+    platform: 'javascript',
+    release: client.getOptions().release,
+    environment: client.getOptions().environment,
+    user,
+    tags,
+    contexts: {
+      feedback: {
+        message: reference.message,
+        name: 'name' in user ? user.name : undefined,
+        source: 'vestry-beta-feedback',
+        associated_event_id: typeof associatedEventId === 'string' ? associatedEventId : undefined,
+      },
+      submission: { reasons: reference.reasons },
+      ...(reference.diagnostics
+        ? { diagnostics: diagnosticValue(diagnostics) as Record<string, unknown> }
+        : {}),
+    },
+  }
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  try {
+    const response = await Promise.race([
+      Promise.resolve(
+        client.sendEnvelope([
+          { event_id: eventId, sent_at: new Date().toISOString() },
+          [[{ type: 'feedback' }, event]],
+        ])
+      ),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new FeedbackDeliveryError()), 15_000)
+      }),
+    ])
+    if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
+      throw new FeedbackDeliveryError(response.statusCode)
+    }
+    return eventId
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout)
   }
 }
 

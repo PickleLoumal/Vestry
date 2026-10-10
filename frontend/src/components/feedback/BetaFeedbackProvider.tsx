@@ -1,4 +1,3 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -8,23 +7,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { VestrySelection } from '@/components/ui/vestry-selection-menu'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { toastIcons } from '@/components/ui/toast-icons'
+import { VestrySelection } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   type BetaFeedbackCategory,
   type BetaFeedbackContext,
   type BetaFeedbackReason,
   type BetaFeedbackSource,
-  flushBetaFeedbackQueue,
   previewFeedbackDiagnostics,
-  pruneExpiredBetaFeedbackQueue,
+  startBetaFeedbackQueue,
   submitBetaFeedback,
 } from '@/lib/betaFeedback'
 import {
-  captureTelemetryEvent,
   DEFAULT_TELEMETRY_CHOICES,
+  captureTelemetryEvent,
   getTelemetryPreferences,
   hasTelemetryConsent,
   setTelemetryPreferences,
@@ -67,7 +66,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
   const [reasons, setReasons] = useState<BetaFeedbackReason[]>([])
   const [context, setContext] = useState<BetaFeedbackContext | undefined>()
   const [message, setMessage] = useState('')
-  const [allowContact, setAllowContact] = useState(false)
   const [includeDiagnostics, setIncludeDiagnostics] = useState(
     getTelemetryPreferences().includeDiagnosticsByDefault
   )
@@ -86,13 +84,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
       !hasTelemetryConsent()
     setPrivacyOpen(shouldOpen)
   }, [authStatus])
-
-  useEffect(() => {
-    const prune = () => void pruneExpiredBetaFeedbackQueue().catch(() => undefined)
-    prune()
-    const pruneTimer = window.setInterval(prune, 60 * 60 * 1000)
-    return () => window.clearInterval(pruneTimer)
-  }, [])
 
   useEffect(() => {
     const openFeedback = (event: Event) => {
@@ -120,17 +111,10 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  useEffect(() => {
-    if (authStatus !== 'authed' || !me?.id) return
-    const flush = () => void flushBetaFeedbackQueue(me.id).catch(() => undefined)
-    window.addEventListener('online', flush)
-    flush()
-    const retryTimer = window.setInterval(flush, 60_000)
-    return () => {
-      window.removeEventListener('online', flush)
-      window.clearInterval(retryTimer)
-    }
-  }, [authStatus, me?.id])
+  useEffect(
+    () => startBetaFeedbackQueue(authStatus === 'authed' ? me?.id : undefined),
+    [authStatus, me?.id]
+  )
 
   useEffect(() => {
     if (!includeDiagnostics) {
@@ -156,7 +140,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
         source,
         reasons: category === 'ai_response' && reasons.length > 0 ? reasons : undefined,
         message,
-        allowContact,
         includeDiagnostics,
         ownerId: me?.id ?? '',
         context,
@@ -211,7 +194,8 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               <DialogDescription className="mt-2 leading-6">
                 Your ledger is stored on this Mac. When you use AI, search, or market-data features,
                 Vestry sends the prompt and context needed for that request to your selected
-                provider. Product analytics and crash reports are selected by default. You can turn either off before continuing; collection starts after you save these choices.
+                provider. Product analytics and crash reports are selected by default. You can turn
+                either off before continuing; collection starts after you save these choices.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-6">
@@ -257,8 +241,8 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                 Send feedback
               </DialogTitle>
               <DialogDescription id="beta-feedback-description" className="mt-2 leading-6">
-                Feedback is stored in the Vestry beta service. Avoid including account numbers,
-                credentials, or other sensitive information.
+                Feedback is sent directly to Sentry. Avoid including account numbers, credentials,
+                or other sensitive information.
               </DialogDescription>
             </DialogHeader>
 
@@ -326,7 +310,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               <div className="space-y-1">
                 <PreferenceRow
                   title="Include diagnostics"
-                  description="Attach app and error details. When crash reporting is enabled, also send this feedback text and available session/tool IDs to Sentry for investigation."
+                  description="Attach app and error details, including available session and tool IDs, to help investigate your feedback."
                   checked={includeDiagnostics}
                   onCheckedChange={setIncludeDiagnostics}
                 />
@@ -340,12 +324,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                     </pre>
                   </details>
                 ) : null}
-                <PreferenceRow
-                  title="May we contact you?"
-                  description="Allow Vestry to follow up using the email on your account."
-                  checked={allowContact}
-                  onCheckedChange={setAllowContact}
-                />
               </div>
             </div>
           </div>

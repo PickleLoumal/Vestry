@@ -55,7 +55,6 @@ from vestry.presentation.routers import (
     categories,
     context,
     csv_imports,
-    feedback,
     financial_missions,
     goals,
     health,
@@ -122,7 +121,6 @@ USER_DATA_WRITE_PREFIXES = (
     "/automations",
     "/budgets",
     "/categories",
-    "/feedback",
     "/financial-missions",
     "/goals",
     "/installments",
@@ -134,42 +132,6 @@ USER_DATA_WRITE_PREFIXES = (
     "/subscriptions",
     "/transactions",
 )
-
-
-async def _start_feedback_notification_worker(app: FastAPI) -> None:
-    if settings.is_local_app_runtime:
-        logger.info("feedback_worker_skipped", reason="local_app_runtime")
-        return
-    webhook_url = settings.slack_beta_feedback_webhook_url
-    if not webhook_url:
-        logger.warning("feedback_worker_skipped", reason="slack_webhook_not_configured")
-        return
-
-    from vestry.feedback import (
-        FeedbackNotificationWorker,
-        FeedbackRepository,
-        SlackFeedbackNotifier,
-    )
-
-    worker = FeedbackNotificationWorker(
-        repository=FeedbackRepository(),
-        notifier=SlackFeedbackNotifier(webhook_url=webhook_url),
-        poll_interval_seconds=settings.feedback_notification_poll_seconds,
-    )
-    app.state.feedback_notification_worker = worker
-    app.state.feedback_notification_worker_task = asyncio.create_task(
-        worker.run_forever(), name="feedback-notification-worker"
-    )
-
-
-async def _stop_feedback_notification_worker(app: FastAPI) -> None:
-    worker = getattr(app.state, "feedback_notification_worker", None)
-    task = getattr(app.state, "feedback_notification_worker_task", None)
-    if worker is not None:
-        await worker.stop()
-    if task is not None:
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
 
 
 async def _prewarm_provider_transports() -> None:
@@ -404,21 +366,18 @@ def create_app() -> FastAPI:
     if settings.is_public_site_runtime:
         app.include_router(landing.router, tags=["Landing"])
         app.include_router(landing.admin_router, tags=["Admin"])
-        app.include_router(feedback.router)
 
         @app.on_event("startup")
         async def public_site_startup_event() -> None:
             await initialize_ledger_engine()
             if not await health_check_ledger_db():
                 raise RuntimeError("Vestry PostgreSQL is unavailable")
-            await _start_feedback_notification_worker(app)
             app.openapi()
             app.state.startup_complete = True
             app.state.runtime_schema_ok = True
 
         @app.on_event("shutdown")
         async def public_site_shutdown_event() -> None:
-            await _stop_feedback_notification_worker(app)
             await close_ledger_engine()
 
         logger.info("public_site_runtime_configured")
@@ -465,8 +424,6 @@ def create_app() -> FastAPI:
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
     app.include_router(provider_credentials.router)
     app.include_router(csv_imports.router)
-    if not settings.is_local_app_runtime:
-        app.include_router(feedback.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])
 
@@ -548,7 +505,6 @@ def create_app() -> FastAPI:
                 )
             else:
                 logger.info("recurring_auto_post_skipped", reason="disabled")
-            await _start_feedback_notification_worker(app)
             # VES-168: start the resident WS session-manager eviction loop.
             try:
                 from vestry.presentation.dependencies.providers import (
@@ -723,8 +679,6 @@ def create_app() -> FastAPI:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
-
-            await _stop_feedback_notification_worker(app)
 
             suggestions_task = getattr(app.state, "chat_suggestions_task", None)
             if suggestions_task is not None:

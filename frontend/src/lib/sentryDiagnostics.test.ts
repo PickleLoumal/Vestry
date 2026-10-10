@@ -6,7 +6,11 @@ import {
   eventFiltersIntegration,
 } from '@sentry/react'
 import { describe, expect, it } from 'vitest'
-import { enrichSentryEvent, requestBodyDiagnostics } from '../../../packages/telemetry/sentry'
+import {
+  enrichSentryEvent,
+  parseDiagnosticUser,
+  requestBodyDiagnostics,
+} from '../../../packages/telemetry/sentry'
 
 describe('real Sentry envelopes', () => {
   it.each([
@@ -172,7 +176,7 @@ describe('real Sentry envelopes', () => {
     })
     const scope = new Scope()
     scope.setClient(client)
-    scope.setUser({ id: 'account-a', username: 'Alice' })
+    scope.setUser({ id: 'account-a', username: 'alice', name: 'Alice Chen' })
     scope.addBreadcrumb({
       category: 'vestry',
       message: 'proposal.approve',
@@ -191,7 +195,7 @@ describe('real Sentry envelopes', () => {
     expect(items.map(([header]) => header.type)).toEqual(['event', 'attachment'])
     const event = items[0][1]
     expect(event).toMatchObject({
-      user: { id: 'account-a', username: 'Alice' },
+      user: { id: 'account-a', username: 'alice', name: 'Alice Chen' },
       contexts: {
         operation: { componentStack: 'ProposalReviewCard' },
         exception_details: { exceptions: [{ api_error: { error: { code: 'quota_exceeded' } } }] },
@@ -204,5 +208,35 @@ describe('real Sentry envelopes', () => {
       'ATTACHMENT_CONTENT'
     )
     await client.close()
+  })
+})
+
+describe('diagnostic identity IPC contract', () => {
+  it('projects only account identity and supports logout', () => {
+    expect(
+      parseDiagnosticUser({
+        id: 'account-a',
+        username: 'alice',
+        name: 'Alice Chen',
+        token: 'must-not-cross',
+      })
+    ).toEqual({ id: 'account-a', username: 'alice', name: 'Alice Chen' })
+    expect(parseDiagnosticUser(null)).toBeNull()
+    expect(parseDiagnosticUser({ id: 'account-a', username: 'alice', name: '' })).toEqual({
+      id: 'account-a',
+      username: 'alice',
+    })
+  })
+
+  it.each([
+    undefined,
+    [],
+    'alice',
+    {},
+    { id: '', username: 'alice' },
+    { id: 'account-a', username: 1 },
+    { id: 'account-a', username: 'alice', name: {} },
+  ])('rejects malformed IPC identity %j', (identity) => {
+    expect(() => parseDiagnosticUser(identity)).toThrow('Invalid diagnostic user')
   })
 })

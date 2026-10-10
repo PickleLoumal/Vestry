@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import sentry_sdk
@@ -33,6 +35,17 @@ SECRET = "PRIVATE_" + "KEY_CANARY"
 async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
     monkeypatch, enabled
 ):
+    profiles = AsyncMock(
+        side_effect=lambda actor: SimpleNamespace(
+            auth_user_id=actor,
+            username=f"beta-{actor[-1]}",
+            display_name=f"User {actor[-1]}",
+        )
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_by_auth_user_id",
+        profiles,
+    )
     envelopes = []
 
     class MemoryTransport(Transport):
@@ -105,6 +118,7 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         include_local_variables=False,
         send_client_reports=False,
     ):
+        sentry_sdk.set_user({"id": "stale-account", "username": "Wrong user"})
         await asyncio.gather(run(1), run(2))
         sentry_sdk.flush()
     items = [
@@ -113,11 +127,15 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         for item in envelope.items
     ]
     if not enabled:
+        profiles.assert_not_awaited()
         assert not items
         return
     serialized = json.dumps(items, default=str)
     assert SECRET in serialized
-    assert PAYLOAD in serialized
+    # Tool payloads stay in canonical result stores; diagnostic logs retain keys.
+    assert PAYLOAD not in serialized
+    assert 'argument_keys' in serialized
+    assert 'result_keys' in serialized
     events = [payload for kind, payload in items if kind == "event"]
     transactions = [payload for kind, payload in items if kind == "transaction"]
     logs = [
@@ -130,6 +148,7 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
     spans += [
         span for kind, payload in items if kind == "span" for span in payload["items"]
     ]
+    assert profiles.await_count == 2
     assert len(events) == len(transactions) == 2
     for number in [1, 2]:
         event = next(
@@ -137,7 +156,11 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         )
         trace_id = runtime_trace_id(f"00000000-0000-4000-8000-{number:012d}")
         assert event["contexts"]["trace"]["trace_id"] == trace_id
-        assert event["user"]["id"] == f"10000000-0000-4000-8000-{number:012d}"
+        assert event["user"] == {
+            "id": f"10000000-0000-4000-8000-{number:012d}",
+            "username": f"beta-{number}",
+            "name": f"User {number}",
+        }
         assert event["tags"]["session_id"] == f"session-{number}"
         assert event["release"] == "vestry@test"
         assert event["contexts"]["log"]["code.function.name"].endswith("handler")
@@ -329,7 +352,7 @@ async def test_native_search_failure_and_provider_usage_real_sdk(
         before_send_log=authorize_sentry_log,
         send_client_reports=False,
     ):
-        with runtime_trace(
+        async with runtime_trace(
             TurnRequest(
                 run_id="run-search",
                 session_id="session-search",
@@ -420,3 +443,52 @@ async def test_native_search_failure_and_provider_usage_real_sdk(
         )
         assert retry_event["level"] == "warning"
         assert retry_event["exception"]["values"][-1]["type"] == "ConnectError"
+
+
+@pytest.mark.asyncio
+async def test_diagnostic_identity_is_operation_scoped_and_reuses_nested_snapshot(
+    monkeypatch,
+):
+    from vestry.infrastructure.sentry_telemetry import (
+        diagnostic_user_scope,
+        resolve_diagnostic_user,
+    )
+
+    actor = "10000000-0000-4000-8000-000000000001"
+    profile = SimpleNamespace(
+        auth_user_id=actor, username="alice", display_name="Alice"
+    )
+    lookup = AsyncMock(return_value=profile)
+    monkeypatch.setattr(
+        "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: True
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_by_auth_user_id",
+        lookup,
+    )
+    first = await resolve_diagnostic_user(actor)
+    assert first == {"id": actor, "username": "alice", "name": "Alice"}
+    with diagnostic_user_scope(first):
+        assert await resolve_diagnostic_user(actor) == first
+        assert lookup.await_count == 1
+        with diagnostic_user_scope(None):
+            assert await resolve_diagnostic_user("Bearer secret") is None
+        with pytest.raises(asyncio.CancelledError), diagnostic_user_scope(None):
+            raise asyncio.CancelledError
+        assert await resolve_diagnostic_user(actor) == first
+        # Long-lived workers can inherit a scope, but each job refreshes it.
+        profile.display_name = "Updated during parent operation"
+        refreshed = await resolve_diagnostic_user(actor, refresh=True)
+        assert refreshed["name"] == "Updated during parent operation"
+    # Profile changes are visible on the next operation, with no global cache.
+    profile.display_name = "Alice renamed"
+    assert (await resolve_diagnostic_user(actor))["name"] == "Alice renamed"
+    assert lookup.await_count == 3
+    lookup.side_effect = OSError("database unavailable")
+    assert await resolve_diagnostic_user(actor) == {"id": actor}
+    lookup.reset_mock()
+    monkeypatch.setattr(
+        "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: False
+    )
+    assert await resolve_diagnostic_user(actor) == {"id": actor}
+    lookup.assert_not_awaited()

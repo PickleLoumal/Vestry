@@ -1,40 +1,21 @@
-import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import {
+  FeedbackDeliveryError,
+  type FeedbackPayload,
   captureTelemetryEvent,
-  captureTelemetryFeedback,
-  getInstallationId,
   getLastSentryEventId,
   getRecentTelemetryEvents,
+  sendTelemetryFeedback,
 } from '@/lib/telemetry'
-import { UserApiError, userClient } from '@/lib/userClient'
-import { isLocalAppMode } from '@/shared/api/runtime'
 
+// Keep the shipped outbox so upgrades retain feedback queued while offline.
 const DB_NAME = 'vestry-beta-feedback'
 const STORE_NAME = 'outbox'
 const MAX_QUEUE_SIZE = 20
 const QUEUE_TTL_MS = 7 * 24 * 60 * 60 * 1000
-
-interface FeedbackPolicy {
-  enabled: boolean
-  maxQueuedItems: number
-  queueTtlMs: number
-}
-
-const DEFAULT_FEEDBACK_POLICY: FeedbackPolicy = {
-  enabled: true,
-  maxQueuedItems: MAX_QUEUE_SIZE,
-  queueTtlMs: QUEUE_TTL_MS,
-}
+const QUEUE_CHANGED_EVENT = 'vestry:feedback-queued'
 
 let queueMutationTail: Promise<void> = Promise.resolve()
 const flushesInFlight = new Map<string, Promise<void>>()
-
-class InvalidFeedbackReceiptError extends Error {
-  constructor() {
-    super('Feedback service returned an invalid receipt')
-    this.name = 'InvalidFeedbackReceiptError'
-  }
-}
 
 export type BetaFeedbackCategory = 'bug' | 'idea' | 'question' | 'ai_response' | 'other'
 export type BetaFeedbackSource = 'help_menu' | 'settings' | 'thumbs_down'
@@ -56,54 +37,55 @@ export interface BetaFeedbackContext {
 export interface BetaFeedbackSubmission {
   category: BetaFeedbackCategory
   source: BetaFeedbackSource
-  /** Selected "what went wrong" tags; stored as a constrained PostgreSQL array. */
+  /** Selected "what went wrong" tags included with the feedback. */
   reasons?: BetaFeedbackReason[]
-  /** @deprecated Prefer `reasons`. Kept for older callers / queued payloads. */
-  reason?: BetaFeedbackReason
   message: string
-  allowContact: boolean
   includeDiagnostics: boolean
   ownerId: string
   context?: BetaFeedbackContext
 }
 
-const REASON_ORDER: readonly BetaFeedbackReason[] = [
-  'incorrect',
-  'unclear',
-  'missing_context',
-  'tool_data_problem',
-  'other',
-]
-
-function normalizeFeedbackReasons(
-  submission: Pick<BetaFeedbackSubmission, 'reason' | 'reasons'>
-): BetaFeedbackReason[] {
-  const fromList = submission.reasons ?? []
-  const fromLegacy = submission.reason ? [submission.reason] : []
-  const seen = new Set<BetaFeedbackReason>()
-  for (const item of [...fromList, ...fromLegacy]) {
-    if (REASON_ORDER.includes(item)) seen.add(item)
-  }
-  return REASON_ORDER.filter((item) => seen.has(item))
-}
-
 export interface BetaFeedbackReceipt {
   id: string
   shortId: string
-  state: 'received' | 'queued_for_notification' | 'queued_offline'
+  state: 'received' | 'queued_offline'
   createdAt: string
 }
 
 interface QueuedFeedback {
   id: string
-  ownerId?: string
-  payload: Record<string, unknown>
+  payload: FeedbackPayload
   createdAt: string
   expiresAt: string
   attempts: number
   nextAttemptAt: string
   state: 'pending' | 'failed'
   lastErrorCode?: string
+}
+
+interface LegacyQueuedFeedback extends Omit<QueuedFeedback, 'payload'> {
+  ownerId?: string
+  payload: Record<string, unknown>
+}
+
+function restoreQueuedFeedback(item: QueuedFeedback | LegacyQueuedFeedback): QueuedFeedback {
+  if ('ownerId' in item.payload) return item as QueuedFeedback
+  const legacy = item as LegacyQueuedFeedback
+  const payload = legacy.payload
+  return {
+    ...item,
+    state: item.state ?? 'pending',
+    payload: {
+      id: item.id.replaceAll('-', ''),
+      ownerId: legacy.ownerId ?? '',
+      message: String(payload.message ?? ''),
+      category: String(payload.category ?? 'other'),
+      source: String(payload.source ?? 'settings'),
+      reasons: Array.isArray(payload.reasons) ? payload.reasons as string[] : [],
+      diagnostics: payload.diagnostics as FeedbackPayload['diagnostics'],
+      context: payload.diagnostics ? payload.context as FeedbackPayload['context'] : undefined,
+    },
+  }
 }
 
 async function openDb(): Promise<IDBDatabase> {
@@ -126,9 +108,9 @@ async function readQueue(): Promise<QueuedFeedback[]> {
     const request = tx.objectStore(STORE_NAME).getAll()
     request.onsuccess = () =>
       resolve(
-        ((request.result as QueuedFeedback[]) ?? [])
-          .map((item) => ({ ...item, state: item.state ?? 'pending' }))
-          .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
+        ((request.result as (QueuedFeedback | LegacyQueuedFeedback)[]) ?? []).map(restoreQueuedFeedback).sort(
+          (left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt)
+        )
       )
     request.onerror = () => reject(request.error)
     tx.oncomplete = () => db.close()
@@ -184,23 +166,6 @@ async function pruneExpired(queue: QueuedFeedback[]): Promise<QueuedFeedback[]> 
   return active
 }
 
-function feedbackPolicy(
-  config: { enabled: boolean; maxQueuedItems: number; queueTtlDays: number } | undefined
-): FeedbackPolicy {
-  if (!config) return DEFAULT_FEEDBACK_POLICY
-  const maxQueuedItems = Number.isFinite(config.maxQueuedItems)
-    ? Math.min(MAX_QUEUE_SIZE, Math.max(1, Math.floor(config.maxQueuedItems)))
-    : MAX_QUEUE_SIZE
-  const queueTtlDays = Number.isFinite(config.queueTtlDays)
-    ? Math.min(7, Math.max(1, Math.floor(config.queueTtlDays)))
-    : 7
-  return {
-    enabled: config.enabled === true,
-    maxQueuedItems,
-    queueTtlMs: queueTtlDays * 24 * 60 * 60 * 1000,
-  }
-}
-
 async function buildDiagnostics(): Promise<Record<string, unknown>> {
   const [appInfo, backendStatus] = await Promise.all([
     window.vestryDesktop?.getAppInfo().catch(() => null) ?? null,
@@ -222,96 +187,19 @@ export async function previewFeedbackDiagnostics(): Promise<Record<string, unkno
   return buildDiagnostics()
 }
 
-async function toPayload(
-  submission: BetaFeedbackSubmission,
-  idempotencyKey: string
-): Promise<{ payload: Record<string, unknown>; policy: FeedbackPolicy }> {
-  const appInfo = await window.vestryDesktop?.getAppInfo().catch(() => null)
-  const reasons = normalizeFeedbackReasons(submission)
+async function invoke(payload: FeedbackPayload): Promise<BetaFeedbackReceipt> {
+  const id = await sendTelemetryFeedback(payload)
   return {
-    policy: feedbackPolicy(appInfo?.feedback),
-    payload: {
-      idempotency_key: idempotencyKey,
-      category: submission.category,
-      source: submission.source,
-      reasons,
-      message: submission.message.trim(),
-      allow_contact: submission.allowContact,
-      installation_id: getInstallationId(),
-      app_version: appInfo?.version,
-      build_sha: import.meta.env.VITE_BUILD_SHA || undefined,
-      platform: appInfo?.platform || navigator.platform,
-      architecture: appInfo?.architecture,
-      locale: navigator.language,
-      diagnostics: submission.includeDiagnostics ? await buildDiagnostics() : null,
-      context: submission.context
-        ? {
-            session_id: submission.context.sessionId,
-            interaction_id: submission.context.interactionId,
-            message_id: submission.context.messageId,
-          }
-        : undefined,
-    },
+    id,
+    shortId: id.slice(0, 8).toUpperCase(),
+    state: 'received',
+    createdAt: new Date().toISOString(),
   }
-}
-
-async function invoke(payload: Record<string, unknown>): Promise<BetaFeedbackReceipt> {
-  const appInfo = await window.vestryDesktop?.getAppInfo().catch(() => null)
-  const configuredApiUrl = appInfo?.feedback.apiUrl?.trim()
-  if (isLocalAppMode() && !configuredApiUrl) {
-    throw new Error('Feedback service is not configured in this desktop build')
-  }
-  const endpoint = configuredApiUrl
-    ? `${configuredApiUrl.replace(/\/$/, '')}/feedback`
-    : '/feedback'
-  const accessToken = await getSupabaseAccessToken()
-  if (!accessToken) {
-    throw new UserApiError(401, 'Sign in before sending beta feedback', {
-      detail: 'Missing Supabase access token',
-    })
-  }
-  const data = await userClient.post<unknown>(endpoint, payload, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  })
-  const receipt =
-    typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null
-  if (
-    receipt === null ||
-    typeof receipt.id !== 'string' ||
-    typeof receipt.shortId !== 'string' ||
-    (receipt.state !== 'received' && receipt.state !== 'queued_for_notification') ||
-    typeof receipt.createdAt !== 'string' ||
-    Number.isNaN(Date.parse(receipt.createdAt))
-  ) {
-    throw new InvalidFeedbackReceiptError()
-  }
-  return receipt as unknown as BetaFeedbackReceipt
-}
-
-function apiErrorStatus(error: unknown): number | null {
-  return error instanceof UserApiError ? error.status : null
-}
-
-function isRetryableSubmissionError(error: unknown): boolean {
-  if (error instanceof UserApiError) {
-    const status = apiErrorStatus(error)
-    return status === 408 || status === 425 || (status !== null && status >= 500)
-  }
-  return (
-    error instanceof TypeError || (error instanceof DOMException && error.name === 'AbortError')
-  )
-}
-
-function isRetryableQueuedError(error: unknown): boolean {
-  if (isRetryableSubmissionError(error)) return true
-  const status = apiErrorStatus(error)
-  return status === 401 || status === 429
 }
 
 function submissionErrorCode(error: unknown): string {
-  const status = apiErrorStatus(error)
-  if (status !== null) return `http_${status}`
-  if (error instanceof TypeError) return 'network_error'
+  if (error instanceof FeedbackDeliveryError)
+    return error.status ? `http_${error.status}` : 'network_error'
   return 'submission_rejected'
 }
 
@@ -320,14 +208,25 @@ export async function submitBetaFeedback(
 ): Promise<BetaFeedbackReceipt> {
   const ownerId = submission.ownerId.trim()
   if (!ownerId) throw new Error('Sign in before sending beta feedback')
-  const idempotencyKey = crypto.randomUUID()
-  const { payload, policy } = await toPayload(submission, idempotencyKey)
-  if (!policy.enabled) throw new Error('Beta feedback is disabled in this build')
-  if (submission.includeDiagnostics) {
-    captureTelemetryFeedback(submission.message.trim(), {
-      feedbackId: idempotencyKey,
-      ...submission.context,
-    })
+  const idempotencyKey = crypto.randomUUID().replaceAll('-', '')
+  const payload: FeedbackPayload = {
+    id: idempotencyKey,
+    ownerId,
+    message: submission.message.trim(),
+    category: submission.category,
+    source: submission.source,
+    reasons: submission.reasons ?? [],
+    diagnostics: submission.includeDiagnostics ? await buildDiagnostics() : null,
+    context:
+      submission.includeDiagnostics && submission.context
+        ? {
+            session_id: submission.context.sessionId,
+            interaction_id: submission.context.interactionId,
+            message_id: submission.context.messageId,
+            call_id: submission.context.callId,
+            tool_name: submission.context.toolName,
+          }
+        : undefined,
   }
   try {
     const receipt = await invoke(payload)
@@ -337,22 +236,22 @@ export async function submitBetaFeedback(
     })
     return receipt
   } catch (error) {
-    if (!isRetryableSubmissionError(error)) throw error
+    if (!(error instanceof FeedbackDeliveryError && error.retryable)) throw error
     return withQueueMutation(async () => {
       const active = await pruneExpired(await readQueue())
-      if (active.length >= policy.maxQueuedItems)
+      if (active.length >= MAX_QUEUE_SIZE)
         throw new Error('Feedback outbox is full', { cause: error })
       const createdAt = new Date().toISOString()
       await putQueued({
         id: idempotencyKey,
-        ownerId,
         payload,
         createdAt,
-        expiresAt: new Date(Date.now() + policy.queueTtlMs).toISOString(),
+        expiresAt: new Date(Date.now() + QUEUE_TTL_MS).toISOString(),
         attempts: 0,
         nextAttemptAt: new Date(Date.now() + 30_000).toISOString(),
         state: 'pending',
       })
+      window.dispatchEvent(new Event(QUEUE_CHANGED_EVENT))
       captureTelemetryEvent('feedback_queued', {
         feature_area: submission.source,
         result: 'offline',
@@ -369,14 +268,14 @@ async function flushQueueOnce(ownerId: string): Promise<void> {
       await deleteQueued(item.id)
       continue
     }
-    if (item.ownerId !== ownerId) continue
+    if (item.payload.ownerId !== ownerId) continue
     if (item.state === 'failed') continue
     if (Date.parse(item.nextAttemptAt) > Date.now()) continue
     try {
       await invoke(item.payload)
       await deleteQueued(item.id)
     } catch (error) {
-      if (!isRetryableQueuedError(error)) {
+      if (!(error instanceof FeedbackDeliveryError && error.retryable)) {
         await putQueued({
           ...item,
           state: 'failed',
@@ -413,6 +312,60 @@ export async function pruneExpiredBetaFeedbackQueue(): Promise<void> {
   })
 }
 
+/** Retry only when work is due; an empty outbox has no timer. */
+export function startBetaFeedbackQueue(ownerId?: string): () => void {
+  let stopped = false
+  let running = false
+  let requested = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const wake = () => {
+    if (stopped) return
+    requested = true
+    clearTimeout(timer)
+    if (running) return
+    void run()
+  }
+  const run = async () => {
+    running = true
+    try {
+      do {
+        requested = false
+        if (ownerId) await flushBetaFeedbackQueue(ownerId)
+        else await pruneExpiredBetaFeedbackQueue()
+        if (stopped) return
+        const queue = await readQueue()
+        if (stopped) return
+        const dueAt = Math.min(
+          ...queue.flatMap((item) => [
+            Date.parse(item.expiresAt),
+            ...(item.payload.ownerId === ownerId && item.state === 'pending'
+              ? [Date.parse(item.nextAttemptAt)]
+              : []),
+          ])
+        )
+        if (!requested && Number.isFinite(dueAt)) {
+          timer = setTimeout(wake, Math.max(0, dueAt - Date.now()))
+        }
+      } while (requested && !stopped)
+    } catch {
+      // A storage failure is retried at the next enqueue, reconnect, or startup.
+    } finally {
+      running = false
+    }
+  }
+
+  window.addEventListener('online', wake)
+  window.addEventListener(QUEUE_CHANGED_EVENT, wake)
+  wake()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+    window.removeEventListener('online', wake)
+    window.removeEventListener(QUEUE_CHANGED_EVENT, wake)
+  }
+}
+
 export async function listQueuedFeedback(
   ownerId: string
 ): Promise<
@@ -423,7 +376,7 @@ export async function listQueuedFeedback(
 > {
   const queue = await withQueueMutation(async () => pruneExpired(await readQueue()))
   return queue
-    .filter((item) => item.ownerId === ownerId)
+    .filter((item) => item.payload.ownerId === ownerId)
     .map(({ id, createdAt, expiresAt, attempts, nextAttemptAt, state, lastErrorCode }) => ({
       id,
       createdAt,

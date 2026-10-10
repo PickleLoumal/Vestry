@@ -301,6 +301,19 @@ async def test_memory_invalid_json_retains_stream_assembly_and_durable_failure(
     from vestry.memories.config import MemoryConfig
     from vestry.memories.service import Memories
 
+    actor = "10000000-0000-4000-8000-000000000001"
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_by_auth_user_id",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                auth_user_id=actor, username="alice", display_name="Alice Chen"
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        module, "load_actor_provider_credentials", AsyncMock(return_value={})
+    )
+
     async def stream(**_kwargs):
         yield ResponseAssistantMessageDelta(
             item_id="m", output_index=0, text='{"broken":', phase="final_answer"
@@ -335,14 +348,28 @@ async def test_memory_invalid_json_retains_stream_assembly_and_durable_failure(
         ),
     )
     monkeypatch.setattr(
-        service, "history", lambda _: SimpleNamespace(export=AsyncMock(return_value=[]))
+        service,
+        "history",
+        lambda _: SimpleNamespace(
+            export=AsyncMock(
+                return_value=[
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "content": [
+                            {"type": "input_text", "text": "Remember this preference"}
+                        ],
+                    }
+                ]
+            )
+        ),
     )
-    store = service.store("actor")
+    store = service.store(actor)
     claim = store.claim_stage1("thread", "worker", 1, max_running_jobs=1)
     assert claim.status == "claimed"
     with envelopes(monkeypatch, "vestry.memories.service") as sent:
         await service._extract(
-            "actor",
+            actor,
             {
                 "thread_id": "thread",
                 "rollout_path": "source.jsonl",
@@ -353,6 +380,7 @@ async def test_memory_invalid_json_retains_stream_assembly_and_durable_failure(
             claim.ownership_token,
         )
     event = events(sent)[0]
+    assert event["user"] == {"id": actor, "username": "alice", "name": "Alice Chen"}
     diag = event["contexts"]["log"]["diagnostics"]
     assert diag["assembled_response"] == '{"broken":INVALID}'
     assert diag["delta_count"] == 2
@@ -415,7 +443,7 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
         envelopes(monkeypatch, "vestry.application.services.chat_suggestions") as sent,
         pytest.raises(RuntimeError, match="quant_deep_scan"),
     ):
-        await service._generate_path(
+        await service._research_path(
             "actor",
             {"date": "2026-10-03", "ledger_id": None},
             None,
