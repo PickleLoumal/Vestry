@@ -134,8 +134,8 @@ describe('Connected memory library', () => {
     expect(screen.getByRole('heading', { name: 'Research project', level: 1 })).toBeInTheDocument()
     expect(screen.queryByText('Research project overview')).not.toBeInTheDocument()
     expect(
-      within(screen.getByRole('complementary', { name: 'Memory connections' })).getByText(/Updated/)
-    ).toHaveAttribute('dateTime', '2026-10-03T00:00:00Z')
+      within(screen.getByRole('complementary', { name: 'Memory connections' })).queryByText(/Updated/)
+    ).not.toBeInTheDocument()
     expect(
       within(screen.getByRole('main', { name: 'Memory workspace' })).getByRole('link', {
         name: 'Memory',

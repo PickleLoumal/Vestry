@@ -143,7 +143,9 @@ describe('MemoryManagerPage', () => {
       )
       focusManager.setFocused(true)
       fireEvent.click(await screen.findByRole('button', { name: 'Organize memory' }))
-      expect(await screen.findByRole('progressbar', { name: 'Memory organization' })).toBeInTheDocument()
+      expect(screen.queryByRole('progressbar', { name: 'Memory organization' })).not.toBeInTheDocument()
+      expect(await screen.findByText('Waiting to update')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Organize memory' })).toBeDisabled()
       expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0)
       await waitFor(() => expect(accept).toBeDefined())
 
