@@ -1290,7 +1290,7 @@ describe('CsvOnboardingFlow', () => {
       'flex-col',
       'gap-1.5'
     )
-    expect(screen.getByTestId('financial-profile-avatar')).toHaveClass('border-4', 'border-white')
+    expect(screen.getByTestId('financial-profile-avatar')).toHaveClass('border-4', 'border-background')
     const profileCover = screen.getByTestId('financial-profile-cover')
     expect(profileCover).toHaveClass('rounded-[20px]')
     expect(profileCover.getAttribute('style')).toContain('radial-gradient')
