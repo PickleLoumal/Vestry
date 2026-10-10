@@ -11,7 +11,7 @@ from vestry.ledger.services.credit_card_statement_projection import (
 def test_projection_separates_finalized_obligation_from_open_cycle_forecast() -> None:
     finalized = project_credit_card_statement(
         statement_balance=Decimal("282.00"),
-        effective_paid_amount=Decimal("0.00"),
+        paid_amount=Decimal("0.00"),
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,
@@ -20,7 +20,7 @@ def test_projection_separates_finalized_obligation_from_open_cycle_forecast() ->
     )
     forecast = project_credit_card_statement(
         statement_balance=Decimal("930.00"),
-        effective_paid_amount=Decimal("0.00"),
+        paid_amount=Decimal("0.00"),
         closing_date=date(2026, 8, 3),
         due_date=date(2026, 8, 18),
         manual_close_date=None,
@@ -44,7 +44,7 @@ def test_projection_separates_finalized_obligation_from_open_cycle_forecast() ->
 def test_user_suppressed_manual_close_keeps_debt_but_blocks_reminder_advice() -> None:
     projection = project_credit_card_statement(
         statement_balance=Decimal("282.00"),
-        effective_paid_amount=Decimal("0.00"),
+        paid_amount=Decimal("0.00"),
         closing_date=date(2026, 8, 3),
         due_date=date(2026, 8, 18),
         manual_close_date=date(2026, 7, 7),
@@ -52,18 +52,18 @@ def test_user_suppressed_manual_close_keeps_debt_but_blocks_reminder_advice() ->
         currency="CNY",
     )
 
-    assert projection.cycle_state == "manually_closed"
-    assert projection.obligation_state == "unpaid"
+    assert projection.cycle_state == "open"
+    assert projection.obligation_state == "forecast"
     assert projection.remaining_due == Decimal("282.00")
-    assert projection.reminder_state == "suppressed"
-    assert projection.reminder_reason == "user_suppressed"
+    assert projection.reminder_state == "not_eligible"
+    assert projection.reminder_reason == "open_cycle_forecast"
     assert projection.recommendation_allowed is False
 
 
 def test_reopening_restores_overdue_reminder_without_changing_debt() -> None:
     projection = project_credit_card_statement(
         statement_balance=Decimal("1000"),
-        effective_paid_amount=Decimal("200"),
+        paid_amount=Decimal("200"),
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,
@@ -78,7 +78,7 @@ def test_reopening_restores_overdue_reminder_without_changing_debt() -> None:
 def test_effective_payment_within_currency_precision_resolves_reminder() -> None:
     projection = project_credit_card_statement(
         statement_balance=Decimal("282.00"),
-        effective_paid_amount=Decimal("281.999"),
+        paid_amount=Decimal("281.999"),
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,

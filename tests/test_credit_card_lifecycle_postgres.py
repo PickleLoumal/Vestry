@@ -3,7 +3,7 @@
 import asyncio
 import os
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal as D
 
 import httpx
@@ -373,7 +373,7 @@ async def test_open_statement_id_and_payments_survive_day_changes(card_case):
             c["card"], credit_card={"statement_day": day}
         )
         rows = await c["repo"].list_statements(c["card"], as_of=TODAY)
-        assert len(rows) == 1
+        assert len(rows) == (2 if day == 28 else 1)
         assert rows[0]["id"] == c["statement"]
         assert rows[0]["remaining_due"] == 800
         retry = await pay(c, key=key)
@@ -399,7 +399,7 @@ async def test_closed_then_due_change_then_reopen_keeps_history(card_case, due_d
         for row in await c["repo"].list_statements(c["card"], as_of=TODAY)
         if row["id"] == c["statement"]
     )
-    assert closed["due_date"] == "2026-11-08"
+    assert closed["due_date"] == f"2026-{11 if due_day <= 14 else 10:02d}-{due_day:02d}"
     await c["repo"].update_manual_close(
         account_id=c["card"], statement_id=c["statement"], closed=False, as_of=TODAY
     )
@@ -481,7 +481,8 @@ async def test_carry_payment_void_and_restore_are_independent(card_case):
         assert past["statement_balance"] == 1000
         assert past["remaining_due"] == 800
         assert past["reminder_disposition"] == "active"
-        assert rows[0]["remaining_due"] == (300 if disabled else 1100)
+        assert rows[0]["remaining_due"] == 1100
+        assert rows[0]["planned_payment_amount"] == (300 if disabled else 1100)
         assert (await c["accounts"].get_account_by_id(c["card"]))[
             "current_balance"
         ] == -1100
@@ -493,14 +494,14 @@ async def test_carry_payment_void_and_restore_are_independent(card_case):
         payment_date=TODAY,
         idempotency_key=str(uuid.uuid4()),
     )
-    assert D(str(new_payment["transaction"]["amount"])) == 300
+    assert D(str(new_payment["transaction"]["amount"])) == 1100
     rows = await c["repo"].list_statements(c["card"], as_of=TODAY)
     assert rows[0]["remaining_due"] == 0
-    assert next(row for row in rows if row["id"] == old["id"])["remaining_due"] == 800
+    assert next(row for row in rows if row["id"] == old["id"])["remaining_due"] == 0
     assert await c["transactions"].void(new_payment["transaction"]["id"])
     assert (await c["repo"].list_statements(c["card"], as_of=TODAY))[0][
         "remaining_due"
-    ] == 300
+    ] == 1100
     await c["repo"].update_carry_forward(
         account_id=c["card"], statement_id=old["id"], disabled=False, as_of=TODAY
     )
@@ -518,3 +519,67 @@ async def test_many_same_key_requests_commit_one_real_transfer(card_case):
     assert (await c["repo"].list_statements(c["card"], as_of=TODAY))[0][
         "remaining_due"
     ] == 800
+
+
+async def test_statement_uses_opening_snapshot_revision_rules(card_case):
+    c = card_case
+    expense = await c["transactions"].create(
+        {
+            "date": "2026-09-19",
+            "type": "expense",
+            "amount": "300",
+            "currency": "HKD",
+            "source_account_id": c["card"],
+        }
+    )
+    # The opening snapshot already includes this existing 300 purchase.
+    async with session_scope() as db:
+        card = await db.get(AccountModel, uuid.UUID(c["card"]))
+        card.opening_balance_recorded_at = datetime.now(UTC)
+    rows = await c["repo"].list_statements(c["card"], as_of=TODAY)
+    assert rows[0]["statement_balance"] == D(1000)
+    assert (await c["accounts"].get_account_by_id(c["card"]))[
+        "current_balance"
+    ] == -1000
+    await c["transactions"].void(expense["transaction"]["id"])
+    rows = await c["repo"].list_statements(c["card"], as_of=TODAY)
+    assert rows[0]["statement_balance"] == D(700)
+    assert (await c["accounts"].get_account_by_id(c["card"]))["current_balance"] == -700
+
+
+async def test_confirmed_credit_balance_survives_postgres_and_next_cycle(card_case):
+    c = card_case
+    confirmed = await c["repo"].create_confirmed_statement(
+        account_id=c["card"],
+        statement_balance=D(-100),
+        minimum_payment_due=D(0),
+        closing_date=date(2026, 9, 30),
+        due_date=date(2026, 10, 8),
+        as_of=TODAY,
+    )
+    assert confirmed["statement_balance"] == D(-100)
+    assert confirmed["remaining_due"] == 0
+    rows = await c["repo"].list_statements(c["card"], as_of=TODAY)
+    assert rows[0]["ledger_difference"] == D(-1100)
+    assert rows[0]["statement_balance"] == D(-100)
+    assert rows[0]["remaining_due"] == 0
+
+
+async def test_bank_statement_before_opening_snapshot_is_not_added_twice(card_case):
+    c = card_case
+    bank = await c["repo"].create_confirmed_statement(
+        account_id=c["card"],
+        statement_balance=D(900),
+        minimum_payment_due=D(100),
+        closing_date=date(2026, 9, 14),
+        due_date=date(2026, 10, 8),
+        as_of=TODAY,
+    )
+    assert bank["statement_balance"] == 900
+    assert bank["ledger_difference"] is None  # Unknown history is not zero.
+    rows = await c["repo"].list_statements(c["card"], as_of=TODAY)
+    assert rows[0]["statement_balance"] == 1000
+    assert rows[0]["ledger_difference"] == 0
+    assert (await c["accounts"].get_account_by_id(c["card"]))[
+        "current_balance"
+    ] == -1000

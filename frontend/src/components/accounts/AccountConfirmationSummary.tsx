@@ -5,7 +5,6 @@ import { AccountLabelWithLast4 } from './AccountLabelWithLast4'
 import {
   ACCOUNT_DEBT_CLASS_OPTIONS,
   ACCOUNT_KIND_OPTIONS,
-  ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
   CARD_NETWORK_OPTIONS,
 } from './accountClassification'
 
@@ -47,15 +46,11 @@ export function AccountConfirmationSummary({ account }: { account: AccountCreate
       <SummaryRow label="Type">
         {ACCOUNT_KIND_OPTIONS.find((option) => option.value === kind)?.label}
       </SummaryRow>
-      {kind === 'asset' ? (
-        <SummaryRow label="Liquidity">
-          {
-            ACCOUNT_LIQUIDITY_CLASS_OPTIONS.find(
-              (option) => option.value === (account.liquidity_class ?? 'unclassified')
-            )?.label
-          }
-        </SummaryRow>
-      ) : null}
+      <SummaryRow label={kind === 'credit_card' ? 'Current owed' : 'Balance'} emphasized>
+        <span className="tabular-nums">
+          {kind === 'credit_card' ? balance.replace(/^-/, '') : balance} {account.currency_code}
+        </span>
+      </SummaryRow>
       {kind === 'liability' ? (
         <SummaryRow label="Debt type">
           {
@@ -83,11 +78,6 @@ export function AccountConfirmationSummary({ account }: { account: AccountCreate
           <SummaryRow label="Payment due day">{account.credit_card.payment_due_day}</SummaryRow>
         </>
       ) : null}
-      <SummaryRow label={kind === 'credit_card' ? 'Current owed' : 'Balance'} emphasized>
-        <span className="tabular-nums">
-          {kind === 'credit_card' ? balance.replace(/^-/, '') : balance} {account.currency_code}
-        </span>
-      </SummaryRow>
     </dl>
   )
 }

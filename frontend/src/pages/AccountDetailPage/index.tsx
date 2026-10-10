@@ -191,7 +191,7 @@ function resolveStatementDisplayStatus(statement: CreditCardStatement): Statemen
   if (statement.cycle_state === 'open') return 'open'
   if (statement.obligation_state === 'paid' || statement.reminder_state === 'resolved')
     return 'paid'
-  if (statement.cycle_state === 'manually_closed') return 'closed'
+  if (statement.manually_closed) return 'closed'
   if (statement.reminder_state === 'overdue') return 'overdue'
   if (statement.obligation_state === 'partially_paid') return 'partially paid'
   return 'unpaid'
@@ -226,7 +226,7 @@ function PaymentProgressRing({
   return (
     <svg className="size-4" viewBox="0 0 16 16" aria-hidden>
       <title>Payment progress</title>
-      <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-zinc-200" />
+      <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-progress-track" />
       <circle
         cx="8"
         cy="8"
@@ -250,7 +250,7 @@ function UtilizationProgressRing({ value }: { value: number }) {
     <span className="inline-flex size-4 shrink-0 items-center justify-center">
       <svg className="size-4 overflow-visible" viewBox="0 0 16 16" aria-hidden>
         <title>Credit utilization</title>
-        <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-zinc-200" />
+        <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-progress-track" />
         {arc > 0 ? (
           <circle
             cx="8"
@@ -1770,6 +1770,7 @@ export function AccountDetailPage() {
                       density="compact"
                       className="[&_tr]:border-0 [&_th]:border-0 [&_td]:border-0"
                       transactions={paginatedTransactions}
+                      categories={categoriesQuery.data?.items}
                       activeTransactionId={
                         detailSidebarOpen ? (activeTransaction?.id ?? null) : null
                       }
@@ -1794,7 +1795,7 @@ export function AccountDetailPage() {
 
                 {!isCreditCard && accountTransactions.length > 0 ? (
                   <div
-                    className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+                    className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl"
                     data-account-pagination-pill
                   >
                     <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-strong">
@@ -1948,7 +1949,7 @@ export function AccountDetailPage() {
           <Dialog open={settingsEditOpen} onOpenChange={setSettingsEditOpen}>
             <DialogContent
               showClose={false}
-              className="flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[384px] flex-col gap-0 overflow-hidden rounded-3xl border bg-card p-0 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_36px_-16px_rgba(0,0,0,0.22)]"
+              className="flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[384px] flex-col gap-0 overflow-hidden rounded-3xl border bg-card p-0 shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_12px_36px_-16px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))]"
               overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
             >
               <DialogTitle className="sr-only">Card setup</DialogTitle>

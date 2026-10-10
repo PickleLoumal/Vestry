@@ -10,7 +10,6 @@ import {
 } from '@/components/accounts/CategoryMatrixTable'
 import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarousel'
 import { setAccountCardArt } from '@/components/accounts/accountCardArt'
-import { type AccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   ACCOUNT_DEBT_CLASS_OPTIONS,
   ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
@@ -506,7 +505,7 @@ export function AccountsPage() {
                 <p className="text-sm font-medium text-strong">No archived accounts</p>
               </div>
             ) : (
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-border-soft">
                 {archivedAccounts.map((account) => {
                   const pending = archivedPendingId === account.id
                   return (
@@ -627,7 +626,7 @@ export function AccountsPage() {
           className={cn(
             'flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0',
             accountModal === 'create'
-              ? 'max-w-[384px] rounded-3xl border bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_36px_-16px_rgba(0,0,0,0.22)] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle] sm:supports-[corner-shape:squircle]:rounded-[32.4px]'
+              ? 'max-w-[384px] rounded-3xl border bg-card shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_12px_36px_-16px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle] sm:supports-[corner-shape:squircle]:rounded-[32.4px]'
               : 'max-w-[640px]'
           )}
           overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
@@ -686,9 +685,6 @@ export function AccountsPage() {
                     const created = await createAccount.mutateAsync({
                       data: createPayload,
                     })
-                    if (data.cardColor && typeof created.account?.id === 'string') {
-                      setAccountCardColor(created.account.id, data.cardColor)
-                    }
                     if (data.cardArtId && typeof created.account?.id === 'string') {
                       try {
                         setAccountCardArt(created.account.id, data.cardArtId)
@@ -794,7 +790,6 @@ export function AccountForm({
     notes?: string
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
-    cardColor?: AccountCardColor
     cardArtId?: string | null
     creditCard?: CreditCardProfilePayload
     seedStatement?: SeedStatementPayload

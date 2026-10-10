@@ -5,11 +5,11 @@ from decimal import Decimal as D
 
 import pytest
 
+from tests.support.card_statement_basis import build_statement_drafts
 from vestry.ledger.payment_obligations import (
     ObligationQueryScope,
     project_card_statement_obligation,
 )
-from vestry.ledger.services.credit_card_statements import build_statement_drafts
 
 
 def project(flows, *, confirmed=None):
@@ -104,10 +104,12 @@ def test_date_snapshot_matches_independent_posting_sum(
     )
     issued, forecast = rows
     expected_issued = D(1300) - (D(payment) if day <= 14 else 0)
-    assert issued.statement_balance == max(expected_issued, 0)
-    assert issued.paid_amount == (D(payment) if day > 14 else 0) + 80
+    assert issued.statement_balance == expected_issued
+    assert issued.paid_amount == min(
+        max(expected_issued, 0), (D(payment) if day > 14 else 0) + 80
+    )
     assert forecast.previous_balance == expected_issued
-    assert forecast.statement_balance == max(D(1220) - D(payment), 0)
+    assert forecast.statement_balance == D(1220) - D(payment)
     assert forecast.paid_amount == 0
     assert sum(row.cash_payments for row in rows) == payment
     assert sum(row.statement_credits for row in rows) == 80
@@ -151,9 +153,9 @@ def test_carry_control_excludes_residual_without_duplicating_later_payment(
         ],
     )
     assert rows[0].statement_balance == 1000
-    assert rows[0].paid_amount == paid
-    assert rows[1].statement_balance == (300 if disabled else 1300 - paid)
-    assert rows[1].excluded_carry_amount == (1000 - paid if disabled else 0)
+    assert rows[0].paid_amount == min(paid, 1000)
+    assert rows[1].statement_balance == 1300 - paid
+    assert rows[1].excluded_carry_amount == (max(0, 1000 - paid) if disabled else 0)
 
 
 def test_payment_to_separate_forecast_does_not_reintroduce_excluded_carry():
@@ -170,9 +172,9 @@ def test_payment_to_separate_forecast_does_not_reintroduce_excluded_carry():
             flow(date(2026, 9, 21), "300", target=date(2026, 10, 14)),
         ],
     )
-    assert rows[0].paid_amount == 0
-    assert rows[1].statement_balance == 0
-    assert rows[1].excluded_carry_amount == 1000
+    assert rows[0].paid_amount == 300
+    assert rows[1].statement_balance == 1000
+    assert rows[1].excluded_carry_amount == 700
 
 
 def test_postclose_refund_reduces_full_due_without_inventing_minimum_settlement():

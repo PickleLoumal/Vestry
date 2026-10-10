@@ -5,6 +5,9 @@ from decimal import Decimal
 
 import pytest
 
+from tests.support.card_statement_basis import (
+    build_statement_drafts as _build_statement_drafts,
+)
 from vestry.ledger.services.credit_card_statements import (
     CardCycle,
     DraftStatement,
@@ -16,9 +19,6 @@ from vestry.ledger.services.credit_card_statements import (
     payment_progress_label,
     remaining_statement_due,
     resolve_payment_amount,
-)
-from vestry.ledger.services.credit_card_statements import (
-    build_statement_drafts as _build_statement_drafts,
 )
 
 
@@ -194,6 +194,7 @@ def test_minimum_comes_from_statement_and_is_capped_by_balance(balance, issuer_m
 
 def test_resolve_payment_amount_modes() -> None:
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("0"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("500"),
@@ -201,6 +202,7 @@ def test_resolve_payment_amount_modes() -> None:
         currency="HKD",
     ) == Decimal("500.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("0"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500"),
@@ -208,6 +210,7 @@ def test_resolve_payment_amount_modes() -> None:
         currency="HKD",
     ) == Decimal("2000.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("0"),
         mode="custom",
         custom_amount=Decimal("1234.5"),
         minimum_due=Decimal("500"),
@@ -230,6 +233,7 @@ def test_custom_card_payment_preserves_iso_minor_units(
 ) -> None:
     assert (
         resolve_payment_amount(
+            minimum_paid_amount=Decimal("0"),
             mode="custom",
             custom_amount=amount,
             minimum_due=Decimal("0"),
@@ -243,6 +247,7 @@ def test_custom_card_payment_preserves_iso_minor_units(
 def test_custom_card_payment_rejects_invalid_jpy_fraction() -> None:
     with pytest.raises(ValueError, match="JPY supports 0 minor units"):
         resolve_payment_amount(
+            minimum_paid_amount=Decimal("0"),
             mode="custom",
             custom_amount=Decimal("1234.5"),
             minimum_due=Decimal("0"),
@@ -286,6 +291,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         currency="HKD",
     ) == Decimal("300.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("1700"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500"),
@@ -294,6 +300,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         currency="HKD",
     ) == Decimal("300.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("1700"),
         mode="minimum",
         custom_amount=None,
         minimum_due=Decimal("500"),
@@ -302,6 +309,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         currency="HKD",
     ) == Decimal("0.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("1700"),
         mode="custom",
         custom_amount=Decimal("250"),
         minimum_due=Decimal("500"),
@@ -310,6 +318,7 @@ def test_resolve_payment_amount_uses_remaining_due_after_partial_payment() -> No
         currency="HKD",
     ) == Decimal("250.00")
     assert resolve_payment_amount(
+        minimum_paid_amount=Decimal("2000"),
         mode="full",
         custom_amount=None,
         minimum_due=Decimal("500"),

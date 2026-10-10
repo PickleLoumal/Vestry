@@ -47,6 +47,9 @@ class DraftStatement:
     correction_transaction_ids: tuple[str, ...] = ()
     activity_amounts: dict[str, Decimal] = field(default_factory=dict)
     correction_activity_total: Decimal = Decimal("0")
+    balance_basis_adjustment: Money = Decimal("0")
+    ledger_difference: Money | None = Decimal("0")
+    statement_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -209,7 +212,7 @@ def resolve_payment_amount(
     statement_balance: Decimal,
     paid_amount: Decimal = Decimal("0.00"),
     currency: str,
-    minimum_paid_amount: Decimal | None = None,
+    minimum_paid_amount: Decimal,
 ) -> Decimal:
     remaining_due = remaining_statement_due(
         statement_balance=statement_balance,
@@ -220,10 +223,7 @@ def resolve_payment_amount(
         minimum_remaining = max(
             _money(minimum_due, currency=currency)
             - max(
-                _money(
-                    paid_amount if minimum_paid_amount is None else minimum_paid_amount,
-                    currency=currency,
-                ),
+                _money(minimum_paid_amount, currency=currency),
                 Decimal("0"),
             ),
             Decimal("0"),
@@ -315,27 +315,19 @@ def payment_progress_label(
     ).label
 
 
-def build_statement_drafts(
+def statement_cycles(
     *,
     statement_day: int | None,
     payment_due_day: int | None,
-    opening_owed: Decimal,
-    as_of: date,
-    flows: list[dict[str, Any]],
     first_cycle_start: date,
-    confirmed_balances_by_closing_date: dict[date, Decimal] | None = None,
-    confirmed_minimums_by_closing_date: dict[date, Decimal] | None = None,
+    as_of: date,
     preserved_cycles: list[CardCycle] | None = None,
-    carry_forward_disabled_closing_dates: set[date] | None = None,
-    currency: str,
-) -> list[DraftStatement]:
-    """Build closing snapshots and subsequent cash settlement from posting dates.
-
-    A closing snapshot already includes every payment through its closing date.
-    Target links identify the recorded action; they cannot move its cash date.
-    Reminder controls never enter the balance equation.
-    """
-    cycles = list(preserved_cycles or [])
+) -> list[CardCycle]:
+    cycles = []
+    start = first_cycle_start
+    for recorded in sorted(preserved_cycles or [], key=lambda c: c.closing_date):
+        cycles.append(CardCycle(start, recorded.closing_date, recorded.due_date))
+        start = recorded.closing_date
     if statement_day is not None and payment_due_day is not None:
         start = cycles[-1].closing_date if cycles else first_cycle_start
         if not cycles or start <= as_of:
@@ -351,11 +343,43 @@ def build_statement_drafts(
             cycles.append(
                 CardCycle(start, closing, compute_due_date(closing, payment_due_day))
             )
+    return cycles
+
+
+def build_statement_drafts(
+    *,
+    statement_day: int | None,
+    payment_due_day: int | None,
+    opening_owed: Decimal,
+    as_of: date,
+    flows: list[dict[str, Any]],
+    first_cycle_start: date,
+    confirmed_balances_by_closing_date: dict[date, Decimal] | None = None,
+    confirmed_minimums_by_closing_date: dict[date, Decimal] | None = None,
+    preserved_cycles: list[CardCycle] | None = None,
+    carry_forward_disabled_closing_dates: set[date] | None = None,
+    ledger_balances_by_date: dict[date, Decimal | None],
+    currency: str,
+) -> list[DraftStatement]:
+    """Build closing snapshots and subsequent cash settlement from posting dates.
+
+    A closing snapshot already includes every payment through its closing date.
+    Target links identify the recorded action; they cannot move its cash date.
+    Reminder controls never enter the balance equation.
+    """
+    cycles = statement_cycles(
+        statement_day=statement_day,
+        payment_due_day=payment_due_day,
+        first_cycle_start=first_cycle_start,
+        as_of=as_of,
+        preserved_cycles=preserved_cycles,
+    )
 
     confirmed = confirmed_balances_by_closing_date or {}
     minimums = confirmed_minimums_by_closing_date or {}
     activities: list[list[dict[str, Any]]] = [[] for _ in cycles]
-    cash_flows: list[tuple[date, Decimal, date | None]] = []
+    cash_flows: list[tuple[date, Decimal]] = []
+    correction_flows: list[tuple[date, Decimal]] = []
     credit_flows: list[tuple[date, Decimal]] = []
     for flow in flows:
         day = flow.get("date")
@@ -369,7 +393,7 @@ def build_statement_drafts(
         kind = str(flow.get("entry_kind") or "").lower()
         cash = (
             amount > 0
-            and kind in {"transfer", "credit_card_payment"}
+            and kind in {"transfer", "fx_exchange", "credit_card_payment"}
             and str(flow.get("source_type") or "").lower() != "installment"
         )
         item = {
@@ -379,50 +403,37 @@ def build_statement_drafts(
             "correction": kind == "reconciliation",
         }
         if cash:
-            cash_flows.append((day, amount, flow.get("payment_closing_date")))
-        elif amount > 0 and not item["correction"]:
+            cash_flows.append((day, amount))
+        elif item["correction"]:
+            correction_flows.append((day, amount))
+        elif amount > 0:
             credit_flows.append((day, amount))
-        target = flow.get("correction_closing_date") if item["correction"] else None
-        index = (
-            next(
-                (i for i, cycle in enumerate(cycles) if cycle.closing_date == target),
-                None,
-            )
-            if target
-            else None
+        index = next(
+            (
+                i
+                for i, cycle in enumerate(cycles)
+                if cycle.cycle_start <= day <= cycle.closing_date
+            ),
+            None,
         )
-        if index is None:
-            index = next(
-                (
-                    i
-                    for i, cycle in enumerate(cycles)
-                    if cycle.cycle_start <= day <= cycle.closing_date
-                ),
-                None,
-            )
         if index is not None:
             activities[index].append(item)
 
-    disabled = carry_forward_disabled_closing_dates or set()
-
-    def cash_settlement_after(closing: date) -> Decimal:
+    def settlement_after(closing: date, *, cash_only: bool = False) -> Decimal:
+        # A later debit creates new debt; only a void/revision of the original
+        # payment can undo settlement. Do not net later debit corrections here.
+        candidates = (
+            cash_flows if cash_only else cash_flows + credit_flows + correction_flows
+        )
         return sum(
-            (
-                amount
-                for day, amount, target in cash_flows
-                if day > closing
-                and not (
-                    target is not None
-                    and target > closing
-                    and any(closing <= boundary < target for boundary in disabled)
-                )
-            ),
+            (amount for day, amount in candidates if day > closing and amount > 0),
             Decimal(0),
         )
 
     drafts: list[DraftStatement] = []
     carried = _money(opening_owed, currency=currency)
     closing_balances: dict[date, Decimal] = {}
+    issuer_difference = Decimal(0)
     for cycle, items in zip(cycles, activities, strict=True):
         charges = -sum(
             (f["amount"] for f in items if f["amount"] < 0 and not f["correction"]),
@@ -438,25 +449,26 @@ def build_statement_drafts(
             Decimal(0),
         )
         corrections = sum((f["amount"] for f in items if f["correction"]), Decimal(0))
-        targeted = sum(
-            (
-                f["amount"]
-                for f in items
-                if f["correction"]
-                and f.get("correction_closing_date") == cycle.closing_date
-            ),
-            Decimal(0),
-        )
         balance = _money(
             carried + charges - cash - credits - corrections, currency=currency
         )
+        ledger_balance = ledger_balances_by_date[min(cycle.closing_date, as_of)]
+        ledger_owed = -ledger_balance if ledger_balance is not None else Decimal(0)
+        authoritative_balance = _money(
+            ledger_owed + issuer_difference, currency=currency
+        )
+        balance_basis_adjustment = balance - authoritative_balance
+        balance = authoritative_balance
         if cycle.closing_date in confirmed:
-            balance = _money(
-                confirmed[cycle.closing_date] - targeted, currency=currency
+            balance = _money(confirmed[cycle.closing_date], currency=currency)
+            # A bank statement before ledger coverage cannot be compared with zero.
+            # The later opening snapshot already establishes the account position.
+            issuer_difference = (
+                balance - ledger_owed if ledger_balance is not None else Decimal(0)
             )
         closing_balances[cycle.closing_date] = balance
         excluded = Decimal(0)
-        if cycle.closing_date > as_of and cycle.closing_date not in confirmed:
+        if carry_forward_disabled_closing_dates:
             boundary = max(
                 (
                     day
@@ -468,24 +480,23 @@ def build_statement_drafts(
             if boundary is not None:
                 # Exclude the residual at today's date, not the old gross balance.
                 # Payments settle old debt once; issuer snapshots stay intact.
-                excluded = (
-                    closing_balances[boundary]
-                    - cash_settlement_after(boundary)
-                    - sum(
-                        (amount for day, amount in credit_flows if day > boundary),
-                        Decimal(0),
-                    )
+                excluded = max(
+                    Decimal(0),
+                    closing_balances[boundary] - settlement_after(boundary),
                 )
-        billed = max(_money(balance - excluded, currency=currency), Decimal(0))
+        # Payment-plan exclusions never change accounting balances.
+        billed = balance
         # These payments were not yet present in this historical snapshot.
         settled_cash = _money(
-            cash_settlement_after(cycle.closing_date), currency=currency
+            settlement_after(cycle.closing_date, cash_only=True), currency=currency
         )
-        settled_credits = sum(
-            (amount for day, amount in credit_flows if day > cycle.closing_date),
-            Decimal(0),
+        paid = _money(
+            min(
+                max(billed, Decimal(0)),
+                settlement_after(cycle.closing_date),
+            ),
+            currency=currency,
         )
-        paid = _money(settled_cash + settled_credits, currency=currency)
         drafts.append(
             DraftStatement(
                 cycle=cycle,
@@ -494,17 +505,19 @@ def build_statement_drafts(
                 payments_credits=_money(cash + credits, currency=currency),
                 statement_balance=billed,
                 minimum_payment_due=min(
-                    billed,
+                    max(billed, Decimal(0)),
                     minimums.get(cycle.closing_date, _money(0, currency=currency)),
                 ),
                 is_open=cycle.closing_date > as_of,
                 paid_amount=paid,
                 cash_payments=_money(cash, currency=currency),
                 settlement_cash_payments=settled_cash,
-                excluded_carry_amount=_money(excluded, currency=currency),
+                excluded_carry_amount=_money(
+                    min(excluded, max(billed - paid, Decimal(0))), currency=currency
+                ),
                 statement_credits=_money(credits, currency=currency),
                 balance_correction_amount=_money(
-                    targeted if cycle.closing_date in confirmed else corrections,
+                    corrections,
                     currency=currency,
                 ),
                 charge_transaction_ids=tuple(
@@ -532,6 +545,14 @@ def build_statement_drafts(
                     if f.get("transaction_id")
                 },
                 correction_activity_total=_money(corrections, currency=currency),
+                balance_basis_adjustment=_money(
+                    balance_basis_adjustment, currency=currency
+                ),
+                ledger_difference=(
+                    _money(issuer_difference, currency=currency)
+                    if ledger_balance is not None
+                    else None
+                ),
             )
         )
         carried = balance

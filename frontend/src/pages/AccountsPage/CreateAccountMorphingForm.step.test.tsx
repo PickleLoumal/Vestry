@@ -78,10 +78,10 @@ describe('CreateAccountMorphingForm step advance', () => {
           onSubmit={onSubmit}
         />
       )
-      await userEvent.click(screen.getByRole('button', { name: 'Deep pine' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Cotton card face' }))
       expect(document.querySelector('[data-card-side="front"]')).toHaveAttribute(
-        'data-card-color',
-        'pine'
+        'data-card-art',
+        'vestry:cotton'
       )
       await userEvent.click(screen.getByRole('combobox', { name: 'Liquidity classification' }))
       await userEvent.click(screen.getByRole('button', { name: label, exact: false }))
@@ -96,7 +96,7 @@ describe('CreateAccountMorphingForm step advance', () => {
         expect.objectContaining({
           name: 'Unlocked time deposit',
           liquidityClass: expected,
-          cardColor: 'pine',
+          cardArtId: 'vestry:cotton',
         })
       )
     }

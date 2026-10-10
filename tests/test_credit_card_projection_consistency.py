@@ -3,7 +3,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from vestry.ledger.services.credit_card_statements import build_statement_drafts
+from tests.support.card_statement_basis import build_statement_drafts
 
 
 def project(flows, *, confirmed=None, currency="HKD"):
@@ -40,13 +40,13 @@ def test_closed_reconciliation_and_delete_use_one_projection(payment, correction
         flow("purchase", "-300", kind="expense"),
     ]
     september, october, november = project(activities)
-    assert september.statement_balance == september.paid_amount == D(payment)
+    assert september.statement_balance == september.paid_amount == 1000
     assert october.credit_transaction_ids == ("payment",)
-    assert september.correction_transaction_ids == ("correction",)
-    assert october.previous_balance == D(payment)
+    assert not september.correction_transaction_ids
+    assert october.previous_balance == 1000
     assert october.statement_balance == november.previous_balance == 300
     assert october.charge_transaction_ids == ("purchase",)
-    assert not october.correction_transaction_ids
+    assert october.correction_transaction_ids == ("correction",)
     # Voiding a correction removes its posting from the canonical read view.
     removed = project([activities[0], activities[2]])
     assert removed[0].statement_balance == 1000
@@ -69,9 +69,9 @@ def test_targeted_correction_preserves_currency_precision(
     for item in activities:
         item["card_currency"] = currency
     results = project(activities, currency=currency)
-    assert results[0].statement_balance == D(payment)
-    assert results[0].paid_amount == D(payment)
-    assert results[1].previous_balance == D(payment)
+    assert results[0].statement_balance == 1000
+    assert results[0].paid_amount == 1000
+    assert results[1].previous_balance == 1000
     assert results[1].statement_balance == 0
 
 
@@ -85,8 +85,8 @@ def test_confirmed_amount_survives_incomplete_import_but_payment_does_not_freeze
     before = project([], confirmed=base)[0]
     after = project(activities, confirmed=base)
     assert before.statement_balance == 1200
-    assert after[0].statement_balance == after[0].paid_amount == 800
-    assert after[1].previous_balance == 800
+    assert after[0].statement_balance == after[0].paid_amount == 1200
+    assert after[1].previous_balance == 1200
     assert after[1].statement_balance == 0
     deleted = project(activities[:1], confirmed=base)
     assert deleted[0].statement_balance == 1200

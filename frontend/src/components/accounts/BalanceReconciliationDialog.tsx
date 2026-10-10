@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { customFetch } from '@/shared/api'
-import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
+import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
@@ -80,7 +80,7 @@ function ReadOnlyLedgerDateChip({ value }: { value: string }) {
   return (
     <span
       aria-label={`Date: ${label}`}
-      className="relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]"
+      className="relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-control px-2.5 text-[12px] text-muted-foreground shadow-chip"
     >
       <HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} aria-hidden />
       <span className="font-medium text-strong">{label}</span>
@@ -137,21 +137,25 @@ export function BalanceReconciliationPanel({
             className="shrink-0 text-disabled"
             aria-hidden
           />
-          <VestryAccountPill
-            variant="account"
-            size="inline"
-            accountName={account.name}
-            cardLast4={account.card_last4}
-            network={account.card_network}
-            className="h-[26px] max-w-[18rem]"
-          />
+          <span className="min-w-0 text-foreground">
+            <AccountMentionPill
+              labelClassName="font-normal"
+              mention={{
+                type: 'account',
+                id: account.id,
+                label_snapshot: account.name,
+                card_network: account.card_network,
+                card_last4: account.card_last4,
+              }}
+            />
+          </span>
         </div>
         {headerEnd}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4">
         {readOnly ? (
-          <div className="flex h-14 shrink-0 items-center rounded-full border border-zinc-100 bg-white py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]">
+          <div className="flex h-14 shrink-0 items-center rounded-full border border-border-soft bg-background py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,calc(0.45*var(--shadow-strength)))]">
             <MoneyParts
               amount={targetBalanceValue}
               currency={currency}
@@ -221,7 +225,7 @@ export function BalanceReconciliationPanel({
           {adjustment ? (
             <span
               aria-label={`${adjustment.direction === 'increase' ? 'Increase' : 'Decrease'} adjustment of ${adjustmentAmountLabel} ${currency.toUpperCase()}`}
-              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-white px-2.5 text-[12px] shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full bg-control px-2.5 text-[12px] shadow-chip"
             >
               <HugeiconsIcon
                 icon={adjustment.direction === 'increase' ? PlusSignIcon : MinusSignIcon}

@@ -166,6 +166,16 @@ export function StatementBreakdownDialog({
                         </span>
                       }
                     />
+                    {statement.cycle_cash_payments !== 0 ? (
+                      <LedgerLine label="Payments during cycle" amount={
+                        <MoneyParts amount={statement.cycle_cash_payments} currency={currencyCode} sign="+" options={moneyOptions} />
+                      } />
+                    ) : null}
+                    {statement.balance_basis_adjustment !== 0 ? (
+                      <LedgerLine label="Opening balance adjustment" amount={
+                        <MoneyParts amount={statement.balance_basis_adjustment} currency={currencyCode} options={moneyOptions} />
+                      } />
+                    ) : null}
                     {(statement.statement_credit_amount ?? 0) !== 0 ? (
                       <LedgerLine
                         label="Credits & refunds"
@@ -194,18 +204,6 @@ export function StatementBreakdownDialog({
                     }
                   />
                 ) : null}
-                {statement.excluded_carry_amount !== 0 ? (
-                  <LedgerLine
-                    label="Carry excluded from forecast"
-                    amount={
-                      <MoneyParts
-                        amount={statement.excluded_carry_amount}
-                        currency={currencyCode}
-                        options={moneyOptions}
-                      />
-                    }
-                  />
-                ) : null}
                 <LedgerRule />
                 <LedgerLine
                   label={statement.is_open ? 'Current forecast' : 'Statement amount'}
@@ -228,12 +226,12 @@ export function StatementBreakdownDialog({
                     />
                   }
                 />
-                {statement.effective_paid_amount > statement.cash_paid_amount ? (
+                {statement.paid_amount > statement.cash_paid_amount ? (
                   <LedgerLine
-                    label="Credits after closing"
+                    label="Credits & adjustments after closing"
                     amount={
                       <MoneyParts
-                        amount={statement.effective_paid_amount - statement.cash_paid_amount}
+                        amount={statement.paid_amount - statement.cash_paid_amount}
                         currency={currencyCode}
                         options={moneyOptions}
                       />
@@ -251,23 +249,38 @@ export function StatementBreakdownDialog({
                     />
                   }
                 />
+                {statement.ledger_difference != null && statement.ledger_difference !== 0 ? (
+                  <LedgerLine label="Difference from recorded transactions" meta="Check missing transactions against your bank statement." amount={
+                    <MoneyParts amount={statement.ledger_difference} currency={currencyCode} options={moneyOptions} />
+                  } />
+                ) : null}
+                {statement.excluded_carry_amount > 0 ? (
+                  <>
+                    <LedgerLine label="Carry excluded from payment plan" amount={
+                      <MoneyParts amount={statement.excluded_carry_amount} currency={currencyCode} options={moneyOptions} />
+                    } />
+                    <LedgerLine label="Planned payment" amount={
+                      <MoneyParts amount={statement.planned_payment_amount} currency={currencyCode} options={moneyOptions} />
+                    } />
+                  </>
+                ) : null}
                 {statement ? (
                   <>
                     <LedgerRule variant="double" />
                     <LedgerLine
-                      label={'Balance after settlement'}
+                      label={'Balance at closing'}
                       tone="total"
                       amount={
                         <span
                           className={cn(
-                            statement.carry_forward_kind === 'overpaid' && 'text-emerald-600',
-                            statement.carry_forward_kind === 'owing' && 'text-red-600'
+                            statement.closing_balance_kind === 'overpaid' && 'text-emerald-ink',
+                            statement.closing_balance_kind === 'owing' && 'text-red-ink'
                           )}
                         >
                           <MoneyParts
-                            amount={statement.carry_forward_balance}
+                            amount={statement.closing_balance_display}
                             currency={currencyCode}
-                            sign={statement.carry_forward_kind === 'overpaid' ? '+' : ''}
+                            sign={statement.closing_balance_kind === 'overpaid' ? '+' : ''}
                             options={moneyOptions}
                           />
                         </span>
@@ -280,9 +293,8 @@ export function StatementBreakdownDialog({
               {statement.carry_forward_disabled || statement.manually_closed || manualCloseError ? (
                 <div className="mt-4 flex flex-col gap-2 border-t border-border-soft pt-3 text-[12px] leading-4">
                   {statement.carry_forward_disabled ? (
-                    <p className="text-zinc-500">
-                      Carry excluded from the next forecast. This statement remains in your payment
-                      history.
+                    <p className="text-muted-foreground">
+                      Carry excluded from your payment plan. Your statement balance and actual debt remain unchanged.
                     </p>
                   ) : null}
                   {statement.manually_closed ? (

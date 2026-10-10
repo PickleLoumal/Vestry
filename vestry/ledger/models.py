@@ -414,23 +414,14 @@ class CreditCardStatementModel(Base):
             name="ux_credit_card_statements_account_closing_date",
         ),
         CheckConstraint(
-            "statement_balance >= 0 AND minimum_payment_due >= 0 "
-            "AND minimum_payment_due <= statement_balance",
-            name="ck_credit_card_statements_amounts_valid",
-        ),
-        CheckConstraint(
-            "paid_amount >= 0 AND cash_paid_amount >= 0 "
-            "AND statement_credit_amount >= 0",
-            name="ck_credit_card_statements_payment_amounts_non_negative",
+            "confirmed_minimum_payment_due IS NULL OR "
+            "(confirmed_balance IS NOT NULL AND confirmed_minimum_payment_due >= 0 "
+            "AND confirmed_minimum_payment_due <= greatest(confirmed_balance, 0))",
+            name="ck_credit_card_statements_confirmed_amounts_valid",
         ),
         CheckConstraint(
             "due_date > closing_date",
             name="ck_credit_card_statements_due_after_close",
-        ),
-        CheckConstraint(
-            "status IN "
-            "('open', 'closed', 'unpaid', 'partially_paid', 'paid', 'overdue')",
-            name="ck_credit_card_statements_status_valid",
         ),
         CheckConstraint(
             "reminder_disposition IN ('active', 'user_suppressed')",
@@ -439,15 +430,6 @@ class CreditCardStatementModel(Base):
     )
 
     def __init__(self, **kwargs):
-        kwargs.setdefault("new_charges", Decimal("0"))
-        kwargs.setdefault("payments_credits", Decimal("0"))
-        kwargs.setdefault("paid_amount", Decimal("0"))
-        kwargs.setdefault("cash_paid_amount", kwargs.get("paid_amount", Decimal("0")))
-        kwargs.setdefault("statement_credit_amount", Decimal("0"))
-        kwargs.setdefault("balance_correction_amount", Decimal("0"))
-        kwargs.setdefault("status", "closed")
-        kwargs.setdefault("source", "derived")
-        kwargs.setdefault("is_confirmed", False)
         kwargs.setdefault("carry_forward_disabled", False)
         kwargs.setdefault("reminder_disposition", "active")
         super().__init__(**kwargs)
@@ -474,62 +456,6 @@ class CreditCardStatementModel(Base):
     confirmed_balance: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     confirmed_minimum_payment_due: Mapped[Decimal | None] = mapped_column(
         Numeric(24, 4)
-    )
-    new_charges: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    payments_credits: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    statement_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    minimum_payment_due: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
-    paid_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    cash_paid_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    statement_credit_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    balance_correction_amount: Mapped[Decimal] = mapped_column(
-        Numeric(24, 4),
-        nullable=False,
-        default=Decimal("0"),
-        server_default="0",
-    )
-    status: Mapped[str] = mapped_column(
-        String(32),
-        nullable=False,
-        default="closed",
-        server_default="closed",
-    )
-    source: Mapped[str] = mapped_column(
-        String(32),
-        nullable=False,
-        default="derived",
-        server_default="derived",
-    )
-    is_confirmed: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default="false",
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     carry_forward_disabled: Mapped[bool] = mapped_column(
