@@ -94,7 +94,7 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
         todayCurrency={todayCurrency}
       />
       <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3 pl-3">
-        <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
+        <div className="h-4 w-px shrink-0 bg-surface-pressed/70" aria-hidden />
         <div className="flex min-w-0 shrink-0 items-center gap-3 overflow-hidden font-sans text-[13px] font-normal tracking-[-0.01em]">
           <MonthFlowMetric label="Income" amount={monthIncome} currency={monthCurrency} />
           <MonthFlowMetric label="Expense" amount={monthExpense} currency={monthCurrency} />

@@ -63,7 +63,7 @@ function renderPromotedInstallmentAccountCard({
         }}
         width={30}
       />
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-900">
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
         {accountName}
       </span>
     </div>
@@ -143,7 +143,7 @@ function renderInstallmentMetaValue({
           icon={HashtagIcon}
           size={14}
           strokeWidth={1.7}
-          className="shrink-0 text-zinc-400"
+          className="shrink-0 text-subtle"
           aria-hidden
         />
         <span>{row.value}</span>
@@ -219,13 +219,13 @@ export const renderInstallmentCard = (
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <h3 className="text-xl font-medium tracking-tight text-zinc-900">{name}</h3>
+            <h3 className="text-xl font-medium tracking-tight text-foreground">{name}</h3>
             {isEditing && (
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 {installmentsTotal && (
                   <Badge
                     variant="secondary"
-                    className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal"
+                    className="rounded-md bg-muted text-secondary-text px-2 py-0.5 text-xs font-normal"
                   >
                     {installmentsTotal} periods
                   </Badge>
@@ -233,7 +233,7 @@ export const renderInstallmentCard = (
                 {frequency && (
                   <Badge
                     variant="secondary"
-                    className="rounded-md bg-zinc-100 text-zinc-600 px-2 py-0.5 text-xs font-normal capitalize"
+                    className="rounded-md bg-muted text-secondary-text px-2 py-0.5 text-xs font-normal capitalize"
                   >
                     {frequency}
                   </Badge>
@@ -258,10 +258,10 @@ export const renderInstallmentCard = (
         </div>
         {!isEditing ? (
           <div className="flex flex-col gap-1">
-            <span className="text-[13px] font-medium text-zinc-500">Amount</span>
+            <span className="text-[13px] font-medium text-muted-foreground">Amount</span>
             <span
               className={cn(
-                'vestry-type-money inline-flex items-baseline gap-1.5 text-zinc-900',
+                'vestry-type-money inline-flex items-baseline gap-1.5 text-foreground',
                 OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME
               )}
             >
@@ -335,12 +335,12 @@ export const renderInstallmentCard = (
                   data-landing-before-first-divider={row.key === 'frequency' ? 'true' : undefined}
                   data-landing-first-divider-row={row.key === 'next_due_date' ? 'true' : undefined}
                 >
-                  <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
+                  <span className="w-40 shrink-0 text-[13px] font-normal text-muted-foreground sm:w-44">
                     {row.label}
                   </span>
                   <span
                     className={cn(
-                      'min-w-0 flex-1 text-right text-sm text-zinc-900',
+                      'min-w-0 flex-1 text-right text-sm text-foreground',
                       (row.key === 'amount' ||
                         row.key.endsWith('_amount') ||
                         row.key.endsWith('_total')) &&
@@ -467,7 +467,7 @@ export const renderInstallmentCard = (
 
       {/* Form Grid (Edit Mode) */}
       {isEditing && (
-        <div className="flex flex-col gap-6 pt-6 border-t border-zinc-100 mt-2">
+        <div className="flex flex-col gap-6 pt-6 border-t border-border-soft mt-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6">
             {rows
               .filter((row) => !policyKeys.includes(row.key))
@@ -477,7 +477,7 @@ export const renderInstallmentCard = (
 
                 return (
                   <div key={row.key} className="flex flex-col gap-2">
-                    <span className="text-[13px] font-medium text-zinc-700">{row.label}</span>
+                    <span className="text-[13px] font-medium text-strong">{row.label}</span>
                     {isEditableRow ? (
                       renderInstallmentDraftControl(
                         row,
@@ -491,7 +491,7 @@ export const renderInstallmentCard = (
                         ledger
                       )
                     ) : (
-                      <div className="flex h-10 w-full items-center rounded-md border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-500 shadow-sm">
+                      <div className="flex h-10 w-full items-center rounded-md border border-border bg-surface-soft px-3 text-sm text-muted-foreground shadow-sm">
                         {row.value}
                       </div>
                     )}
@@ -555,8 +555,8 @@ export const renderInstallmentCard = (
             </fieldset>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-6 mt-2 border-t border-zinc-100">
-            <div className="text-[13px] font-medium text-rose-500">
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-6 mt-2 border-t border-border-soft">
+            <div className="text-[13px] font-medium text-rose-ink">
               {missingRequiredTag ? 'Please select a tag before saving.' : ''}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -564,7 +564,7 @@ export const renderInstallmentCard = (
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+                className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-muted-foreground hover:text-strong"
                 disabled={savingEdit}
                 onClick={cancelEdit}
               >

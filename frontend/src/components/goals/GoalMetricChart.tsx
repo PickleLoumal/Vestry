@@ -171,7 +171,7 @@ export function GoalMetricTooltip({
   const point = payload?.[0]?.payload
   if (!active || !point) return null
   return (
-    <div className="grid items-start gap-1.5 rounded-md bg-white px-3 py-2 text-xs leading-4 text-zinc-900 shadow-lg ring-1 ring-zinc-950/10">
+    <div className="grid items-start gap-1.5 rounded-md bg-background px-3 py-2 text-xs leading-4 text-foreground shadow-lg ring-1 ring-foreground/10">
       <div className="flex w-full flex-wrap items-center gap-1.5">
         <span
           aria-hidden
@@ -179,7 +179,7 @@ export function GoalMetricTooltip({
           style={{ backgroundColor: color }}
         />
         <div className="flex flex-1 items-center justify-between gap-3">
-          <span className="text-zinc-500">{label}</span>
+          <span className="text-muted-foreground">{label}</span>
           <GoalMetricValue value={point.raw} unit={unit} className="font-medium tabular-nums" />
         </div>
       </div>

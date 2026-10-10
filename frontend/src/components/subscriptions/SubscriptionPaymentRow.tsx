@@ -47,7 +47,7 @@ export function SubscriptionPaymentRow({
   amountPresentation?: 'inline' | 'tag'
 }) {
   return (
-    <li className={separators ? 'border-t border-zinc-100 first:border-t-0' : undefined}>
+    <li className={separators ? 'border-t border-border-soft first:border-t-0' : undefined}>
       <button
         type="button"
         aria-label={`${actionLabel} ${s.name} subscription`}
@@ -72,7 +72,7 @@ export function SubscriptionPaymentRow({
                 icon={RepeatIcon}
                 size={12}
                 strokeWidth={1.7}
-                className="shrink-0 text-zinc-400"
+                className="shrink-0 text-subtle"
                 aria-hidden
               />
               <span>{subscriptionPaymentDateLabel(paymentDate)}</span>

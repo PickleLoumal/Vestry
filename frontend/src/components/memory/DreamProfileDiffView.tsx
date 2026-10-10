@@ -131,7 +131,7 @@ function ToolbarButton({
           aria-label={label}
           aria-pressed={pressed}
           onClick={onClick}
-          className="text-zinc-500 hover:text-zinc-950 aria-pressed:bg-zinc-100 aria-pressed:text-zinc-950"
+          className="text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
         >
           {children}
         </Button>
@@ -176,7 +176,7 @@ function DiffOptionsMenu({
               variant="ghost"
               size="icon-sm"
               aria-label="Dream diff options"
-              className="text-zinc-500 hover:text-zinc-950 data-[state=open]:bg-zinc-100 data-[state=open]:text-zinc-950"
+              className="text-muted-foreground hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground"
             >
               <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.7} aria-hidden />
             </Button>
@@ -192,7 +192,7 @@ function DiffOptionsMenu({
           selected={false}
           showCheck={false}
           disabled={!onRefresh || isRefreshing}
-          className="disabled:pointer-events-none disabled:text-zinc-300"
+          className="disabled:pointer-events-none disabled:text-disabled"
           icon={
             <HugeiconsIcon
               icon={RefreshIcon}
@@ -303,14 +303,14 @@ const DreamDiffContent = memo(function DreamDiffContent({
 }) {
   if (unchanged) {
     return (
-      <div className="flex flex-1 items-center justify-center p-8 text-sm text-zinc-500">
+      <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
         This revision did not change the profile document.
       </div>
     )
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto bg-white" data-testid="dream-diff-scrollport">
+    <div className="min-h-0 flex-1 overflow-auto bg-background" data-testid="dream-diff-scrollport">
       <WorkerPoolContextProvider
         poolOptions={DREAM_DIFF_WORKER_POOL_OPTIONS}
         highlighterOptions={DREAM_DIFF_HIGHLIGHTER_OPTIONS}
@@ -389,13 +389,13 @@ export function DreamProfileDiffView({
 
   return (
     <section
-      className="flex h-full min-h-0 w-full flex-col bg-white"
+      className="flex h-full min-h-0 w-full flex-col bg-background"
       data-testid="dream-profile-diff-view"
     >
       <header className="shrink-0">
         <div className="flex h-10 items-center px-3">
           <div
-            className="flex h-7 shrink-0 items-center gap-1.5 rounded-[10px] bg-zinc-100 px-2 text-[13px] font-medium text-zinc-900"
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-[10px] bg-muted px-2 text-[13px] font-medium text-foreground"
             data-testid="dream-review-tab"
           >
             <HugeiconsIcon icon={BookPlusIcon} size={14} strokeWidth={1.7} aria-hidden />
@@ -404,26 +404,26 @@ export function DreamProfileDiffView({
               type="button"
               aria-label="Close Dream changes"
               onClick={onClose}
-              className="ml-0.5 flex size-5 items-center justify-center rounded-[5px] text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              className="ml-0.5 flex size-5 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-surface-pressed/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
             >
               <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.7} aria-hidden />
             </button>
           </div>
         </div>
 
-        <div className="flex h-12 items-center justify-between gap-4 border-b border-zinc-200/80 px-4">
+        <div className="flex h-12 items-center justify-between gap-4 border-b border-border/80 px-4">
           <div className="flex min-w-0 items-baseline gap-2.5">
-            <span className="shrink-0 text-[13px] font-medium text-zinc-900">Dream</span>
+            <span className="shrink-0 text-[13px] font-medium text-foreground">Dream</span>
             <span
-              className="text-sm tabular-nums text-emerald-600"
+              className="text-sm tabular-nums text-emerald-ink"
               data-testid="dream-diff-additions"
             >
               +{changedLines.additions}
             </span>
-            <span className="text-sm tabular-nums text-red-500" data-testid="dream-diff-deletions">
+            <span className="text-sm tabular-nums text-red-ink" data-testid="dream-diff-deletions">
               −{changedLines.deletions}
             </span>
-            <span className="truncate text-[11px] text-zinc-400">
+            <span className="truncate text-[11px] text-subtle">
               {revisionLabel(comparison.base)} → {revisionLabel(comparison.head)}
               {updated ? ` · ${updated}` : ''}
             </span>

@@ -117,7 +117,7 @@ export function SubscriptionDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-0 w-full flex-1 flex-col bg-white">
+      <div className="flex min-h-0 w-full flex-1 flex-col bg-background">
         <AccountsWorkspaceHeader
           breadcrumbs={[{ label: 'Subscriptions', to: '/subscriptions' }, { label: 'Loading…' }]}
         />
@@ -126,7 +126,7 @@ export function SubscriptionDetailPage() {
             {[0, 1, 2, 3].map((i) => (
               <MetricCard
                 key={i}
-                label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+                label={<Skeleton className="h-3 w-24 rounded-md bg-surface-pressed/80" />}
                 contentClassName="flex h-[130px] flex-col justify-between p-4"
               >
                 <Skeleton className="h-9 w-32 rounded-lg" />
@@ -141,12 +141,12 @@ export function SubscriptionDetailPage() {
 
   if (isError) {
     return (
-      <div className="flex min-h-0 w-full flex-1 flex-col bg-white">
+      <div className="flex min-h-0 w-full flex-1 flex-col bg-background">
         <AccountsWorkspaceHeader
           breadcrumbs={[{ label: 'Subscriptions', to: '/subscriptions' }, { label: 'Error' }]}
         />
         <main className="min-h-0 flex-1 overflow-y-auto p-6 lg:p-8">
-          <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-700">
+          <Alert variant="destructive" className="border-rose-edge bg-rose-soft text-rose-ink">
             <AlertTitle>Failed to load subscription</AlertTitle>
             <AlertDescription>Refresh the page and try again.</AlertDescription>
           </Alert>
@@ -157,7 +157,7 @@ export function SubscriptionDetailPage() {
 
   if (!subscription) {
     return (
-      <div className="flex min-h-0 w-full flex-1 flex-col bg-white">
+      <div className="flex min-h-0 w-full flex-1 flex-col bg-background">
         <AccountsWorkspaceHeader
           breadcrumbs={[{ label: 'Subscriptions', to: '/subscriptions' }, { label: 'Not found' }]}
         />
@@ -234,7 +234,7 @@ export function SubscriptionDetailPage() {
         variant="ghost"
         size="sm"
         onClick={() => setDeleteOpen(true)}
-        className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-rose-600"
+        className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-rose-ink"
       >
         <Trash2 data-icon="inline-start" className="size-3.5" />
         Delete
@@ -243,7 +243,7 @@ export function SubscriptionDetailPage() {
   )
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[
           { label: 'Subscriptions', to: '/subscriptions' },
@@ -258,7 +258,7 @@ export function SubscriptionDetailPage() {
           aria-label={`Subscription details for ${subscription.name}`}
         >
           {actionError && (
-            <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-700">
+            <Alert variant="destructive" className="border-rose-edge bg-rose-soft text-rose-ink">
               <AlertTitle>Request failed</AlertTitle>
               <AlertDescription>{actionError}</AlertDescription>
             </Alert>
@@ -269,7 +269,7 @@ export function SubscriptionDetailPage() {
             aria-label="Subscription overview"
           >
             <div className="flex min-h-[520px] flex-col">
-              <div className="grid grid-cols-1 border-b border-zinc-100 lg:grid-cols-[minmax(0,0.86fr)_minmax(360px,1.14fr)]">
+              <div className="grid grid-cols-1 border-b border-border-soft lg:grid-cols-[minmax(0,0.86fr)_minmax(360px,1.14fr)]">
                 <div className="px-6 pb-16 pt-5">
                   <div className="flex h-full min-h-[260px] flex-col justify-between gap-[1.5cm] pt-1">
                     <div className="flex items-start justify-between gap-4">
@@ -283,13 +283,13 @@ export function SubscriptionDetailPage() {
                         className="size-12 rounded-2xl text-[13px]"
                       />
                       <span className="flex h-12 flex-col items-center justify-center text-center">
-                        <span className="rounded-md bg-zinc-900 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-white shadow-sm">
+                        <span className="rounded-md bg-inverse px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-inverse-foreground shadow-sm">
                           {dueChip.month}
                         </span>
-                        <span className="mt-1 text-sm font-semibold leading-none tabular-nums text-zinc-900">
+                        <span className="mt-1 text-sm font-semibold leading-none tabular-nums text-foreground">
                           {dueChip.day}
                         </span>
-                        <span className="mt-1.5 text-[8px] leading-none text-zinc-400">
+                        <span className="mt-1.5 text-[8px] leading-none text-subtle">
                           {dueChip.weekday}
                         </span>
                       </span>
@@ -299,32 +299,32 @@ export function SubscriptionDetailPage() {
                       <div className="flex flex-col gap-1.5">
                         <h1
                           className={cn(
-                            'truncate text-[13px] font-medium leading-snug text-zinc-500',
-                            !subscription.active && 'text-zinc-400'
+                            'truncate text-[13px] font-medium leading-snug text-muted-foreground',
+                            !subscription.active && 'text-subtle'
                           )}
                         >
                           {subscription.name}
                         </h1>
                         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                          <span className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-zinc-900">
+                          <span className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-foreground">
                             {formatMoney(subscription.amount, subscription.currency)}
                           </span>
-                          <span className="text-sm text-zinc-400">
+                          <span className="text-sm text-subtle">
                             {subscription.schedule.frequency === 'monthly' ? '/mo' : cadenceLabel}
                           </span>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-normal text-zinc-600">
+                        <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-normal text-secondary-text">
                           {cadenceLabel}
                         </span>
                         <span
                           className={cn(
                             'rounded-md px-2 py-0.5 text-[11px] font-normal',
                             subscription.auto_post
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-zinc-100 text-zinc-600'
+                              ? 'bg-emerald-soft text-emerald-ink'
+                              : 'bg-muted text-secondary-text'
                           )}
                         >
                           {subscription.auto_post ? 'Automatic posting' : 'Manual posting'}
@@ -333,8 +333,8 @@ export function SubscriptionDetailPage() {
                           className={cn(
                             'rounded-md px-2 py-0.5 text-[11px] font-normal',
                             subscription.active
-                              ? 'bg-zinc-100 text-zinc-600'
-                              : 'bg-amber-50 text-amber-700'
+                              ? 'bg-muted text-secondary-text'
+                              : 'bg-amber-soft text-amber-ink'
                           )}
                         >
                           {subscription.active ? 'Active' : 'Paused'}
@@ -344,18 +344,18 @@ export function SubscriptionDetailPage() {
                   </div>
                 </div>
 
-                <div className="flex min-h-[260px] flex-col justify-end border-t border-zinc-100 px-6 pb-16 pt-5 lg:border-l lg:border-t-0">
+                <div className="flex min-h-[260px] flex-col justify-end border-t border-border-soft px-6 pb-16 pt-5 lg:border-l lg:border-t-0">
                   <div className="flex flex-col gap-2.5">
                     {detailMetaRows.map((row) => (
                       <div
                         key={row.label}
-                        className="flex items-center gap-3 border-b border-zinc-100 pb-2.5"
+                        className="flex items-center gap-3 border-b border-border-soft pb-2.5"
                       >
-                        <span className="w-28 shrink-0 whitespace-nowrap text-[12px] font-medium text-zinc-400">
+                        <span className="w-28 shrink-0 whitespace-nowrap text-[12px] font-medium text-subtle">
                           {row.label}
                         </span>
                         <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-right">
-                          <span className="truncate text-[13px] font-medium text-zinc-700">
+                          <span className="truncate text-[13px] font-medium text-strong">
                             {row.value}
                           </span>
                         </div>
@@ -367,9 +367,9 @@ export function SubscriptionDetailPage() {
 
               <div className="flex min-h-0 flex-1 flex-col px-6 py-6">
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <h2 className="text-[13px] font-medium text-zinc-700">Recent transactions</h2>
+                  <h2 className="text-[13px] font-medium text-strong">Recent transactions</h2>
                   {stats ? (
-                    <span className="text-[11px] tabular-nums text-zinc-400">
+                    <span className="text-[11px] tabular-nums text-subtle">
                       {stats.charges.length} matched
                     </span>
                   ) : null}
@@ -379,16 +379,16 @@ export function SubscriptionDetailPage() {
                   <div className="flex flex-col gap-1">
                     {[0, 1, 2, 3, 4].map((index) => (
                       <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-3">
-                        <Skeleton className="h-4 w-44 bg-zinc-100" />
-                        <Skeleton className="h-4 w-16 bg-zinc-100" />
+                        <Skeleton className="h-4 w-44 bg-muted" />
+                        <Skeleton className="h-4 w-16 bg-muted" />
                       </div>
                     ))}
                   </div>
                 ) : recentHeroCharges.length === 0 ? (
                   <div className="flex min-h-[260px] flex-col items-center justify-center text-center">
-                    <Zap className="size-4 text-zinc-400" aria-hidden />
-                    <p className="mt-2 text-[13px] font-medium text-zinc-700">No recent charges</p>
-                    <p className="mt-1 max-w-xs text-[12px] text-zinc-400">
+                    <Zap className="size-4 text-subtle" aria-hidden />
+                    <p className="mt-2 text-[13px] font-medium text-strong">No recent charges</p>
+                    <p className="mt-1 max-w-xs text-[12px] text-subtle">
                       Matched ledger transactions will appear here when charges post.
                     </p>
                   </div>
@@ -400,17 +400,17 @@ export function SubscriptionDetailPage() {
                         className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-3"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-[13px] font-medium text-zinc-800">
+                          <p className="truncate text-[13px] font-medium text-strong">
                             {charge.transaction.description || subscription.name}
                           </p>
-                          <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                          <p className="mt-0.5 truncate text-[11px] text-subtle">
                             {formatAbsoluteDate(charge.date)}
                             {charge.transaction.source_account
                               ? ` · ${charge.transaction.source_account}`
                               : ''}
                           </p>
                         </div>
-                        <p className="whitespace-nowrap text-[13px] font-medium tabular-nums text-zinc-900">
+                        <p className="whitespace-nowrap text-[13px] font-medium tabular-nums text-foreground">
                           {formatMoney(charge.amount, charge.currency)}
                         </p>
                       </li>
@@ -423,12 +423,12 @@ export function SubscriptionDetailPage() {
 
           {/* ───────── Overdue / drift banners ───────── */}
           {isOverdue && subscription.active && subscription.next_due_date && (
-            <Alert className="border-rose-200 bg-rose-50/70 text-rose-900">
+            <Alert className="border-rose-edge bg-rose-soft/70 text-rose-ink">
               <AlertTitle className="flex items-center gap-2 text-sm">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500" />
                 {Math.abs(days)} {Math.abs(days) === 1 ? 'day' : 'days'} overdue
               </AlertTitle>
-              <AlertDescription className="text-xs text-rose-800/80">
+              <AlertDescription className="text-xs text-rose-ink/80">
                 Next charge was due {formatAbsoluteDate(subscription.next_due_date)}.{' '}
                 {subscription.auto_post
                   ? 'Vestry will retry automatically; check the account or schedule if this persists.'
@@ -438,12 +438,12 @@ export function SubscriptionDetailPage() {
           )}
 
           {stats?.driftLevel === 'major' && stats.lastCharge && (
-            <Alert className="border-amber-200 bg-amber-50/60 text-amber-900">
+            <Alert className="border-amber-edge bg-amber-soft/60 text-amber-ink">
               <AlertTitle className="flex items-center gap-2 text-sm">
                 <TrendingUp className="size-3.5" />
                 Price drift detected
               </AlertTitle>
-              <AlertDescription className="text-xs text-amber-800/80">
+              <AlertDescription className="text-xs text-amber-ink/80">
                 Last charge on {formatAbsoluteDate(stats.lastCharge.date)} was{' '}
                 <span className="font-medium tabular-nums">
                   {symbol}

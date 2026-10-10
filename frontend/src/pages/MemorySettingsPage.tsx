@@ -69,13 +69,13 @@ export function MemorySettingsPage() {
   }, [organizing])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Memory', icon: Book03Icon }]} />
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Memory</h1>
-            <p className="mt-2 text-sm text-zinc-500">
+            <p className="mt-2 text-sm text-muted-foreground">
               Choose how Vestry learns and uses your memory.
             </p>
           </header>
@@ -95,7 +95,7 @@ export function MemorySettingsPage() {
                   <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
                     <div>
                       <SettingsRowTitle>Learn from conversations</SettingsRowTitle>
-                      <p className="mt-1 text-sm leading-5 text-zinc-500">
+                      <p className="mt-1 text-sm leading-5 text-muted-foreground">
                         Remember useful details while Vestry is open and online.
                       </p>
                     </div>
@@ -117,7 +117,7 @@ export function MemorySettingsPage() {
                   <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
                     <div>
                       <SettingsRowTitle>Use memory in answers</SettingsRowTitle>
-                      <p className="mt-1 text-sm leading-5 text-zinc-500">
+                      <p className="mt-1 text-sm leading-5 text-muted-foreground">
                         Refer to saved topics when answering your questions.
                       </p>
                     </div>
@@ -161,7 +161,7 @@ export function MemorySettingsPage() {
                           {progress !== undefined ? (
                             <span
                               aria-hidden
-                              className="absolute inset-y-0 left-0 bg-zinc-100 transition-[width]"
+                              className="absolute inset-y-0 left-0 bg-muted transition-[width]"
                               style={{ width: `${progress}%` }}
                             />
                           ) : null}

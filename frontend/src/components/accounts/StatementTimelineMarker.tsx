@@ -4,16 +4,16 @@ export type StatementTimelineState = 'active' | 'inactive' | 'pending'
 
 export function statementTimelineNodeClassName(state?: StatementTimelineState | null): string {
   if (state === 'active') return 'border-vestry-accent bg-vestry-accent'
-  if (state === 'pending') return 'border-zinc-300 bg-white'
-  return 'border-zinc-400 bg-white'
+  if (state === 'pending') return 'border-border-strong bg-background'
+  return 'border-subtle bg-background'
 }
 
 export function statementTimelineSegmentClassName(
   state?: StatementTimelineState | null
 ): string | null {
   if (state === 'active') return 'bg-vestry-accent'
-  if (state === 'inactive') return 'bg-zinc-200'
-  return 'border-l border-dashed border-zinc-300'
+  if (state === 'inactive') return 'bg-surface-pressed'
+  return 'border-l border-dashed border-border-strong'
 }
 
 export function StatementTimelineMarker({
@@ -47,7 +47,7 @@ export function StatementTimelineMarker({
       ) : null}
       <span
         className={cn(
-          'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white',
+          'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background',
           statementTimelineNodeClassName(nodeState)
         )}
         aria-label={nodeLabel}

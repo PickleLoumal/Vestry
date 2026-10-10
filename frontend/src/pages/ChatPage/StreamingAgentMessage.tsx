@@ -219,7 +219,7 @@ const MARKDOWN_COMPONENTS: Components = {
     )
   },
   strong: ({ children, node }) => (
-    <strong className="font-semibold text-zinc-950">
+    <strong className="font-semibold text-foreground">
       <AnimatedChildren nodeKey={markdownNodeKey('strong', node)}>{children}</AnimatedChildren>
     </strong>
   ),

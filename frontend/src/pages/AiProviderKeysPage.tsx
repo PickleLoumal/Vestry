@@ -14,7 +14,7 @@ export function AiProviderKeysPage() {
   const [saveState, setSaveState] = useState<DesktopApiKeysSaveState>(INITIAL_SAVE_STATE)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'API Keys', icon: Key01Icon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
@@ -27,7 +27,7 @@ export function AiProviderKeysPage() {
         </div>
       </main>
 
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
+      <footer className="shrink-0 border-t border-border bg-background px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
           <Button
             type="submit"

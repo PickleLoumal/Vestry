@@ -15,7 +15,7 @@ import { SourceIconStack } from '../shared/SourceIconStack'
 
 function HotelCheckCard() {
   return (
-    <div className="flex items-start gap-4 rounded-2xl bg-white p-3 ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
+    <div className="flex items-start gap-4 rounded-2xl bg-background p-3 ring-1 ring-foreground/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
       <img
         src={shinjukuHotelRoomUrl}
         alt="Aman Tokyo Deluxe Suite"
@@ -28,18 +28,18 @@ function HotelCheckCard() {
         </div>
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0">
-            <div className="truncate text-[14px] font-medium tracking-tight text-zinc-900">
+            <div className="truncate text-[14px] font-medium tracking-tight text-foreground">
               {HOTEL_RESEARCH_DEMO.name}
             </div>
-            <div className="mt-0.5 text-[11px] tracking-tight text-zinc-400">
+            <div className="mt-0.5 text-[11px] tracking-tight text-subtle">
               {HOTEL_RESEARCH_DEMO.location}
             </div>
           </div>
           <span className="flex shrink-0 items-baseline gap-1.5">
-            <span className="text-[15px] font-medium tracking-tight text-zinc-900">
+            <span className="text-[15px] font-medium tracking-tight text-foreground">
               <HkdAmount amount={HOTEL_RESEARCH_DEMO.amount} />
             </span>
-            <span className="text-[11px] proportional-nums tracking-tight text-zinc-400">
+            <span className="text-[11px] proportional-nums tracking-tight text-subtle">
               {HOTEL_RESEARCH_DEMO.cadence}
             </span>
           </span>
@@ -59,7 +59,7 @@ function FlightCheckCard() {
   return (
     <div className="[filter:drop-shadow(0_1px_2px_rgba(0,0,0,0.04))_drop-shadow(0_8px_28px_rgba(0,0,0,0.06))]">
       <div
-        className="relative rounded-[18px] border border-zinc-900/[0.06] bg-white px-4 pt-4"
+        className="relative rounded-[18px] border border-foreground/[0.06] bg-background px-4 pt-4"
         style={{
           WebkitMaskImage: notchMask,
           maskImage: notchMask,
@@ -70,7 +70,7 @@ function FlightCheckCard() {
       >
         <div className="flex items-start justify-between gap-5">
           <div className="min-w-0">
-            <div className="text-[10px] tracking-tight text-zinc-400">Airlines</div>
+            <div className="text-[10px] tracking-tight text-subtle">Airlines</div>
             <img
               src={cathayPacificLogoUrl}
               alt={FLIGHT_RESEARCH_DEMO.airlineAlt}
@@ -79,8 +79,8 @@ function FlightCheckCard() {
             />
           </div>
           <div className="shrink-0 text-right">
-            <div className="text-[10px] tracking-tight text-zinc-400">Fare Type</div>
-            <div className="mt-1 text-[13px] font-medium leading-none tracking-tight text-zinc-900">
+            <div className="text-[10px] tracking-tight text-subtle">Fare Type</div>
+            <div className="mt-1 text-[13px] font-medium leading-none tracking-tight text-foreground">
               {FLIGHT_RESEARCH_DEMO.fareType}
             </div>
           </div>
@@ -88,72 +88,72 @@ function FlightCheckCard() {
 
         <div className="mt-4 flex items-end justify-between gap-3">
           <div className="min-w-[64px]">
-            <div className="text-[10px] tracking-tight text-zinc-400">
+            <div className="text-[10px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.outbound.date}
             </div>
-            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-foreground">
               {FLIGHT_RESEARCH_DEMO.outbound.departTime}
             </div>
-            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">
+            <div className="mt-1.5 text-[11px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.outbound.departAirport}
             </div>
           </div>
           <div className="flex min-w-0 flex-1 items-center self-center px-1">
-            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
-            <span className="mx-2 shrink-0 text-[10px] tabular-nums tracking-tight text-zinc-500">
+            <span className="h-px flex-1 border-t border-dashed border-border-strong" aria-hidden />
+            <span className="mx-2 shrink-0 text-[10px] tabular-nums tracking-tight text-muted-foreground">
               {FLIGHT_RESEARCH_DEMO.outbound.duration}
             </span>
-            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
+            <span className="h-px flex-1 border-t border-dashed border-border-strong" aria-hidden />
           </div>
           <div className="min-w-[64px] text-right">
-            <div className="text-[10px] tracking-tight text-zinc-400">
+            <div className="text-[10px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.outbound.date}
             </div>
-            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-foreground">
               {FLIGHT_RESEARCH_DEMO.outbound.arriveTime}
             </div>
-            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">
+            <div className="mt-1.5 text-[11px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.outbound.arriveAirport}
             </div>
           </div>
         </div>
 
-        <div className="my-3.5 border-t border-dashed border-zinc-100" />
+        <div className="my-3.5 border-t border-dashed border-border-soft" />
 
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-[64px]">
-            <div className="text-[10px] tracking-tight text-zinc-400">
+            <div className="text-[10px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.inbound.date}
             </div>
-            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-foreground">
               {FLIGHT_RESEARCH_DEMO.inbound.departTime}
             </div>
-            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">
+            <div className="mt-1.5 text-[11px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.inbound.departAirport}
             </div>
           </div>
           <div className="flex min-w-0 flex-1 items-center self-center px-1">
-            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
-            <span className="mx-2 shrink-0 text-[10px] tabular-nums tracking-tight text-zinc-500">
+            <span className="h-px flex-1 border-t border-dashed border-border-strong" aria-hidden />
+            <span className="mx-2 shrink-0 text-[10px] tabular-nums tracking-tight text-muted-foreground">
               {FLIGHT_RESEARCH_DEMO.inbound.duration}
             </span>
-            <span className="h-px flex-1 border-t border-dashed border-zinc-300" aria-hidden />
+            <span className="h-px flex-1 border-t border-dashed border-border-strong" aria-hidden />
           </div>
           <div className="min-w-[64px] text-right">
-            <div className="text-[10px] tracking-tight text-zinc-400">
+            <div className="text-[10px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.inbound.date}
             </div>
-            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-zinc-950">
+            <div className="mt-1 text-[23px] font-medium leading-none tabular-nums tracking-tight text-foreground">
               {FLIGHT_RESEARCH_DEMO.inbound.arriveTime}
             </div>
-            <div className="mt-1.5 text-[11px] tracking-tight text-zinc-400">
+            <div className="mt-1.5 text-[11px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.inbound.arriveAirport}
             </div>
           </div>
         </div>
 
         <div
-          className="pointer-events-none absolute inset-x-4 border-t border-dashed border-zinc-200"
+          className="pointer-events-none absolute inset-x-4 border-t border-dashed border-border"
           style={{ bottom: `${notchY}px` }}
           aria-hidden
         />
@@ -163,10 +163,10 @@ function FlightCheckCard() {
         >
           <MatchBadge>{FLIGHT_RESEARCH_DEMO.match}</MatchBadge>
           <span className="ml-auto flex items-baseline gap-1">
-            <span className="text-[15px] font-medium tracking-tight text-zinc-900">
+            <span className="text-[15px] font-medium tracking-tight text-foreground">
               <HkdAmount amount={FLIGHT_RESEARCH_DEMO.amount} className="proportional-nums" />
             </span>
-            <span className="text-[10px] tracking-tight text-zinc-400">
+            <span className="text-[10px] tracking-tight text-subtle">
               {FLIGHT_RESEARCH_DEMO.cadence}
             </span>
           </span>
@@ -178,7 +178,7 @@ function FlightCheckCard() {
 
 function DiningTransportCard() {
   return (
-    <div className="relative flex min-h-[180px] flex-col justify-end overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
+    <div className="relative flex min-h-[180px] flex-col justify-end overflow-hidden rounded-2xl bg-background ring-1 ring-foreground/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)]">
       <div className="pointer-events-none absolute inset-0" aria-hidden>
         <img
           src={tokyoMapUrl}
@@ -187,11 +187,11 @@ function DiningTransportCard() {
           loading="lazy"
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-full bg-gradient-to-t from-white via-white/95 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-full bg-gradient-to-t from-background via-background/95 to-transparent" />
       <div className="relative p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[13px] font-medium tracking-tight text-zinc-900">
+            <div className="text-[13px] font-medium tracking-tight text-foreground">
               {DINING_TRANSPORT_DEMO.title}
             </div>
             <div className="mt-1">
@@ -199,10 +199,10 @@ function DiningTransportCard() {
             </div>
           </div>
           <span className="shrink-0 flex items-baseline gap-1 text-right">
-            <span className="text-[15px] font-medium tracking-tight text-zinc-900">
+            <span className="text-[15px] font-medium tracking-tight text-foreground">
               <HkdAmount amount={DINING_TRANSPORT_DEMO.amount} className="proportional-nums" />
             </span>
-            <span className="text-[10px] tracking-tight text-zinc-400">
+            <span className="text-[10px] tracking-tight text-subtle">
               {DINING_TRANSPORT_DEMO.cadence}
             </span>
           </span>

@@ -213,7 +213,7 @@ function MoneyValuePill({
               setEditing(false)
             }
           }}
-          className="h-6 w-24 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] tabular-nums text-zinc-700 outline-none focus-visible:ring-2 focus-visible:ring-zinc-200"
+          className="h-6 w-24 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] tabular-nums text-strong outline-none focus-visible:ring-2 focus-visible:ring-border"
         />
         <CurrencyPicker
           id={`account-tx-money-${ariaLabel.toLowerCase().replaceAll(/\s+/g, '-')}-currency`}
@@ -229,7 +229,7 @@ function MoneyValuePill({
           type="button"
           disabled={disabled || saving || !draft.trim() || !draftCurrency}
           onClick={() => void commit()}
-          className="h-6 rounded-full bg-zinc-900 px-2.5 text-[12px] font-medium text-white transition-[background-color,transform] hover:bg-zinc-700 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
+          className="h-6 rounded-full bg-inverse px-2.5 text-[12px] font-medium text-inverse-foreground transition-[background-color,transform] hover:bg-inverse/90 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
         >
           Save
         </button>
@@ -241,7 +241,7 @@ function MoneyValuePill({
             setDraftCurrency(currency.toUpperCase())
             setEditing(false)
           }}
-          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-zinc-500 transition-colors hover:text-zinc-700 disabled:pointer-events-none"
+          className="h-6 cursor-pointer rounded-full px-2 text-[12px] text-muted-foreground transition-colors hover:text-strong disabled:pointer-events-none"
         >
           Cancel
         </button>
@@ -256,7 +256,7 @@ function MoneyValuePill({
       aria-label={ariaLabel}
       onClick={() => setEditing(true)}
       className={cn(
-        'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 pr-2 text-[12px] font-medium text-zinc-700 transition-[background-color,border-color,color,transform] hover:bg-zinc-50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40'
+        'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 pr-2 text-[12px] font-medium text-strong transition-[background-color,border-color,color,transform] hover:bg-surface-soft active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40'
       )}
     >
       <MoneyParts
@@ -269,7 +269,7 @@ function MoneyValuePill({
         icon={ArrowDown01Icon}
         size={11}
         strokeWidth={1.7}
-        className="shrink-0 text-zinc-700"
+        className="shrink-0 text-strong"
         aria-hidden
       />
     </button>
@@ -314,7 +314,7 @@ function ClassificationPicker({
                 icon={option.icon}
                 size={15}
                 strokeWidth={1.7}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
             }
@@ -563,7 +563,7 @@ export function AccountTransactionDetailSidebar({
       reduceMotion={reduceMotion}
       summaryTestId="account-transaction-detail-summary"
       headerStart={
-        <h2 className="min-w-0 text-pretty break-words text-[15px] font-medium leading-5 tracking-[-0.015em] text-zinc-950 [overflow-wrap:anywhere]">
+        <h2 className="min-w-0 text-pretty break-words text-[15px] font-medium leading-5 tracking-[-0.015em] text-foreground [overflow-wrap:anywhere]">
           {transaction.description?.trim() ||
             (readOnly ? 'Balance reconciliation' : 'Untitled transaction')}
         </h2>
@@ -595,7 +595,7 @@ export function AccountTransactionDetailSidebar({
                   icon={ArrowLeftRightIcon}
                   size={12}
                   strokeWidth={1.7}
-                  className="shrink-0 text-zinc-400"
+                  className="shrink-0 text-subtle"
                   aria-hidden
                 />
                 <MoneyValuePill
@@ -666,7 +666,7 @@ export function AccountTransactionDetailSidebar({
                   icon={ArrowLeftRightIcon}
                   size={12}
                   strokeWidth={1.7}
-                  className="shrink-0 text-zinc-400"
+                  className="shrink-0 text-subtle"
                   aria-hidden
                 />
                 <AccountAssignmentPicker
@@ -715,7 +715,7 @@ export function AccountTransactionDetailSidebar({
                 }}
               />
             ) : (
-              <span className="inline-flex h-6 items-center rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] font-medium text-zinc-700">
+              <span className="inline-flex h-6 items-center rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] font-medium text-strong">
                 —
               </span>
             )}

@@ -21,24 +21,24 @@ export const VestrySelectionPill = forwardRef<HTMLButtonElement, VestrySelection
       aria-expanded={open}
       className={cn(
         'vestry-selection-pill group inline-flex h-7 max-w-full items-center rounded-full text-[13px]',
-        'tracking-[-0.01em] text-zinc-700 select-none',
-        'transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+        'tracking-[-0.01em] text-strong select-none',
+        'transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
         'disabled:pointer-events-none disabled:opacity-40',
         size === 'compact' ? 'gap-1 px-2 font-normal' : 'gap-1.5 px-2.5 font-medium',
-        open && 'bg-zinc-100',
+        open && 'bg-muted',
         className
       )}
       {...props}
     >
-      <span className="min-w-0 truncate text-zinc-600">{label}</span>
+      <span className="min-w-0 truncate text-secondary-text">{label}</span>
       {meta != null && meta !== '' ? (
-        <span className="shrink-0 font-normal text-zinc-400">{meta}</span>
+        <span className="shrink-0 font-normal text-subtle">{meta}</span>
       ) : null}
       <ChevronDown
         size={13}
         strokeWidth={1.5}
         className={cn(
-          'shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
+          'shrink-0 text-secondary-text opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
           size === 'compact' && 'size-3',
           open && 'rotate-180 opacity-100'
         )}

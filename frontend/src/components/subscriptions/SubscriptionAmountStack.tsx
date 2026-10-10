@@ -73,7 +73,7 @@ export function SubscriptionAmountStack({
       {amount.showOriginal ? (
         <span
           className={
-            presentation === 'tag' ? 'order-2 vestry-holdings-account' : 'text-[10px] text-zinc-400'
+            presentation === 'tag' ? 'order-2 vestry-holdings-account' : 'text-[10px] text-subtle'
           }
         >
           <MoneyParts

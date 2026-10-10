@@ -101,9 +101,9 @@ export function PeriodSelector({
         aria-pressed={value === 'custom'}
         className={cn(
           // Fixed width so "Jun 01 - Jun 30" vs "Jun 19 - Jul 18" does not shift the toolbar.
-          'inline-flex h-7 w-[8.5rem] shrink-0 items-center justify-between gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] transition-colors',
-          'text-zinc-800 hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-          value === 'custom' && 'bg-zinc-50'
+          'inline-flex h-7 w-[8.5rem] shrink-0 items-center justify-between gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] transition-colors',
+          'text-strong hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+          value === 'custom' && 'bg-surface-soft'
         )}
       >
         <span className="min-w-0 flex-1 truncate text-left tabular-nums">{rangeLabel}</span>
@@ -111,7 +111,7 @@ export function PeriodSelector({
           icon={ArrowDown01Icon}
           size={13}
           strokeWidth={1.7}
-          className="shrink-0 text-zinc-400"
+          className="shrink-0 text-subtle"
           aria-hidden
         />
       </button>
@@ -122,7 +122,7 @@ export function PeriodSelector({
             <button
               type="button"
               aria-label={`Time zone: ${timezoneLabel}`}
-              className="mr-0.5 inline-flex shrink-0 cursor-help rounded-sm border-0 bg-transparent p-0 text-zinc-400 outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+              className="mr-0.5 inline-flex shrink-0 cursor-help rounded-sm border-0 bg-transparent p-0 text-subtle outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
             >
               <HugeiconsIcon icon={Clock03Icon} size={14} strokeWidth={1.7} aria-hidden />
             </button>
@@ -141,8 +141,8 @@ export function PeriodSelector({
               aria-pressed={active}
               className={cn(
                 'rounded-full px-2.5 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-                active ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-600 hover:text-zinc-900'
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+                active ? 'bg-muted text-foreground' : 'text-secondary-text hover:text-foreground'
               )}
             >
               {option.label}

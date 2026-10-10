@@ -73,7 +73,7 @@ export function QuantPage() {
   return (
     <div
       style={OVERVIEW_TYPOGRAPHY_STYLE}
-      className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground"
+      className="vestry-compact-typography vestry-quant-typography flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground"
     >
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Overview' }]}

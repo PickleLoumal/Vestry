@@ -284,22 +284,22 @@ type UsageTooltipProps = {
 function UsageTooltip({ active, payload, label }: UsageTooltipProps) {
   if (!active || !payload?.length) return null
   return (
-    <div className="min-w-44 rounded-xl border border-zinc-200 bg-white/95 px-3 py-2.5 shadow-lg backdrop-blur">
-      <p className="mb-2 text-xs font-medium text-zinc-700">{shortDate(String(label))}</p>
+    <div className="min-w-44 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
+      <p className="mb-2 text-xs font-medium text-strong">{shortDate(String(label))}</p>
       <div className="space-y-1.5">
         {payload.map((entry) => (
           <div
             key={String(entry.dataKey)}
             className="flex items-center justify-between gap-5 text-xs"
           >
-            <span className="flex items-center gap-2 text-zinc-500">
+            <span className="flex items-center gap-2 text-muted-foreground">
               <span
                 className="size-2 rounded-sm"
-                style={{ backgroundColor: entry.color ?? '#a1a1aa' }}
+                style={{ backgroundColor: entry.color ?? 'var(--muted-foreground)' }}
               />
               {entry.name}
             </span>
-            <span className="font-medium tabular-nums text-zinc-800">
+            <span className="font-medium tabular-nums text-strong">
               {fullNumber(Number(entry.value ?? 0))}
             </span>
           </div>
@@ -316,7 +316,7 @@ function UsageChart({ points }: { points: UsageDailyPoint[] }) {
   }))
   if (data.length === 0) {
     return (
-      <div className="flex h-[300px] items-center justify-center border-y border-zinc-100 text-sm text-zinc-400">
+      <div className="flex h-[300px] items-center justify-center border-y border-border-soft text-sm text-subtle">
         Usage will appear after the next AI request.
       </div>
     )
@@ -329,48 +329,48 @@ function UsageChart({ points }: { points: UsageDailyPoint[] }) {
           data={data}
           margin={{ top: 16, right: 4, bottom: 4, left: -18 }}
         >
-          <CartesianGrid vertical={false} stroke="#f1f1f3" />
+          <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
           <XAxis
             dataKey="date"
             axisLine={false}
             tickLine={false}
             tickFormatter={shortDate}
             minTickGap={26}
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
           />
           <YAxis
             axisLine={false}
             tickLine={false}
             tickFormatter={compactNumber}
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
           />
-          <Tooltip cursor={{ fill: '#f7f7f8' }} content={<UsageTooltip />} />
+          <Tooltip cursor={{ fill: 'var(--muted)' }} content={<UsageTooltip />} />
           <Bar
             dataKey="uncached_input_tokens"
             name="Input"
             stackId="tokens"
-            fill="#52525b"
+            fill="var(--strong)"
             maxBarSize={34}
           />
           <Bar
             dataKey="cached_input_tokens"
             name="Cached input"
             stackId="tokens"
-            fill="#a1a1aa"
+            fill="var(--muted-foreground)"
             maxBarSize={34}
           />
           <Bar
             dataKey="output_tokens"
             name="Output"
             stackId="tokens"
-            fill="#d4d4d8"
+            fill="var(--border-strong)"
             maxBarSize={34}
           />
           <Bar
             dataKey="reasoning_tokens"
             name="Reasoning"
             stackId="tokens"
-            fill="#e4e4e7"
+            fill="var(--border)"
             radius={[3, 3, 0, 0]}
             maxBarSize={34}
           />
@@ -394,7 +394,7 @@ function Stat({
   const change =
     comparison?.percent != null && comparison.direction != null ? (
       <span
-        className="flex items-center gap-1 text-zinc-500"
+        className="flex items-center gap-1 text-muted-foreground"
         aria-label={`${label} ${comparison.direction} ${comparison.percent.toFixed(1)} percent`}
       >
         {comparison.direction === 'up' ? (
@@ -408,7 +408,7 @@ function Stat({
 
   return (
     <OverviewKpiCard label={label} titleIcon={icon}>
-      <OverviewKpiValueRow value={value} change={change} valueClassName="text-zinc-900" />
+      <OverviewKpiValueRow value={value} change={change} valueClassName="text-foreground" />
       <div className="min-h-4" aria-hidden />
     </OverviewKpiCard>
   )
@@ -485,7 +485,7 @@ export function AiUsagePage() {
   const totalPages = Math.max(1, Math.ceil(recentTotal / pageSize) || 1)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-zinc-900">
+    <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI usage', icon: Analytics01Icon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
@@ -523,12 +523,12 @@ export function AiUsagePage() {
           />
 
           {error ? (
-            <div className="mb-6 flex items-center justify-between border-y border-red-100 py-3 text-sm text-red-600">
+            <div className="mb-6 flex items-center justify-between border-y border-red-edge py-3 text-sm text-red-ink">
               <span>{error}</span>
               <button
                 type="button"
                 onClick={() => setReloadKey((value) => value + 1)}
-                className="flex items-center gap-1.5 font-medium text-red-700"
+                className="flex items-center gap-1.5 font-medium text-red-ink"
               >
                 <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={1.6} />
                 Retry
@@ -581,16 +581,16 @@ export function AiUsagePage() {
                 <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h2 className="text-base font-medium tracking-[-0.02em]">Token activity</h2>
-                    <p className="mt-1 text-xs leading-5 text-zinc-400">
+                    <p className="mt-1 text-xs leading-5 text-subtle">
                       Input includes cached input; the stacked chart separates cache hits.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-subtle">
                     {[
-                      ['#52525b', 'Input'],
-                      ['#a1a1aa', 'Cached'],
-                      ['#d4d4d8', 'Output'],
-                      ['#e4e4e7', 'Reasoning'],
+                      ['var(--strong)', 'Input'],
+                      ['var(--muted-foreground)', 'Cached'],
+                      ['var(--border-strong)', 'Output'],
+                      ['var(--border)', 'Reasoning'],
                     ].map(([color, label]) => (
                       <span key={label} className="flex items-center gap-1.5">
                         <span className="size-2 rounded-sm" style={{ backgroundColor: color }} />
@@ -605,13 +605,13 @@ export function AiUsagePage() {
               <section className="mt-12">
                 <h2 className="text-base font-medium tracking-[-0.02em]">Recent requests</h2>
                 {(data?.recent.length ?? 0) === 0 ? (
-                  <div className="mt-5 flex min-h-32 items-center justify-center rounded-2xl border border-zinc-200/80 px-6 text-center text-sm text-zinc-400">
+                  <div className="mt-5 flex min-h-32 items-center justify-center rounded-2xl border border-border/80 px-6 text-center text-sm text-subtle">
                     No requests in this range. Usage is collected from this release onward.
                   </div>
                 ) : (
                   <>
                     <VestryDataTable shellClassName="mt-5" className="min-w-[760px]">
-                      <thead className="text-xs font-normal text-zinc-400">
+                      <thead className="text-xs font-normal text-subtle">
                         <tr>
                           <th className="w-40 px-4 py-2.5 font-normal">Date</th>
                           <th className="px-4 py-2.5 font-normal">Model</th>
@@ -620,28 +620,28 @@ export function AiUsagePage() {
                           <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-zinc-100 border-t border-zinc-100 font-normal">
+                      <tbody className="divide-y divide-border-soft border-t border-border-soft font-normal">
                         {data?.recent.map((request) => {
                           const modelLabel = formatUsageModelLabel(request)
                           return (
-                            <tr key={request.id} className="hover:bg-zinc-50/70">
-                              <td className="whitespace-nowrap px-4 py-2.5 font-normal text-zinc-400">
+                            <tr key={request.id} className="hover:bg-surface-soft/70">
+                              <td className="whitespace-nowrap px-4 py-2.5 font-normal text-subtle">
                                 {requestTime(request.created_at, timezone)}
                               </td>
                               <td
-                                className="truncate px-4 py-2.5 font-normal tabular-nums text-zinc-600"
+                                className="truncate px-4 py-2.5 font-normal tabular-nums text-secondary-text"
                                 title={`${request.provider} · ${modelLabel}`}
                               >
                                 {modelLabel}
                               </td>
                               <td
-                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
                                 title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
                               >
                                 {compactNumber(request.total_tokens)}
                               </td>
                               <td
-                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
                                 title={
                                   request.credit_receipt_id
                                     ? `Usage estimate receipt ${request.credit_receipt_id}`
@@ -653,7 +653,7 @@ export function AiUsagePage() {
                                 )}
                               </td>
                               <td
-                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
                                 title={usageCostTitle(request)}
                               >
                                 {formatUsageTableValue(
@@ -673,14 +673,14 @@ export function AiUsagePage() {
                               <button
                                 type="button"
                                 aria-label={`Rows per page: ${pageSize}`}
-                                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                               >
                                 <span className="tabular-nums">Rows: {pageSize}</span>
                                 <HugeiconsIcon
                                   icon={ArrowDown01Icon}
                                   size={13}
                                   strokeWidth={1.7}
-                                  className="shrink-0 text-zinc-400"
+                                  className="shrink-0 text-subtle"
                                   aria-hidden
                                 />
                               </button>
@@ -701,14 +701,14 @@ export function AiUsagePage() {
                               ))}
                             </VestrySelectionMenuContent>
                           </Popover>
-                          <p className="text-xs tabular-nums text-zinc-500">
+                          <p className="text-xs tabular-nums text-muted-foreground">
                             Showing {fullNumber(showing.from)}-{fullNumber(showing.to)} of{' '}
                             {fullNumber(recentTotal)}
                           </p>
                         </div>
                         <div className="ml-auto flex items-center gap-1.5">
                           <p
-                            className="mr-1 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700"
+                            className="mr-1 whitespace-nowrap text-[12px] font-medium tabular-nums text-strong"
                             aria-live="polite"
                           >
                             Page {page} of {totalPages}
@@ -718,7 +718,7 @@ export function AiUsagePage() {
                             aria-label="Previous page"
                             disabled={page <= 1}
                             onClick={() => setPage((current) => Math.max(1, current - 1))}
-                            className="inline-flex h-7 items-center rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex h-7 items-center rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium text-strong transition-colors hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Previous
                           </button>
@@ -727,7 +727,7 @@ export function AiUsagePage() {
                             aria-label="Next page"
                             disabled={page >= totalPages}
                             onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                            className="inline-flex h-7 items-center rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex h-7 items-center rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium text-strong transition-colors hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Next
                           </button>

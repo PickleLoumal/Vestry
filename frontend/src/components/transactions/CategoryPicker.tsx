@@ -119,13 +119,13 @@ const DefaultCategoryTrigger = forwardRef<
       <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
     )}
     {previousValue ? (
-      <del title={previousValue} className="min-w-0 truncate text-zinc-400 decoration-zinc-300">
+      <del title={previousValue} className="min-w-0 truncate text-subtle decoration-disabled">
         {previousValue}
       </del>
     ) : null}
     <span
       className={cn(
-        value && 'font-medium text-zinc-800',
+        value && 'font-medium text-strong',
         open ? 'whitespace-nowrap' : 'min-w-0 truncate'
       )}
     >
@@ -517,7 +517,7 @@ export function CategoryPicker({
           >
             {searchResults ? (
               searchResults.length === 0 ? (
-                <p className="px-0.5 py-3 text-[12px] text-zinc-400">No categories found.</p>
+                <p className="px-0.5 py-3 text-[12px] text-subtle">No categories found.</p>
               ) : (
                 searchResults.map((category) => (
                   <CategoryOption

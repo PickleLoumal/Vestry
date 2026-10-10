@@ -233,7 +233,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               />
             </div>
           </div>
-          <DialogFooter className="border-t border-zinc-100 px-6 py-4">
+          <DialogFooter className="border-t border-border-soft px-6 py-4">
             <Button
               type="button"
               disabled={privacySaving}
@@ -264,7 +264,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
 
             <div className="mt-6 space-y-5">
               <div className="block">
-                <span className="mb-2 block text-sm font-medium text-zinc-800">Type</span>
+                <span className="mb-2 block text-sm font-medium text-strong">Type</span>
                 <VestrySelection
                   id="beta-feedback-category"
                   ariaLabel="Feedback type"
@@ -278,7 +278,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
 
               {category === 'ai_response' ? (
                 <fieldset>
-                  <legend className="mb-2 text-sm font-medium text-zinc-800">
+                  <legend className="mb-2 text-sm font-medium text-strong">
                     What went wrong?
                   </legend>
                   <div className="flex flex-wrap gap-1.5">
@@ -299,8 +299,8 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                           }
                           className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs transition-colors ${
                             selected
-                              ? 'bg-zinc-900 text-white'
-                              : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                              ? 'bg-inverse text-inverse-foreground'
+                              : 'bg-muted text-secondary-text hover:bg-surface-pressed'
                           }`}
                         >
                           {label}
@@ -312,14 +312,14 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               ) : null}
 
               <label className="block" htmlFor="beta-feedback-details">
-                <span className="mb-2 block text-sm font-medium text-zinc-800">Details</span>
+                <span className="mb-2 block text-sm font-medium text-strong">Details</span>
                 <Textarea
                   id="beta-feedback-details"
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
                   maxLength={5000}
                   placeholder="Describe the problem, idea, or expected result."
-                  className="min-h-32 resize-none border-zinc-200 focus-visible:ring-zinc-300"
+                  className="min-h-32 resize-none border-border focus-visible:ring-border-strong"
                 />
               </label>
 
@@ -331,8 +331,8 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                   onCheckedChange={setIncludeDiagnostics}
                 />
                 {includeDiagnostics && diagnosticPreview ? (
-                  <details className="rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
-                    <summary className="cursor-pointer select-none font-medium text-zinc-600">
+                  <details className="rounded-lg bg-surface-soft px-3 py-2 text-xs text-muted-foreground">
+                    <summary className="cursor-pointer select-none font-medium text-secondary-text">
                       Preview diagnostics
                     </summary>
                     <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
@@ -388,8 +388,8 @@ function PreferenceRow({
   return (
     <div className="flex items-center justify-between gap-6 py-1.5">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-zinc-800">{title}</p>
-        <p className="mt-0.5 text-xs leading-5 text-zinc-500">{description}</p>
+        <p className="text-sm font-medium text-strong">{title}</p>
+        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{description}</p>
       </div>
       <Switch
         checked={checked}

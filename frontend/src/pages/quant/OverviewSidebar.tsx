@@ -138,13 +138,13 @@ function EmptyPaymentPlaceholders() {
   return (
     <>
       {EMPTY_PAYMENT_PLACEHOLDERS.map((key) => (
-        <li key={key} className="border-t border-zinc-100 first:border-t-0" aria-hidden>
+        <li key={key} className="border-t border-border-soft first:border-t-0" aria-hidden>
           <div className="flex w-full min-w-0 items-center gap-3 py-3">
-            <span className="size-8 shrink-0 rounded-full bg-zinc-100" />
+            <span className="size-8 shrink-0 rounded-full bg-muted" />
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <span className="h-3.5 w-24 rounded-sm bg-zinc-100" />
-              <span className="h-3 w-14 rounded-sm bg-zinc-100" />
-              <span className="ms-auto h-3.5 w-28 rounded-sm bg-zinc-100" />
+              <span className="h-3.5 w-24 rounded-sm bg-muted" />
+              <span className="h-3 w-14 rounded-sm bg-muted" />
+              <span className="ms-auto h-3.5 w-28 rounded-sm bg-muted" />
             </div>
           </div>
         </li>
@@ -318,7 +318,7 @@ export function OverviewSidebar({
                   <EmptyPaymentPlaceholders />
                 ) : visiblePayments.length === 0 ? (
                   paymentsFailed || (selectedPaymentDateKey && occurrencesFailed) ? (
-                    <li className="py-3 text-[13px] text-zinc-500">
+                    <li className="py-3 text-[13px] text-muted-foreground">
                       Payment details are unavailable.
                     </li>
                   ) : null

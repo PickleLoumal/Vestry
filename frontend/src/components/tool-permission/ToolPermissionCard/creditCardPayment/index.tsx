@@ -32,8 +32,8 @@ const paymentKindLabel = (value: unknown) => {
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-8 items-center justify-between gap-5 py-1 text-[13px]">
-      <span className="shrink-0 text-zinc-500">{label}</span>
-      <div className="min-w-0 text-right text-zinc-900">{children}</div>
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <div className="min-w-0 text-right text-foreground">{children}</div>
     </div>
   )
 }

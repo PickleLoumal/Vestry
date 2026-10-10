@@ -198,20 +198,20 @@ function resolveStatementDisplayStatus(statement: CreditCardStatement): Statemen
 }
 
 function timelineNodeClassName(state?: TimelineState | null): string {
-  if (state === 'active') return 'border-emerald-400 bg-emerald-400'
-  if (state === 'pending') return 'border-zinc-300 bg-white'
-  return 'border-zinc-400 bg-white'
+  if (state === 'active') return 'border-emerald-edge bg-emerald-400'
+  if (state === 'pending') return 'border-border-strong bg-background'
+  return 'border-subtle bg-background'
 }
 
 function timelineSegmentClassName(state?: TimelineState | null): string | null {
   if (state === 'active') return 'bg-emerald-400'
-  if (state === 'inactive') return 'bg-zinc-200'
-  return 'border-l border-dashed border-zinc-300'
+  if (state === 'inactive') return 'bg-surface-pressed'
+  return 'border-l border-dashed border-border-strong'
 }
 
 function dueAmountUnderlineClassName(state?: TimelineState | null): string {
-  if (state === 'active') return 'decoration-emerald-400 group-hover:decoration-emerald-500'
-  return 'decoration-zinc-300 group-hover:decoration-zinc-700'
+  if (state === 'active') return 'decoration-emerald-400 group-hover:decoration-emerald-ink'
+  return 'decoration-disabled group-hover:decoration-strong'
 }
 
 function PaymentProgressRing({
@@ -236,7 +236,7 @@ function PaymentProgressRing({
         pathLength="100"
         strokeDasharray={`${paidPercent} 100`}
         transform="rotate(-90 8 8)"
-        className={state === 'active' ? 'stroke-emerald-500' : 'stroke-zinc-500'}
+        className={state === 'active' ? 'stroke-emerald-ink' : 'stroke-muted-foreground'}
       />
     </svg>
   )
@@ -244,7 +244,7 @@ function PaymentProgressRing({
 
 function UtilizationProgressRing({ value }: { value: number }) {
   const arc = value
-  const strokeClassName = value >= 80 ? 'stroke-zinc-900' : 'stroke-zinc-500'
+  const strokeClassName = value >= 80 ? 'stroke-foreground' : 'stroke-muted-foreground'
 
   return (
     <span className="inline-flex size-4 shrink-0 items-center justify-center">
@@ -327,7 +327,7 @@ export function TransactionTableRow({
     <TableRow
       className={cn(
         'border-0 transition-colors',
-        canActivate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
+        canActivate ? 'cursor-pointer hover:bg-surface-soft/60' : 'cursor-default'
       )}
       onClick={() => {
         if (canActivate) onEdit?.(transaction)
@@ -337,22 +337,22 @@ export function TransactionTableRow({
         <div
           className={cn(
             'truncate text-[13px] font-normal leading-snug',
-            readOnly ? 'text-zinc-500' : 'text-zinc-900'
+            readOnly ? 'text-muted-foreground' : 'text-foreground'
           )}
         >
           {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
         </div>
       </TableCell>
-      <TableCell className="w-24 py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
+      <TableCell className="w-24 py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-foreground">
         {formatActivityDate(transaction.date)}
       </TableCell>
       <TableCell className="w-[24%] py-1.5 pl-3 pr-3 align-middle">
-        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+        <span className="block truncate text-[13px] leading-snug text-foreground">
           {categoryLabel ?? '—'}
         </span>
       </TableCell>
       <TableCell className="w-[22%] py-1.5 pl-3 pr-3 align-middle">
-        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+        <span className="block truncate text-[13px] leading-snug text-foreground">
           {accountLabel}
         </span>
       </TableCell>
@@ -363,7 +363,7 @@ export function TransactionTableRow({
               <div
                 className={cn(
                   'text-[14px] font-normal tracking-tight',
-                  readOnly ? 'text-zinc-500' : 'text-zinc-900'
+                  readOnly ? 'text-muted-foreground' : 'text-foreground'
                 )}
               >
                 Sent{' '}
@@ -373,7 +373,7 @@ export function TransactionTableRow({
                   options={currencyMoneyOptions(sentCurrency)}
                 />
               </div>
-              <div className="mt-0.5 text-[10px] text-zinc-400">
+              <div className="mt-0.5 text-[10px] text-subtle">
                 Received{' '}
                 <MoneyParts
                   amount={receivedAmount}
@@ -382,7 +382,7 @@ export function TransactionTableRow({
                 />
               </div>
               {fxGainLossCurrency && fxGainLossAmount != null ? (
-                <div className="mt-0.5 text-[10px] text-zinc-400">
+                <div className="mt-0.5 text-[10px] text-subtle">
                   FX difference{' '}
                   <MoneyParts
                     amount={fxGainLossAmount}
@@ -399,13 +399,13 @@ export function TransactionTableRow({
                   amount={originalAmount}
                   currency={originalCurrency}
                   options={currencyMoneyOptions(originalCurrency)}
-                  className="shrink-0 text-[11px] text-zinc-400"
+                  className="shrink-0 text-[11px] text-subtle"
                 />
               ) : null}
               <div
                 className={cn(
                   'text-[14px] font-normal tracking-tight',
-                  readOnly ? 'text-zinc-500' : 'text-zinc-900'
+                  readOnly ? 'text-muted-foreground' : 'text-foreground'
                 )}
               >
                 <MoneyParts
@@ -499,7 +499,7 @@ function StatementActivityRow({
     <TableRow
       className={cn(
         'border-0 transition-colors',
-        canActivate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
+        canActivate ? 'cursor-pointer hover:bg-surface-soft/60' : 'cursor-default'
       )}
       onClick={() => {
         if (canActivate) onEdit?.(transaction)
@@ -509,22 +509,22 @@ function StatementActivityRow({
         <div
           className={cn(
             'truncate text-[13px] font-normal leading-snug',
-            readOnly ? 'text-zinc-500' : 'text-zinc-900'
+            readOnly ? 'text-muted-foreground' : 'text-foreground'
           )}
         >
           {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
         </div>
       </TableCell>
-      <TableCell className="py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
+      <TableCell className="py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-foreground">
         {formatActivityDate(transaction.date)}
       </TableCell>
       <TableCell className="py-1.5 pl-3 pr-3 align-middle">
-        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+        <span className="block truncate text-[13px] leading-snug text-foreground">
           {categoryLabel ?? '—'}
         </span>
       </TableCell>
       <TableCell className="py-1.5 pl-3 pr-3 align-middle">
-        <span className="block truncate text-[13px] leading-snug text-zinc-900">
+        <span className="block truncate text-[13px] leading-snug text-foreground">
           {accountLabel}
         </span>
       </TableCell>
@@ -535,13 +535,13 @@ function StatementActivityRow({
               amount={originalAmount}
               currency={originalCurrency}
               options={currencyMoneyOptions(originalCurrency)}
-              className="shrink-0 text-[11px] text-zinc-400"
+              className="shrink-0 text-[11px] text-subtle"
             />
           ) : null}
           <span
             className={cn(
               'text-[14px] font-normal tracking-tight',
-              readOnly ? 'text-zinc-500' : 'text-zinc-900'
+              readOnly ? 'text-muted-foreground' : 'text-foreground'
             )}
           >
             <MoneyParts
@@ -586,27 +586,27 @@ function StatementActivityGroup({
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg bg-zinc-100/80 px-4 py-1.5 text-left transition-colors hover:bg-zinc-100"
+        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg bg-muted/80 px-4 py-1.5 text-left transition-colors hover:bg-muted"
         aria-expanded={open}
       >
         <span className="flex items-center gap-2">
           <ChevronRight
             className={cn(
-              'size-3 shrink-0 text-zinc-400 transition-transform',
+              'size-3 shrink-0 text-subtle transition-transform',
               open && 'rotate-90'
             )}
             strokeWidth={2}
             aria-hidden
           />
-          <span className="text-[13px] font-normal text-zinc-700">{label}</span>
-          <span className="text-[12px] tabular-nums text-zinc-500">{transactions.length}</span>
+          <span className="text-[13px] font-normal text-strong">{label}</span>
+          <span className="text-[12px] tabular-nums text-muted-foreground">{transactions.length}</span>
         </span>
         <MoneyParts
           amount={subtotal}
           currency={currencyCode}
           sign={subtotal > 0 ? '+' : ''}
           options={currencyMoneyOptions(currencyCode)}
-          className="text-[12px] text-zinc-500"
+          className="text-[12px] text-muted-foreground"
         />
       </button>
       {open ? (
@@ -620,17 +620,17 @@ function StatementActivityGroup({
           </colgroup>
           <TableHeader className="[&_tr]:border-0">
             <TableRow className="border-0 hover:bg-transparent">
-              <TableHead className="h-7 pl-4 pr-3 text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 pl-4 pr-3 text-[11px] font-normal text-subtle">
                 Description
               </TableHead>
-              <TableHead className="h-7 px-3 text-[11px] font-normal text-zinc-400">Date</TableHead>
-              <TableHead className="h-7 px-3 text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 px-3 text-[11px] font-normal text-subtle">Date</TableHead>
+              <TableHead className="h-7 px-3 text-[11px] font-normal text-subtle">
                 Category
               </TableHead>
-              <TableHead className="h-7 px-3 text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 px-3 text-[11px] font-normal text-subtle">
                 Account
               </TableHead>
-              <TableHead className="h-7 pl-3 pr-4 text-right text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 pl-3 pr-4 text-right text-[11px] font-normal text-subtle">
                 Amount
               </TableHead>
             </TableRow>
@@ -1173,7 +1173,7 @@ export function AccountDetailPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Accounts', to: '/accounts' }, { label: account.name }]}
       />
@@ -1181,7 +1181,7 @@ export function AccountDetailPage() {
       {/* px-10 leaves room for the queue's 32px hover bleed plus an 8px gap from the card edge. */}
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-10 py-6 select-none [&_input]:select-text [&_textarea]:select-text lg:py-8">
         {/* New Header Section */}
-        <div className="mb-4 flex shrink-0 flex-col gap-12 rounded-[24px] bg-gradient-to-b from-zinc-100/70 to-zinc-50/40 p-8 xl:mb-6 xl:flex-row xl:items-center">
+        <div className="mb-4 flex shrink-0 flex-col gap-12 rounded-[24px] bg-gradient-to-b from-muted/70 to-surface-soft/40 p-8 xl:mb-6 xl:flex-row xl:items-center">
           {/* Left: Card */}
           <div className="w-[320px] shrink-0">
             <AccountCardDetailFace key={account.id} account={account} />
@@ -1191,29 +1191,29 @@ export function AccountDetailPage() {
           </div>
 
           {/* Middle: Balance & Flow */}
-          <div className="flex flex-col justify-center xl:px-8 xl:border-r border-zinc-300/50 flex-1">
-            <div className="text-zinc-600 text-[15px] mb-1">Balance</div>
+          <div className="flex flex-col justify-center xl:px-8 xl:border-r border-border-strong/50 flex-1">
+            <div className="text-secondary-text text-[15px] mb-1">Balance</div>
             <div
               className={cn(
                 ACCOUNT_BALANCE_TYPOGRAPHY,
-                'text-[40px] text-zinc-900 mb-2 leading-none'
+                'text-[40px] text-foreground mb-2 leading-none'
               )}
             >
               <MoneyParts
                 amount={account.current_balance}
                 currency={account.currency_code}
                 options={currencyMoneyOptions(account.currency_code)}
-                minorClassName="text-[24px] text-zinc-600"
-                currencyClassName="text-[18px] text-zinc-500"
+                minorClassName="text-[24px] text-secondary-text"
+                currencyClassName="text-[18px] text-muted-foreground"
               />
             </div>
             {momChange.pct == null ? (
-              <div className="mb-8 text-sm font-normal text-zinc-400">MoM —</div>
+              <div className="mb-8 text-sm font-normal text-subtle">MoM —</div>
             ) : (
               <div
                 className={cn(
                   'mb-8 flex items-center gap-1.5 text-sm font-normal tabular-nums',
-                  momChange.pct >= 0 ? 'text-emerald-600' : 'text-red-600'
+                  momChange.pct >= 0 ? 'text-emerald-ink' : 'text-red-ink'
                 )}
               >
                 <ArrowDownIcon
@@ -1229,8 +1229,8 @@ export function AccountDetailPage() {
 
             <div className="flex gap-12">
               <div>
-                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Money in</div>
-                <div className="font-normal text-zinc-900">
+                <div className="text-muted-foreground text-xs mb-1.5 font-normal">Money in</div>
+                <div className="font-normal text-foreground">
                   <MoneyParts
                     amount={inflow ?? '—'}
                     currency={account.currency_code}
@@ -1239,8 +1239,8 @@ export function AccountDetailPage() {
                 </div>
               </div>
               <div>
-                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Money out</div>
-                <div className="font-normal text-zinc-900">
+                <div className="text-muted-foreground text-xs mb-1.5 font-normal">Money out</div>
+                <div className="font-normal text-foreground">
                   <MoneyParts
                     amount={outflow ?? '—'}
                     currency={account.currency_code}
@@ -1256,10 +1256,10 @@ export function AccountDetailPage() {
             {isCreditCard ? (
               <section aria-label="Credit card profile" className="flex flex-col gap-5">
                 <div className="flex items-baseline justify-between gap-4">
-                  <h2 className="text-[15px] font-normal tracking-tight text-zinc-900">
+                  <h2 className="text-[15px] font-normal tracking-tight text-foreground">
                     Credit profile
                   </h2>
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-muted-foreground">
                     {creditCard?.next_statement_cycle_start && creditCard?.next_statement_cycle_end
                       ? `Cycle ${creditCard.next_statement_cycle_start} – ${creditCard.next_statement_cycle_end}`
                       : 'Statement cycle unavailable'}
@@ -1268,8 +1268,8 @@ export function AccountDetailPage() {
 
                 <dl className="flex flex-col">
                   <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-zinc-500">Current cycle forecast</dt>
-                    <dd className="text-right text-2xl font-normal tracking-tight text-zinc-900 tabular-nums">
+                    <dt className="text-sm text-muted-foreground">Current cycle forecast</dt>
+                    <dd className="text-right text-2xl font-normal tracking-tight text-foreground tabular-nums">
                       {typeof creditCard?.next_statement_amount === 'number' ? (
                         <MoneyParts
                           amount={creditCard.next_statement_amount}
@@ -1283,8 +1283,8 @@ export function AccountDetailPage() {
                   </div>
 
                   <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-zinc-500">This cycle new</dt>
-                    <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
+                    <dt className="text-sm text-muted-foreground">This cycle new</dt>
+                    <dd className="text-right text-sm font-normal text-foreground tabular-nums">
                       {typeof creditCard?.next_statement_new_charges === 'number' ? (
                         <MoneyParts
                           amount={creditCard.next_statement_new_charges}
@@ -1298,8 +1298,8 @@ export function AccountDetailPage() {
                   </div>
 
                   <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-zinc-500">Credit limit</dt>
-                    <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
+                    <dt className="text-sm text-muted-foreground">Credit limit</dt>
+                    <dd className="text-right text-sm font-normal text-foreground tabular-nums">
                       {typeof creditCard?.credit_limit === 'number' ? (
                         <MoneyParts
                           amount={creditCard.credit_limit}
@@ -1313,8 +1313,8 @@ export function AccountDetailPage() {
                   </div>
 
                   <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-zinc-500">Available credit</dt>
-                    <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
+                    <dt className="text-sm text-muted-foreground">Available credit</dt>
+                    <dd className="text-right text-sm font-normal text-foreground tabular-nums">
                       {typeof creditCard?.available_credit === 'number' ? (
                         <MoneyParts
                           amount={creditCard.available_credit}
@@ -1328,8 +1328,8 @@ export function AccountDetailPage() {
                   </div>
 
                   <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-zinc-500">Utilization</dt>
-                    <dd className="flex min-w-[180px] items-center justify-end gap-2 text-right text-sm font-normal text-zinc-900 tabular-nums">
+                    <dt className="text-sm text-muted-foreground">Utilization</dt>
+                    <dd className="flex min-w-[180px] items-center justify-end gap-2 text-right text-sm font-normal text-foreground tabular-nums">
                       {utilizationPct == null ? (
                         '—'
                       ) : (
@@ -1370,25 +1370,25 @@ export function AccountDetailPage() {
           ) : null}
           <div className="flex shrink-0 flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex flex-col">
-              <h2 className="text-sm font-medium tracking-[-0.02em] text-zinc-950">
+              <h2 className="text-sm font-medium tracking-[-0.02em] text-foreground">
                 {isCreditCard ? 'Statement activity' : 'Recent transactions'}
               </h2>
             </div>
 
             <div className="flex shrink-0 items-center gap-2 max-sm:mt-2">
               {reconcileFlash ? (
-                <div className="text-xs font-normal text-emerald-600">{reconcileFlash}</div>
+                <div className="text-xs font-normal text-emerald-ink">{reconcileFlash}</div>
               ) : null}
               {isSystemAccount ? (
                 isGoalFundingAccount && account.managed_by_goal_id ? (
                   <Link
                     to={`/goals/${account.managed_by_goal_id}`}
-                    className="text-xs text-zinc-500 underline-offset-4 hover:text-zinc-800 hover:underline"
+                    className="text-xs text-muted-foreground underline-offset-4 hover:text-strong hover:underline"
                   >
                     Managed from its Goal
                   </Link>
                 ) : (
-                  <p className="text-xs text-zinc-500">Managed by Vestry</p>
+                  <p className="text-xs text-muted-foreground">Managed by Vestry</p>
                 )
               ) : (
                 <>
@@ -1396,7 +1396,7 @@ export function AccountDetailPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
                     onClick={openSettingsEditor}
                   >
                     <HugeiconsIcon icon={CreditCardIcon} size={14} strokeWidth={1.7} aria-hidden />
@@ -1409,7 +1409,7 @@ export function AccountDetailPage() {
                         variant="outline"
                         size="sm"
                         aria-label="Account actions"
-                        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+                        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-background p-0 text-muted-foreground shadow-none hover:bg-surface-soft hover:text-strong"
                       >
                         <HugeiconsIcon
                           icon={MoreHorizontalIcon}
@@ -1448,7 +1448,7 @@ export function AccountDetailPage() {
                         }
                         label="Delete account"
                         selected={false}
-                        className="text-red-600 hover:text-red-700"
+                        className="text-red-ink hover:text-red-ink"
                         onSelect={() => {
                           setAccountActionsOpen(false)
                           setDeleteError(null)
@@ -1461,7 +1461,7 @@ export function AccountDetailPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
                     onClick={() => {
                       const snap = formatCurrencyAmountForWire(
                         account.current_balance,
@@ -1497,7 +1497,7 @@ export function AccountDetailPage() {
                   }
                   setDetailSidebarOpen(true)
                 }}
-                className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+                className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-background p-0 text-muted-foreground shadow-none hover:bg-surface-soft hover:text-strong"
               >
                 <HugeiconsIcon
                   icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
@@ -1514,17 +1514,17 @@ export function AccountDetailPage() {
             <div className="relative flex min-h-0 flex-1 flex-col">
               <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
                 {transactionsLoading ? (
-                  <p className="text-sm text-zinc-500">Loading transactions…</p>
+                  <p className="text-sm text-muted-foreground">Loading transactions…</p>
                 ) : (
                   <div>
                     <HugeiconsIcon
                       icon={CheckmarkCircle02Icon}
                       size={22}
                       strokeWidth={1.5}
-                      className="mx-auto text-zinc-400"
+                      className="mx-auto text-subtle"
                       aria-hidden
                     />
-                    <p className="mt-3 text-sm font-medium text-zinc-800">
+                    <p className="mt-3 text-sm font-medium text-strong">
                       No transactions found for this account.
                     </p>
                   </div>
@@ -1537,11 +1537,11 @@ export function AccountDetailPage() {
                 {isCreditCard ? (
                   <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide pt-2">
                     {statementsLoading || transactionsLoading ? (
-                      <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
+                      <div className="rounded-xl border border-border/60 bg-background p-8 text-center text-sm text-muted-foreground">
                         Loading statement activity...
                       </div>
                     ) : statementGroups.length === 0 ? (
-                      <div className="rounded-xl border border-zinc-200/60 bg-white p-8 text-center text-sm text-zinc-500">
+                      <div className="rounded-xl border border-border/60 bg-background p-8 text-center text-sm text-muted-foreground">
                         No statement cycles found for this card.
                       </div>
                     ) : (
@@ -1601,7 +1601,7 @@ export function AccountDetailPage() {
                                 >
                                   <span
                                     className={cn(
-                                      'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white',
+                                      'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background',
                                       timelineNodeClassName(statement.timeline_node_state)
                                     )}
                                     aria-label={formatStatementDateRange(statement)}
@@ -1611,7 +1611,7 @@ export function AccountDetailPage() {
 
                               <div className="min-w-0 pb-5">
                                 {showStatementDateRange ? (
-                                  <div className="flex h-9 items-center text-[13px] font-normal text-zinc-500 tabular-nums">
+                                  <div className="flex h-9 items-center text-[13px] font-normal text-muted-foreground tabular-nums">
                                     {formatStatementDateRange(statement)}
                                   </div>
                                 ) : (
@@ -1622,15 +1622,15 @@ export function AccountDetailPage() {
                                           progressPercent={statement.payment_progress_paid_percent}
                                           status={statementDisplayStatus}
                                         />
-                                        <h3 className="text-[14px] font-normal tracking-tight text-zinc-900">
+                                        <h3 className="text-[14px] font-normal tracking-tight text-foreground">
                                           {statementTitle}
                                         </h3>
-                                        <span className="whitespace-nowrap text-[13px] text-zinc-500 tabular-nums">
+                                        <span className="whitespace-nowrap text-[13px] text-muted-foreground tabular-nums">
                                           {formatStatementDueDate(statement)}
                                         </span>
                                         <button
                                           type="button"
-                                          className="inline-flex size-5 shrink-0 items-center justify-center text-zinc-400 outline-none transition-colors hover:text-zinc-900 focus-visible:text-zinc-900"
+                                          className="inline-flex size-5 shrink-0 items-center justify-center text-subtle outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
                                           aria-label={
                                             isStatementCollapsed
                                               ? `Expand ${statementTitle}`
@@ -1654,7 +1654,7 @@ export function AccountDetailPage() {
                                     </div>
                                     <div className="flex items-center justify-end gap-4 text-[13px] sm:min-w-[560px]">
                                       <StatementStatusPill status={statementDisplayStatus} />
-                                      <span className="flex items-center gap-1.5 whitespace-nowrap text-zinc-600">
+                                      <span className="flex items-center gap-1.5 whitespace-nowrap text-secondary-text">
                                         <PaymentProgressRing
                                           kind={statement.payment_progress_kind}
                                           paidPercent={statement.payment_progress_paid_percent}
@@ -1667,7 +1667,7 @@ export function AccountDetailPage() {
                                           {statement.payment_progress_label}
                                         </span>
                                       </span>
-                                      <span className="whitespace-nowrap tabular-nums text-zinc-700">
+                                      <span className="whitespace-nowrap tabular-nums text-strong">
                                         <MoneyParts
                                           amount={statement.paid_amount}
                                           currency={account.currency_code}
@@ -1677,7 +1677,7 @@ export function AccountDetailPage() {
                                       </span>
                                       <button
                                         type="button"
-                                        className="whitespace-nowrap text-sm text-zinc-900 tabular-nums outline-none"
+                                        className="whitespace-nowrap text-sm text-foreground tabular-nums outline-none"
                                         aria-label={`Statement due details for ${statementTitle}`}
                                         onClick={() => setBreakdownStatement(statement)}
                                       >
@@ -1704,7 +1704,7 @@ export function AccountDetailPage() {
                                           type="button"
                                           variant="ghost"
                                           size="sm"
-                                          className="size-7 p-0 text-zinc-500 shadow-none hover:text-zinc-900"
+                                          className="size-7 p-0 text-muted-foreground shadow-none hover:text-foreground"
                                           onClick={() => openPayDialog(statement)}
                                           aria-label="Record statement payment"
                                           title="Record statement payment"
@@ -1724,7 +1724,7 @@ export function AccountDetailPage() {
                                   credits.length === 0 &&
                                   charges.length === 0 &&
                                   corrections.length === 0 ? (
-                                    <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
+                                    <div className="px-5 py-8 text-center text-[13px] text-subtle">
                                       No activity in this cycle.
                                     </div>
                                   ) : (
@@ -1797,11 +1797,11 @@ export function AccountDetailPage() {
                     className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
                     data-account-pagination-pill
                   >
-                    <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700">
+                    <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-strong">
                       <span>
                         Page {page} of {totalPages}
                       </span>
-                      <span className="text-zinc-400">
+                      <span className="text-subtle">
                         {accountTransactions.length.toLocaleString()}{' '}
                         {accountTransactions.length === 1 ? 'transaction' : 'transactions'}
                       </span>
@@ -1812,7 +1812,7 @@ export function AccountDetailPage() {
                       size="sm"
                       disabled={page <= 1}
                       onClick={() => setPage((current) => Math.max(1, current - 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
                     >
                       Previous
                     </Button>
@@ -1822,7 +1822,7 @@ export function AccountDetailPage() {
                       size="sm"
                       disabled={page >= totalPages}
                       onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
                     >
                       Next
                     </Button>
@@ -1835,7 +1835,7 @@ export function AccountDetailPage() {
                 aria-hidden={!detailSidebarOpen}
                 inert={!detailSidebarOpen ? true : undefined}
                 className={cn(
-                  'relative flex min-h-0 flex-col overflow-hidden border-t border-zinc-100 xl:shrink-0 xl:border-t-0',
+                  'relative flex min-h-0 flex-col overflow-hidden border-t border-border-soft xl:shrink-0 xl:border-t-0',
                   reduceMotion
                     ? 'transition-none'
                     : 'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out',
@@ -2011,28 +2011,28 @@ export function AccountDetailPage() {
               overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
             >
               <AlertDialogHeader className="space-y-1.5 px-5 pb-3 pt-5 text-left">
-                <AlertDialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-950">
+                <AlertDialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-foreground">
                   Delete account?
                 </AlertDialogTitle>
-                <AlertDialogDescription className="text-[13px] leading-5 text-zinc-500">
-                  <span className="font-medium text-zinc-800">{account.name}</span> will be
+                <AlertDialogDescription className="text-[13px] leading-5 text-muted-foreground">
+                  <span className="font-medium text-strong">{account.name}</span> will be
                   permanently removed. Accounts with financial history or active dependencies cannot
                   be deleted.
                 </AlertDialogDescription>
               </AlertDialogHeader>
 
               <div className="px-5 pb-4">
-                <div className="rounded-xl border border-red-100 bg-red-50/70 px-3 py-2.5 text-[12px] leading-5 text-red-700">
+                <div className="rounded-xl border border-red-edge bg-red-soft/70 px-3 py-2.5 text-[12px] leading-5 text-red-ink">
                   This action cannot be undone.
                 </div>
                 {deleteError ? (
-                  <p role="alert" className="mt-3 text-[12px] leading-5 text-red-600">
+                  <p role="alert" className="mt-3 text-[12px] leading-5 text-red-ink">
                     {deleteError}
                   </p>
                 ) : null}
               </div>
 
-              <AlertDialogFooter className="flex-row items-center justify-end gap-2 border-t border-zinc-100 px-5 py-3 sm:space-x-0">
+              <AlertDialogFooter className="flex-row items-center justify-end gap-2 border-t border-border-soft px-5 py-3 sm:space-x-0">
                 <AlertDialogCancel asChild>
                   <Button
                     type="button"

@@ -126,7 +126,7 @@ export function ChatModelEffortPicker({
                     label={provider.label}
                     selected={currentProvider.key === provider.key}
                     disabled={!hasKey}
-                    className={hasKey ? undefined : 'pointer-events-none text-zinc-400'}
+                    className={hasKey ? undefined : 'pointer-events-none text-subtle'}
                     onSelect={() => {
                       const nextEffort = coerceEffortForProvider(provider, effort)
                       onModelChange(chatModelIdForEffort(provider, nextEffort))
@@ -137,7 +137,7 @@ export function ChatModelEffortPicker({
               {someProviderMissingKey ? (
                 <Link
                   to="/settings/ai-providers"
-                  className="-mx-2 mt-1 flex h-7 w-[calc(100%+1rem)] items-center rounded-[10px] px-2 text-[12px] font-normal tracking-[-0.01em] text-zinc-500 transition-colors hover:bg-zinc-100/90 hover:text-zinc-900"
+                  className="-mx-2 mt-1 flex h-7 w-[calc(100%+1rem)] items-center rounded-[10px] px-2 text-[12px] font-normal tracking-[-0.01em] text-muted-foreground transition-colors hover:bg-muted/90 hover:text-foreground"
                   onClick={() => handleOpenChange(false)}
                 >
                   Add API keys in Settings

@@ -7,7 +7,7 @@ interface StatusMeta {
 }
 
 const STATUS_META: Record<CsvImportStatus, StatusMeta> = {
-  uploaded: { label: 'Uploaded', dotClassName: 'bg-zinc-300' },
+  uploaded: { label: 'Uploaded', dotClassName: 'bg-surface-strong' },
   queued: { label: 'Analyzing', dotClassName: 'bg-zinc-400 animate-pulse' },
   parsing: { label: 'Analyzing', dotClassName: 'bg-zinc-400 animate-pulse' },
   analyzing: { label: 'Analyzing', dotClassName: 'bg-zinc-400 animate-pulse' },
@@ -31,7 +31,7 @@ export function CsvImportStatusBadge({
   return (
     <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap', className)}>
       <span className={cn('size-1.5 shrink-0 rounded-full', meta.dotClassName)} aria-hidden />
-      <span className="text-[11px] font-medium leading-none text-zinc-600">{meta.label}</span>
+      <span className="text-[11px] font-medium leading-none text-secondary-text">{meta.label}</span>
     </span>
   )
 }

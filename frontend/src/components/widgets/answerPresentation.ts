@@ -15,9 +15,9 @@ export const answerPresentation = {
   link: 'vestry-text-primary underline decoration-zinc-300 underline-offset-4 transition-colors hover:decoration-zinc-900',
   inlineCode: 'rounded bg-zinc-100 px-1 py-0.5 font-mono text-[0.88em] text-zinc-800',
   codeBlock:
-    'my-5 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100 [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0 [&_code]:font-[inherit] [&_code]:text-[inherit]',
-  thematicBreak: 'my-7 border-zinc-200',
-  blockquote: 'vestry-text-secondary my-5 border-l border-zinc-300 pl-4',
+    'my-5 overflow-x-auto rounded-xl border border-strong bg-inverse p-4 font-mono text-[12px] leading-5 text-inverse-foreground [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0 [&_code]:font-[inherit] [&_code]:text-[inherit]',
+  thematicBreak: 'my-7 border-border',
+  blockquote: 'vestry-text-secondary my-5 border-l border-border-strong pl-4',
   list: 'vestry-type-normal vestry-text-primary my-4 space-y-2 pl-5',
   listItem: 'pl-1 marker:text-zinc-400',
   tableViewport: 'my-6 overflow-x-auto',

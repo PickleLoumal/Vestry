@@ -210,7 +210,7 @@ export function AiModelsPage() {
   const busy = mutation.isPending || resetMutation.isPending || query.isLoading
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-zinc-900">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI models', icon: AiBrowserIcon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
@@ -220,20 +220,20 @@ export function AiModelsPage() {
           </header>
 
           {query.isLoading ? (
-            <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-zinc-500')}>
+            <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-muted-foreground')}>
               Loading model preferences…
             </div>
           ) : null}
 
           {query.isError ? (
-            <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-zinc-600')}>
+            <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-secondary-text')}>
               Could not load model preferences. Confirm the API is running and try again.
             </div>
           ) : null}
 
           {groups.map(({ group, slots }) => (
             <section key={group} className="space-y-3">
-              <h2 className="text-sm font-medium text-zinc-500">{group}</h2>
+              <h2 className="text-sm font-medium text-muted-foreground">{group}</h2>
               <div className={cn(GROUPED_FORM_SURFACE_CLASS, GROUPED_FORM_DIVIDER_CLASS)}>
                 {slots.map((slot) => {
                   const disabled = slot.hasEnableFlag && !slot.enabled
@@ -264,7 +264,7 @@ export function AiModelsPage() {
                         ) : null}
                         <div className={cn(disabled && 'pointer-events-none opacity-40')}>
                           {slot.provider === 'typesafe' ? (
-                            <span className="text-sm text-zinc-600">TypeSafe Jev 1.13</span>
+                            <span className="text-sm text-secondary-text">TypeSafe Jev 1.13</span>
                           ) : (
                             <ChatModelEffortPicker
                               model={slot.modeId!}

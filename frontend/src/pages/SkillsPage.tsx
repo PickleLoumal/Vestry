@@ -266,7 +266,7 @@ function SkillCard({ entry, onPreview }: SkillCardProps) {
     <Card
       className={cn(
         SOFT_CARD_SURFACE_CLASS,
-        'flex flex-col transition-colors hover:bg-zinc-50/60 md:flex-row md:items-start md:justify-between'
+        'flex flex-col transition-colors hover:bg-surface-soft/60 md:flex-row md:items-start md:justify-between'
       )}
     >
       <button
@@ -276,9 +276,9 @@ function SkillCard({ entry, onPreview }: SkillCardProps) {
         aria-label={`Preview ${title}`}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 className="truncate text-[15px] font-semibold text-zinc-950">{title}</h3>
+          <h3 className="truncate text-[15px] font-semibold text-foreground">{title}</h3>
         </div>
-        <p className="mt-2 line-clamp-2 max-w-[84ch] text-sm leading-6 text-zinc-600">
+        <p className="mt-2 line-clamp-2 max-w-[84ch] text-sm leading-6 text-secondary-text">
           {getSkillSummary(item)}
         </p>
       </button>
@@ -288,47 +288,47 @@ function SkillCard({ entry, onPreview }: SkillCardProps) {
 
 function SkillPreviewMarkdown({ content }: { content: string }) {
   return (
-    <div className="max-w-none text-sm leading-6 text-zinc-700">
+    <div className="max-w-none text-sm leading-6 text-strong">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <h1 className="mb-4 border-b border-zinc-100 pb-3 text-[18px] font-semibold leading-7 tracking-[-0.01em] text-zinc-950 first:mt-0">
+            <h1 className="mb-4 border-b border-border-soft pb-3 text-[18px] font-semibold leading-7 tracking-[-0.01em] text-foreground first:mt-0">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mb-3 mt-6 text-[15px] font-semibold leading-6 text-zinc-950 first:mt-0">
+            <h2 className="mb-3 mt-6 text-[15px] font-semibold leading-6 text-foreground first:mt-0">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mb-2 mt-5 text-sm font-semibold leading-6 text-zinc-900 first:mt-0">
+            <h3 className="mb-2 mt-5 text-sm font-semibold leading-6 text-foreground first:mt-0">
               {children}
             </h3>
           ),
           h4: ({ children }) => (
-            <h4 className="mb-2 mt-4 text-[13px] font-semibold leading-5 text-zinc-900 first:mt-0">
+            <h4 className="mb-2 mt-4 text-[13px] font-semibold leading-5 text-foreground first:mt-0">
               {children}
             </h4>
           ),
           p: ({ children }) => <p className="mb-3 leading-6 last:mb-0">{children}</p>,
           strong: ({ children }) => (
-            <strong className="font-semibold text-zinc-900">{children}</strong>
+            <strong className="font-semibold text-foreground">{children}</strong>
           ),
-          em: ({ children }) => <em className="text-zinc-700">{children}</em>,
+          em: ({ children }) => <em className="text-strong">{children}</em>,
           ul: ({ children }) => (
-            <ul className="my-3 list-outside list-disc space-y-1.5 pl-5 marker:text-zinc-400">
+            <ul className="my-3 list-outside list-disc space-y-1.5 pl-5 marker:text-subtle">
               {children}
             </ul>
           ),
           ol: ({ children }) => (
-            <ol className="my-3 list-outside list-decimal space-y-2 pl-5 marker:text-zinc-500">
+            <ol className="my-3 list-outside list-decimal space-y-2 pl-5 marker:text-muted-foreground">
               {children}
             </ol>
           ),
           li: ({ children }) => (
-            <li className="pl-1 leading-6 text-zinc-700 [&>ol]:mb-1 [&>ol]:mt-1.5 [&>p]:mb-1 [&>p:last-child]:mb-0 [&>ul]:mb-1 [&>ul]:mt-1.5">
+            <li className="pl-1 leading-6 text-strong [&>ol]:mb-1 [&>ol]:mt-1.5 [&>p]:mb-1 [&>p:last-child]:mb-0 [&>ul]:mb-1 [&>ul]:mt-1.5">
               {children}
             </li>
           ),
@@ -337,7 +337,7 @@ function SkillPreviewMarkdown({ content }: { content: string }) {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-blue-600 underline decoration-blue-600/25 underline-offset-2 hover:decoration-blue-600/60"
+              className="font-medium text-blue-ink underline decoration-blue-ink/25 underline-offset-2 hover:decoration-blue-ink/60"
             >
               {children}
             </a>
@@ -349,8 +349,8 @@ function SkillPreviewMarkdown({ content }: { content: string }) {
               <code
                 className={cn(
                   isBlock
-                    ? 'block whitespace-pre font-mono text-[12px] leading-5 text-zinc-800'
-                    : 'rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[12px] text-zinc-800'
+                    ? 'block whitespace-pre font-mono text-[12px] leading-5 text-strong'
+                    : 'rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12px] text-strong'
                 )}
               >
                 {children}
@@ -358,32 +358,32 @@ function SkillPreviewMarkdown({ content }: { content: string }) {
             )
           },
           pre: ({ children }) => (
-            <pre className="my-4 overflow-x-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+            <pre className="my-4 overflow-x-auto rounded-xl border border-border bg-surface-soft p-3">
               {children}
             </pre>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="my-4 border-l border-zinc-200 pl-4 text-zinc-600">
+            <blockquote className="my-4 border-l border-border pl-4 text-secondary-text">
               {children}
             </blockquote>
           ),
-          hr: () => <div className="my-6 border-t border-zinc-100" />,
+          hr: () => <div className="my-6 border-t border-border-soft" />,
           table: ({ children }) => (
-            <div className="my-4 overflow-x-auto rounded-xl border border-zinc-200">
+            <div className="my-4 overflow-x-auto rounded-xl border border-border">
               <table className="w-full min-w-[36rem] table-fixed text-left">{children}</table>
             </div>
           ),
-          thead: ({ children }) => <thead className="bg-zinc-50 text-zinc-500">{children}</thead>,
+          thead: ({ children }) => <thead className="bg-surface-soft text-muted-foreground">{children}</thead>,
           tr: ({ children }) => (
-            <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>
+            <tr className="border-b border-border-soft last:border-b-0">{children}</tr>
           ),
           th: ({ children }) => (
-            <th className="px-3 py-2 text-[12px] font-semibold leading-5 text-zinc-600">
+            <th className="px-3 py-2 text-[12px] font-semibold leading-5 text-secondary-text">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td className="px-3 py-2 align-top text-[12px] leading-5 text-zinc-700">{children}</td>
+            <td className="px-3 py-2 align-top text-[12px] leading-5 text-strong">{children}</td>
           ),
         }}
       >
@@ -453,12 +453,12 @@ function SkillSourceFileTree({
           return (
             <div
               key={entry.key}
-              className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] font-semibold text-zinc-500"
+              className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] font-semibold text-muted-foreground"
               style={{ paddingLeft }}
             >
               <HugeiconsIcon
                 icon={Folder01Icon}
-                className="size-4 text-zinc-500"
+                className="size-4 text-muted-foreground"
                 strokeWidth={1.7}
               />
               <span className="truncate">{entry.name}</span>
@@ -471,8 +471,8 @@ function SkillSourceFileTree({
             type="button"
             key={entry.key}
             className={cn(
-              'flex h-9 w-full items-center gap-2 rounded-lg pr-3 text-left text-[13px] font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-              selectedFile === entry.path ? 'bg-zinc-100' : 'bg-transparent'
+              'flex h-9 w-full items-center gap-2 rounded-lg pr-3 text-left text-[13px] font-semibold text-strong transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+              selectedFile === entry.path ? 'bg-muted' : 'bg-transparent'
             )}
             style={{ paddingLeft }}
             onClick={() => onSelect(entry.path)}
@@ -481,7 +481,7 @@ function SkillSourceFileTree({
           >
             <HugeiconsIcon
               icon={File01Icon}
-              className="size-4 shrink-0 text-zinc-600"
+              className="size-4 shrink-0 text-secondary-text"
               strokeWidth={1.7}
             />
             <span className="truncate">{entry.name}</span>
@@ -514,7 +514,7 @@ function SkillPreviewBody({
   }
 
   if (fileLoadError) {
-    return <p className="text-sm text-red-600">{fileLoadError}</p>
+    return <p className="text-sm text-red-ink">{fileLoadError}</p>
   }
 
   if (body) {
@@ -524,16 +524,16 @@ function SkillPreviewBody({
   return (
     <div className="grid gap-5">
       <section>
-        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-subtle">
           When to use
         </h3>
-        <p className="mt-2 text-sm leading-6 text-zinc-700">
+        <p className="mt-2 text-sm leading-6 text-strong">
           {item.whenToUse || 'No trigger guidance provided.'}
         </p>
       </section>
 
       <section>
-        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-subtle">
           Tools
         </h3>
         {item.allowedTools.length > 0 ? (
@@ -541,14 +541,14 @@ function SkillPreviewBody({
             {item.allowedTools.map((tool) => (
               <span
                 key={tool}
-                className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[12px] text-zinc-700"
+                className="rounded-full border border-border bg-background px-2.5 py-1 text-[12px] text-strong"
               >
                 {tool}
               </span>
             ))}
           </div>
         ) : (
-          <p className="mt-2 text-sm leading-6 text-zinc-700">No dedicated tools</p>
+          <p className="mt-2 text-sm leading-6 text-strong">No dedicated tools</p>
         )}
       </section>
     </div>
@@ -602,32 +602,32 @@ function SkillPreviewDialog({ entry, open, onOpenChange }: SkillPreviewDialogPro
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[clamp(560px,82vh,900px)] max-h-[calc(100vh-48px)] w-[clamp(720px,76vw,1440px)] max-w-[calc(100vw-48px)] gap-0 overflow-hidden rounded-[10px] border-0 bg-white p-0 shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+      <DialogContent className="h-[clamp(560px,82vh,900px)] max-h-[calc(100vh-48px)] w-[clamp(720px,76vw,1440px)] max-w-[calc(100vw-48px)] gap-0 overflow-hidden rounded-[10px] border-0 bg-background p-0 shadow-[0_24px_80px_rgba(15,23,42,calc(0.22*var(--shadow-strength)))]">
         <DialogTitle className="sr-only">{title} preview</DialogTitle>
         <DialogDescription className="sr-only">Skill details and configuration.</DialogDescription>
 
-        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#fbfaf8]">
-          <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-zinc-200/80 bg-[#fbfaf8] px-5 py-3">
-            <h2 className="truncate text-[15px] font-semibold leading-6 text-zinc-800">
+        <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface-soft">
+          <header className="flex min-h-14 shrink-0 items-center justify-between border-b border-border/80 bg-surface-soft px-5 py-3">
+            <h2 className="truncate text-[15px] font-semibold leading-6 text-strong">
               {currentItem.id}
             </h2>
-            <DialogClose className="flex size-8 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300">
+            <DialogClose className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong">
               <X className="size-4" strokeWidth={1.7} />
               <span className="sr-only">Close</span>
             </DialogClose>
           </header>
 
           <div className="grid min-h-0 flex-1 grid-cols-[250px_minmax(0,1fr)]">
-            <aside className="min-h-0 overflow-y-auto border-r border-zinc-200/80 bg-[#fbfaf8] px-4 py-4">
-              <section className="border-b border-zinc-200/80 pb-4">
-                <div className="flex w-full items-center text-left text-[12px] font-semibold text-zinc-500">
+            <aside className="min-h-0 overflow-y-auto border-r border-border/80 bg-surface-soft px-4 py-4">
+              <section className="border-b border-border/80 pb-4">
+                <div className="flex w-full items-center text-left text-[12px] font-semibold text-muted-foreground">
                   About
                 </div>
-                <p className="mt-3 text-[13px] font-medium leading-5 text-zinc-700">{about}</p>
+                <p className="mt-3 text-[13px] font-medium leading-5 text-strong">{about}</p>
               </section>
 
               <section className="mt-4">
-                <div className="flex w-full items-center text-left text-[12px] font-semibold text-zinc-500">
+                <div className="flex w-full items-center text-left text-[12px] font-semibold text-muted-foreground">
                   Files
                 </div>
                 <SkillSourceFileTree
@@ -638,14 +638,14 @@ function SkillPreviewDialog({ entry, open, onOpenChange }: SkillPreviewDialogPro
               </section>
             </aside>
 
-            <main className="min-h-0 overflow-y-auto bg-[#fbfaf8]">
+            <main className="min-h-0 overflow-y-auto bg-surface-soft">
               <div className="mx-auto w-full max-w-[1480px] px-10 py-5 lg:px-14">
-                <section className="border-b border-t border-zinc-200/70 py-6 text-[14px] leading-7 text-zinc-800">
+                <section className="border-b border-t border-border/70 py-6 text-[14px] leading-7 text-strong">
                   <p>
-                    <span className="font-semibold text-zinc-950">name:</span> {currentItem.id}
+                    <span className="font-semibold text-foreground">name:</span> {currentItem.id}
                   </p>
                   <p>
-                    <span className="font-semibold text-zinc-950">description:</span> {about}
+                    <span className="font-semibold text-foreground">description:</span> {about}
                   </p>
                 </section>
 
@@ -732,7 +732,7 @@ export function SkillsPage() {
   const loading = catalogQuery.isLoading
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-950 antialiased">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground antialiased">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Skills' }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
@@ -747,7 +747,7 @@ export function SkillsPage() {
                 icon={Search01Icon}
                 size={16}
                 strokeWidth={1.7}
-                className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-zinc-500"
+                className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground"
                 aria-hidden
               />
               <Input
@@ -755,7 +755,7 @@ export function SkillsPage() {
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Search skills"
-                className="h-10 rounded-full border-zinc-200 bg-white pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                className="h-10 rounded-full border-border bg-background pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
                 aria-label="Search skills"
               />
             </div>
@@ -763,7 +763,7 @@ export function SkillsPage() {
 
           {error ? (
             <div
-              className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              className="mt-6 rounded-lg border border-red-edge bg-red-soft px-4 py-3 text-sm text-red-ink"
               role="alert"
             >
               {error}
@@ -790,18 +790,18 @@ export function SkillsPage() {
           <section className="mt-8 space-y-8">
             {loading
               ? SKILL_SKELETON_KEYS.map((key) => (
-                  <Skeleton key={key} className="h-[132px] rounded-lg border border-zinc-200" />
+                  <Skeleton key={key} className="h-[132px] rounded-lg border border-border" />
                 ))
               : groupedItems.map(({ domain, items }) => (
                   <section key={domain.id} aria-labelledby={`skill-domain-${domain.id}`}>
                     <div className="mb-3">
                       <h2
                         id={`skill-domain-${domain.id}`}
-                        className="text-[17px] font-semibold text-zinc-950"
+                        className="text-[17px] font-semibold text-foreground"
                       >
                         {domain.label}
                       </h2>
-                      <p className="mt-1 text-sm text-zinc-500">{domain.description}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{domain.description}</p>
                     </div>
 
                     <div className="grid gap-3">
@@ -819,8 +819,8 @@ export function SkillsPage() {
 
           {!loading && filteredItems.length === 0 ? (
             <Card className={cn(SOFT_CARD_SURFACE_CLASS, 'mt-10 p-8 text-center')}>
-              <p className="text-sm font-medium text-zinc-900">No skills found</p>
-              <p className="mt-1 text-sm text-zinc-500">Try a different domain or search term.</p>
+              <p className="text-sm font-medium text-foreground">No skills found</p>
+              <p className="mt-1 text-sm text-muted-foreground">Try a different domain or search term.</p>
             </Card>
           ) : null}
         </div>

@@ -1,3 +1,4 @@
+import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
 import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigrationAnnouncement'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
@@ -7,6 +8,8 @@ import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
+  VestrySelectionMenuCascade,
+  VestrySelectionMenuNavRow,
   VestrySelectionMenuLabel,
   VestrySelectionMenuOption,
   VestrySelectionMenuSeparator,
@@ -33,6 +36,9 @@ import {
   Book03Icon,
   BookOpen02Icon,
   BubbleChatIcon,
+  HelpCircleIcon,
+  Flag02Icon,
+  SecurityCheckIcon,
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
@@ -253,9 +259,9 @@ function ChatListControlsPopover({
           size="icon-xs"
           aria-label="Chat list group and filter"
           className={cn(
-            'size-6 shrink-0 bg-transparent text-zinc-500 transition-[color,opacity] hover:bg-transparent hover:text-zinc-900',
+            'size-6 shrink-0 bg-transparent text-muted-foreground transition-[color,opacity] hover:bg-transparent hover:text-foreground',
             hasActiveFilter
-              ? 'text-zinc-900'
+              ? 'text-foreground'
               : 'opacity-0 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100 data-[state=open]:opacity-100'
           )}
         >
@@ -382,9 +388,12 @@ function SidebarAccountMenu({
   const navigate = useNavigate()
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
+  const [accountSubmenu, setAccountSubmenu] = useState<'appearance' | 'help' | null>(null)
+  const helpTrigger = useRef<HTMLButtonElement>(null)
 
   const handleAccountMenuOpenChange = (nextOpen: boolean) => {
     setAccountMenuOpen(nextOpen)
+    if (!nextOpen) setAccountSubmenu(null)
     onOpenChange?.(nextOpen)
   }
 
@@ -411,7 +420,7 @@ function SidebarAccountMenu({
         onError={() => setAvatarFailed(true)}
       />
     ) : (
-      <span className="text-[12px] font-semibold text-zinc-600" aria-hidden>
+      <span className="text-[12px] font-semibold text-secondary-text" aria-hidden>
         {initial}
       </span>
     )
@@ -425,13 +434,18 @@ function SidebarAccountMenu({
   }
 
   const accountMenuItemClass =
-    '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors hover:bg-zinc-100/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+    '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-foreground transition-colors hover:bg-muted/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
   const accountMenuBody = (
-    <>
+    <div className="relative flex flex-col">
+      <AppearanceSettings
+        open={accountSubmenu === 'appearance'}
+        onOpenChange={(open) => setAccountSubmenu(open ? 'appearance' : null)}
+      />
       <Link
         to="/settings/profile"
         className={accountMenuItemClass}
+        onMouseEnter={() => setAccountSubmenu(null)}
         onClick={() => {
           setAccountMenuOpen(false)
           onOpenChange?.(false)
@@ -441,33 +455,53 @@ function SidebarAccountMenu({
         <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Settings
       </Link>
+      <VestrySelectionMenuNavRow
+        ref={helpTrigger}
+        label="Help"
+        value=""
+        icon={<HugeiconsIcon icon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
+        active={accountSubmenu === 'help'}
+        onHover={() => setAccountSubmenu('help')}
+        onSelect={() => setAccountSubmenu((current) => current === 'help' ? null : 'help')}
+      />
+      {accountSubmenu === 'help' && (
+        <VestrySelectionMenuCascade
+          anchorElement={helpTrigger.current}
+          aria-label="Help options"
+          className="pt-1"
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              setAccountSubmenu(null)
+              helpTrigger.current?.focus()
+            }
+          }}
+        >
+          {[
+            { label: 'Changelog', icon: Flag02Icon, action: () => { navigate('/changelog'); onNavigate() } },
+            { label: 'Docs', icon: BookOpen02Icon, action: () => window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer') },
+            { label: 'Contact us', icon: BubbleChatIcon, action: () => requestBetaFeedback('help_menu') },
+            { label: 'Privacy policy', icon: SecurityCheckIcon, action: () => window.open('https://vestry-docs.vercel.app/docs/privacy/privacy-policy', '_blank', 'noopener,noreferrer') },
+          ].map(({ label, icon, action }) => (
+            <VestrySelectionMenuOption
+              key={label}
+              label={label}
+              icon={<HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} aria-hidden />}
+              selected={false}
+              showCheck={false}
+              onSelect={() => {
+                handleAccountMenuOpenChange(false)
+                action()
+              }}
+            />
+          ))}
+        </VestrySelectionMenuCascade>
+      )}
       <button
         type="button"
         className={accountMenuItemClass}
-        onClick={() => {
-          setAccountMenuOpen(false)
-          onOpenChange?.(false)
-          requestBetaFeedback('help_menu')
-        }}
-      >
-        <HugeiconsIcon icon={BubbleChatIcon} size={15} strokeWidth={1.6} aria-hidden />
-        Contact us
-      </button>
-      <button
-        type="button"
-        className={accountMenuItemClass}
-        onClick={() => {
-          setAccountMenuOpen(false)
-          onOpenChange?.(false)
-          window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer')
-        }}
-      >
-        <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
-        Docs
-      </button>
-      <button
-        type="button"
-        className={accountMenuItemClass}
+        onMouseEnter={() => setAccountSubmenu(null)}
         onClick={() => {
           void handleLogout()
         }}
@@ -475,7 +509,7 @@ function SidebarAccountMenu({
         <HugeiconsIcon icon={LogoutSquare01Icon} size={15} strokeWidth={1.6} aria-hidden />
         Log out
       </button>
-    </>
+    </div>
   )
 
   if (collapsed) {
@@ -486,7 +520,7 @@ function SidebarAccountMenu({
             type="button"
             className={cn(
               avatarFrameClass,
-              'size-7 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400'
+              'size-7 outline-none focus-visible:ring-2 focus-visible:ring-subtle'
             )}
             aria-label={`Account menu (${primary})`}
           >
@@ -512,7 +546,7 @@ function SidebarAccountMenu({
           type="button"
           title="Account menu"
           aria-label={`Account menu (${primary})`}
-          className="ml-[3px] flex h-7 w-fit min-w-0 max-w-[calc(100%_-_4rem)] items-center gap-1.5 rounded-[10px] bg-transparent px-[5px] py-0 text-zinc-900 outline-none ring-offset-[#FCFCFC] transition-colors hover:bg-zinc-200/40 focus-visible:ring-2 focus-visible:ring-zinc-400 data-[state=open]:bg-zinc-200/50"
+          className="ml-[3px] flex h-7 w-fit min-w-0 max-w-[calc(100%_-_4rem)] items-center gap-1.5 rounded-[10px] bg-transparent px-[5px] py-0 text-foreground outline-none ring-offset-shell transition-colors hover:bg-surface-pressed/40 focus-visible:ring-2 focus-visible:ring-subtle data-[state=open]:bg-surface-pressed/50"
         >
           <span className={cn(avatarFrameClass, 'size-5')}>{avatarBody}</span>
           <span className="min-w-0 flex-1 truncate text-left text-[14px] font-medium leading-5 tracking-normal">
@@ -522,7 +556,7 @@ function SidebarAccountMenu({
             icon={ArrowDown01Icon}
             size={12}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-400"
+            className="shrink-0 text-subtle"
             aria-hidden
           />
         </button>
@@ -574,7 +608,7 @@ function SidebarHeader({
             onNavigate()
             onAddTransaction()
           }}
-          className="electron-no-drag flex size-7 items-center justify-center rounded-[10px] border border-zinc-200/80 bg-white text-zinc-500 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-300"
+          className="electron-no-drag flex size-7 items-center justify-center rounded-[10px] border border-border-soft bg-card text-muted-foreground shadow-control outline-none transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-border-strong"
         >
           <HugeiconsIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
         </button>
@@ -606,7 +640,7 @@ function SidebarHeader({
             onNavigate()
             onAddTransaction()
           }}
-          className="electron-no-drag flex size-7 shrink-0 items-center justify-center rounded-[10px] border border-zinc-200/80 bg-white text-zinc-500 shadow-[0_1px_2px_rgba(0,0,0,0.04)] outline-none transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-300"
+          className="electron-no-drag flex size-7 shrink-0 items-center justify-center rounded-[10px] border border-border-soft bg-card text-muted-foreground shadow-control outline-none transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-border-strong"
         >
           <HugeiconsIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
         </button>
@@ -632,7 +666,7 @@ function NavIcon({
         <span
           className={cn(
             'absolute left-1/2 top-1/2 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full',
-            active ? 'bg-zinc-200/80' : 'bg-zinc-100/80'
+            active ? 'bg-surface-pressed/80' : 'bg-muted/80'
           )}
         >
           <HugeiconsIcon icon={icon} size={13} strokeWidth={1.8} className={className} />
@@ -724,11 +758,11 @@ function SidebarNavSections({
               )}
             >
               {collapsed ? (
-                <span className="block h-px w-4 rounded-full bg-zinc-300/80" aria-hidden />
+                <span className="block h-px w-4 rounded-full bg-surface-strong/80" aria-hidden />
               ) : (
                 <button
                   type="button"
-                  className="sidebar-section-title sidebar-section-toggle flex h-full w-full items-center gap-1.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                  className="sidebar-section-title sidebar-section-toggle flex h-full w-full items-center gap-1.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-subtle"
                   aria-label={`${ledgerCollapsed ? 'Expand' : 'Collapse'} ${section.title}`}
                   aria-expanded={!ledgerCollapsed}
                   aria-controls="app-sidebar-ledger-links"
@@ -782,18 +816,18 @@ function SidebarNavSections({
                         active={isActive}
                         className={cn(
                           isActive
-                            ? 'text-zinc-900'
+                            ? 'text-foreground'
                             : item.iconBadge
-                              ? 'text-zinc-400'
-                              : 'text-zinc-600',
-                          item.comingSoon && 'text-zinc-500'
+                              ? 'text-subtle'
+                              : 'text-secondary-text',
+                          item.comingSoon && 'text-muted-foreground'
                         )}
                       />
                       {!collapsed ? <SidebarTitle>{item.text}</SidebarTitle> : null}
                       {!collapsed && item.badgeCount ? (
                         <span
                           className={cn(
-                            'inline-flex h-5 items-center justify-center rounded-full bg-zinc-200 text-center text-[10px] font-medium leading-none tabular-nums text-zinc-700',
+                            'inline-flex h-5 items-center justify-center rounded-full bg-surface-pressed text-center text-[10px] font-medium leading-none tabular-nums text-strong',
                             item.badgeCount < 10 ? 'w-5' : 'min-w-5 px-1.5'
                           )}
                         >
@@ -874,7 +908,7 @@ function AppSidebarContent({
     <div className="flex h-7 shrink-0 items-center gap-1 px-1.5" data-chat-list-header>
       <button
         type="button"
-        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[8px] px-1 py-1 text-left outline-none transition-colors hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400"
+        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-[8px] px-1 py-1 text-left outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-subtle"
         aria-label={chatListCollapsed ? 'Expand chats' : 'Collapse chats'}
         aria-controls="app-sidebar-chat-list"
         aria-expanded={!chatListCollapsed}
@@ -886,7 +920,7 @@ function AppSidebarContent({
           size={12}
           strokeWidth={1.8}
           className={cn(
-            'shrink-0 text-zinc-400 opacity-0 transition-[transform,opacity] duration-150 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100',
+            'shrink-0 text-subtle opacity-0 transition-[transform,opacity] duration-150 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100',
             chatListCollapsed && '-rotate-90 opacity-100'
           )}
           aria-hidden
@@ -904,7 +938,7 @@ function AppSidebarContent({
       <button
         type="button"
         aria-label="Start new chat session"
-        className="flex size-6 shrink-0 items-center justify-center bg-transparent text-zinc-500 opacity-0 outline-none transition-[color,opacity] hover:text-zinc-900 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-400 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100"
+        className="flex size-6 shrink-0 items-center justify-center bg-transparent text-muted-foreground opacity-0 outline-none transition-[color,opacity] hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-subtle group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100"
         onClick={onNewSession}
       >
         <HugeiconsIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.6} aria-hidden />
@@ -1138,7 +1172,7 @@ function DesktopSidebarPeek({
           data-app-sidebar-peek
           aria-label="Navigation"
           aria-hidden={!open}
-          className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-[#FCFCFC] shadow-[0.5px_0_0_0_rgba(0,0,0,0.08),0_20px_25px_-5px_rgba(0,0,0,0.10),0_8px_10px_-6px_rgba(0,0,0,0.10)]"
+          className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg bg-shell shadow-[0.5px_0_0_0_rgb(var(--surface-edge-rgb)/0.08),0_20px_25px_-5px_rgba(0,0,0,calc(0.10*var(--shadow-strength))),0_8px_10px_-6px_rgba(0,0,0,calc(0.10*var(--shadow-strength)))]"
         >
           <motion.div
             className="electron-titlebar-h shrink-0"
@@ -1483,7 +1517,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       ref={appShellRef}
       data-app-shell
       style={appShellStyle}
-      className="relative flex h-screen w-full overflow-hidden bg-[#FCFCFC] text-zinc-900 font-sans"
+      className="relative flex h-screen w-full overflow-hidden bg-shell text-foreground font-sans"
     >
       {isDesktopShell ? (
         /* Native drag regions must not overlap controls at all: Electron's
@@ -1539,7 +1573,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             onPointerLeave={() => {
               if (sidebarCollapsed) sidebarPeekApiRef.current?.setTriggerHovered(false)
             }}
-            className="electron-no-drag electron-titlebar-control-pos electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500"
+            className="electron-no-drag electron-titlebar-control-pos electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-muted-foreground hover:bg-surface-pressed/50 hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground"
           >
             <HugeiconsIcon
               icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
@@ -1587,7 +1621,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           style={isDesktopShell ? { width: dockedSidebarAnimatedWidth } : undefined}
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'vestry-sidebar fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#FCFCFC] transition-transform ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            'vestry-sidebar fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-shell transition-transform ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
             isDesktopShell ? 'pt-14 md:pt-0' : 'pt-14',
             !isDesktopShell &&
               (sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[var(--app-sidebar-width)]'),
@@ -1608,7 +1642,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             aria-expanded={!sidebarCollapsed}
             onClick={toggleSidebarCollapsed}
             className={cn(
-              'electron-no-drag absolute z-[110] hidden bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex',
+              'electron-no-drag absolute z-[110] hidden bg-transparent text-muted-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground dark:hover:bg-transparent md:inline-flex',
               isDesktopShell && 'md:hidden',
               'left-3 top-2.5 size-10 rounded-[10px] supports-[corner-shape:squircle]:rounded-[calc(10px*1.8)]'
             )}
@@ -1678,7 +1712,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         <motion.div
           data-app-shell-workspace
           style={mainColumnStyle}
-          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:z-10"
+          className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-shell pr-2 pb-2 md:z-10"
         >
           {/* Toolbar below titlebar chrome (z-400). Do not make this full-width
               wrapper draggable: when the sidebar is collapsed it sits beneath
@@ -1700,7 +1734,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             >
               <button
                 type="button"
-                className="electron-no-drag pointer-events-auto ml-2 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-zinc-200/50 bg-white/80 text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.025),0_3px_8px_-5px_rgba(0,0,0,0.06)] backdrop-blur-md transition-colors hover:text-zinc-900 md:hidden"
+                className="electron-no-drag pointer-events-auto ml-2 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border/50 bg-background/80 text-secondary-text shadow-[0_1px_2px_rgba(0,0,0,calc(0.025*var(--shadow-strength))),0_3px_8px_-5px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] backdrop-blur-md transition-colors hover:text-foreground md:hidden"
                 onClick={toggleMobileMenu}
                 aria-label="Open navigation menu"
               >
@@ -1733,7 +1767,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               id="workspace-tab-panel"
               role="tabpanel"
               aria-labelledby={`workspace-tab-${workspaceTabs.activeTabId}`}
-              className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.035),0_2px_8px_rgba(0,0,0,0.04)]"
+              className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-background shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.035),0_2px_8px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]"
             >
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />

@@ -29,24 +29,24 @@ export function TableSectionHeaderRow({
   ariaLabel,
 }: TableSectionHeaderRowProps) {
   return (
-    <tr className="border-b border-white text-sm">
-      <td className="rounded-l-lg bg-zinc-100/80 p-0 text-left">
+    <tr className="text-sm">
+      <td className="rounded-l-lg bg-muted/80 p-0 text-left">
         <button
           type="button"
           onClick={onToggle}
           disabled={!hasChildren}
-          className="flex min-h-9 w-full items-center rounded-l-lg px-4 py-2 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/15 disabled:cursor-default disabled:hover:bg-transparent"
+          className="flex min-h-9 w-full items-center rounded-l-lg px-4 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 disabled:cursor-default disabled:hover:bg-transparent"
           aria-expanded={expanded}
           aria-label={ariaLabel}
         >
-          <span className="text-sm font-normal text-zinc-700">{label}</span>
+          <span className="text-sm font-normal text-strong">{label}</span>
         </button>
       </td>
       {trailingCells.map((cell, index) => (
         <td
           key={cell.key}
           className={cn(
-            'bg-zinc-100/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-zinc-600',
+            'bg-muted/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-secondary-text',
             index === trailingCells.length - 1 && 'rounded-r-lg',
             cell.className
           )}

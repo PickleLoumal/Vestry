@@ -654,7 +654,7 @@ export function CreateAccountMorphingFormSurface({
               icon={ArrowDown01Icon}
               size={12}
               strokeWidth={1.7}
-              className="shrink-0 text-black/35"
+              className="shrink-0 text-foreground/35"
               aria-hidden
             />
           </Button>
@@ -705,7 +705,7 @@ export function CreateAccountMorphingFormSurface({
                     ref={ghost ? undefined : cardNumberInputRef}
                     id={id(cardNumberId)}
                     aria-label="Card number"
-                    className="ml-[0.75ch] w-[5ch] shrink-0 bg-transparent p-0 font-medium text-foreground tabular-nums outline-none placeholder:text-zinc-400"
+                    className="ml-[0.75ch] w-[5ch] shrink-0 bg-transparent p-0 font-medium text-foreground tabular-nums outline-none placeholder:text-subtle"
                     value={cardLast4}
                     placeholder="1234"
                     maxLength={4}
@@ -727,7 +727,7 @@ export function CreateAccountMorphingFormSurface({
                   />
                 </label>
                 <motion.span
-                  className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-emerald-600"
+                  className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-emerald-ink"
                   animate={
                     cardLast4.length === 4
                       ? { opacity: 1, scale: 1, filter: 'blur(0px)' }
@@ -864,7 +864,7 @@ export function CreateAccountMorphingFormSurface({
                 <div className="relative">
                   <span
                     aria-hidden
-                    className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium tracking-[-0.01em] text-zinc-400"
+                    className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium tracking-[-0.01em] text-subtle"
                   >
                     {currencyCode}
                   </span>
@@ -974,7 +974,7 @@ export function CreateAccountMorphingFormSurface({
                           <HugeiconsIcon
                             icon={WalletCardsIcon}
                             size={15}
-                            className="text-zinc-400"
+                            className="text-subtle"
                             aria-hidden
                           />
                           <span className="min-w-0 flex-1 truncate text-left">

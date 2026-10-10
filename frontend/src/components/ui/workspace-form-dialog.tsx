@@ -18,15 +18,15 @@ export const WORKSPACE_FORM_OVERLAY_CLASS = 'bg-zinc-950/30 backdrop-blur-[1px]'
 
 /** Quiet control chrome for workspace create/edit dialogs. */
 export const workspaceFormControlClassName =
-  'h-9 rounded-lg border-zinc-200 bg-white text-[13px] shadow-none focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200'
+  'h-9 rounded-lg border-border bg-background text-[13px] shadow-none focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border'
 
-export const workspaceFormLabelClassName = '!w-fit text-[13px] font-normal leading-5 text-zinc-800'
+export const workspaceFormLabelClassName = '!w-fit text-[13px] font-normal leading-5 text-strong'
 
-export const workspaceFormHelperClassName = 'text-[12px] leading-4 text-zinc-400'
+export const workspaceFormHelperClassName = 'text-[12px] leading-4 text-subtle'
 
 /** Add-account baseline shared by workspace forms that must match its compact geometry 1:1. */
 export const workspaceAccountFormControlClassName =
-  'box-border h-8 rounded-[9px] border border-zinc-200 bg-white px-2.5 py-0 text-[13px] leading-5 text-zinc-900 shadow-none transition-colors hover:bg-zinc-50 focus-visible:border-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 [&::-webkit-calendar-picker-indicator]:my-0 [&::-webkit-datetime-edit]:leading-5 [&::-webkit-datetime-edit-fields-wrapper]:p-0'
+  'box-border h-8 rounded-[9px] border border-border bg-background px-2.5 py-0 text-[13px] leading-5 text-foreground shadow-none transition-colors hover:bg-surface-soft focus-visible:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong [&::-webkit-calendar-picker-indicator]:my-0 [&::-webkit-datetime-edit]:leading-5 [&::-webkit-datetime-edit-fields-wrapper]:p-0'
 
 export const workspaceAccountFormSelectTriggerClassName = cn(
   workspaceAccountFormControlClassName,
@@ -35,9 +35,9 @@ export const workspaceAccountFormSelectTriggerClassName = cn(
 
 export const workspaceAccountFormStyles = {
   header: 'shrink-0 space-y-1.5 px-5 pb-1.5 pt-5 pr-14 text-left',
-  title: 'text-[14px] font-medium tracking-[-0.02em] text-zinc-950',
-  description: 'text-[13px] text-zinc-500',
-  close: 'absolute right-4 top-4 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900',
+  title: 'text-[14px] font-medium tracking-[-0.02em] text-foreground',
+  description: 'text-[13px] text-muted-foreground',
+  close: 'absolute right-4 top-4 text-subtle hover:bg-muted hover:text-foreground',
   body: 'scrollbar-hide min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-4 pt-0',
   footer: 'shrink-0 flex-row items-center justify-end gap-2 px-5 py-3 sm:space-x-0',
 } as const
@@ -113,14 +113,14 @@ export function WorkspaceFormDialog({
               className={cn(
                 accountAppearance
                   ? workspaceAccountFormStyles.header
-                  : 'shrink-0 space-y-1.5 border-b border-zinc-100 px-5 py-4 pr-14 text-left sm:px-6'
+                  : 'shrink-0 space-y-1.5 border-b border-border-soft px-5 py-4 pr-14 text-left sm:px-6'
               )}
             >
               <DialogTitle
                 className={cn(
                   accountAppearance
                     ? workspaceAccountFormStyles.title
-                    : 'text-base font-medium leading-none tracking-normal text-zinc-950'
+                    : 'text-base font-medium leading-none tracking-normal text-foreground'
                 )}
               >
                 {title}
@@ -130,7 +130,7 @@ export function WorkspaceFormDialog({
                   className={cn(
                     accountAppearance
                       ? workspaceAccountFormStyles.description
-                      : 'text-[13px] leading-5 text-zinc-500'
+                      : 'text-[13px] leading-5 text-muted-foreground'
                   )}
                 >
                   {description}
@@ -146,7 +146,7 @@ export function WorkspaceFormDialog({
                   className={cn(
                     accountAppearance
                       ? workspaceAccountFormStyles.close
-                      : 'absolute right-4 top-3.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900'
+                      : 'absolute right-4 top-3.5 text-subtle hover:bg-muted hover:text-foreground'
                   )}
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
@@ -172,7 +172,7 @@ export function WorkspaceFormDialog({
             className={cn(
               accountAppearance
                 ? workspaceAccountFormStyles.footer
-                : 'shrink-0 flex-row items-center justify-end gap-2 border-t border-zinc-100 px-5 py-4 sm:space-x-0 sm:px-6'
+                : 'shrink-0 flex-row items-center justify-end gap-2 border-t border-border-soft px-5 py-4 sm:space-x-0 sm:px-6'
             )}
           >
             {footer}

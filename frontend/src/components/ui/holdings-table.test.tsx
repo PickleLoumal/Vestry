@@ -16,7 +16,7 @@ describe('HoldingsTable reference surface', () => {
     expect(sourceStyles).toContain('font-size: var(--vestry-type-normal-size)')
     expect(sourceStyles).toContain('font-size: var(--vestry-type-small-size)')
     expect(sourceStyles).toContain('height: calc(var(--holdings-unit) * 50)')
-    expect(sourceStyles).toContain('background: #fff')
+    expect(sourceStyles).toContain('background: var(--card)')
     expect(sourceStyles).toContain('prefers-reduced-motion')
   })
 
@@ -33,7 +33,7 @@ describe('HoldingsTable reference surface', () => {
     const table = screen.getByRole('table', { name: 'Accounts table' })
     expect(table.parentElement).toBe(screen.getByRole('region'))
     expect(table.parentElement).toHaveAttribute('tabindex', '0')
-    expect(table.closest('.vestry-data-table')).toHaveClass('rounded-[18px]', 'bg-white')
+    expect(table.closest('.vestry-data-table')).toHaveClass('rounded-[18px]', 'bg-card')
     expect(table).toHaveTextContent('Cash')
   })
 })

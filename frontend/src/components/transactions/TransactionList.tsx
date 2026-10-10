@@ -158,9 +158,9 @@ const TRANSACTION_MONEY_OPTIONS = {
 } as const
 
 const DELTA_TONE = {
-  up: 'text-emerald-600',
-  down: 'text-rose-600',
-  neutral: 'text-zinc-400',
+  up: 'text-emerald-ink',
+  down: 'text-rose-ink',
+  neutral: 'text-subtle',
 } as const
 
 const SUMMARY_METRIC_ICONS: Record<MetricKind, IconSvgElement> = {
@@ -235,11 +235,11 @@ function SummaryRowWithDelta({
     showDelta && showComparison && delta != null ? (
       <div className="flex items-baseline gap-0.5 text-[11px]">
         {priorLoading ? (
-          <span className="tabular-nums text-zinc-400">{'\u2026'}</span>
+          <span className="tabular-nums text-subtle">{'\u2026'}</span>
         ) : delta.mode === 'dash' ? (
           <span
             aria-label="No comparison"
-            className="inline-block h-px w-2 self-center bg-zinc-300"
+            className="inline-block h-px w-2 self-center bg-surface-strong"
           />
         ) : (
           <>
@@ -267,7 +267,7 @@ function SummaryRowWithDelta({
       animated={!summarySkeleton}
     />
   )
-  const valueClassName = cn(mainClassName, summarySkeleton && 'animate-pulse text-zinc-300')
+  const valueClassName = cn(mainClassName, summarySkeleton && 'animate-pulse text-disabled')
 
   return (
     <NumberFlowGroup>
@@ -579,10 +579,10 @@ export const TransactionList = memo(function TransactionList({
                       : 'Filter'
                   }
                   className={cn(
-                    'inline-flex h-7 w-7 items-center justify-center rounded-full border bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+                    'inline-flex h-7 w-7 items-center justify-center rounded-full border bg-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
                     filtersActive
-                      ? 'border-zinc-300 text-zinc-900'
-                      : 'border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700'
+                      ? 'border-border-strong text-foreground'
+                      : 'border-border text-muted-foreground hover:bg-surface-soft hover:text-strong'
                   )}
                 >
                   <HugeiconsIcon
@@ -825,7 +825,7 @@ export const TransactionList = memo(function TransactionList({
                   icon={PlusSignIcon}
                   size={14}
                   strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
+                  className="shrink-0 text-muted-foreground"
                   aria-hidden
                 />
                 Add transaction
@@ -855,7 +855,7 @@ export const TransactionList = memo(function TransactionList({
             current={summary.expense}
             prior={priorExpense}
             currency={summaryCurrency}
-            mainClassName="text-zinc-900"
+            mainClassName="text-foreground"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
@@ -868,7 +868,7 @@ export const TransactionList = memo(function TransactionList({
             current={summary.income}
             prior={priorIncome}
             currency={summaryCurrency}
-            mainClassName="text-zinc-900"
+            mainClassName="text-foreground"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
@@ -880,7 +880,7 @@ export const TransactionList = memo(function TransactionList({
             current={summary.balance}
             prior={priorBalance}
             currency={summaryCurrency}
-            mainClassName="text-zinc-900"
+            mainClassName="text-foreground"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
@@ -900,7 +900,7 @@ export const TransactionList = memo(function TransactionList({
               />
             }
             trend={entriesTrend}
-            valueClassName={cn('text-zinc-900', summarySkeleton && 'animate-pulse text-zinc-300')}
+            valueClassName={cn('text-foreground', summarySkeleton && 'animate-pulse text-disabled')}
             data-transaction-summary-card="entries"
           />
         </section>
@@ -910,7 +910,7 @@ export const TransactionList = memo(function TransactionList({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Loading */}
         {showListSkeleton && (
-          <div className="flex flex-1 flex-col items-center justify-center text-[13px] text-zinc-400">
+          <div className="flex flex-1 flex-col items-center justify-center text-[13px] text-subtle">
             <span className="animate-pulse">Loading journal{'\u2026'}</span>
           </div>
         )}
@@ -918,13 +918,13 @@ export const TransactionList = memo(function TransactionList({
         {/* Error */}
         {isError && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-            <p className="text-[13px] text-zinc-500">
+            <p className="text-[13px] text-muted-foreground">
               {error?.message || 'Unable to load transactions'}
             </p>
             <button
               type="button"
               onClick={() => refetch()}
-              className="border-b border-zinc-900 pb-px text-[12px] font-medium text-zinc-700 transition-colors hover:text-zinc-900"
+              className="border-b border-foreground pb-px text-[12px] font-medium text-strong transition-colors hover:text-foreground"
             >
               Retry
             </button>
@@ -943,10 +943,10 @@ export const TransactionList = memo(function TransactionList({
                 icon={TransactionIcon}
                 size={20}
                 strokeWidth={1.6}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
-              <p className="text-[13px] text-zinc-500">No activity in this period.</p>
+              <p className="text-[13px] text-muted-foreground">No activity in this period.</p>
               {onAddTransaction ? (
                 <Button
                   type="button"
@@ -960,7 +960,7 @@ export const TransactionList = memo(function TransactionList({
                     icon={PlusSignIcon}
                     size={14}
                     strokeWidth={1.8}
-                    className="shrink-0 text-zinc-500"
+                    className="shrink-0 text-muted-foreground"
                     aria-hidden
                   />
                   Add transaction
@@ -980,7 +980,7 @@ export const TransactionList = memo(function TransactionList({
                 isToday: group.isToday,
                 count: group.transactions.length,
                 summary: (
-                  <div className="flex shrink-0 items-center gap-4 text-[12px] tabular-nums text-zinc-500">
+                  <div className="flex shrink-0 items-center gap-4 text-[12px] tabular-nums text-muted-foreground">
                     {group.totalIncome > 0 ? (
                       <MoneyParts
                         amount={group.totalIncome}
@@ -1019,16 +1019,16 @@ export const TransactionList = memo(function TransactionList({
 
             {/* Pagination - Only for longer periods */}
             {data && data.total > limit && !isShortPeriod && (
-              <div className="mt-10 flex items-center justify-between border-t border-zinc-100 pt-5">
-                <span className="text-[12px] tabular-nums text-zinc-400">
+              <div className="mt-10 flex items-center justify-between border-t border-border-soft pt-5">
+                <span className="text-[12px] tabular-nums text-subtle">
                   Page {page} of {totalPages}
                 </span>
-                <div className="flex gap-8 text-[12px] font-medium text-zinc-500">
+                <div className="flex gap-8 text-[12px] font-medium text-muted-foreground">
                   <button
                     type="button"
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     disabled={page === 1}
-                    className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
+                    className="transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-20"
                   >
                     Previous
                   </button>
@@ -1036,7 +1036,7 @@ export const TransactionList = memo(function TransactionList({
                     type="button"
                     onClick={() => setPage((p) => p + 1)}
                     disabled={!hasMore}
-                    className="transition-colors hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-20"
+                    className="transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-20"
                   >
                     Next
                   </button>

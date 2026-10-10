@@ -31,15 +31,15 @@ export function VestryFilterPill({
       className={cn(
         'vestry-filter-pill h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
         selected
-          ? 'bg-zinc-100 text-zinc-950 hover:bg-zinc-100'
-          : 'bg-white text-zinc-700 hover:bg-zinc-50',
+          ? 'bg-muted text-foreground hover:bg-muted'
+          : 'bg-background text-strong hover:bg-surface-soft',
         className
       )}
       {...props}
     >
       {icon}
       <span>{label}</span>
-      <span className="text-[11px] text-zinc-500">{formattedCount}</span>
+      <span className="text-[11px] text-muted-foreground">{formattedCount}</span>
     </Button>
   )
 }

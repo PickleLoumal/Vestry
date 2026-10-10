@@ -53,7 +53,7 @@ export function CategoryBulkBar({
       )}
       data-category-selection-toolbar
     >
-      <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-zinc-700">
+      <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-strong">
         {selectedCount} selected
       </span>
 
@@ -64,7 +64,7 @@ export function CategoryBulkBar({
             variant="outline"
             size="sm"
             disabled={busy}
-            className="h-7 rounded-full border-zinc-200 bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+            className="h-7 rounded-full border-border bg-background px-2.5 text-[12px] text-strong shadow-none"
           >
             <HugeiconsIcon icon={CommandIcon} size={12} strokeWidth={1.8} aria-hidden />
             Actions
@@ -78,24 +78,24 @@ export function CategoryBulkBar({
           data-category-actions-menu
         >
           <div className="px-2 pb-2 pt-1">
-            <p className="text-[12px] font-medium text-zinc-900">Selected category actions</p>
-            <p className="mt-0.5 text-[11px] text-zinc-400">{selectedCount} selected</p>
+            <p className="text-[12px] font-medium text-foreground">Selected category actions</p>
+            <p className="mt-0.5 text-[11px] text-subtle">{selectedCount} selected</p>
           </div>
 
-          <div className="border-t border-zinc-100 pt-1">
-            <p className="px-2 py-1.5 text-[10px] font-medium text-zinc-400">Change group</p>
+          <div className="border-t border-border-soft pt-1">
+            <p className="px-2 py-1.5 text-[10px] font-medium text-subtle">Change group</p>
             <div className="max-h-48 overflow-y-auto">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => changeGroup(null)}
-                className="flex h-9 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12px] text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50"
+                className="flex h-9 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12px] text-strong transition-colors hover:bg-surface-soft disabled:opacity-50"
               >
                 <HugeiconsIcon
                   icon={FolderMinusIcon}
                   size={14}
                   strokeWidth={1.7}
-                  className="text-zinc-400"
+                  className="text-subtle"
                   aria-hidden
                 />
                 No group
@@ -107,13 +107,13 @@ export function CategoryBulkBar({
                   disabled={busy}
                   onClick={() => changeGroup(root.id)}
                   aria-label={`Move selected to ${root.name}`}
-                  className="flex h-9 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12px] text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50"
+                  className="flex h-9 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12px] text-strong transition-colors hover:bg-surface-soft disabled:opacity-50"
                 >
                   <HugeiconsIcon
                     icon={FolderTransferIcon}
                     size={14}
                     strokeWidth={1.7}
-                    className="text-zinc-400"
+                    className="text-subtle"
                     aria-hidden
                   />
                   <span className="min-w-0 flex-1 truncate">{root.name}</span>
@@ -122,12 +122,12 @@ export function CategoryBulkBar({
             </div>
           </div>
 
-          <div className="mt-1 border-t border-zinc-100 pt-1">
+          <div className="mt-1 border-t border-border-soft pt-1">
             <button
               type="button"
               disabled={busy}
               onClick={deleteSelection}
-              className="flex h-9 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12px] text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+              className="flex h-9 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12px] text-red-ink transition-colors hover:bg-red-soft disabled:opacity-50"
             >
               <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
               Delete selected
@@ -142,7 +142,7 @@ export function CategoryBulkBar({
         size="icon-sm"
         disabled={busy}
         onClick={onClear}
-        className="size-7 rounded-full text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+        className="size-7 rounded-full text-subtle hover:bg-muted hover:text-strong"
         aria-label="Clear selection"
       >
         <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.8} />

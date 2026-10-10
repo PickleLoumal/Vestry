@@ -3,7 +3,7 @@ import type * as React from 'react'
 import { cn } from '@/lib/utils'
 
 const metricCardClassName =
-  'min-w-0 overflow-hidden rounded-[18px] bg-white text-left shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_1px_2px_-1px_rgba(0,0,0,0.035),0_8px_18px_-16px_rgba(0,0,0,0.18)]'
+  'min-w-0 overflow-hidden rounded-[18px] bg-card text-left shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_1px_2px_-1px_rgba(0,0,0,calc(0.035*var(--shadow-strength))),0_8px_18px_-16px_rgba(0,0,0,calc(0.18*var(--shadow-strength)))]'
 
 const metricCardHeaderClassName =
   'flex h-6 w-full shrink-0 items-start justify-between gap-3 px-4 pt-2.5 text-xs font-normal text-muted-foreground'

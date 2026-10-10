@@ -46,7 +46,7 @@ const StandaloneProposalCard = ({
 }) => (
   <div
     className={cn(
-      'rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]',
+      'rounded-2xl border border-border/70 bg-background px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,calc(0.03*var(--shadow-strength))),0_12px_28px_-12px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))]',
       className
     )}
   >
@@ -305,7 +305,7 @@ export const ProposalCardCarousel = <Item extends { item_id: string }>({
                 disabled={navigationDisabled}
                 className={cn(
                   'w-1.5 rounded-full transition-all duration-300',
-                  active ? 'h-5 bg-zinc-900' : 'h-1.5 bg-zinc-300 hover:bg-zinc-400'
+                  active ? 'h-5 bg-inverse' : 'h-1.5 bg-surface-strong hover:bg-zinc-400'
                 )}
                 onClick={() => goTo(index)}
               />

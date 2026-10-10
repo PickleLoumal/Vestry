@@ -117,7 +117,7 @@ export function PrivacyDiagnosticsPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-zinc-900">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Privacy and diagnostics', icon: SecurityCheckIcon }]}
       />
@@ -205,7 +205,7 @@ export function PrivacyDiagnosticsPage() {
           </section>
         </div>
       </main>
-      <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
+      <footer className="shrink-0 border-t border-border bg-background px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
           <Button type="button" size="sm" disabled={!changed || saving} onClick={() => void save()}>
             Save changes
@@ -238,7 +238,7 @@ export function PrivacyDiagnosticsPage() {
               </DialogHeader>
               <div className="mt-6 space-y-4">
                 <label className="block" htmlFor="desktop-backup-passphrase">
-                  <span className="mb-2 block text-sm font-medium text-zinc-800">Passphrase</span>
+                  <span className="mb-2 block text-sm font-medium text-strong">Passphrase</span>
                   <Input
                     id="desktop-backup-passphrase"
                     type="password"
@@ -252,7 +252,7 @@ export function PrivacyDiagnosticsPage() {
                 </label>
                 {backupMode === 'export' ? (
                   <label className="block" htmlFor="desktop-backup-passphrase-confirmation">
-                    <span className="mb-2 block text-sm font-medium text-zinc-800">
+                    <span className="mb-2 block text-sm font-medium text-strong">
                       Confirm passphrase
                     </span>
                     <Input
@@ -269,7 +269,7 @@ export function PrivacyDiagnosticsPage() {
                 ) : null}
               </div>
             </div>
-            <DialogFooter className="border-t border-zinc-100 px-6 py-4">
+            <DialogFooter className="border-t border-border-soft px-6 py-4">
               <Button
                 type="button"
                 variant="outline"
@@ -332,7 +332,7 @@ function ActionRow({
     <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
       <div>
         <SettingsRowTitle description={description}>{title}</SettingsRowTitle>
-        {status ? <p className="mt-1 text-xs text-zinc-500">{status}</p> : null}
+        {status ? <p className="mt-1 text-xs text-muted-foreground">{status}</p> : null}
       </div>
       <Button type="button" variant="outline" size="sm" className="w-28" onClick={onClick}>
         {action}

@@ -393,15 +393,15 @@ describe('AccountTransactionCreateForm', () => {
       'rounded-[16px]',
       'border-0',
       'bg-gradient-to-b',
-      'from-zinc-50/80',
-      'to-white'
+      'from-surface-soft/80',
+      'to-background'
     )
     expect(descriptionEditor).not.toHaveClass('h-16', 'shrink-0', 'min-h-24', 'border-zinc-200')
     expect(descriptionEditor.parentElement).toHaveClass('flex-1', 'flex-col')
     expect(screen.getByText('Quick suggestions')).toHaveClass('text-[13px]')
     expect(screen.getByTestId('vestry-intelligence-logo')).toHaveAttribute('data-matching', 'false')
     expect(screen.getByTestId('vestry-intelligence-logo').querySelector('svg')).toHaveClass(
-      'text-zinc-400'
+      'text-subtle'
     )
     expect(screen.queryByText('Vestry Intelligence')).not.toBeInTheDocument()
     expect(screen.queryByText('Details')).not.toBeInTheDocument()
@@ -705,7 +705,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(selectedDayButton).not.toHaveClass('bg-primary')
     expect(selectedDayHighlight).toHaveClass('size-7', 'bg-primary', 'text-primary-foreground')
     expect(todayButton).toHaveAttribute('data-today', 'true')
-    expect(todayHighlight).toHaveClass('size-7', 'bg-zinc-100', 'font-medium', 'text-zinc-900')
+    expect(todayHighlight).toHaveClass('size-7', 'bg-muted', 'font-medium', 'text-foreground')
     await user.click(screen.getByRole('button', { name: 'Save date' }))
 
     const customLabel = new Intl.DateTimeFormat('en-US', {

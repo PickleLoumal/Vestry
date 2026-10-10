@@ -288,7 +288,7 @@ function WealthTrendHeader({
         ) : comparison ? (
           <span aria-label="Liquidity unavailable">—</span>
         ) : (
-          <Skeleton className="inline-block h-8 w-36 rounded-md bg-zinc-100 align-baseline" />
+          <Skeleton className="inline-block h-8 w-36 rounded-md bg-muted align-baseline" />
         )}
       </div>
 
@@ -296,7 +296,7 @@ function WealthTrendHeader({
         <span
           className={cn(
             'inline-flex items-baseline gap-x-1 text-sm tabular-nums',
-            changeIsGood ? 'text-emerald-600' : 'text-rose-600'
+            changeIsGood ? 'text-emerald-ink' : 'text-rose-ink'
           )}
         >
           <MoneyParts
@@ -346,8 +346,8 @@ function WealthTrendMetricToggle({
           className={cn(
             'h-6 rounded-md px-2 !font-medium transition-colors',
             metric === key
-              ? 'bg-zinc-100 !text-[12px] text-zinc-950'
-              : '!text-[11px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-800'
+              ? 'bg-muted !text-[12px] text-foreground'
+              : '!text-[11px] text-muted-foreground hover:bg-surface-soft hover:text-strong'
           )}
         >
           {TREND_METRIC_LABELS[key]}
@@ -413,7 +413,7 @@ function WealthTrendCard({
 
         <div className="mt-4 h-[320px] min-w-0">
           {isLoading && !period ? (
-            <Skeleton className="h-full w-full rounded-lg bg-zinc-100" />
+            <Skeleton className="h-full w-full rounded-lg bg-muted" />
           ) : (
             <NetWorthTrendChart
               data={snapshots}
@@ -483,7 +483,7 @@ function SpendingOverviewCard({
                 <span
                   className={cn(
                     'inline-flex items-center gap-x-0.5',
-                    deltaIsUp ? 'text-rose-600' : 'text-emerald-600'
+                    deltaIsUp ? 'text-rose-ink' : 'text-emerald-ink'
                   )}
                 >
                   <span aria-hidden>{deltaIsUp ? '↑ +' : '↓ '}</span>

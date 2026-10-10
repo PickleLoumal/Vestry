@@ -31,12 +31,12 @@ function LedgerRule({ variant = 'single' }: { variant?: 'single' | 'double' }) {
   if (variant === 'double') {
     return (
       <div className="col-span-2 my-1.5 flex flex-col gap-px" aria-hidden>
-        <div className="h-px bg-zinc-300" />
-        <div className="h-px bg-zinc-300" />
+        <div className="h-px bg-surface-strong" />
+        <div className="h-px bg-surface-strong" />
       </div>
     )
   }
-  return <div className="col-span-2 my-1 h-px bg-zinc-200" aria-hidden />
+  return <div className="col-span-2 my-1 h-px bg-surface-pressed" aria-hidden />
 }
 
 function LedgerLine({
@@ -57,24 +57,24 @@ function LedgerLine({
           className={cn(
             'truncate text-[13px] leading-5',
             tone === 'total'
-              ? 'font-medium text-zinc-950'
+              ? 'font-medium text-foreground'
               : tone === 'subtotal'
-                ? 'font-medium text-zinc-800'
-                : 'font-normal text-zinc-600'
+                ? 'font-medium text-strong'
+                : 'font-normal text-secondary-text'
           )}
         >
           {label}
         </dt>
-        {meta ? <p className="mt-0.5 text-[11px] leading-4 text-zinc-400">{meta}</p> : null}
+        {meta ? <p className="mt-0.5 text-[11px] leading-4 text-subtle">{meta}</p> : null}
       </div>
       <dd
         className={cn(
           'justify-self-end text-right text-[13px] leading-5 tabular-nums',
           tone === 'total'
-            ? 'font-medium text-zinc-950'
+            ? 'font-medium text-foreground'
             : tone === 'subtotal'
-              ? 'font-medium text-zinc-900'
-              : 'font-normal text-zinc-800'
+              ? 'font-medium text-foreground'
+              : 'font-normal text-strong'
         )}
       >
         {amount}
@@ -117,10 +117,10 @@ export function StatementBreakdownDialog({
         aria-describedby={undefined}
       >
         <DialogHeader className="shrink-0 space-y-1.5 px-5 pb-3 pt-5 pr-14 text-left">
-          <DialogTitle className="text-[14px] font-medium leading-5 tracking-[-0.02em] text-zinc-950">
+          <DialogTitle className="text-[14px] font-medium leading-5 tracking-[-0.02em] text-foreground">
             {title}
           </DialogTitle>
-          <DialogDescription className="text-[13px] leading-5 text-zinc-500">
+          <DialogDescription className="text-[13px] leading-5 text-muted-foreground">
             {dateRangeLabel}
           </DialogDescription>
         </DialogHeader>
@@ -155,7 +155,7 @@ export function StatementBreakdownDialog({
                     <LedgerLine
                       label="This cycle spend"
                       amount={
-                        <span className="whitespace-nowrap text-red-600 tabular-nums">
+                        <span className="whitespace-nowrap text-red-ink tabular-nums">
                           (
                           <MoneyParts
                             amount={statement.new_charges}
@@ -278,7 +278,7 @@ export function StatementBreakdownDialog({
               </dl>
 
               {statement.carry_forward_disabled || statement.manually_closed || manualCloseError ? (
-                <div className="mt-4 flex flex-col gap-2 border-t border-zinc-100 pt-3 text-[12px] leading-4">
+                <div className="mt-4 flex flex-col gap-2 border-t border-border-soft pt-3 text-[12px] leading-4">
                   {statement.carry_forward_disabled ? (
                     <p className="text-zinc-500">
                       Carry excluded from the next forecast. This statement remains in your payment
@@ -287,21 +287,21 @@ export function StatementBreakdownDialog({
                   ) : null}
                   {statement.manually_closed ? (
                     <div className="flex items-baseline justify-between gap-4">
-                      <span className="text-zinc-500">Manually closed</span>
-                      <span className="font-medium tabular-nums text-zinc-800">
+                      <span className="text-muted-foreground">Manually closed</span>
+                      <span className="font-medium tabular-nums text-strong">
                         {statement.manual_close_date
                           ? formatManualCloseDate(statement.manual_close_date)
                           : 'Manual'}
                       </span>
                     </div>
                   ) : null}
-                  {manualCloseError ? <p className="text-red-600">{manualCloseError}</p> : null}
+                  {manualCloseError ? <p className="text-red-ink">{manualCloseError}</p> : null}
                 </div>
               ) : null}
             </div>
 
             {hasActions ? (
-              <div className="shrink-0 px-5 py-3 text-[12px] text-zinc-600">
+              <div className="shrink-0 px-5 py-3 text-[12px] text-secondary-text">
                 <div className="flex flex-col gap-2">
                   {showCarryControl ? (
                     <Button

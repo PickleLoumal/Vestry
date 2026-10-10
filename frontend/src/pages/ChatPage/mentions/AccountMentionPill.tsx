@@ -63,8 +63,8 @@ export function AccountMentionPill({
         }}
         className={cn(
           'inline-flex max-w-full items-center gap-1.5 border-0 bg-transparent p-0 align-middle font-medium leading-[inherit] text-inherit',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2',
-          unavailable && 'cursor-not-allowed text-zinc-400 focus-visible:ring-zinc-200'
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2',
+          unavailable && 'cursor-not-allowed text-subtle focus-visible:ring-border'
         )}
         data-account-mention-id={mention.id}
         aria-label={`Account ${label}`}

@@ -117,8 +117,24 @@ describe('AppLayout desktop sidebar peek', () => {
       'href',
       '/settings/profile'
     )
-    expect(screen.getByRole('button', { name: 'Contact us' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Docs' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Contact us' })).not.toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /Appearance/ }))
+    expect(screen.getByLabelText('Appearance options')).toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Help' }))
+    expect(screen.queryByLabelText('Appearance options')).not.toBeInTheDocument()
+    const help = screen.getByLabelText('Help options')
+    for (const name of ['Changelog', 'Docs', 'Contact us', 'Privacy policy']) {
+      expect(within(help).getByRole('button', { name })).toBeInTheDocument()
+    }
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    fireEvent.click(within(help).getByRole('button', { name: 'Privacy policy' }))
+    expect(open).toHaveBeenCalledWith(
+      'https://vestry-docs.vercel.app/docs/privacy/privacy-policy',
+      '_blank',
+      'noopener,noreferrer'
+    )
+    expect(screen.queryByLabelText('Help options')).not.toBeInTheDocument()
+    open.mockRestore()
   })
 
   it('keeps the collapsed sidebar closed when Cmd+K opens global search', async () => {

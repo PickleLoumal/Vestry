@@ -29,7 +29,7 @@ export function TransactionFilterChipSegment({
     <span
       className={cn(
         'inline-flex items-center self-stretch px-2 text-[11px] font-medium leading-4 tracking-[-0.01em]',
-        edge !== 'start' && 'border-l border-zinc-200/90',
+        edge !== 'start' && 'border-l border-border/90',
         className
       )}
     >
@@ -49,7 +49,7 @@ export function TransactionFilterChipShell({
     <div
       data-transaction-filter-chip
       className={cn(
-        'inline-flex h-6 max-w-full items-center overflow-hidden rounded-full border border-zinc-200/90 bg-white text-zinc-800',
+        'inline-flex h-6 max-w-full items-center overflow-hidden rounded-full border border-border/90 bg-background text-strong',
         className
       )}
     >
@@ -88,8 +88,8 @@ export function TransactionFilterChip({
 
   return (
     <TransactionFilterChipShell>
-      <TransactionFilterChipSegment edge="start" className="min-w-0 shrink-0 gap-1 text-zinc-700">
-        <span className="inline-flex size-3 shrink-0 items-center justify-center text-zinc-500">
+      <TransactionFilterChipSegment edge="start" className="min-w-0 shrink-0 gap-1 text-strong">
+        <span className="inline-flex size-3 shrink-0 items-center justify-center text-muted-foreground">
           {fieldIcon}
         </span>
         <span className="truncate">{fieldLabel}</span>
@@ -99,7 +99,7 @@ export function TransactionFilterChip({
           <button
             type="button"
             aria-label={`Change ${fieldLabel} filter operator, currently ${operatorLabel}`}
-            className="inline-flex items-center self-stretch border-l border-zinc-200/90 px-1.5 text-[11px] font-medium leading-4 tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-50 data-[state=open]:text-zinc-900"
+            className="inline-flex items-center self-stretch border-l border-border/90 px-1.5 text-[11px] font-medium leading-4 tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong data-[state=open]:bg-surface-soft data-[state=open]:text-foreground"
           >
             {operatorLabel}
           </button>
@@ -117,7 +117,7 @@ export function TransactionFilterChip({
           />
         </VestrySelectionMenuContent>
       </Popover>
-      <TransactionFilterChipSegment className="min-w-0 text-zinc-800">
+      <TransactionFilterChipSegment className="min-w-0 text-strong">
         <span className="truncate">{value}</span>
       </TransactionFilterChipSegment>
       <button
@@ -125,7 +125,7 @@ export function TransactionFilterChip({
         onClick={onClear}
         aria-label={clearLabel}
         title={clearLabel}
-        className="inline-flex h-full shrink-0 items-center self-stretch border-l border-zinc-200/90 px-1.5 text-zinc-400 transition-colors hover:bg-zinc-50 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300"
+        className="inline-flex h-full shrink-0 items-center self-stretch border-l border-border/90 px-1.5 text-subtle transition-colors hover:bg-surface-soft hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong"
       >
         <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={1.9} aria-hidden />
       </button>
@@ -192,7 +192,7 @@ export function TransactionActiveFilterChips({
           >
             {accountLabel ? (
               <TransactionFilterChipShell>
-                <TransactionFilterChipSegment edge="start" className="gap-1 text-zinc-700">
+                <TransactionFilterChipSegment edge="start" className="gap-1 text-strong">
                   <HugeiconsIcon icon={WalletCardsIcon} size={12} strokeWidth={1.8} aria-hidden />
                   Account
                 </TransactionFilterChipSegment>
@@ -205,7 +205,7 @@ export function TransactionActiveFilterChips({
                   onClick={onClearAccount}
                   aria-label="Clear account filter"
                   title="Clear account filter"
-                  className="inline-flex h-full shrink-0 items-center self-stretch border-l border-zinc-200/90 px-1.5 text-zinc-400 transition-colors hover:bg-zinc-50 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300"
+                  className="inline-flex h-full shrink-0 items-center self-stretch border-l border-border/90 px-1.5 text-subtle transition-colors hover:bg-surface-soft hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={1.9} aria-hidden />
                 </button>

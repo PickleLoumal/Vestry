@@ -1,5 +1,4 @@
 import { readAccountCardArt, setAccountCardArt } from '@/components/accounts/accountCardArt'
-import { readAccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   confirmCsvImportAccounts,
@@ -211,8 +210,6 @@ export function OnboardingPage() {
     )
     if (me) {
       for (const account of values.accounts) {
-        if (account.cardColor)
-          setAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`, account.cardColor)
         if (account.cardArtId !== undefined) {
           try {
             setAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`, account.cardArtId)
@@ -230,7 +227,7 @@ export function OnboardingPage() {
 
   if (restoring) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FBFBFC] text-sm text-zinc-500">
+      <div className="flex min-h-screen items-center justify-center bg-surface-soft text-sm text-muted-foreground">
         Restoring your setup…
       </div>
     )
@@ -241,14 +238,13 @@ export function OnboardingPage() {
   if (me && prefill.accounts) {
     prefill.accounts = prefill.accounts.map((account) => ({
       ...account,
-      cardColor: readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`),
       cardArtId: readAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`),
     }))
   }
   return (
     <>
       {restoreError ? (
-        <div role="alert" className="fixed inset-x-0 top-20 z-50 text-center text-sm text-red-600">
+        <div role="alert" className="fixed inset-x-0 top-20 z-50 text-center text-sm text-red-ink">
           {restoreError}
         </div>
       ) : null}
@@ -315,12 +311,6 @@ export function OnboardingPage() {
           if (values.source === 'manual') {
             values.accounts.forEach((account, index) => {
               const id = result.entityIdsByType.accounts?.[index]
-              if (id)
-                setAccountCardColor(
-                  id,
-                  account.cardColor ??
-                    readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`)
-                )
               if (id) {
                 try {
                   setAccountCardArt(

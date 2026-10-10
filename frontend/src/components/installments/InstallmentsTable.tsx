@@ -73,7 +73,7 @@ export function InstallmentsTable({
                     <HugeiconsIcon
                       icon={RepeatIcon}
                       size={12}
-                      className="shrink-0 text-emerald-600"
+                      className="shrink-0 text-emerald-ink"
                       aria-label="Automatic posting enabled"
                     />
                   ) : null}

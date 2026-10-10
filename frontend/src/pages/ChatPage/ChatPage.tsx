@@ -785,7 +785,7 @@ export default function ChatPage({
           {csvImportError ? (
             <p
               role="alert"
-              className="mb-2 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[11px] text-red-700"
+              className="mb-2 rounded-[12px] border border-red-edge bg-red-soft px-3 py-2 text-[11px] text-red-ink"
             >
               {csvImportError}
             </p>
@@ -941,12 +941,12 @@ export default function ChatPage({
     >
       <div
         data-testid="chat-page-surface"
-        className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white"
+        className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background [font-family:var(--font-family-sans)] selection:bg-inverse selection:text-inverse-foreground"
       >
         <div className="flex min-h-0 flex-1 flex-col">
           <main
             data-testid="chat-main-surface"
-            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white"
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
           >
             {isSessionHistoryLoading ? (
               <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
@@ -1028,7 +1028,7 @@ export default function ChatPage({
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
                   <div
                     data-testid="chat-composer-background"
-                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-background via-background/95 to-transparent"
                     aria-hidden
                   />
                   {renderComposerStack({

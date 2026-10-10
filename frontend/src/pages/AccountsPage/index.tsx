@@ -284,7 +284,7 @@ export function AccountsPage() {
   ).length
 
   return (
-    <div className="vestry-compact-typography flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="vestry-compact-typography flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
         className="vestry-type-normal"
         breadcrumbs={[{ label: 'Accounts' }]}
@@ -315,7 +315,7 @@ export function AccountsPage() {
                   icon={PlusSignIcon}
                   size={14}
                   strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
+                  className="shrink-0 text-muted-foreground"
                   aria-hidden
                 />
                 New account
@@ -334,7 +334,7 @@ export function AccountsPage() {
 
           {reportingCurrencyLoading || (canonicalLedger && !reportingCurrency) ? (
             <div
-              className="flex flex-1 items-center justify-center text-sm text-zinc-400"
+              className="flex flex-1 items-center justify-center text-sm text-subtle"
               role="status"
             >
               Loading financial settings…
@@ -348,21 +348,21 @@ export function AccountsPage() {
                 icon={Database01Icon}
                 size={20}
                 strokeWidth={1.6}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
                   System not initialized
                 </p>
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                <p className="text-[13px] tracking-[-0.01em] text-subtle">
                   Refresh the page or sign in again to restore your canonical ledger.
                 </p>
               </div>
             </div>
           ) : accountsQuery.isError ? (
             <div
-              className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-zinc-500"
+              className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
               role="alert"
             >
               <p>Could not load accounts. Please try again.</p>
@@ -377,7 +377,7 @@ export function AccountsPage() {
             </div>
           ) : accountsQuery.isPending ? (
             <div
-              className="flex flex-1 items-center justify-center text-sm text-zinc-400"
+              className="flex flex-1 items-center justify-center text-sm text-subtle"
               role="status"
             >
               Loading accounts…
@@ -391,25 +391,25 @@ export function AccountsPage() {
                 icon={WalletCardsIcon}
                 size={20}
                 strokeWidth={1.6}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No accounts yet</p>
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">No accounts yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-subtle">
                   Create your first account to start building the overview.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setAccountModal('create')}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
               >
                 <HugeiconsIcon
                   icon={PlusSignIcon}
                   size={14}
                   strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
+                  className="shrink-0 text-muted-foreground"
                   aria-hidden
                 />
                 Create account
@@ -480,18 +480,18 @@ export function AccountsPage() {
           overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
         >
           <DialogHeader className="space-y-1.5 px-5 pb-4 pt-5 text-left">
-            <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-950">
+            <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-foreground">
               Archived accounts
             </DialogTitle>
-            <DialogDescription className="text-[13px] leading-5 text-zinc-500">
+            <DialogDescription className="text-[13px] leading-5 text-muted-foreground">
               Archived accounts stay out of balances and account pickers until restored.
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[420px] overflow-y-auto px-5">
             {archivedAccountsQuery.isLoading ? (
-              <p className="py-8 text-center text-sm text-zinc-400">Loading…</p>
+              <p className="py-8 text-center text-sm text-subtle">Loading…</p>
             ) : archivedAccountsQuery.isError ? (
-              <p role="alert" className="py-8 text-center text-sm text-red-600">
+              <p role="alert" className="py-8 text-center text-sm text-red-ink">
                 Archived accounts could not be loaded.
               </p>
             ) : archivedAccounts.length === 0 ? (
@@ -500,10 +500,10 @@ export function AccountsPage() {
                   icon={Archive03Icon}
                   size={22}
                   strokeWidth={1.5}
-                  className="mb-2 text-zinc-300"
+                  className="mb-2 text-disabled"
                   aria-hidden
                 />
-                <p className="text-sm font-medium text-zinc-700">No archived accounts</p>
+                <p className="text-sm font-medium text-strong">No archived accounts</p>
               </div>
             ) : (
               <ul className="divide-y divide-zinc-100">
@@ -515,8 +515,8 @@ export function AccountsPage() {
                       className="flex min-h-[64px] items-center justify-between gap-4 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-zinc-800">{account.name}</p>
-                        <p className="mt-0.5 text-xs text-zinc-400">{account.currency_code}</p>
+                        <p className="truncate text-sm font-medium text-strong">{account.name}</p>
+                        <p className="mt-0.5 text-xs text-subtle">{account.currency_code}</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
@@ -538,7 +538,7 @@ export function AccountsPage() {
                           type="button"
                           variant="ghost"
                           size="icon-sm"
-                          className="text-zinc-400 hover:text-red-600"
+                          className="text-subtle hover:text-red-ink"
                           aria-label={`Delete ${account.name} permanently`}
                           disabled={pending}
                           onClick={() => setArchivedDeleteAccount(account)}
@@ -558,7 +558,7 @@ export function AccountsPage() {
             )}
           </div>
           {archivedError ? (
-            <p role="alert" className="px-5 pt-3 text-[12px] leading-5 text-red-600">
+            <p role="alert" className="px-5 pt-3 text-[12px] leading-5 text-red-ink">
               {archivedError}
             </p>
           ) : null}
@@ -584,15 +584,15 @@ export function AccountsPage() {
       >
         <AlertDialogContent className="w-[min(92vw,440px)] max-w-none gap-0 rounded-[18px] p-0">
           <AlertDialogHeader className="space-y-1.5 px-5 pb-3 pt-5 text-left">
-            <AlertDialogTitle className="text-[14px] font-medium text-zinc-950">
+            <AlertDialogTitle className="text-[14px] font-medium text-foreground">
               Delete archived account?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-[13px] leading-5 text-zinc-500">
+            <AlertDialogDescription className="text-[13px] leading-5 text-muted-foreground">
               {archivedDeleteAccount?.name} will be permanently removed. Posted history and active
               dependencies will still block deletion.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row justify-end gap-2 border-t border-zinc-100 px-5 py-3 sm:space-x-0">
+          <AlertDialogFooter className="flex-row justify-end gap-2 border-t border-border-soft px-5 py-3 sm:space-x-0">
             <AlertDialogCancel asChild>
               <Button type="button" variant="outline" size="sm" disabled={!!archivedPendingId}>
                 Cancel
@@ -1026,7 +1026,7 @@ export function AccountForm({
                     icon={ArrowDown01Icon}
                     size={13}
                     strokeWidth={1.7}
-                    className="shrink-0 text-zinc-400"
+                    className="shrink-0 text-subtle"
                     aria-hidden
                   />
                 </button>
@@ -1131,7 +1131,7 @@ export function AccountForm({
                     icon={ArrowDown01Icon}
                     size={13}
                     strokeWidth={1.7}
-                    className="shrink-0 text-zinc-400"
+                    className="shrink-0 text-subtle"
                     aria-hidden
                   />
                 </button>
@@ -1182,7 +1182,7 @@ export function AccountForm({
 
         {isCreditCard ? (
           <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium text-zinc-950">Credit card profile</h3>
+            <h3 className="text-sm font-medium text-foreground">Credit card profile</h3>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
@@ -1266,7 +1266,7 @@ export function AccountForm({
                           icon={WalletCardsIcon}
                           size={15}
                           strokeWidth={1.7}
-                          className="shrink-0 text-zinc-400"
+                          className="shrink-0 text-subtle"
                           aria-hidden
                         />
                       )}
@@ -1277,7 +1277,7 @@ export function AccountForm({
                         icon={ArrowDown01Icon}
                         size={13}
                         strokeWidth={1.7}
-                        className="shrink-0 text-zinc-400"
+                        className="shrink-0 text-subtle"
                         aria-hidden
                       />
                     </button>
@@ -1297,7 +1297,7 @@ export function AccountForm({
                               icon={WalletCardsIcon}
                               size={15}
                               strokeWidth={1.7}
-                              className="text-zinc-300"
+                              className="text-disabled"
                               aria-hidden
                             />
                           }
@@ -1327,7 +1327,7 @@ export function AccountForm({
               </div>
               {!account ? (
                 <div className="flex flex-col gap-2 sm:col-span-2">
-                  <h4 className="text-sm font-medium text-zinc-950">Previous statement</h4>
+                  <h4 className="text-sm font-medium text-foreground">Previous statement</h4>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="flex flex-col gap-2">
                       <Label
@@ -1472,7 +1472,7 @@ export function AccountForm({
           />
           <Label
             htmlFor={includeNetWorthId}
-            className="cursor-pointer font-normal text-sm text-zinc-600"
+            className="cursor-pointer font-normal text-sm text-secondary-text"
           >
             Include in net worth calculation
           </Label>
@@ -1490,7 +1490,7 @@ export function AccountForm({
             rows={2}
             className={cn(
               accountFormControlClassName,
-              'h-auto min-h-[64px] resize-none py-2 leading-normal hover:bg-white'
+              'h-auto min-h-[64px] resize-none py-2 leading-normal hover:bg-background'
             )}
           />
         </div>

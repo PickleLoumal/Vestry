@@ -60,11 +60,11 @@ export function OnboardingGate() {
   ) {
     return (
       <output
-        className="flex min-h-screen items-center justify-center bg-[#f3f3f4]"
+        className="flex min-h-screen items-center justify-center bg-shell-muted"
         aria-label="Preparing your workspace"
       >
         <VestryLogoShimmer
-          className="size-16 text-zinc-300"
+          className="size-16 text-disabled"
           ariaLabel="Vestry is preparing your workspace"
         />
       </output>
@@ -73,7 +73,7 @@ export function OnboardingGate() {
 
   if (stateQuery.isError || startMutation.isError || !stateQuery.data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f3f3f4] px-6 text-sm text-zinc-600">
+      <div className="flex min-h-screen items-center justify-center bg-shell-muted px-6 text-sm text-secondary-text">
         We could not load your setup. Refresh to try again.
       </div>
     )

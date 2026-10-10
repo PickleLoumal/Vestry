@@ -187,7 +187,7 @@ function CustomColorEditor({
             event.stopPropagation()
             if (validHex && !disabled) onApply(validHex)
           }}
-          className="h-7 min-w-0 flex-1 rounded-md border-0 bg-zinc-50 px-2 text-[11px] text-zinc-600 outline-none focus:bg-zinc-100 aria-invalid:text-red-500"
+          className="h-7 min-w-0 flex-1 rounded-md border-0 bg-surface-soft px-2 text-[11px] text-secondary-text outline-none focus:bg-muted aria-invalid:text-red-ink"
         />
         <button
           type="button"
@@ -195,7 +195,7 @@ function CustomColorEditor({
           title={EyeDropper ? 'Pick color from screen' : 'Screen color picker is unavailable'}
           disabled={disabled || !EyeDropper}
           onClick={pickColor}
-          className="flex size-7 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-700 focus-visible:bg-zinc-100 focus-visible:outline-none disabled:opacity-40"
+          className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-strong focus-visible:bg-muted focus-visible:outline-none disabled:opacity-40"
         >
           <Pipette aria-hidden className="size-3.5" strokeWidth={1.5} />
         </button>

@@ -100,7 +100,7 @@ const BUDGET_PLAN_SCOPE_CHOICES: Exclude<BudgetPlanScope, ''>[] = ['this_month',
 const BudgetPlanScopeDialogIcon = () => (
   <span className="mb-3 flex justify-center" aria-hidden>
     <svg
-      className="h-7 w-7 text-zinc-800"
+      className="h-7 w-7 text-strong"
       viewBox="0 0 28 28"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
@@ -314,10 +314,10 @@ const budgetPlanDeltaClassName = (delta: number | null): string =>
   cn(
     'tabular-nums',
     delta === null || Math.abs(delta) < 0.005
-      ? 'text-zinc-300'
+      ? 'text-disabled'
       : delta > 0
-        ? 'text-emerald-600'
-        : 'text-rose-600'
+        ? 'text-emerald-ink'
+        : 'text-rose-ink'
   )
 
 const BudgetPlanMoney = ({
@@ -347,7 +347,7 @@ const BudgetPlanMoney = ({
 )
 
 const BudgetPlanEmptyValue = () => (
-  <span aria-label="No value" className="inline-block h-px w-2 align-middle bg-zinc-300" />
+  <span aria-label="No value" className="inline-block h-px w-2 align-middle bg-surface-strong" />
 )
 
 const BudgetPlanDeltaMoney = ({
@@ -513,9 +513,9 @@ const BudgetPlanStatsHoverCard = ({
         <button
           type="button"
           className={cn(
-            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-zinc-300',
-            'transition-colors hover:text-zinc-600',
-            open ? 'text-zinc-600' : null
+            'inline-flex size-4 shrink-0 items-center justify-center rounded-full text-disabled',
+            'transition-colors hover:text-secondary-text',
+            open ? 'text-secondary-text' : null
           )}
           onPointerEnter={openPanel}
           onPointerLeave={scheduleClose}
@@ -535,8 +535,8 @@ const BudgetPlanStatsHoverCard = ({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-56 rounded-md bg-white p-0 text-zinc-900',
-          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+          'w-56 rounded-md bg-background p-0 text-foreground',
+          'shadow-[0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))]',
           'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'
         )}
@@ -544,18 +544,18 @@ const BudgetPlanStatsHoverCard = ({
         onPointerLeave={scheduleClose}
       >
         <div className="vestry-type-xs flex flex-col px-3 py-2.5">
-          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-            <span className="min-w-0 truncate font-medium text-zinc-900">{row.label}</span>
-            <span className="shrink-0 text-zinc-400">History</span>
+          <div className="flex items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgb(var(--surface-edge-rgb)/0.06)]">
+            <span className="min-w-0 truncate font-medium text-foreground">{row.label}</span>
+            <span className="shrink-0 text-subtle">History</span>
           </div>
           <div className="flex flex-col py-1.5">
             {groups.map((group) => (
               <section key={group.title} className="py-1.5">
                 <div className="flex items-center gap-2 pb-1">
-                  <p className="shrink-0 font-medium tracking-normal text-zinc-400">
+                  <p className="shrink-0 font-medium tracking-normal text-subtle">
                     {group.title}
                   </p>
-                  <div className="h-px min-w-0 flex-1 bg-zinc-100" />
+                  <div className="h-px min-w-0 flex-1 bg-muted" />
                 </div>
                 <dl className="flex flex-col">
                   {group.rows.map((item) => (
@@ -563,8 +563,8 @@ const BudgetPlanStatsHoverCard = ({
                       key={item.label}
                       className="flex items-baseline justify-between gap-3 py-0.5"
                     >
-                      <dt className="text-zinc-400">{item.label}</dt>
-                      <dd className="text-right tabular-nums text-zinc-700">{item.value}</dd>
+                      <dt className="text-subtle">{item.label}</dt>
+                      <dd className="text-right tabular-nums text-strong">{item.value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -650,10 +650,10 @@ export const BudgetPlanDecision = ({
       <DialogContent className="w-[min(360px,calc(100vw-32px))] gap-4 rounded-xl p-4" showClose>
         <BudgetPlanScopeDialogIcon />
         <DialogHeader className="space-y-1 text-left">
-          <DialogTitle className="text-[14px] font-semibold tracking-tight text-zinc-900">
+          <DialogTitle className="text-[14px] font-semibold tracking-tight text-foreground">
             Apply budget plan
           </DialogTitle>
-          <DialogDescription className="text-[12px] leading-relaxed text-zinc-500">
+          <DialogDescription className="text-[12px] leading-relaxed text-muted-foreground">
             Choose how long this scenario should apply before approving.
           </DialogDescription>
         </DialogHeader>
@@ -667,8 +667,8 @@ export const BudgetPlanDecision = ({
                 className={cn(
                   'flex h-9 cursor-pointer items-center justify-between rounded-md px-3 text-left text-[12px] transition-colors',
                   active
-                    ? 'bg-zinc-100 text-zinc-900'
-                    : 'border border-dashed border-zinc-300 bg-transparent text-zinc-600 hover:border-zinc-400 hover:text-zinc-900'
+                    ? 'bg-muted text-foreground'
+                    : 'border border-dashed border-border-strong bg-transparent text-secondary-text hover:border-subtle hover:text-foreground'
                 )}
               >
                 <input
@@ -691,7 +691,7 @@ export const BudgetPlanDecision = ({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
+            className="h-7 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium text-muted-foreground hover:text-foreground"
             onClick={() => setOpen(false)}
           >
             Cancel
@@ -727,7 +727,7 @@ const renderBudgetPlanAllocationTable = (
   setHighlightedKey?: (key: string | null) => void
 ) => {
   if (rows.length === 0) {
-    return <div className="vestry-type-small py-2 text-zinc-400">{emptyLabel}</div>
+    return <div className="vestry-type-small py-2 text-subtle">{emptyLabel}</div>
   }
 
   const displayRows = [...rows].sort(
@@ -743,7 +743,7 @@ const renderBudgetPlanAllocationTable = (
         <col className="w-[6rem]" />
       </colgroup>
       <thead>
-        <tr className="vestry-type-xs border-b border-zinc-100 font-normal text-zinc-400">
+        <tr className="vestry-type-xs border-b border-border-soft font-normal text-subtle">
           <th scope="col" className="px-3 py-1.5 text-left align-middle font-normal">
             Allocation
           </th>
@@ -758,30 +758,30 @@ const renderBudgetPlanAllocationTable = (
           </th>
         </tr>
       </thead>
-      <tbody className="divide-y divide-zinc-100">
+      <tbody className="divide-y divide-border-soft">
         {displayRows.map((row) => (
           <tr
             key={row.key}
             className={cn(
               'transition-colors duration-150',
-              highlightedKey === row.key ? 'bg-zinc-50' : null
+              highlightedKey === row.key ? 'bg-surface-soft' : null
             )}
             onMouseEnter={() => setHighlightedKey?.(row.key)}
             onMouseLeave={() => setHighlightedKey?.(null)}
           >
-            <td className="px-3 py-2 align-middle text-zinc-900">
+            <td className="px-3 py-2 align-middle text-foreground">
               <span className="flex min-w-0 items-center gap-2">
                 {colorByKey ? (
                   <span
                     className="size-2.5 shrink-0 rounded-[3px]"
-                    style={{ backgroundColor: colorByKey.get(row.key) ?? '#e4e4e7' }}
+                    style={{ backgroundColor: colorByKey.get(row.key) ?? 'var(--progress-track)' }}
                   />
                 ) : null}
                 <span className="truncate">{row.label}</span>
                 <BudgetPlanStatsHoverCard row={row} currency={currency} />
               </span>
             </td>
-            <td className="px-3 py-2 text-right align-middle font-normal tracking-tight tabular-nums text-zinc-500">
+            <td className="px-3 py-2 text-right align-middle font-normal tracking-tight tabular-nums text-muted-foreground">
               <BudgetPlanBeforeCell row={row} currency={currency} />
             </td>
             <td
@@ -792,7 +792,7 @@ const renderBudgetPlanAllocationTable = (
             >
               <BudgetPlanDeltaMoney delta={row.delta} currency={currency} />
             </td>
-            <td className="px-3 py-2 text-right align-middle font-normal tracking-tight tabular-nums text-zinc-900">
+            <td className="px-3 py-2 text-right align-middle font-normal tracking-tight tabular-nums text-foreground">
               <BudgetPlanMoney amount={row.amount} currency={currency} />
             </td>
           </tr>
@@ -802,7 +802,7 @@ const renderBudgetPlanAllocationTable = (
   )
 }
 
-const TAG_BUFFER_COLOR = '#e4e4e7'
+const TAG_BUFFER_COLOR = 'var(--progress-track)'
 const CATEGORY_ALLOCATION_BAR_COLOR = 'rgb(111 111 111 / 60%)'
 const CATEGORY_ALLOCATION_INCREASE_COLOR = 'rgb(130 181 154 / 60%)'
 const CATEGORY_ALLOCATION_DECREASE_COLOR = 'rgb(200 135 135 / 60%)'
@@ -876,19 +876,19 @@ const CategoryAllocationBarRow = ({
   return (
     <div className="vestry-type-small flex min-w-0 flex-col gap-1.5">
       <div className="flex min-w-0 items-baseline justify-between gap-3">
-        <span className="truncate leading-tight text-zinc-900">{bar.label}</span>
+        <span className="truncate leading-tight text-foreground">{bar.label}</span>
         <span className="flex shrink-0 items-baseline gap-1.5 leading-tight tabular-nums">
-          <span className="text-zinc-900">
+          <span className="text-foreground">
             <BudgetPlanMoney amount={bar.amount} currency={currency} />
           </span>
           {geometry.increased || geometry.decreased ? (
-            <span className={geometry.increased ? 'text-emerald-600' : 'text-rose-600'}>
+            <span className={geometry.increased ? 'text-emerald-ink' : 'text-rose-ink'}>
               <BudgetPlanDeltaMoney delta={geometry.delta} currency={currency} />
             </span>
           ) : null}
         </span>
       </div>
-      <div className="h-[3px] w-full rounded-full bg-zinc-100">
+      <div className="h-[3px] w-full rounded-full bg-muted">
         <div
           className="relative h-full rounded-full"
           style={{ width: `${geometry.trackWidth}%` }}
@@ -1016,7 +1016,7 @@ const AllocationCompositionStrip = ({
   })
 
   return (
-    <div className="relative my-1.5 h-1.5 w-full rounded-full bg-zinc-100" aria-label={ariaLabel}>
+    <div className="relative my-1.5 h-1.5 w-full rounded-full bg-muted" aria-label={ariaLabel}>
       {positionedSegments.map((segment) => {
         const leftGap = segment.index > 0 ? 1 : 0
         const rightGap = segment.index < positionedSegments.length - 1 ? 1 : 0
@@ -1100,9 +1100,9 @@ const BudgetPlanAllocationSection = ({
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="vestry-type-title text-zinc-900">{title}</span>
+        <span className="vestry-type-title text-foreground">{title}</span>
         <span
-          className="vestry-type-xs tabular-nums text-zinc-400 transition-opacity duration-150"
+          className="vestry-type-xs tabular-nums text-subtle transition-opacity duration-150"
           title={highlightedRow ? `${highlightedRow.label} share` : undefined}
         >
           {highlightedShareLabel}
@@ -1209,9 +1209,9 @@ export const renderBudgetPlanScenarioCard = (
     <div key={item.item_id} className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h3 className="vestry-type-title truncate text-zinc-900">{displayTitle}</h3>
+          <h3 className="vestry-type-title truncate text-foreground">{displayTitle}</h3>
           {rationale ? (
-            <p className="vestry-type-small mt-2 leading-relaxed text-zinc-500">{rationale}</p>
+            <p className="vestry-type-small mt-2 leading-relaxed text-muted-foreground">{rationale}</p>
           ) : null}
         </div>
       </div>
@@ -1219,7 +1219,7 @@ export const renderBudgetPlanScenarioCard = (
       <div className="grid gap-y-6">
         <div className="flex flex-col gap-2.5">
           <div className="mt-[5px] mb-5">
-            <p className="vestry-type-normal tabular-nums text-zinc-400">
+            <p className="vestry-type-normal tabular-nums text-subtle">
               {month ? formatBudgetPlanMonthLabel(month) : 'Month'}
             </p>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -1228,17 +1228,17 @@ export const renderBudgetPlanScenarioCard = (
                   amount={previousTotalAmount}
                   currency={currency}
                   lineThrough
-                  className="vestry-type-small text-zinc-400"
+                  className="vestry-type-small text-subtle"
                 />
               ) : null}
               {totalAmount !== null ? (
                 <BudgetPlanMoney
                   amount={totalAmount}
                   currency={currency}
-                  className="vestry-type-money budget-plan-hero-money text-zinc-900"
+                  className="vestry-type-money budget-plan-hero-money text-foreground"
                 />
               ) : (
-                <span className="vestry-type-money budget-plan-hero-money text-zinc-900">—</span>
+                <span className="vestry-type-money budget-plan-hero-money text-foreground">—</span>
               )}
             </div>
           </div>

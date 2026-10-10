@@ -998,7 +998,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
                 <div className="flex flex-col gap-4">
                   {items.map((item, index) => (
                     <Fragment key={item.item_id}>
-                      {index > 0 ? <Separator className="my-5 bg-zinc-100" decorative /> : null}
+                      {index > 0 ? <Separator className="my-5 bg-muted" decorative /> : null}
                       {renderInstallmentCard(
                         proposalGroup,
                         item,
@@ -1038,7 +1038,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
           <div className="flex flex-col gap-4">
             {items.map((item) => (
               <Fragment key={item.item_id}>
-                <div className="rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
+                <div className="rounded-2xl border border-border/70 bg-background px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,calc(0.03*var(--shadow-strength))),0_12px_28px_-12px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))]">
                   {renderGoalCard(
                     item,
                     editingItemId === item.item_id,
@@ -1120,7 +1120,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
 
     if (proposalGroup.kind === 'transaction_change') {
       return (
-        <VestryCard className="divide-y divide-zinc-100">
+        <VestryCard className="divide-y divide-border-soft">
           {items.map((item) => (
             <TransactionChangeProposal
               key={item.item_id}
@@ -1166,22 +1166,22 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
         ) : null}
 
         {showProposalFooter ? (
-          <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pb-[22px] pt-0 text-[11px] text-zinc-500">
+          <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pb-[22px] pt-0 text-[11px] text-muted-foreground">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               {!isTransactionGroup && proposalGroup.summary ? (
                 <>
-                  <p className="text-[10px] font-medium text-zinc-500">Memo</p>
-                  <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-zinc-600">
+                  <p className="text-[10px] font-medium text-muted-foreground">Memo</p>
+                  <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-secondary-text">
                     {proposalGroup.summary}
                   </p>
                 </>
               ) : !isTransactionGroup ? (
-                <span className="tabular-nums text-[10px] text-zinc-500">
+                <span className="tabular-nums text-[10px] text-muted-foreground">
                   Version {proposalGroup.version}
                 </span>
               ) : null}
               {hasMissingRequiredTags ? (
-                <span className="text-[10px] text-zinc-500">
+                <span className="text-[10px] text-muted-foreground">
                   Select a tag for each proposal before approving.
                 </span>
               ) : null}

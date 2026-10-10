@@ -88,7 +88,7 @@ export function AccountIdentityMenuContent({
           className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
         >
           {filteredAccounts.length === 0 ? (
-            <p className="px-0.5 py-1.5 text-center text-[12px] text-zinc-400">{emptyMessage}</p>
+            <p className="px-0.5 py-1.5 text-center text-[12px] text-subtle">{emptyMessage}</p>
           ) : (
             filteredAccounts.map((account) => {
               const accountDisabled = account.id === disabledAccountId
@@ -161,22 +161,22 @@ export function AccountIdentityPicker({
           aria-expanded={open}
           disabled={disabled || loading}
           className={cn(
-            'h-10 w-full justify-start gap-2 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] border-zinc-200 bg-white px-3 text-[13px] font-normal shadow-none transition-[border-color,background-color,box-shadow] hover:bg-zinc-50 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200',
+            'h-10 w-full justify-start gap-2 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] border-border bg-background px-3 text-[13px] font-normal shadow-none transition-[border-color,background-color,box-shadow] hover:bg-surface-soft focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border',
             className
           )}
         >
           {selected ? (
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
               <AccountCardThumbnail account={selected} width={20} />
-              <span className="min-w-0 truncate text-left text-zinc-900">{selected.name}</span>
+              <span className="min-w-0 truncate text-left text-foreground">{selected.name}</span>
               {selectedMaskedLast4 ? (
-                <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
+                <span className="shrink-0 text-[11px] tabular-nums text-subtle">
                   {selectedMaskedLast4}
                 </span>
               ) : null}
             </span>
           ) : (
-            <span className="truncate text-zinc-400">
+            <span className="truncate text-subtle">
               {placeholder}
             </span>
           )}
@@ -184,7 +184,7 @@ export function AccountIdentityPicker({
             icon={ArrowDown01Icon}
             size={12}
             strokeWidth={1.6}
-            className="ml-auto shrink-0 text-zinc-400"
+            className="ml-auto shrink-0 text-subtle"
             aria-hidden
           />
         </Button>

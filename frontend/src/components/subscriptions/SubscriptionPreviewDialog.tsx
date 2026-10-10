@@ -33,9 +33,9 @@ function formatPreviewDate(iso: string): string {
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 border-b border-zinc-100 py-2">
-      <dt className="vestry-type-small text-zinc-500">{label}</dt>
-      <dd className="vestry-type-normal min-w-0 truncate text-right text-zinc-900">{children}</dd>
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 border-b border-border-soft py-2">
+      <dt className="vestry-type-small text-muted-foreground">{label}</dt>
+      <dd className="vestry-type-normal min-w-0 truncate text-right text-foreground">{children}</dd>
     </div>
   )
 }
@@ -100,15 +100,15 @@ export function SubscriptionPreviewDialog({
           <div className="mt-14">
             <DialogTitle
               className={cn(
-                'vestry-type-detail truncate tracking-normal text-zinc-500',
-                !subscription.active && 'text-zinc-400'
+                'vestry-type-detail truncate tracking-normal text-muted-foreground',
+                !subscription.active && 'text-subtle'
               )}
             >
               {subscription.name}
             </DialogTitle>
 
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="vestry-type-money text-zinc-950 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] [--vestry-type-money-weight:400]">
+              <span className="vestry-type-money text-foreground [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] [--vestry-type-money-weight:400]">
                 <MoneyParts
                   amount={subscription.amount}
                   currency={subscription.currency}
@@ -116,19 +116,19 @@ export function SubscriptionPreviewDialog({
                   className="normal-nums"
                 />
               </span>
-              <span className="vestry-type-small text-zinc-400">{cadenceUnit}</span>
+              <span className="vestry-type-small text-subtle">{cadenceUnit}</span>
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <span className="vestry-type-small rounded-md bg-zinc-100 px-2 py-0.5 text-zinc-600">
+              <span className="vestry-type-small rounded-md bg-muted px-2 py-0.5 text-secondary-text">
                 {cadence}
               </span>
               <span
                 className={cn(
                   'vestry-type-small rounded-md px-2 py-0.5',
                   subscription.auto_post
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-zinc-100 text-zinc-600'
+                    ? 'bg-emerald-soft text-emerald-ink'
+                    : 'bg-muted text-secondary-text'
                 )}
               >
                 {subscription.auto_post ? 'Automatic posting' : 'Manual posting'}
@@ -136,7 +136,7 @@ export function SubscriptionPreviewDialog({
               <span
                 className={cn(
                   'vestry-type-small rounded-md px-2 py-0.5',
-                  subscription.active ? 'bg-zinc-100 text-zinc-600' : 'bg-amber-50 text-amber-700'
+                  subscription.active ? 'bg-muted text-secondary-text' : 'bg-amber-soft text-amber-ink'
                 )}
               >
                 {subscription.active ? 'Active' : 'Paused'}

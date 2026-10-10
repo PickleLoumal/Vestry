@@ -38,8 +38,8 @@ function KpiCard({
             <span
               className={cn(
                 'min-w-0 truncate text-muted-foreground',
-                sub.tone === 'positive' && 'text-emerald-600',
-                sub.tone === 'negative' && 'text-rose-600'
+                sub.tone === 'positive' && 'text-emerald-ink',
+                sub.tone === 'negative' && 'text-rose-ink'
               )}
             >
               {sub.text}

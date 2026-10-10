@@ -113,8 +113,8 @@ function TileBackground({
     deterministic: 'from-zinc-950/78 via-zinc-950/45 to-zinc-950/15',
     dynamic: 'from-zinc-950/80 via-zinc-950/35 to-sky-100/25',
     living: 'from-zinc-950/82 via-amber-950/38 to-amber-100/18',
-    academic: 'from-zinc-950/92 via-zinc-950/55 to-white/5',
-    harness: 'from-zinc-950/82 via-zinc-950/50 to-zinc-300/15',
+    academic: 'from-zinc-950/92 via-zinc-950/55 to-background/5',
+    harness: 'from-zinc-950/82 via-zinc-950/50 to-surface-strong/15',
   }[variant]
 
   const objectPosition = {
@@ -165,7 +165,7 @@ function BentoTile({
           ? 'text-white'
           : cn(
               'ring-1 transition-colors',
-              active ? 'bg-zinc-100 ring-zinc-200/80' : 'bg-zinc-50 ring-zinc-200/60'
+              active ? 'bg-muted ring-border/80' : 'bg-surface-soft ring-border/60'
             )
       )}
     >
@@ -201,7 +201,7 @@ function BentoTile({
                   'w-[clamp(240px,24vw,460px)] text-left font-semibold leading-[1.18] tracking-[-0.02em]',
                   hasBg
                     ? 'text-[18px] text-white/65 md:text-[20px]'
-                    : 'text-[18px] text-zinc-400 md:text-[20px]'
+                    : 'text-[18px] text-subtle md:text-[20px]'
                 )}
               >
                 {p.body}
@@ -222,7 +222,7 @@ function StackedCard({ p }: { p: Principle }) {
     <div
       className={cn(
         'relative flex flex-col overflow-hidden rounded-[20px] p-7',
-        hasBg ? 'text-white' : 'bg-zinc-50 text-zinc-900 ring-1 ring-zinc-200/60'
+        hasBg ? 'text-white' : 'bg-surface-soft text-foreground ring-1 ring-border/60'
       )}
     >
       {p.bg ? <TileBackground variant={p.bg} /> : null}
@@ -232,7 +232,7 @@ function StackedCard({ p }: { p: Principle }) {
         <p
           className={cn(
             'mt-3 text-[18px] font-semibold leading-[1.18] tracking-[-0.02em]',
-            hasBg ? 'text-white/65' : 'text-zinc-400'
+            hasBg ? 'text-white/65' : 'text-subtle'
           )}
         >
           {p.body}
@@ -247,14 +247,14 @@ export function PrinciplesSection() {
   const tracks = getGridTracks(active)
 
   return (
-    <section className="landing-icomat-cover-section bg-white px-6 md:px-12 py-20 md:py-28">
+    <section className="landing-icomat-cover-section bg-background px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1700px] mx-auto">
         <ScrollReveal>
           <div className="scroll-mt-24 grid grid-cols-1 gap-8 md:grid-cols-[0.9fr_1.35fr] md:gap-14">
-            <h2 className="text-[20px] font-semibold leading-[1.18] tracking-[-0.02em] text-zinc-900 text-balance md:text-[24px]">
+            <h2 className="text-[20px] font-semibold leading-[1.18] tracking-[-0.02em] text-foreground text-balance md:text-[24px]">
               Financial Intelligence
             </h2>
-            <p className="w-full text-[20px] font-semibold leading-[1.18] tracking-[-0.02em] text-zinc-900 md:text-[24px]">
+            <p className="w-full text-[20px] font-semibold leading-[1.18] tracking-[-0.02em] text-foreground md:text-[24px]">
               Empowering prudent wealth managers with academic-grade financial engineering. Vestry
               combines advanced reasoning with structured precision to back your serious decisions.
             </p>

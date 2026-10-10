@@ -33,9 +33,9 @@ function SolutionTypingPrompt({ text }: { text: string }) {
     <div className="pointer-events-none flex w-full select-none items-center gap-3 rounded-full border border-white/10 bg-zinc-950/48 py-2.5 pl-5 pr-2 text-left text-zinc-100 shadow-[0_18px_54px_-18px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-2xl backdrop-saturate-150">
       <span className="min-w-0 flex-1 truncate text-[15px] leading-none tracking-[-0.01em] text-zinc-100/90 md:text-[16px]">
         {text}
-        <span className="ml-0.5 inline-block h-[1em] w-px -translate-y-[0.06em] animate-pulse bg-zinc-100/80 align-middle" />
+        <span className="ml-0.5 inline-block h-[1em] w-px -translate-y-[0.06em] animate-pulse bg-muted/80 align-middle" />
       </span>
-      <span className="group flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-100/90 text-zinc-800 ring-1 ring-white/50 shadow-[0_1px_3px_rgba(0,0,0,0.18)]">
+      <span className="group flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-100/90 text-zinc-700 ring-1 ring-white/50 shadow-[0_1px_3px_rgba(0,0,0,0.18)]">
         <ArrowUp size={21} strokeWidth={1.5} className="opacity-85" aria-hidden />
       </span>
     </div>

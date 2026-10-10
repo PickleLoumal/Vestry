@@ -14,7 +14,7 @@ export function VestryThinkingLogo({
       viewBox="0 0 348 417"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={cn('size-7 overflow-visible text-zinc-300', className)}
+      className={cn('size-7 overflow-visible text-disabled', className)}
       role="img"
       aria-label={ariaLabel}
     >

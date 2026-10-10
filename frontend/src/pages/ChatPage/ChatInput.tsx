@@ -120,7 +120,7 @@ function TurnSubmitButton({
         <button
           type="button"
           onClick={onSend}
-          className="group flex size-7 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors duration-150 hover:bg-zinc-800"
+          className="group flex size-7 items-center justify-center rounded-full bg-inverse text-inverse-foreground transition-colors duration-150 hover:bg-inverse/90"
           aria-label={queueingPreference === 'queue' ? 'Queue message' : 'Steer active turn'}
         >
           <HugeiconsIcon
@@ -137,10 +137,10 @@ function TurnSubmitButton({
         type="button"
         onClick={onStop}
         disabled={interruptPending}
-        className="group flex size-7 items-center justify-center rounded-full bg-zinc-900 text-white transition-colors duration-150 hover:bg-zinc-800 disabled:cursor-wait"
+        className="group flex size-7 items-center justify-center rounded-full bg-inverse text-inverse-foreground transition-colors duration-150 hover:bg-inverse/90 disabled:cursor-wait"
         aria-label="Stop generation"
       >
-        <span className="block size-2.5 shrink-0 rounded-[2px] bg-white" aria-hidden />
+        <span className="block size-2.5 shrink-0 rounded-[2px] bg-background" aria-hidden />
       </button>
     )
   }
@@ -151,8 +151,8 @@ function TurnSubmitButton({
       onClick={onSend}
       disabled={!canSend}
       className={cn(
-        'group flex size-7 items-center justify-center rounded-full text-white transition-colors duration-150',
-        canSend ? 'bg-zinc-900 hover:bg-zinc-800' : 'cursor-not-allowed bg-zinc-400'
+        'group flex size-7 items-center justify-center rounded-full text-inverse-foreground transition-colors duration-150',
+        canSend ? 'bg-inverse hover:bg-inverse/90' : 'cursor-not-allowed bg-zinc-400'
       )}
       aria-label="Send message"
     >
@@ -176,7 +176,7 @@ function MissionModeIndicator({ onClear }: { onClear: () => void }) {
       aria-label="Clear Mission"
       title="Clear Mission"
       onClick={onClear}
-      className="group flex h-7 items-center gap-1 rounded-full border border-transparent px-2 py-0 text-[14px] leading-[18px] text-zinc-900 transition-colors hover:bg-zinc-100"
+      className="group flex h-7 items-center gap-1 rounded-full border border-transparent px-2 py-0 text-[14px] leading-[18px] text-foreground transition-colors hover:bg-muted"
     >
       <HugeiconsIcon
         icon={SchoolTieIcon}
@@ -692,11 +692,11 @@ export const ChatInput = memo(function ChatInput({
               )}
             >
               {isEditingMessage ? (
-                <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
+                <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-surface-soft px-2.5 py-1.5 text-[12px] leading-normal text-muted-foreground">
                   <span>Editing previous message</span>
                   <button
                     type="button"
-                    className="inline-flex size-5 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                    className="inline-flex size-5 items-center justify-center rounded text-subtle transition-colors hover:bg-muted hover:text-strong"
                     aria-label="Cancel message edit"
                     onClick={onCancelEdit}
                   >
@@ -731,7 +731,7 @@ export const ChatInput = memo(function ChatInput({
             <div className="flex items-center gap-[5px]">
               <button
                 type="button"
-                className="group flex items-center justify-center size-8 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
+                className="group flex items-center justify-center size-8 rounded-full text-subtle hover:text-secondary-text hover:bg-muted transition-colors"
                 aria-label="Add files or mentions"
                 aria-expanded={mentionMenuOpen}
                 aria-haspopup="listbox"
@@ -748,7 +748,7 @@ export const ChatInput = memo(function ChatInput({
               </button>
               {missionArmed && onMissionArmedChange ? (
                 <>
-                  <div className="h-4 w-px bg-zinc-200/70" aria-hidden />
+                  <div className="h-4 w-px bg-surface-pressed/70" aria-hidden />
                   <MissionModeIndicator onClear={handleClearMission} />
                 </>
               ) : null}

@@ -7,7 +7,7 @@ export function DecisionModelingChecklist() {
   return (
     <ul className="space-y-2.5">
       {DECISION_MODELING_CHECKS.map((item) => (
-        <li key={item} className="flex items-center gap-3 text-[14px] text-zinc-800">
+        <li key={item} className="flex items-center gap-3 text-[14px] text-strong">
           <HugeiconsIcon
             icon={Tick02Icon}
             size={16}

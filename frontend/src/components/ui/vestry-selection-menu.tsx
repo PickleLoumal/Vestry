@@ -23,9 +23,9 @@ export const vestrySelectionMenuRadiusClassName =
   'rounded-[14px] sm:rounded-[14px] supports-[corner-shape:squircle]:rounded-[25.2px] sm:supports-[corner-shape:squircle]:rounded-[25.2px] supports-[corner-shape:squircle]:[corner-shape:squircle]'
 
 export const vestrySelectionMenuOptionClassName =
-  '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+  '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
-export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-zinc-200/90 bg-white px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]`
+export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-border/90 bg-background px-3 pt-2 pb-1 text-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_14px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))]`
 
 const CASCADE_VIEWPORT_MARGIN = 3
 /** Must match `w-[210px]` on the cascade shell. */
@@ -79,7 +79,7 @@ export function VestrySelectionMenuContent({
         // Labeled menus need pt-2 above the section label; keep pb-1 so the last
         // option does not sit on an empty cushion (pt-2/pb-2 looked bottom-heavy).
         // Label-less roots (ChatModelEffortPicker) override to pt-1 pb-1.
-        'w-[174px] border-zinc-200/90 p-0',
+        'w-[174px] border-border/90 p-0',
         vestrySelectionMenuShellClassName,
         className
       )}
@@ -90,7 +90,7 @@ export function VestrySelectionMenuContent({
 
 export function VestrySelectionMenuLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-1 font-normal text-[13px] leading-4 tracking-[-0.01em] text-zinc-400">
+    <p className="mb-1 font-normal text-[13px] leading-4 tracking-[-0.01em] text-subtle">
       {children}
     </p>
   )
@@ -102,12 +102,12 @@ export function VestrySelectionMenuSearchInput({ className, ...props }: Componen
     <>
       <input
         className={cn(
-          'h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-zinc-900 outline-none placeholder:text-zinc-400 focus-visible:outline-none',
+          'h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-foreground outline-none placeholder:text-subtle focus-visible:outline-none',
           className
         )}
         {...props}
       />
-      <div className="mb-1 h-px shrink-0 bg-zinc-200/80" aria-hidden />
+      <div className="mb-1 h-px shrink-0 bg-surface-pressed/80" aria-hidden />
     </>
   )
 }
@@ -163,7 +163,7 @@ export function VestrySelectionMenuOption({
       className={cn(
         vestrySelectionMenuOptionClassName,
         icon != null && 'h-8',
-        active ? 'bg-zinc-100/90' : 'hover:bg-zinc-100/90',
+        active ? 'bg-muted/90' : 'hover:bg-muted/90',
         className
       )}
       onClick={onSelect}
@@ -177,12 +177,12 @@ export function VestrySelectionMenuOption({
       ) : null}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {value != null && value !== '' ? (
-        <span className="min-w-0 shrink-0 truncate text-right text-[11px] tracking-[-0.01em] text-zinc-400 tabular-nums">
+        <span className="min-w-0 shrink-0 truncate text-right text-[11px] tracking-[-0.01em] text-subtle tabular-nums">
           {value}
         </span>
       ) : null}
       {showCheck ? (
-        <span className="flex w-3.5 shrink-0 items-center justify-end text-zinc-900" aria-hidden>
+        <span className="flex w-3.5 shrink-0 items-center justify-end text-foreground" aria-hidden>
           {selected ? <VestrySelectionMenuCheckmark /> : null}
         </span>
       ) : null}
@@ -238,18 +238,18 @@ const VestrySelectionTrigger = forwardRef<HTMLButtonElement, VestrySelectionTrig
       disabled={disabled}
       id={id}
       className={cn(
-        'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-zinc-200 bg-white px-3 text-left text-[13px] font-normal text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50',
+        'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-border bg-background px-3 text-left text-[13px] font-normal text-foreground transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:pointer-events-none disabled:opacity-50',
         triggerClassName
       )}
     >
-      <span className={cn('min-w-0 truncate whitespace-nowrap', !label && 'text-zinc-400')}>
+      <span className={cn('min-w-0 truncate whitespace-nowrap', !label && 'text-subtle')}>
         {label ?? placeholder}
       </span>
       <HugeiconsIcon
         icon={ArrowDown01Icon}
         size={13}
         strokeWidth={1.7}
-        className="shrink-0 text-zinc-400"
+        className="shrink-0 text-subtle"
         aria-hidden
       />
     </button>
@@ -390,7 +390,7 @@ export function VestryItemAlignedSelection({
         id={id}
         aria-label={ariaLabel}
         className={cn(
-          'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-zinc-200 bg-white px-3 text-left text-[13px] font-normal text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50',
+          'flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border border-border bg-background px-3 text-left text-[13px] font-normal text-foreground transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:pointer-events-none disabled:opacity-50',
           triggerClassName
         )}
       >
@@ -406,7 +406,7 @@ export function VestryItemAlignedSelection({
             icon={ArrowDown01Icon}
             size={13}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-400"
+            className="shrink-0 text-subtle"
             aria-hidden
           />
         </SelectPrimitive.Icon>
@@ -421,7 +421,7 @@ export function VestryItemAlignedSelection({
             contentClassName
           )}
         >
-          <SelectPrimitive.ScrollUpButton className="flex h-6 cursor-default items-center justify-center text-zinc-500">
+          <SelectPrimitive.ScrollUpButton className="flex h-6 cursor-default items-center justify-center text-muted-foreground">
             <HugeiconsIcon icon={ArrowUp01Icon} size={12} strokeWidth={1.6} aria-hidden />
           </SelectPrimitive.ScrollUpButton>
           <SelectPrimitive.Viewport className="p-0">
@@ -431,7 +431,7 @@ export function VestryItemAlignedSelection({
                 value={option.value}
                 disabled={option.disabled}
                 className={cn(
-                  'relative flex h-7 w-full cursor-default select-none items-center whitespace-nowrap rounded-[10px] px-1 pr-6 text-[13px] font-normal tracking-[-0.01em] text-zinc-900 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-zinc-100/90 data-[state=checked]:bg-zinc-100/90',
+                  'relative flex h-7 w-full cursor-default select-none items-center whitespace-nowrap rounded-[10px] px-1 pr-6 text-[13px] font-normal tracking-[-0.01em] text-foreground outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted/90 data-[state=checked]:bg-muted/90',
                   itemClassName
                 )}
               >
@@ -447,7 +447,7 @@ export function VestryItemAlignedSelection({
               </SelectPrimitive.Item>
             ))}
           </SelectPrimitive.Viewport>
-          <SelectPrimitive.ScrollDownButton className="flex h-6 cursor-default items-center justify-center text-zinc-500">
+          <SelectPrimitive.ScrollDownButton className="flex h-6 cursor-default items-center justify-center text-muted-foreground">
             <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={1.6} aria-hidden />
           </SelectPrimitive.ScrollDownButton>
         </SelectPrimitive.Content>
@@ -565,7 +565,7 @@ export function VestrySearchableSelection({
                 />
               ))
             ) : (
-              <p className="px-2 py-3 text-[12px] text-zinc-400">{emptyText}</p>
+              <p className="px-2 py-3 text-[12px] text-subtle">{emptyText}</p>
             )}
           </div>
         </div>
@@ -575,7 +575,7 @@ export function VestrySearchableSelection({
 }
 
 export function VestrySelectionMenuSeparator({ className }: { className?: string } = {}) {
-  return <div className={cn('mt-2 mb-2.5 h-px bg-zinc-200/80', className)} />
+  return <div className={cn('mt-2 mb-2.5 h-px bg-surface-pressed/80', className)} />
 }
 
 /** Root-menu cascade row: Label · value › (keeps root visible; submenu flies out) */
@@ -602,8 +602,8 @@ export function VestrySelectionMenuNavRow({
       type="button"
       aria-expanded={active}
       className={cn(
-        '-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-        active ? 'bg-zinc-100/90' : 'hover:bg-zinc-100/90',
+        '-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+        active ? 'bg-muted/90' : 'hover:bg-muted/90',
         className
       )}
       onClick={onSelect}
@@ -615,9 +615,9 @@ export function VestrySelectionMenuNavRow({
           {icon}
         </span>
       ) : null}
-      <span className="shrink-0 text-zinc-900">{label}</span>
-      <span className="min-w-0 flex-1 truncate text-right text-zinc-400">{value}</span>
-      <ChevronRight className="size-3.5 shrink-0 text-zinc-400" strokeWidth={1.75} aria-hidden />
+      <span className="shrink-0 text-foreground">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-right text-subtle">{value}</span>
+      <ChevronRight className="size-3.5 shrink-0 text-subtle" strokeWidth={1.75} aria-hidden />
     </button>
   )
 }
@@ -744,7 +744,7 @@ export function VestrySelectionMenuCascade({
       className={cn(
         // Labeled flyouts: keep top air for the section label; use pb-1 so the
         // last option does not sit on an empty cushion (same as Content shell).
-        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain border border-zinc-200/90 bg-white px-3 pt-2.5 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
+        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain border border-border/90 bg-background px-3 pt-2.5 pb-1 text-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_14px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))]',
         vestrySelectionMenuRadiusClassName,
         resolvedStackIndex === 0 &&
           (resolvedSide === 'left' ? 'right-full mr-4' : 'left-full ml-4'),
@@ -770,7 +770,7 @@ export function VestrySelectionMenuBackLabel({
     <button
       type="button"
       onClick={onBack}
-      className="-mx-2 mb-1 flex h-7 w-[calc(100%+1rem)] items-center gap-1 rounded-[10px] px-2 text-left text-[13px] font-normal leading-4 tracking-[-0.01em] text-zinc-400 transition-colors hover:bg-zinc-100/90 hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+      className="-mx-2 mb-1 flex h-7 w-[calc(100%+1rem)] items-center gap-1 rounded-[10px] px-2 text-left text-[13px] font-normal leading-4 tracking-[-0.01em] text-subtle transition-colors hover:bg-muted/90 hover:text-secondary-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
     >
       <ChevronLeft className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
       <span>{children}</span>

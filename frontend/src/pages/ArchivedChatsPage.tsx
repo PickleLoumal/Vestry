@@ -208,7 +208,7 @@ export function ArchivedChatsPage() {
   )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-zinc-900">
+    <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Archived chats', icon: Archive03Icon }]} />
 
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
@@ -218,13 +218,13 @@ export function ArchivedChatsPage() {
           </header>
 
           {error ? (
-            <p role="alert" className="mb-4 text-sm text-red-600">
+            <p role="alert" className="mb-4 text-sm text-red-ink">
               {error}
             </p>
           ) : null}
 
           {isLoading ? (
-            <div className="vestry-data-table-shell divide-y divide-zinc-100">
+            <div className="vestry-data-table-shell divide-y divide-border-soft">
               {[0, 1, 2].map((index) => (
                 <div
                   key={index}
@@ -243,11 +243,11 @@ export function ArchivedChatsPage() {
                 icon={Archive03Icon}
                 size={24}
                 strokeWidth={1.4}
-                className="mb-3 text-zinc-300"
+                className="mb-3 text-disabled"
                 aria-hidden
               />
-              <p className="text-sm font-medium text-zinc-700">No archived chats</p>
-              <p className="mt-1 text-xs text-zinc-400">Chats you archive will appear here.</p>
+              <p className="text-sm font-medium text-strong">No archived chats</p>
+              <p className="mt-1 text-xs text-subtle">Chats you archive will appear here.</p>
             </div>
           ) : (
             <VestryDataTable aria-label="Archived chats">
@@ -258,10 +258,10 @@ export function ArchivedChatsPage() {
                   return (
                     <tr key={session.session_id} className="h-[72px]">
                       <td className="min-w-0">
-                        <p className="truncate text-sm font-medium tracking-[-0.01em] text-zinc-800">
+                        <p className="truncate text-sm font-medium tracking-[-0.01em] text-strong">
                           {title}
                         </p>
-                        <p className="mt-1 text-xs text-zinc-400">
+                        <p className="mt-1 text-xs text-subtle">
                           {formatArchivedAt(session.archived_at, profileTimezone)}
                         </p>
                       </td>
@@ -289,7 +289,7 @@ export function ArchivedChatsPage() {
                             size="icon-sm"
                             disabled={pending}
                             aria-label={`Delete ${title}`}
-                            className="text-zinc-400 hover:text-red-600"
+                            className="text-subtle hover:text-red-ink"
                             onClick={() => void deleteSession(session)}
                           >
                             <HugeiconsIcon

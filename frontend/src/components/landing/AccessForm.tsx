@@ -63,7 +63,7 @@ export function AccessForm({
         aria-live="polite"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600/80" />
-        <span className="text-[14px] text-zinc-900 tracking-tight">{message}</span>
+        <span className="text-[14px] text-foreground tracking-tight">{message}</span>
       </output>
     )
   }
@@ -88,14 +88,14 @@ export function AccessForm({
           }}
           placeholder="What’s your work email?"
           aria-label="Email"
-          className="h-[43px] w-full min-w-0 shrink-0 rounded-[6px] border-0 bg-white px-4 text-center text-[15px] leading-[22px] text-zinc-950 tracking-tight placeholder:text-zinc-500 transition-colors focus:outline-none disabled:opacity-60 md:h-[60px] md:w-auto md:flex-1 md:shrink md:rounded-[10px] md:bg-transparent md:pl-6 md:pr-4 md:text-left md:text-[16px]"
+          className="h-[43px] w-full min-w-0 shrink-0 rounded-[6px] border-0 bg-background px-4 text-center text-[15px] leading-[22px] text-foreground tracking-tight placeholder:text-muted-foreground transition-colors focus:outline-none disabled:opacity-60 md:h-[60px] md:w-auto md:flex-1 md:shrink md:rounded-[10px] md:bg-transparent md:pl-6 md:pr-4 md:text-left md:text-[16px]"
         />
         <div className="w-full shrink-0 whitespace-nowrap md:relative md:right-1 md:w-[176px]">
           <button
             type="submit"
             disabled={submitting}
             aria-busy={submitting}
-            className="flex h-[42px] w-full items-center justify-center rounded-md bg-zinc-950 px-4 text-center text-[15px] leading-[10.8px] text-white tracking-tight transition-colors duration-300 hover:bg-zinc-800 disabled:opacity-60 md:h-[43px] lg:h-[51px] lg:px-5 lg:text-[16px]"
+            className="flex h-[42px] w-full items-center justify-center rounded-md bg-inverse px-4 text-center text-[15px] leading-[10.8px] text-inverse-foreground tracking-tight transition-colors duration-300 hover:bg-inverse disabled:opacity-60 md:h-[43px] lg:h-[51px] lg:px-5 lg:text-[16px]"
           >
             Request access
           </button>
@@ -112,11 +112,11 @@ export function AccessForm({
           </a>
         </p>
       ) : showDirectEmail ? (
-        <p className="mt-2.5 text-[12px] text-zinc-400 tracking-tight">
+        <p className="mt-2.5 text-[12px] text-subtle tracking-tight">
           or email us directly:{' '}
           <a
             href={`mailto:${CONTACT_EMAIL}`}
-            className="text-zinc-500 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-900 transition-colors"
+            className="text-muted-foreground underline decoration-disabled underline-offset-2 hover:text-foreground transition-colors"
           >
             {CONTACT_EMAIL}
           </a>

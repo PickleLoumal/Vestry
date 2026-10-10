@@ -45,8 +45,8 @@ export function AccountCardThumbnail({ account, width = 30, artId, color }: {
         />
       ) : (
         <>
-          <span className="absolute left-[10%] top-[18%] h-[5.3%] w-[26.7%] rounded-full bg-white/60" />
-          <span className="absolute left-[10%] top-1/2 h-[5.3%] w-[40%] rounded-full bg-white/80" />
+          <span className="absolute left-[10%] top-[18%] h-[5.3%] w-[26.7%] rounded-full bg-background/60" />
+          <span className="absolute left-[10%] top-1/2 h-[5.3%] w-[40%] rounded-full bg-background/80" />
           <CardNetworkLogo
             network={resolveCardNetwork(account.card_network, account.name)}
             surface="dark"

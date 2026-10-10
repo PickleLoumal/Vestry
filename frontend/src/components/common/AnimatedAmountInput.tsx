@@ -6,7 +6,7 @@ import { AnimatedAmountCharacters, DIGIT_LAYOUT_SPRING } from './AnimatedAmountC
 import { ACCOUNT_BALANCE_TYPOGRAPHY } from './MoneyParts'
 
 // Source-restored digit, caret, separator and clear-control motion, shared by all money entry.
-const INK = '#0D0D0D'
+const INK = 'var(--foreground)'
 const PANEL_SPRING = {
   type: 'spring',
   stiffness: 560,
@@ -101,7 +101,7 @@ function ClearAmountButton({
         padding: 0,
         border: 'none',
         borderRadius: 10,
-        background: !e && n ? 'rgba(13,13,13,0.05)' : 'transparent',
+        background: !e && n ? 'color-mix(in srgb, var(--foreground) 5%, transparent)' : 'transparent',
         transition: 'background 0.15s ease',
         color: INK,
         cursor: e ? 'default' : 'pointer',
@@ -168,8 +168,8 @@ export function AnimatedAmountInput({
     if (autoFocus && !n) inputRef.current?.focus()
   }, [autoFocus, n])
   const { text: r, placeholder: i } = formatPaymentInput(e)
-  const o = i ? 'rgba(13,13,13,0.28)' : INK
-  const s = i ? 'rgba(13,13,13,0.28)' : 'rgba(13,13,13,0.55)'
+  const o = i ? 'var(--disabled)' : INK
+  const s = i ? 'var(--disabled)' : 'var(--muted-foreground)'
   const c = i || Number.parseFloat(e) === 0
   const l = (
     <motion.span
@@ -271,7 +271,7 @@ export function AnimatedAmountInput({
                 data-amount-sign={sign}
                 aria-hidden="true"
                 initial={false}
-                animate={{ color: sign === '+' ? '#16a34a' : '#dc2626' }}
+                animate={{ color: sign === '+' ? 'var(--green-ink)' : 'var(--red-ink)' }}
                 transition={{ color: { duration: reduceMotion ? 0 : 0.2 } }}
                 style={{
                   ...u,

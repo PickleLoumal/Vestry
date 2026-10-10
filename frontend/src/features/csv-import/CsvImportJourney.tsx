@@ -207,7 +207,7 @@ function LedgerScan({ status, reduceMotion }: LedgerScanProps) {
       <div className="relative flex items-center gap-3">
         <div className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_8px_20px_-12px_rgba(80,75,4,0.45)]">
           <VestryThinkingLogo
-            className="size-5 max-w-none text-zinc-400"
+            className="size-5 max-w-none text-subtle"
             ariaLabel="Analyzing CSV import"
           />
           {!reduceMotion ? (
@@ -342,7 +342,7 @@ function JourneyConnector({
   if (!visible) return null
 
   return (
-    <span className="relative mx-1 h-[2px] min-w-3 flex-1 overflow-hidden rounded-full bg-zinc-200/90" aria-hidden>
+    <span className="relative mx-1 h-[2px] min-w-3 flex-1 overflow-hidden rounded-full bg-surface-pressed/90" aria-hidden>
       <motion.span
         className="absolute inset-0 origin-left rounded-full"
         style={{ backgroundColor: ACCENT }}
@@ -485,10 +485,10 @@ export function CsvImportJourney({
                 </span>
               ) : null}
               <div className="min-w-0">
-                <p className="text-[11px] font-medium leading-4 text-zinc-800">
+                <p className="text-[11px] font-medium leading-4 text-strong">
                   {statusCopy.title}
                 </p>
-                <p className="mt-0.5 text-[10px] leading-4 text-zinc-500">{statusCopy.detail}</p>
+                <p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">{statusCopy.detail}</p>
               </div>
             </motion.div>
           </AnimatePresence>

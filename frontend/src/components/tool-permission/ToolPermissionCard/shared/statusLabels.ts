@@ -21,7 +21,7 @@ export const permissionStatusLabel = (status: ToolPermissionState['status']): st
 export const permissionStatusBadgeClass = (status: ToolPermissionState['status']): string => {
   switch (status) {
     case 'pending':
-      return 'border-zinc-200/80 bg-zinc-50 text-zinc-800'
+      return 'border-border/80 bg-surface-soft text-strong'
     case 'denied':
       return 'border-border bg-muted/60 text-muted-foreground'
     case 'passthrough':

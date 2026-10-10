@@ -139,7 +139,7 @@ export function UpcomingBillsTimeline({
 
         {/* Hairline track + day cells */}
         <div className="relative h-16 overflow-visible">
-          <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-zinc-200/70" />
+          <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-surface-pressed/70" />
 
           <div
             className="relative grid h-full"
@@ -175,9 +175,9 @@ export function UpcomingBillsTimeline({
                   >
                     <span
                       className={cn(
-                        'absolute top-1/2 h-2 w-px -translate-y-1/2 bg-zinc-200',
-                        cell.isMonthStart && 'h-3 bg-zinc-300',
-                        cell.isWeekStart && !cell.isMonthStart && 'h-2.5 bg-zinc-200'
+                        'absolute top-1/2 h-2 w-px -translate-y-1/2 bg-surface-pressed',
+                        cell.isMonthStart && 'h-3 bg-surface-strong',
+                        cell.isWeekStart && !cell.isMonthStart && 'h-2.5 bg-surface-pressed'
                       )}
                     />
 
@@ -201,7 +201,7 @@ export function UpcomingBillsTimeline({
                           <span
                             className={cn(
                               'absolute bottom-0 z-10 text-[9px] font-medium tabular-nums leading-none',
-                              isImminent ? 'text-rose-600' : 'text-muted-foreground'
+                              isImminent ? 'text-rose-ink' : 'text-muted-foreground'
                             )}
                           >
                             {cell.bills.length}
@@ -217,7 +217,7 @@ export function UpcomingBillsTimeline({
                       role="tooltip"
                       className={cn(
                         'pointer-events-none absolute bottom-full left-1/2 z-30 mb-3 w-64 -translate-x-1/2',
-                        'origin-bottom scale-95 rounded-xl border border-zinc-200/70 bg-white p-3 opacity-0 shadow-xl shadow-zinc-900/5',
+                        'origin-bottom scale-95 rounded-xl border border-border/70 bg-background p-3 opacity-0 shadow-xl shadow-zinc-900/5',
                         'transition-all duration-200',
                         'group-hover:scale-100 group-hover:opacity-100',
                         'group-focus-within:scale-100 group-focus-within:opacity-100'
@@ -253,7 +253,7 @@ export function UpcomingBillsTimeline({
                         ))}
                       </ul>
                       {cell.bills.length > 1 && (
-                        <div className="mt-2 border-t border-zinc-200/70 pt-2 text-[11px] text-muted-foreground">
+                        <div className="mt-2 border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
                           Total ·{' '}
                           <span className="tabular-nums text-foreground">
                             {formatMoney(totalForDay, baseCurrency)}

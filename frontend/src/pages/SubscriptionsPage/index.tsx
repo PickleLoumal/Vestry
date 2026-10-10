@@ -48,7 +48,7 @@ function StatusNote({
   children: ReactNode
 }) {
   return (
-    <div className="flex items-start gap-2.5 rounded-[10px] border border-zinc-200/70 bg-zinc-50/70 px-3 py-2.5 text-[12px] leading-relaxed text-zinc-600">
+    <div className="flex items-start gap-2.5 rounded-[10px] border border-border/70 bg-surface-soft/70 px-3 py-2.5 text-[12px] leading-relaxed text-secondary-text">
       <span
         aria-hidden
         className={cn(
@@ -197,7 +197,7 @@ export function SubscriptionsPage() {
         icon={PlusSignIcon}
         size={14}
         strokeWidth={1.8}
-        className="shrink-0 text-zinc-500"
+        className="shrink-0 text-muted-foreground"
         aria-hidden
       />
       New subscription
@@ -205,7 +205,7 @@ export function SubscriptionsPage() {
   )
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Subscriptions' }]} actions={headerActions} />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -223,7 +223,7 @@ export function SubscriptionsPage() {
 
               {!isError && nonAutoPostOverdueCount > 0 && (
                 <StatusNote tone="warning">
-                  <span className="font-medium text-zinc-900">
+                  <span className="font-medium text-foreground">
                     {nonAutoPostOverdueCount} overdue{' '}
                     {nonAutoPostOverdueCount === 1 ? 'subscription has' : 'subscriptions have'}
                     automatic posting off.
@@ -234,7 +234,7 @@ export function SubscriptionsPage() {
 
               {!isError && autoPostOverdueCount > 0 && (
                 <StatusNote tone="warning">
-                  <span className="font-medium text-zinc-900">
+                  <span className="font-medium text-foreground">
                     {autoPostOverdueCount} automatic{' '}
                     {autoPostOverdueCount === 1 ? 'charge is' : 'charges are'} still overdue.
                   </span>{' '}
@@ -250,12 +250,12 @@ export function SubscriptionsPage() {
                 icon={Calendar03Icon}
                 size={20}
                 strokeWidth={1.6}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No subscriptions yet</p>
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">No subscriptions yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-subtle">
                   Add your first recurring expense to start tracking standing charges.
                 </p>
               </div>
@@ -270,7 +270,7 @@ export function SubscriptionsPage() {
                   icon={PlusSignIcon}
                   size={14}
                   strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
+                  className="shrink-0 text-muted-foreground"
                   aria-hidden
                 />
                 Add subscription
@@ -284,10 +284,10 @@ export function SubscriptionsPage() {
                   {[0, 1, 2, 3].map((index) => (
                     <OverviewKpiCard
                       key={index}
-                      label={<Skeleton className="h-3 w-20 rounded-full bg-zinc-200/70" />}
+                      label={<Skeleton className="h-3 w-20 rounded-full bg-surface-pressed/70" />}
                     >
-                      <Skeleton className="h-7 w-28 rounded-md bg-zinc-100" />
-                      <Skeleton className="h-2.5 w-32 rounded-full bg-zinc-100" />
+                      <Skeleton className="h-7 w-28 rounded-md bg-muted" />
+                      <Skeleton className="h-2.5 w-32 rounded-full bg-muted" />
                     </OverviewKpiCard>
                   ))}
                 </section>
@@ -337,7 +337,7 @@ export function SubscriptionsPage() {
                 <section>
                   <OverviewSectionTitle>Billing calendar</OverviewSectionTitle>
                   <VestryCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
-                    <Skeleton className="min-h-[460px] rounded-[18px] bg-zinc-50" />
+                    <Skeleton className="min-h-[460px] rounded-[18px] bg-surface-soft" />
                   </VestryCard>
                 </section>
               ) : (
@@ -379,11 +379,11 @@ export function SubscriptionsPage() {
                     {[1, 2, 3, 4, 5, 6].map((index) => (
                       <div
                         key={index}
-                        className="flex items-center gap-3 border-b border-zinc-100 px-2 py-3"
+                        className="flex items-center gap-3 border-b border-border-soft px-2 py-3"
                       >
-                        <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
-                        <Skeleton className="h-3 w-2/5 bg-zinc-100" />
-                        <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
+                        <Skeleton className="h-7 w-7 rounded-md bg-muted" />
+                        <Skeleton className="h-3 w-2/5 bg-muted" />
+                        <Skeleton className="ml-auto h-3 w-16 bg-muted" />
                       </div>
                     ))}
                   </VestryCard>
@@ -391,7 +391,7 @@ export function SubscriptionsPage() {
                   <VestryCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
                     <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
                       <EmptyFilterIllustration />
-                      <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                      <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
                         No subscriptions matching this filter
                       </p>
                     </output>

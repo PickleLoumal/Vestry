@@ -122,9 +122,9 @@ function TypingPrompt() {
     >
       <span className="min-w-0 flex-1 truncate text-[15px] leading-none tracking-[-0.01em] text-white/90 md:text-[16px]">
         {text}
-        <span className="ml-0.5 inline-block h-[1em] w-px -translate-y-[0.06em] animate-pulse bg-white/80 align-middle" />
+        <span className="ml-0.5 inline-block h-[1em] w-px -translate-y-[0.06em] animate-pulse bg-background/80 align-middle" />
       </span>
-      <span className="group flex size-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-white transition-colors duration-150">
+      <span className="group flex size-7 shrink-0 items-center justify-center rounded-full bg-background/20 text-white transition-colors duration-150">
         <ArrowUp size={21} strokeWidth={1.5} className="opacity-90" aria-hidden />
       </span>
     </div>
@@ -247,12 +247,12 @@ interface AnswerCardProps {
 function AnswerCard({ question, answer, roomy = false, questionAlign = 'right' }: AnswerCardProps) {
   return (
     <div
-      className={`h-full overflow-hidden rounded-t-[24px] bg-white pt-7 ring-1 ring-zinc-900/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_30px_70px_-42px_rgba(0,0,0,0.3)] ${
+      className={`h-full overflow-hidden rounded-t-[24px] bg-background pt-7 ring-1 ring-foreground/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_30px_70px_-42px_rgba(0,0,0,0.3)] ${
         roomy ? 'px-6 md:px-14 md:pt-10' : 'px-6 md:px-8'
       }`}
     >
       <div className={`flex ${questionAlign === 'left' ? 'justify-start' : 'justify-end'}`}>
-        <div className="w-fit max-w-[88%] rounded-2xl bg-zinc-50 px-4 py-2.5 text-left text-[14px] font-normal leading-relaxed text-zinc-900 md:text-[15px]">
+        <div className="w-fit max-w-[88%] rounded-2xl bg-surface-soft px-4 py-2.5 text-left text-[14px] font-normal leading-relaxed text-foreground md:text-[15px]">
           {question}
         </div>
       </div>
@@ -370,7 +370,7 @@ export function HeroSection() {
                 className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden -translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
               >
                 <div className="relative h-full">
-                  <div className="absolute inset-0 rounded-t-[24px] bg-white" />
+                  <div className="absolute inset-0 rounded-t-[24px] bg-background" />
                   <div className="relative h-full [mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_right,#000_0%,#000_42%,transparent_72%)]">
                     <AnswerCard
                       question={DEMO_TOKYO_QUESTION}
@@ -389,7 +389,7 @@ export function HeroSection() {
                 className="absolute inset-x-6 top-[60px] bottom-0 z-0 hidden translate-x-[62%] opacity-70 md:inset-x-12 lg:block"
               >
                 <div className="relative h-full">
-                  <div className="absolute inset-0 rounded-t-[24px] bg-white" />
+                  <div className="absolute inset-0 rounded-t-[24px] bg-background" />
                   <div className="relative h-full [mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)] [-webkit-mask-image:linear-gradient(to_left,#000_0%,#000_42%,transparent_72%)]">
                     <AnswerCard question={DEMO_CASH_QUESTION} answer={DEMO_CASH_ANSWER} roomy />
                   </div>
@@ -407,7 +407,7 @@ export function HeroSection() {
             </div>
 
             {/* Fade every card's foot into the page — part of the hero visual */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-44 bg-gradient-to-b from-transparent via-white/80 to-white" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-44 bg-gradient-to-b from-transparent via-background/80 to-background" />
           </div>
         ) : null}
       </section>

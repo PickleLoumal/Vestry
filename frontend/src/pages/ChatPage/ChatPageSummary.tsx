@@ -120,7 +120,7 @@ function TodayCategoryAvatarStack({
             style={{ zIndex: slice.length - i }}
             title={`${label} · ${formatMoney(item.amount, currency)}`}
           >
-            <AvatarFallback className="rounded-full bg-zinc-100 text-zinc-500">
+            <AvatarFallback className="rounded-full bg-muted text-muted-foreground">
               <Icon {...CATEGORY_ICON_DISPLAY} size={9} aria-hidden className="block" />
             </AvatarFallback>
           </Avatar>
@@ -193,8 +193,8 @@ function TodaySpentBreakdownAnchor({
           className={cn(
             'inline-flex cursor-pointer rounded-sm border-0 bg-transparent px-1 py-0',
             'font-inherit text-inherit transition-[background-color,color]',
-            'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
-            open && 'bg-zinc-200/30 text-zinc-900'
+            'text-secondary-text hover:bg-surface-pressed/30 hover:text-foreground',
+            open && 'bg-surface-pressed/30 text-foreground'
           )}
           onPointerEnter={openPanel}
           onPointerLeave={scheduleClose}
@@ -235,8 +235,8 @@ function TodaySpentBreakdownAnchor({
               return (
                 <li key={`${item.category_path ?? item.category}-${i}`}>
                   <div className="flex flex-row items-baseline justify-between gap-3 py-1 text-[12px]">
-                    <span className="min-w-0 flex-1 pr-2 text-zinc-700">{label}</span>
-                    <span className="shrink-0 tabular-nums text-zinc-600">
+                    <span className="min-w-0 flex-1 pr-2 text-strong">{label}</span>
+                    <span className="shrink-0 tabular-nums text-secondary-text">
                       {formatMoney(item.amount, currency)}
                     </span>
                   </div>
@@ -313,7 +313,7 @@ function BudgetUtilRing({ utilizationPct }: { utilizationPct: number }) {
         fill="none"
         strokeWidth={stroke}
         strokeLinecap="round"
-        className={overBudget ? 'stroke-rose-600' : 'stroke-zinc-600'}
+        className={overBudget ? 'stroke-rose-ink' : 'stroke-secondary-text'}
         strokeDasharray={`${arcLength} ${circumference}`}
         transform={`rotate(-90 ${cx} ${cy})`}
       />
@@ -344,7 +344,7 @@ function MetricSpan({
       <Icon
         className={cn(
           'mr-1 size-3.5 shrink-0 self-center -translate-y-px',
-          iconClassName ?? 'text-zinc-400'
+          iconClassName ?? 'text-subtle'
         )}
       />
     ) : null
@@ -352,7 +352,7 @@ function MetricSpan({
   return (
     <span
       className={cn(
-        'inline-flex items-baseline align-baseline px-[3px] text-[14px] font-medium leading-none tabular-nums text-zinc-900 [font-family:var(--font-family-sans)]',
+        'inline-flex items-baseline align-baseline px-[3px] text-[14px] font-medium leading-none tabular-nums text-foreground [font-family:var(--font-family-sans)]',
         className
       )}
     >
@@ -405,7 +405,7 @@ export function buildChatPageSummary({
 
   if (comparison?.kind === 'trend') {
     const trendIsUp = comparison.direction === 'up'
-    const trendColor = trendIsUp ? 'text-rose-600' : 'text-emerald-600'
+    const trendColor = trendIsUp ? 'text-rose-ink' : 'text-emerald-ink'
     mtdSentenceParts.push(
       <ProseSpan key="mtd-2">, </ProseSpan>,
       <MetricSpan
@@ -526,7 +526,7 @@ export function ChatPageSummary() {
   if (!content) return null
 
   return (
-    <p className="mb-8 -mt-[14px] max-w-[54rem] align-middle text-left text-[14px] leading-[1.8] text-zinc-500">
+    <p className="mb-8 -mt-[14px] max-w-[54rem] align-middle text-left text-[14px] leading-[1.8] text-muted-foreground">
       {content}
     </p>
   )

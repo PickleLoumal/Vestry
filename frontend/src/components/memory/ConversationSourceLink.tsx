@@ -23,7 +23,7 @@ export function ConversationSourceLink({ sessionId, onOpen }: { sessionId: strin
       to={`/chat?session=${encodeURIComponent(sessionId)}`}
       title={title}
       data-conversation-source={sessionId}
-      className="cw-source-heading text-zinc-600 hover:text-zinc-900"
+      className="cw-source-heading text-secondary-text hover:text-foreground"
     >
       {icon}
       <span className="cw-source-title">{title}</span>

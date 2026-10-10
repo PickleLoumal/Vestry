@@ -44,9 +44,9 @@ function CardFaceSourceTabs({ value }: { value: string }) {
         <TabsTrigger
           key={source}
           value={source}
-          className="group relative h-full w-16 rounded-none px-0 py-0 text-[13px] font-normal text-zinc-500 data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none"
+          className="group relative h-full w-16 rounded-none px-0 py-0 text-[13px] font-normal text-muted-foreground data-[state=active]:bg-transparent data-[state=active]:text-primary-ink data-[state=active]:shadow-none"
         >
-          <span className="inline-flex h-7 items-center rounded-lg px-2.5 transition-colors duration-150 group-hover:bg-zinc-100 motion-reduce:transition-none">
+          <span className="inline-flex h-7 items-center rounded-lg px-2.5 transition-colors duration-150 group-hover:bg-muted motion-reduce:transition-none">
             {source === 'gallery' ? 'Gallery' : 'Upload'}
           </span>
         </TabsTrigger>
@@ -82,13 +82,13 @@ function ArtworkChoice({
       onClick={onSelect}
       aria-label={`${art.name} · ${art.source || 'Card artwork'} · ${art.country}`}
       className={cn(
-        'min-w-0 rounded-xl p-2 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-45',
-        selected && 'bg-zinc-100'
+        'min-w-0 rounded-xl p-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-45',
+        selected && 'bg-muted'
       )}
     >
       <div className="flex aspect-[1.586] items-center justify-center overflow-hidden rounded-lg bg-zinc-100">
         {failed ? (
-          <span className="text-xs text-zinc-500">Image unavailable</span>
+          <span className="text-xs text-muted-foreground">Image unavailable</span>
         ) : (
           <img
             src={cardArtworkUrl(art)}
@@ -104,7 +104,7 @@ function ArtworkChoice({
       <div className="mt-2 truncate text-[13px] font-medium" title={art.name}>
         {art.name}
       </div>
-      <div className="mt-0.5 truncate text-xs text-zinc-500" title={art.issuer}>
+      <div className="mt-0.5 truncate text-xs text-muted-foreground" title={art.issuer}>
         {art.issuer}
       </div>
     </button>
@@ -194,9 +194,9 @@ function CardArtworkUploadPanel({
         aria-label="Upload file"
         data-dragging={dragging || undefined}
         className={cn(
-          'relative flex min-h-80 w-full max-w-md shrink-0 flex-col items-center justify-center rounded-3xl border border-zinc-200/70 bg-white px-6 py-8 text-zinc-500 shadow-[0_1px_4px_rgba(15,23,42,0.04),0_8px_28px_rgba(15,23,42,0.025)] transition-colors hover:bg-zinc-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-50',
+          'relative flex min-h-80 w-full max-w-md shrink-0 flex-col items-center justify-center rounded-3xl border border-border/70 bg-background px-6 py-8 text-muted-foreground shadow-[0_1px_4px_rgba(15,23,42,0.04),0_8px_28px_rgba(15,23,42,0.025)] transition-colors hover:bg-surface-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-50',
           dragging &&
-            'border-transparent bg-gradient-to-b from-[#587DBA]/[0.02] to-transparent hover:bg-white'
+            'border-transparent bg-gradient-to-b from-[#587DBA]/[0.02] to-transparent hover:bg-background'
         )}
         disabled={uploading}
         onClick={() => fileInput.current?.click()}
@@ -238,19 +238,19 @@ function CardArtworkUploadPanel({
         <span className="mt-3 text-sm font-medium text-zinc-700" aria-live="polite">
           {uploading ? 'Uploading…' : dragging ? 'Drop image here' : 'Upload card face'}
         </span>
-        <span className="mt-3 text-center text-[13px] leading-5 text-zinc-400">
+        <span className="mt-3 text-center text-[13px] leading-5 text-subtle">
           {dragging ? (
             'Release to use this image'
           ) : (
             <>
               Drag and drop your card image, or{' '}
-              <span className="text-primary/80">click to select.</span>
+              <span className="text-primary-ink/80">click to select.</span>
             </>
           )}
         </span>
-        <span className="mt-1 text-xs text-zinc-400">PNG, JPG or WebP · Up to 10 MB</span>
+        <span className="mt-1 text-xs text-subtle">PNG, JPG or WebP · Up to 10 MB</span>
       </button>
-      <p className="mt-5 text-center text-[13px] text-zinc-400">
+      <p className="mt-5 text-center text-[13px] text-subtle">
         or {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘+V' : 'Ctrl+V'} to paste an image
       </p>
     </TabsContent>
@@ -333,7 +333,7 @@ export function AccountCardArtPicker({
           Change card face
         </Button>
       </DialogTrigger>
-      <VestryLightDialogContent className="flex h-[min(820px,90dvh)] flex-col text-zinc-900 supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle] sm:supports-[corner-shape:squircle]:rounded-[32.4px]">
+      <VestryLightDialogContent className="flex h-[min(820px,90dvh)] flex-col text-foreground supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle] sm:supports-[corner-shape:squircle]:rounded-[32.4px]">
         <DialogTitle className="sr-only">Card face</DialogTitle>
         <DialogDescription className="sr-only">
           Choose a card face from the gallery or upload your own image.
@@ -349,14 +349,14 @@ export function AccountCardArtPicker({
           }}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="flex shrink-0 items-center justify-between border-b border-zinc-200/60 px-6">
+          <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-6">
             <CardFaceSourceTabs value={tab} />
             {value && (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 onClick={() => choose(null)}
               >
                 Remove
@@ -364,7 +364,7 @@ export function AccountCardArtPicker({
             )}
           </div>
           {error && (
-            <p role="alert" className="px-6 pt-3 text-xs text-red-600">
+            <p role="alert" className="px-6 pt-3 text-xs text-red-ink">
               {error}
             </p>
           )}
@@ -399,10 +399,10 @@ export function AccountCardArtPicker({
                           : 'Filter'
                       }
                       className={cn(
-                        'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+                        'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border bg-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
                         country || network
-                          ? 'border-zinc-300 text-zinc-900'
-                          : 'border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700'
+                          ? 'border-border-strong text-foreground'
+                          : 'border-border text-muted-foreground hover:bg-surface-soft hover:text-strong'
                       )}
                     >
                       <HugeiconsIcon
@@ -494,7 +494,7 @@ export function AccountCardArtPicker({
                     ))}
                   </div>
                 ) : (
-                  <p className="py-12 text-center text-sm text-zinc-500">No cards found.</p>
+                  <p className="py-12 text-center text-sm text-muted-foreground">No cards found.</p>
                 )}
               </div>
               <PaginationPill

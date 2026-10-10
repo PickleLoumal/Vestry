@@ -55,8 +55,8 @@ export function ChatSessionHistoryPage() {
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white text-zinc-900">
-      <div className="flex h-[45px] shrink-0 items-center justify-end bg-white/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-white/60">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
+      <div className="flex h-[45px] shrink-0 items-center justify-end bg-background/95 px-4 py-0 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <Button
           type="button"
           variant="outline"
@@ -88,7 +88,7 @@ export function ChatSessionHistoryPage() {
                   icon={Search01Icon}
                   size={16}
                   strokeWidth={1.6}
-                  className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-zinc-500"
+                  className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground"
                   aria-hidden
                 />
                 <Input
@@ -96,7 +96,7 @@ export function ChatSessionHistoryPage() {
                   placeholder="Search sessions"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  className="h-10 rounded-[10px] border-zinc-200/70 bg-white pl-9 text-[13px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                  className="h-10 rounded-[10px] border-border/70 bg-background pl-9 text-[13px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
                   aria-label="Search sessions"
                 />
               </div>

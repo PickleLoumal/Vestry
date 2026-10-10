@@ -78,7 +78,7 @@ function MatchVignette() {
   return (
     <AppWindow>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[13px] font-medium tracking-tight text-zinc-900">Match</span>
+        <span className="text-[13px] font-medium tracking-tight text-foreground">Match</span>
         <div className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-medium leading-none text-emerald-700">
           <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-600 text-white">
             <HugeiconsIcon icon={Tick02Icon} size={10} strokeWidth={3} aria-hidden />
@@ -88,11 +88,11 @@ function MatchVignette() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1.5">
-        <span className="text-[11px] text-zinc-400 tracking-tight">Matched on</span>
+        <span className="text-[11px] text-subtle tracking-tight">Matched on</span>
         {MATCH_TERMS.map((term) => (
           <span
             key={term}
-            className="rounded bg-zinc-50 px-1.5 py-px font-mono text-[10px] tracking-tight text-zinc-500"
+            className="rounded bg-surface-soft px-1.5 py-px font-mono text-[10px] tracking-tight text-muted-foreground"
           >
             {term}
           </span>
@@ -102,10 +102,10 @@ function MatchVignette() {
       <dl className="mt-4 space-y-3">
         {MATCH_FIELDS.map((field) => (
           <div key={field.label} className="flex items-center gap-3">
-            <dt className="shrink-0 text-[11px] text-zinc-400 tracking-tight w-[64px]">
+            <dt className="shrink-0 text-[11px] text-subtle tracking-tight w-[64px]">
               {field.label}
             </dt>
-            <dd className="min-w-0 flex-1 text-[13px] text-zinc-800 tracking-tight">
+            <dd className="min-w-0 flex-1 text-[13px] text-strong tracking-tight">
               {field.label === 'Account' ? (
                 <AccountCardPill
                   value={field.value}
@@ -129,8 +129,8 @@ function MatchEvidenceVignette() {
   return (
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] font-medium tracking-tight text-zinc-900">Evidence</span>
-        <span className="shrink-0 text-[11px] tracking-tight text-zinc-400">
+        <span className="text-[13px] font-medium tracking-tight text-foreground">Evidence</span>
+        <span className="shrink-0 text-[11px] tracking-tight text-subtle">
           3 of 14 matched entries
         </span>
       </div>
@@ -141,14 +141,14 @@ function MatchEvidenceVignette() {
             key={row.desc}
             className="grid grid-cols-[42px_1fr_auto_auto] items-baseline gap-2 py-2.5"
           >
-            <span className="shrink-0 text-[11px] tabular-nums tracking-tight text-zinc-400">
+            <span className="shrink-0 text-[11px] tabular-nums tracking-tight text-subtle">
               {row.date}
             </span>
             <span className="flex min-w-0 items-baseline gap-1.5">
-              <span className="min-w-0 truncate text-[12px] tracking-tight text-zinc-900">
+              <span className="min-w-0 truncate text-[12px] tracking-tight text-foreground">
                 {row.desc}
               </span>
-              <span className="shrink-0 rounded bg-zinc-50 px-1.5 py-px font-mono text-[10px] tracking-tight text-zinc-500">
+              <span className="shrink-0 rounded bg-surface-soft px-1.5 py-px font-mono text-[10px] tracking-tight text-muted-foreground">
                 {row.tag}
               </span>
             </span>
@@ -156,9 +156,9 @@ function MatchEvidenceVignette() {
               value={row.account}
               network="mastercard"
               size="xs"
-              className="border-0 bg-zinc-50 text-zinc-500"
+              className="border-0 bg-surface-soft text-muted-foreground"
             />
-            <span className="shrink-0 text-[11px] tabular-nums tracking-tight text-zinc-400">
+            <span className="shrink-0 text-[11px] tabular-nums tracking-tight text-subtle">
               {row.amount}
             </span>
           </li>
@@ -178,7 +178,7 @@ function MatchContainerShowcase() {
 }
 
 const standaloneAskQuestionCard = (children: ReactNode) => (
-  <div className="rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
+  <div className="rounded-2xl border border-border/70 bg-background px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
     {children}
   </div>
 )
@@ -385,8 +385,8 @@ const MENTION_ACCOUNTS: { name: string; last4: string; network: CardNetwork }[] 
 function MentionShowcase() {
   return (
     <div className="mx-auto w-full max-w-[500px]">
-      <div className="rounded-[16px] border border-zinc-200/85 bg-white px-4 py-3.5 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]">
-        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] leading-[1.5] tracking-[-0.01em] text-zinc-700">
+      <div className="rounded-[16px] border border-border/85 bg-background px-4 py-3.5 shadow-[0_8px_18px_-18px_rgba(0,0,0,0.18)]">
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[15px] leading-[1.5] tracking-[-0.01em] text-strong">
           <span>Book ramen 128</span>
           <span className="inline-flex align-middle">
             <AccountCardPill
@@ -397,7 +397,7 @@ function MentionShowcase() {
               network="mastercard"
               size="sm"
               fallbackToText={false}
-              className="border-0 bg-zinc-100 py-[5px] pl-1.5 pr-2 text-[0.92em] leading-none"
+              className="border-0 bg-muted py-[5px] pl-1.5 pr-2 text-[0.92em] leading-none"
             />
           </span>
           <span>and uber 278 using</span>
@@ -410,15 +410,15 @@ function MentionShowcase() {
         </p>
       </div>
 
-      <div className="relative z-10 mt-2 rounded-[16px] border border-zinc-200/70 bg-white px-1.5 py-1 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.18)]">
-        <p className="px-3 pb-0.5 pt-1.5 text-[13px] text-zinc-400">Mention account</p>
+      <div className="relative z-10 mt-2 rounded-[16px] border border-border/70 bg-background px-1.5 py-1 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.18)]">
+        <p className="px-3 pb-0.5 pt-1.5 text-[13px] text-subtle">Mention account</p>
         <ul className="flex flex-col">
           {MENTION_ACCOUNTS.map((account, index) => (
             <li key={account.name}>
               <div
                 className={cn(
                   'flex items-center gap-3 rounded-[11px] px-3 py-2',
-                  index === 0 && 'bg-zinc-100/80'
+                  index === 0 && 'bg-muted/80'
                 )}
               >
                 <span className="flex size-8 shrink-0 items-center justify-center">
@@ -436,10 +436,10 @@ function MentionShowcase() {
                     )}
                   />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[15px] text-zinc-800">
+                <span className="min-w-0 flex-1 truncate text-[15px] text-strong">
                   {account.name}
                 </span>
-                <span className="shrink-0 text-[12px] tabular-nums text-zinc-400">
+                <span className="shrink-0 text-[12px] tabular-nums text-subtle">
                   •••• {account.last4}
                 </span>
               </div>
@@ -463,13 +463,13 @@ function SolutionItem({
   return (
     <div className="flex flex-col">
       <div
-        className="flex h-[580px] items-center justify-center overflow-hidden rounded-[24px] bg-zinc-100 bg-cover bg-center p-5 shadow-[0_20px_60px_rgba(24,24,27,0.06)] md:p-6"
+        className="flex h-[580px] items-center justify-center overflow-hidden rounded-[24px] bg-muted bg-cover bg-center p-5 shadow-[0_20px_60px_rgba(24,24,27,0.06)] md:p-6"
         style={{ backgroundImage: `url(${backgroundImageUrl})` }}
       >
         <div className="w-full min-w-0">{children}</div>
       </div>
       <div className="mt-5">
-        <h3 className="text-[18px] font-semibold leading-[1.08] tracking-[-0.01em] text-zinc-400 md:text-[20px]">
+        <h3 className="text-[18px] font-semibold leading-[1.08] tracking-[-0.01em] text-subtle md:text-[20px]">
           {title}
         </h3>
       </div>
@@ -482,10 +482,10 @@ export function LedgerSolutionSection() {
     <>
       <section
         id="vestry-solution"
-        className="landing-icomat-cover-section bg-white px-6 pb-20 pt-24 md:px-10 md:pb-28 md:pt-32"
+        className="landing-icomat-cover-section bg-background px-6 pb-20 pt-24 md:px-10 md:pb-28 md:pt-32"
       >
         <ScrollReveal>
-          <h2 className="max-w-[18ch] text-[38px] font-semibold leading-[0.98] tracking-[-0.02em] text-zinc-950 text-balance md:text-[52px] lg:text-[clamp(52px,3.8vw,68px)]">
+          <h2 className="max-w-[18ch] text-[38px] font-semibold leading-[0.98] tracking-[-0.02em] text-foreground text-balance md:text-[52px] lg:text-[clamp(52px,3.8vw,68px)]">
             <span className="block">The Vestry</span>
             <span className="block">solution</span>
           </h2>

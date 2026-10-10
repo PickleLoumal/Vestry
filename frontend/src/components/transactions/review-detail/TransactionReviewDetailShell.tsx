@@ -59,11 +59,11 @@ export function TransactionReviewDetailEmpty({
           icon={CheckmarkCircle02Icon}
           size={22}
           strokeWidth={1.5}
-          className="mx-auto text-zinc-400"
+          className="mx-auto text-subtle"
           aria-hidden
         />
-        <p className="mt-3 text-sm font-medium text-zinc-800">{title}</p>
-        {description ? <p className="mt-1 text-xs text-zinc-500">{description}</p> : null}
+        <p className="mt-3 text-sm font-medium text-strong">{title}</p>
+        {description ? <p className="mt-1 text-xs text-muted-foreground">{description}</p> : null}
       </div>
     </div>
   )
@@ -82,7 +82,7 @@ export function ReviewDetailSection({
 }) {
   return (
     <section className={className} aria-labelledby={id}>
-      <h3 id={id} className="mb-2 text-[12px] font-medium text-zinc-500">
+      <h3 id={id} className="mb-2 text-[12px] font-medium text-muted-foreground">
         {title}
       </h3>
       {children}

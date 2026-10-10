@@ -22,7 +22,7 @@ export function VestryLogoShimmer({
       aria-label={ariaLabel}
       data-motion="logo-shimmer"
       className={cn(
-        'relative inline-block size-7 shrink-0 overflow-hidden bg-current text-zinc-300 [filter:drop-shadow(0_2px_3px_rgb(0_0_0_/_0.06))]',
+        'relative inline-block size-7 shrink-0 overflow-hidden bg-current text-disabled [filter:drop-shadow(0_2px_3px_rgb(0_0_0_/_0.06))]',
         className
       )}
       style={logoMaskStyle}

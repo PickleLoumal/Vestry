@@ -115,17 +115,17 @@ function PaceMetaStat({
 }) {
   return (
     <div className={cn('min-w-0 w-full', className)}>
-      <p className="text-[11px] leading-none text-zinc-400">{label}</p>
+      <p className="text-[11px] leading-none text-subtle">{label}</p>
       <div
         className={cn(
-          'mt-1.5 min-w-0 text-sm leading-snug break-words tabular-nums text-zinc-900',
+          'mt-1.5 min-w-0 text-sm leading-snug break-words tabular-nums text-foreground',
           valueClassName
         )}
       >
         {value}
       </div>
       {hint ? (
-        <div className="mt-1 min-w-0 text-[11px] leading-snug break-words text-zinc-500">
+        <div className="mt-1 min-w-0 text-[11px] leading-snug break-words text-muted-foreground">
           {hint}
         </div>
       ) : null}
@@ -180,7 +180,7 @@ function PaceStripMarkerHotspot({
           <button
             type="button"
             aria-label={label}
-            className="h-4 w-3 cursor-help rounded-sm border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            className="h-4 w-3 cursor-help rounded-sm border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           />
         </TooltipTrigger>
         <TooltipContent
@@ -208,10 +208,10 @@ function MarkerAmountTooltipLine({
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
       <span>{title}</span>
-      <span className="tabular-nums text-zinc-900">
+      <span className="tabular-nums text-foreground">
         <MoneyParts amount={amount} currency={currency} options={PACE_MONEY_OPTS} />
       </span>
-      {suffix ? <span className="text-zinc-500">{suffix}</span> : null}
+      {suffix ? <span className="text-muted-foreground">{suffix}</span> : null}
     </span>
   )
 }
@@ -455,15 +455,15 @@ export function MonthlyPaceCard({
       >
         <div className="flex min-w-0 flex-col">
           <div className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-1">
-            <p className="text-3xl leading-none text-zinc-950">
+            <p className="text-3xl leading-none text-foreground">
               {formatOneDecimalPercent(pace.actual_pct)}
             </p>
             {deltaLabel ? (
               <p
                 className={cn(
                   'mb-1 text-sm leading-tight',
-                  pace.status === 'reserve' && 'text-emerald-700',
-                  pace.status === 'deficit' && 'text-red-600'
+                  pace.status === 'reserve' && 'text-emerald-ink',
+                  pace.status === 'deficit' && 'text-red-ink'
                 )}
               >
                 {deltaLabel}
@@ -493,8 +493,8 @@ export function MonthlyPaceCard({
                     currency={plan.currency}
                     options={PACE_MONEY_OPTS}
                   />
-                  <span className="text-zinc-400">/</span>
-                  <span className="text-zinc-400">
+                  <span className="text-subtle">/</span>
+                  <span className="text-subtle">
                     <MoneyParts
                       amount={plan.total_amount}
                       currency={plan.currency}
@@ -508,8 +508,8 @@ export function MonthlyPaceCard({
               className="sm:w-auto sm:text-right"
               label="Position"
               valueClassName={cn(
-                pace.status === 'reserve' && 'text-emerald-700',
-                pace.status === 'deficit' && 'text-red-600'
+                pace.status === 'reserve' && 'text-emerald-ink',
+                pace.status === 'deficit' && 'text-red-ink'
               )}
               value={<PacePositionValue pace={pace} currency={plan.currency} />}
               hint={outcomeLabel}
@@ -522,9 +522,9 @@ export function MonthlyPaceCard({
 }
 
 function pacePositionClassName(status: BudgetPlanPace['status']): string {
-  if (status === 'reserve') return 'text-emerald-700'
-  if (status === 'deficit') return 'text-red-600'
-  return 'text-zinc-500'
+  if (status === 'reserve') return 'text-emerald-ink'
+  if (status === 'deficit') return 'text-red-ink'
+  return 'text-muted-foreground'
 }
 
 function paceTrendArrow(status: BudgetPlanPace['status']): string | null {
@@ -558,7 +558,7 @@ function MonthlyPaceCompactHeadline({
 
   return (
     <div className="flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1">
-      <p className="text-[30px] font-light leading-none text-zinc-950">
+      <p className="text-[30px] font-light leading-none text-foreground">
         {formatOneDecimalPercent(pace.actual_pct)}
       </p>
       {inlinePosition && positionAmount != null ? (
@@ -609,9 +609,9 @@ function MonthlyPaceCompactBottomMeta({
           <PacePositionValue pace={pace} currency={currency} />
         </span>
       ) : null}
-      {outcomeLabel ? <span className="text-zinc-500">{outcomeLabel}</span> : null}
+      {outcomeLabel ? <span className="text-muted-foreground">{outcomeLabel}</span> : null}
       {projectedAmount != null ? (
-        <span className="inline-flex flex-wrap items-baseline gap-x-1 text-zinc-500">
+        <span className="inline-flex flex-wrap items-baseline gap-x-1 text-muted-foreground">
           <span>Projected</span>
           <MoneyParts amount={projectedAmount} currency={currency} options={PACE_MONEY_OPTS} />
           <span>by month end</span>
@@ -641,14 +641,14 @@ export function MonthlyPaceCompactEmptyCard({
     >
       <div className="flex min-w-0 flex-col">
         <div className="pointer-events-none select-none opacity-[0.38]" aria-hidden>
-          <p className="text-[30px] font-light leading-none text-zinc-950">0.0%</p>
+          <p className="text-[30px] font-light leading-none text-foreground">0.0%</p>
           <BudgetPaceTickStrip ratio={0} className="mt-3 w-full" />
-          <p className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[11px] leading-tight text-zinc-900">
+          <p className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[11px] leading-tight text-foreground">
             <span className="tabular-nums">
               <MoneyParts amount={spent} currency={currency} />
             </span>
-            <span className="text-zinc-400">/</span>
-            <span className="tabular-nums text-zinc-400">—</span>
+            <span className="text-subtle">/</span>
+            <span className="tabular-nums text-subtle">—</span>
           </p>
         </div>
 
@@ -656,7 +656,7 @@ export function MonthlyPaceCompactEmptyCard({
           <p className="sr-only">No budget set</p>
           <Link
             to={setMonthlyBudgetChatHref()}
-            className="inline-flex min-h-7 items-center gap-1 rounded-md text-[12px] font-medium text-zinc-900 transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            className="inline-flex min-h-7 items-center gap-1 rounded-md text-[12px] font-medium text-foreground transition-colors hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           >
             Set budget in chat
             <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={1.8} aria-hidden />
@@ -730,10 +730,10 @@ export function MonthlyPaceCompactCard({
         />
 
         <div className="mt-3 flex min-w-0 flex-col gap-1.5 text-[11px] leading-tight">
-          <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-zinc-900">
+          <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-foreground">
             <MoneyParts amount={plan.spent} currency={plan.currency} options={PACE_MONEY_OPTS} />
-            <span className="text-zinc-400">/</span>
-            <span className="text-zinc-400">
+            <span className="text-subtle">/</span>
+            <span className="text-subtle">
               <MoneyParts
                 amount={plan.total_amount}
                 currency={plan.currency}

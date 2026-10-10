@@ -68,7 +68,7 @@ function ProgressDonut({ percent }: { percent: number }) {
       width="16"
       height="16"
       viewBox="0 0 16 16"
-      className="shrink-0 text-blue-500"
+      className="shrink-0 text-blue-ink"
       data-financial-mission-progress={boundedPercent}
     >
       <circle

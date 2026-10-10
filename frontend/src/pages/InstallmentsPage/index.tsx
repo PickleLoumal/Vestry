@@ -247,7 +247,7 @@ export function InstallmentsPage() {
         icon={PlusSignIcon}
         size={14}
         strokeWidth={1.8}
-        className="shrink-0 text-zinc-500"
+        className="shrink-0 text-muted-foreground"
         aria-hidden
       />
       Create installment
@@ -255,7 +255,7 @@ export function InstallmentsPage() {
   )
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Installments' }]} actions={headerActions} />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -289,12 +289,12 @@ export function InstallmentsPage() {
                 icon={CreditCardIcon}
                 size={20}
                 strokeWidth={1.6}
-                className="text-zinc-500"
+                className="text-muted-foreground"
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No installments yet</p>
-                <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">No installments yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-subtle">
                   Track a purchase or convert a card statement into scheduled payments.
                 </p>
               </div>
@@ -309,7 +309,7 @@ export function InstallmentsPage() {
                   icon={PlusSignIcon}
                   size={14}
                   strokeWidth={1.8}
-                  className="shrink-0 text-zinc-500"
+                  className="shrink-0 text-muted-foreground"
                   aria-hidden
                 />
                 Create installment
@@ -323,7 +323,7 @@ export function InstallmentsPage() {
                   {[0, 1, 2, 3].map((index) => (
                     <OverviewKpiCard
                       key={index}
-                      label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
+                      label={<Skeleton className="h-3 w-24 rounded-md bg-surface-pressed/80" />}
                     >
                       <Skeleton className="h-9 w-32 rounded-lg" />
                       <Skeleton className="h-3 w-40 rounded" />
@@ -369,7 +369,7 @@ export function InstallmentsPage() {
                 ) : visibleInstallments.length === 0 ? (
                   <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
                     <EmptyFilterIllustration />
-                    <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                    <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
                       No installments matching this filter
                     </p>
                   </output>

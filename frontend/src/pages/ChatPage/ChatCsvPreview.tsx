@@ -91,10 +91,10 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
         <ChatAttachmentIcon file={file} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-sm font-medium text-zinc-800" title={file.name}>
+        <span className="truncate text-sm font-medium text-strong" title={file.name}>
           {file.name}
         </span>
-        <span className="truncate text-xs text-zinc-500">
+        <span className="truncate text-xs text-muted-foreground">
           {csv ? 'Spreadsheet · CSV' : file.mediaType}
         </span>
       </span>
@@ -872,7 +872,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
             <WorkspaceButton
               icon="folder"
               label="File actions"
-              className="border! border-zinc-200!"
+              className="border! border-border!"
             >
               Download
               <WorkspaceIcon name="down" />

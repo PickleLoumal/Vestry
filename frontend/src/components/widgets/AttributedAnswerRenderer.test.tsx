@@ -1287,8 +1287,8 @@ describe('AttributedAnswerRenderer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Software' }))
 
     const dialog = screen.getByRole('dialog', { name: 'Evidence for Software' })
-    expect(within(dialog).getByText('Software')).toHaveClass('text-zinc-900')
-    expect(within(dialog).getByText('Last 6 complete months')).toHaveClass('text-zinc-400')
+    expect(within(dialog).getByText('Software')).toHaveClass('text-foreground')
+    expect(within(dialog).getByText('Last 6 complete months')).toHaveClass('text-subtle')
     expect(within(dialog).queryByText('Budget Avg: Software')).toBeNull()
   })
 

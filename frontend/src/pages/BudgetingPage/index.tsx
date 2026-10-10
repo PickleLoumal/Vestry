@@ -335,14 +335,14 @@ export function BudgetingPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Budgeting' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main className="px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
             <header>
               <h1
-                className="font-sans text-zinc-950 [font-synthesis:none]"
+                className="font-sans text-foreground [font-synthesis:none]"
                 style={{ fontSize: 24, fontWeight: 500, lineHeight: 1.33, letterSpacing: '-0.012em' }}
               >
                 Budgeting
@@ -358,11 +358,11 @@ export function BudgetingPage() {
               <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS} w-full`}>
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div className="min-w-0">
-                    <label className="text-sm font-normal text-zinc-900" htmlFor="budget-month">
+                    <label className="text-sm font-normal text-foreground" htmlFor="budget-month">
                       Budget month
                     </label>
                     {plan ? (
-                      <p className="mt-1 text-xs leading-5 text-zinc-400">
+                      <p className="mt-1 text-xs leading-5 text-subtle">
                         {getPlanSourceLabel(plan.source_type, plan.effective_month)}
                       </p>
                     ) : null}
@@ -401,7 +401,7 @@ export function BudgetingPage() {
                       }}
                       amountAriaLabel={`Global monthly budget (${currency})`}
                       amountPlaceholder="0.00"
-                      className="h-8 rounded-[9px] border-zinc-200 px-2.5 shadow-none focus-within:border-zinc-200 focus-within:ring-2 focus-within:ring-zinc-300"
+                      className="h-8 rounded-[9px] border-border px-2.5 shadow-none focus-within:border-border focus-within:ring-2 focus-within:ring-border-strong"
                     />
                   </div>
                 </div>
@@ -448,7 +448,7 @@ export function BudgetingPage() {
                           mixLabel="Category mix"
                         />
                       ) : (
-                        <div className="py-8 text-center text-sm text-zinc-500">
+                        <div className="py-8 text-center text-sm text-muted-foreground">
                           No budgetable root expense categories found.
                         </div>
                       )}
@@ -468,7 +468,7 @@ export function BudgetingPage() {
                           mixLabel="Tag mix"
                         />
                       ) : (
-                        <div className="py-8 text-center text-sm text-zinc-500">
+                        <div className="py-8 text-center text-sm text-muted-foreground">
                           No business tags found for this plan.
                         </div>
                       )}
@@ -528,7 +528,7 @@ export function BudgetingPage() {
         </main>
       </div>
 
-      <footer className="shrink-0 bg-white px-8 py-3 lg:px-16">
+      <footer className="shrink-0 bg-background px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-end gap-2">
           <Button asChild variant="outline" size="sm">
             <Link to={setMonthlyBudgetChatHref()}>

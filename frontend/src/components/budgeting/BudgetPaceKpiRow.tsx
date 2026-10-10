@@ -164,7 +164,7 @@ export function BudgetPaceKpiRow({
           <OverviewKpiValueRow
             value={card.value}
             change={card.hint}
-            changeClassName="text-zinc-500"
+            changeClassName="text-muted-foreground"
           />
           <div className="min-h-4" aria-hidden />
         </OverviewKpiCard>

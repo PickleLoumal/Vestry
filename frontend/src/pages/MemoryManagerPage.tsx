@@ -98,7 +98,7 @@ export function MemoryManagerPage() {
     )
   }
   return (
-    <div className="flex h-full w-full flex-col bg-white">
+    <div className="flex h-full w-full flex-col bg-background">
       <AccountsWorkspaceHeader
         breadcrumbs={[
           { label: 'Memory', to: '/memory', icon: Book03Icon },
@@ -176,8 +176,8 @@ export function MemoryManagerPage() {
                           vestrySelectionMenuOptionClassName,
                           'mx-0 h-8 w-full px-2.5',
                           group === item
-                            ? 'bg-zinc-100/90'
-                            : 'text-zinc-600 hover:bg-zinc-100/90 hover:text-zinc-900'
+                            ? 'bg-muted/90'
+                            : 'text-secondary-text hover:bg-muted/90 hover:text-foreground'
                         )}
                       >
                         <HugeiconsIcon
@@ -213,7 +213,7 @@ export function MemoryManagerPage() {
                               disabled={!userId || edit.isPending}
                               className={cn(
                                 vestrySelectionMenuOptionClassName,
-                                'h-8 hover:bg-zinc-100/90 disabled:opacity-50'
+                                'h-8 hover:bg-muted/90 disabled:opacity-50'
                               )}
                             >
                               <HugeiconsIcon
@@ -233,7 +233,7 @@ export function MemoryManagerPage() {
                               }}
                               className={cn(
                                 vestrySelectionMenuOptionClassName,
-                                'h-8 hover:bg-zinc-100/90 disabled:opacity-50'
+                                'h-8 hover:bg-muted/90 disabled:opacity-50'
                               )}
                             >
                               <HugeiconsIcon
@@ -343,7 +343,7 @@ export function MemoryManagerPage() {
                           <Link
                             to="/settings/memory"
                             aria-label="Memory settings"
-                            className="flex size-8 items-center justify-center rounded-lg border text-zinc-600 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="flex size-8 items-center justify-center rounded-lg border text-secondary-text hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <HugeiconsIcon
                               icon={Settings02Icon}
@@ -363,7 +363,7 @@ export function MemoryManagerPage() {
                               onClick={() => open(item.id)}
                               className={cn(
                                 vestrySelectionMenuOptionClassName,
-                                'h-auto min-h-16 gap-6 py-2.5 hover:bg-zinc-100/90'
+                                'h-auto min-h-16 gap-6 py-2.5 hover:bg-muted/90'
                               )}
                             >
                               <div className="min-w-0 flex-1">

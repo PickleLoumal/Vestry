@@ -57,8 +57,8 @@ function BoundChart({ datasetId, pie }: { datasetId: string; pie: boolean }) {
                 content={({ active, payload }) => {
                   const point = payload?.[0]?.payload
                   return active && point ? (
-                    <div className="rounded-md bg-white px-3 py-2 text-xs shadow-lg ring-1 ring-zinc-950/10">
-                      <span className="mr-3 text-zinc-500">{point.label}</span>
+                    <div className="rounded-md bg-background px-3 py-2 text-xs shadow-lg ring-1 ring-foreground/10">
+                      <span className="mr-3 text-muted-foreground">{point.label}</span>
                       <GoalMetricValue value={point.raw} unit={dataset.unit} />
                     </div>
                   ) : null
@@ -70,7 +70,7 @@ function BoundChart({ datasetId, pie }: { datasetId: string; pie: boolean }) {
       ) : (
         <GoalMetricChart title={dataset.title} unit={dataset.unit} points={points} />
       )}
-      <details className="mt-3 text-xs text-zinc-500">
+      <details className="mt-3 text-xs text-muted-foreground">
         <summary className="cursor-pointer">View data and sources</summary>
         <table className="mt-2 w-full text-left">
           <tbody>
@@ -130,7 +130,7 @@ export const GenUiArtifact = memo(function GenUiArtifact({
         data-genui-revision={document.revision}
       >
         {document.status === 'incomplete' && (
-          <p role="status" className="mb-3 text-sm text-zinc-500">
+          <p role="status" className="mb-3 text-sm text-muted-foreground">
             The chart composition is incomplete.
           </p>
         )}
@@ -139,7 +139,7 @@ export const GenUiArtifact = memo(function GenUiArtifact({
             <Renderer spec={document.spec} registry={registry} />
           </JSONUIProvider>
         ) : (
-          <p className="text-sm text-zinc-500">Charts removed.</p>
+          <p className="text-sm text-muted-foreground">Charts removed.</p>
         )}
       </div>
     </ChartContext.Provider>

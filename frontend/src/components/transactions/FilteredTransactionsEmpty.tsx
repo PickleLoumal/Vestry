@@ -9,7 +9,7 @@ export function FilteredTransactionsEmpty() {
       role="status"
     >
       <EmptyFilterIllustration />
-      <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+      <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
         No transactions matching the filters
       </p>
     </div>

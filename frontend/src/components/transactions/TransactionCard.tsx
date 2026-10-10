@@ -302,7 +302,7 @@ export const TransactionCard = memo(function TransactionCard({
           className={cn(
             'min-w-0 max-w-[45%] shrink text-[13px] font-medium leading-snug',
             installmentProgress || subscriptionId ? 'flex items-center gap-1.5' : 'truncate',
-            readOnly ? 'text-zinc-500' : 'text-zinc-900'
+            readOnly ? 'text-muted-foreground' : 'text-foreground'
           )}
         >
           {installmentProgress ? (
@@ -310,7 +310,7 @@ export const TransactionCard = memo(function TransactionCard({
               <span className="min-w-0 truncate">{transaction.description}</span>
               <span
                 aria-label={`Installment progress: ${installmentProgress.current} of ${installmentProgress.total}`}
-                className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-zinc-500"
+                className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-muted-foreground"
                 data-installment-progress
               >
                 <InstallmentProgressRing
@@ -334,7 +334,7 @@ export const TransactionCard = memo(function TransactionCard({
           )}
         </div>
         <div
-          className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-zinc-400"
+          className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle"
           data-transaction-meta
         >
           {categoryLabel ? (
@@ -415,7 +415,7 @@ export const TransactionCard = memo(function TransactionCard({
                   e.stopPropagation()
                   onEdit?.(transaction)
                 }}
-                className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+                className="inline-flex size-6 items-center justify-center rounded-md text-subtle transition-colors hover:bg-muted hover:text-foreground"
                 aria-label="Edit transaction"
                 title="Edit transaction"
               >
@@ -429,7 +429,7 @@ export const TransactionCard = memo(function TransactionCard({
                 void handleDelete()
               }}
               disabled={deleteTransaction.isPending}
-              className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-rose-600 disabled:opacity-40"
+              className="inline-flex size-6 items-center justify-center rounded-md text-subtle transition-colors hover:bg-muted hover:text-rose-ink disabled:opacity-40"
               aria-label="Delete transaction"
               title="Delete transaction"
             >
@@ -441,7 +441,7 @@ export const TransactionCard = memo(function TransactionCard({
           <span
             className={cn(
               'text-[14px] font-normal tracking-tight',
-              readOnly ? 'text-zinc-500' : 'text-zinc-900'
+              readOnly ? 'text-muted-foreground' : 'text-foreground'
             )}
           >
             <MoneyParts
@@ -457,7 +457,7 @@ export const TransactionCard = memo(function TransactionCard({
                 <span
                   tabIndex={0}
                   aria-label={`Original amount in ${originalCurrency}`}
-                  className="inline-flex cursor-help items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  className="inline-flex cursor-help items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                 >
                   <CurrencyFlag code={originalCurrency} variant="small" appearance="picker" className="size-3" />
                 </span>

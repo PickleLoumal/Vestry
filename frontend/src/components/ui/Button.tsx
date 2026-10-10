@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 
 /** Workspace creation actions match the journal's Add transaction control. */
 export const workspaceAddButtonClassName =
-  'vestry-workspace-add-button inline-flex h-7 items-center gap-1.5 rounded-[8px] supports-[corner-shape:squircle]:rounded-[8px] supports-[corner-shape:squircle]:[corner-shape:round] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none transition-colors hover:bg-zinc-50 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+  'vestry-workspace-add-button inline-flex h-7 items-center gap-1.5 rounded-[8px] supports-[corner-shape:squircle]:rounded-[8px] supports-[corner-shape:squircle]:[corner-shape:round] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong shadow-none transition-colors hover:bg-surface-soft hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
 /** Shared flat action button; compact default matches the original timezone dialog. */
 const buttonVariants = cva(
@@ -26,7 +26,7 @@ const buttonVariants = cva(
           'hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50',
         destructive:
           'bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40',
-        link: 'text-primary underline-offset-4 hover:underline',
+        link: 'text-primary-ink underline-offset-4 hover:underline',
       },
       size: {
         default:

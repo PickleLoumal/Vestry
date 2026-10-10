@@ -269,7 +269,7 @@ export function CategoriesPage() {
   const defaultDraftType: CategoryType = typeFilter === 'all' ? 'expense' : typeFilter
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Categories' }]} />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -277,7 +277,7 @@ export function CategoriesPage() {
           <div className="mx-auto w-full max-w-6xl">
             <header className="mb-8">
               <h1
-                className="font-sans text-zinc-950 [font-synthesis:none]"
+                className="font-sans text-foreground [font-synthesis:none]"
                 style={{ fontSize: 24, fontWeight: 500, lineHeight: 1.33, letterSpacing: '-0.012em' }}
               >
                 Categories
@@ -285,7 +285,7 @@ export function CategoriesPage() {
             </header>
 
             {!canonicalLedger ? (
-              <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <div className="mb-6 rounded-lg border border-amber-edge bg-amber-soft px-4 py-3 text-sm text-amber-ink">
                 System not initialized. Please initialize the system in the Accounts page first.
               </div>
             ) : null}
@@ -310,9 +310,9 @@ export function CategoriesPage() {
             </div>
 
             {categoriesQuery.isLoading ? (
-              <div className="py-16 text-center text-sm text-zinc-500">Loading categories…</div>
+              <div className="py-16 text-center text-sm text-muted-foreground">Loading categories…</div>
             ) : categoriesQuery.isError ? (
-              <div role="alert" className="py-16 text-center text-sm text-zinc-500">
+              <div role="alert" className="py-16 text-center text-sm text-muted-foreground">
                 <p>Could not load categories. Please try again.</p>
                 <Button
                   type="button"
@@ -384,7 +384,7 @@ export function CategoriesPage() {
             <AlertDialogAction asChild>
               <Button
                 type="button"
-                className="bg-zinc-900 text-white hover:bg-zinc-800"
+                className="bg-inverse text-inverse-foreground hover:bg-inverse"
                 onClick={() => void confirmDelete()}
               >
                 Delete

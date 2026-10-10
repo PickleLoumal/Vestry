@@ -14,6 +14,7 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  nativeTheme,
   session,
   shell,
 } from 'electron'
@@ -332,7 +333,7 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
       : {}),
-    backgroundColor: '#F3F3F4',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -545,6 +546,17 @@ function registerTrustedIpcHandler(channel: string, handler: TrustedIpcHandler):
 }
 
 function registerIpc(): void {
+  registerTrustedIpcHandler('appearance:set-theme', (_event, theme: unknown) => {
+    if (theme !== 'light' && theme !== 'dark' && theme !== 'system') {
+      throw new Error('Invalid appearance preference')
+    }
+    nativeTheme.themeSource = theme
+  })
+  nativeTheme.on('updated', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4')
+    }
+  })
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
   registerTrustedIpcHandler('backend:restart', async () => {
     assertRuntimeAvailable()

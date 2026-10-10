@@ -26,13 +26,13 @@ export function SettingsLayout() {
 
   return (
     <div
-      className="relative flex h-screen w-full select-none overflow-hidden bg-[#F3F3F4] font-sans text-zinc-900 [&_[contenteditable=true]]:select-text [&_input]:select-text [&_textarea]:select-text"
+      className="relative flex h-screen w-full select-none overflow-hidden bg-shell-muted font-sans text-foreground [&_[contenteditable=true]]:select-text [&_input]:select-text [&_textarea]:select-text"
       data-settings-layout
     >
       <div className="flex min-h-0 min-w-0 flex-1">
         <aside
           className={cn(
-            'flex w-[min(100%,var(--settings-sidebar-width))] shrink-0 flex-col overflow-hidden bg-[#F3F3F4]',
+            'flex w-[min(100%,var(--settings-sidebar-width))] shrink-0 flex-col overflow-hidden bg-shell-muted',
             isDesktopShell ? 'pt-14 md:pt-0' : 'pt-0'
           )}
           style={{ ['--settings-sidebar-width' as string]: `${SETTINGS_SIDEBAR_WIDTH}px` }}
@@ -51,7 +51,7 @@ export function SettingsLayout() {
               onClick={() => navigate('/chat')}
               className={cn(
                 'flex min-h-8 select-none items-center gap-2 rounded-[10px] py-1 text-[13px] font-medium transition-colors duration-150',
-                '-ml-0.5 pr-2 pl-2.5 text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900'
+                '-ml-0.5 pr-2 pl-2.5 text-secondary-text hover:bg-surface-pressed/30 hover:text-foreground'
               )}
             >
               <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
@@ -59,7 +59,7 @@ export function SettingsLayout() {
                   icon={ArrowLeft01Icon}
                   size={15}
                   strokeWidth={1.6}
-                  className="text-zinc-600"
+                  className="text-secondary-text"
                 />
               </span>
               <span className="min-w-0 flex-1 truncate text-left">Back to app</span>
@@ -85,8 +85,8 @@ export function SettingsLayout() {
                             'flex min-h-8 select-none items-center gap-2 rounded-[10px] py-1 text-[13px] font-medium transition-colors duration-150',
                             '-ml-0.5 pr-2 pl-2.5',
                             isActive
-                              ? 'bg-zinc-200/50 text-zinc-900'
-                              : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900'
+                              ? 'bg-surface-pressed/50 text-foreground'
+                              : 'text-secondary-text hover:bg-surface-pressed/30 hover:text-foreground'
                           )}
                         >
                           <span
@@ -97,7 +97,7 @@ export function SettingsLayout() {
                               icon={item.icon}
                               size={15}
                               strokeWidth={1.6}
-                              className={isActive ? 'text-zinc-900' : 'text-zinc-600'}
+                              className={isActive ? 'text-foreground' : 'text-secondary-text'}
                             />
                           </span>
                           <span className="min-w-0 flex-1 truncate">{item.text}</span>
@@ -111,7 +111,7 @@ export function SettingsLayout() {
           </div>
         </aside>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:pl-0">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:pl-0">
           <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             <Outlet />
           </main>

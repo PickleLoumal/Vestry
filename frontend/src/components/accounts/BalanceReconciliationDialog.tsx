@@ -83,7 +83,7 @@ function ReadOnlyLedgerDateChip({ value }: { value: string }) {
       className="relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]"
     >
       <HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} aria-hidden />
-      <span className="font-medium text-zinc-800">{label}</span>
+      <span className="font-medium text-strong">{label}</span>
     </span>
   )
 }
@@ -117,7 +117,7 @@ export function BalanceReconciliationPanel({
   return (
     <>
       <header className="flex h-14 shrink-0 items-center justify-between px-5">
-        <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
+        <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
           <Button asChild tone="light" className="h-[26px] gap-1.5 px-2.5 text-[13px] font-normal">
             <span>
               <HugeiconsIcon
@@ -134,7 +134,7 @@ export function BalanceReconciliationPanel({
             icon={ArrowRight01Icon}
             size={12}
             strokeWidth={1.8}
-            className="shrink-0 text-zinc-300"
+            className="shrink-0 text-disabled"
             aria-hidden
           />
           <VestryAccountPill
@@ -157,8 +157,8 @@ export function BalanceReconciliationPanel({
               currency={currency}
               options={moneyOptions}
               className={cn(
-                'vestry-type-money ml-4 flex-1 text-right text-zinc-950',
-                targetBalanceValue === currentBalanceInputValue && 'text-zinc-400'
+                'vestry-type-money ml-4 flex-1 text-right text-foreground',
+                targetBalanceValue === currentBalanceInputValue && 'text-subtle'
               )}
             />
           </div>
@@ -186,11 +186,11 @@ export function BalanceReconciliationPanel({
           maxLength={500}
           readOnly={readOnly}
           disabled={busy}
-          className="mt-3 min-h-20 w-full resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none transition-[opacity] [font-family:var(--font-family-sans)] placeholder:text-zinc-400 focus:from-zinc-50/90 focus:to-white disabled:opacity-50"
+          className="mt-3 min-h-20 w-full resize-none rounded-[16px] border-0 bg-gradient-to-b from-surface-soft/80 to-background px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-foreground outline-none transition-[opacity] [font-family:var(--font-family-sans)] placeholder:text-subtle focus:from-surface-soft/90 focus:to-background disabled:opacity-50"
         />
 
         {error ? (
-          <p role="alert" className="mt-3 text-[12px] text-red-600">
+          <p role="alert" className="mt-3 text-[12px] text-red-ink">
             {error}
           </p>
         ) : null}
@@ -228,7 +228,7 @@ export function BalanceReconciliationPanel({
                 size={13}
                 strokeWidth={1.8}
                 className={
-                  adjustment.direction === 'increase' ? 'text-emerald-600' : 'text-rose-600'
+                  adjustment.direction === 'increase' ? 'text-emerald-ink' : 'text-rose-ink'
                 }
                 aria-hidden
               />
@@ -236,7 +236,7 @@ export function BalanceReconciliationPanel({
                 amount={adjustment.amount}
                 currency={currency}
                 options={moneyOptions}
-                className="font-medium text-zinc-900"
+                className="font-medium text-foreground"
               />
             </span>
           ) : null}
@@ -313,7 +313,7 @@ export function BalanceReconciliationDialog({
               onClick={() => onOpenChange(false)}
               aria-label="Close balance adjustment"
               disabled={busy}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full text-subtle transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-strong active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:opacity-40"
             >
               <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
             </button>

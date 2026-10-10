@@ -22,7 +22,7 @@ export type TransactionActivityAmountBasis = 'transaction' | 'reporting'
 export type TransactionActivityDensity = 'default' | 'compact'
 
 const ACTIVITY_HEADER_CELL_CLASS =
-  'border-b border-zinc-100 bg-white px-2 text-xs text-left font-normal text-zinc-500'
+  'border-b border-border-soft bg-background px-2 text-xs text-left font-normal text-muted-foreground'
 const EMPTY_VALUE_MARK = '–'
 const ACTIVITY_LOADING_ROW_IDS = [
   'activity-loading-1',
@@ -95,7 +95,7 @@ function ActivityAccountCell({
     const hasSource = Boolean(source?.trim())
     const hasDestination = Boolean(destination?.trim())
     if (!hasSource && !hasDestination) {
-      return <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>
+      return <span className="text-disabled">{EMPTY_VALUE_MARK}</span>
     }
 
     return (
@@ -110,7 +110,7 @@ function ActivityAccountCell({
             icon={ArrowRight01Icon}
             size={10}
             strokeWidth={1.8}
-            className="shrink-0 text-zinc-400"
+            className="shrink-0 text-subtle"
             aria-hidden
           />
         ) : null}
@@ -132,7 +132,7 @@ function ActivityAccountCell({
   return primary?.trim() ? (
     <ActivityAccountPill name={primary} accountId={primaryId} accountsById={accountsById} />
   ) : (
-    <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>
+    <span className="text-disabled">{EMPTY_VALUE_MARK}</span>
   )
 }
 
@@ -158,7 +158,7 @@ function ActivityAmountCell({
         currency={reportingCurrency}
         sign={amountSign}
         options={currencyMoneyOptions(reportingCurrency)}
-        className={readOnly ? 'text-zinc-500' : 'text-zinc-900'}
+        className={readOnly ? 'text-muted-foreground' : 'text-foreground'}
       />
     )
   }
@@ -180,7 +180,7 @@ function ActivityAmountCell({
   ) {
     return (
       <div className="flex min-w-0 flex-col items-end whitespace-nowrap tabular-nums">
-        <span className={cn('text-[13px]', readOnly ? 'text-zinc-500' : 'text-zinc-900')}>
+        <span className={cn('text-[13px]', readOnly ? 'text-muted-foreground' : 'text-foreground')}>
           Sent{' '}
           <MoneyParts
             amount={transaction.original_amount}
@@ -188,7 +188,7 @@ function ActivityAmountCell({
             options={currencyMoneyOptions(transaction.original_currency)}
           />
         </span>
-        <span className="text-[11px] text-zinc-500">
+        <span className="text-[11px] text-muted-foreground">
           Received{' '}
           <MoneyParts
             amount={transaction.settled_amount}
@@ -206,7 +206,7 @@ function ActivityAmountCell({
       currency={transaction.currency}
       sign={amountSign}
       options={currencyMoneyOptions(transaction.currency)}
-      className={readOnly ? 'text-zinc-500' : 'text-zinc-900'}
+      className={readOnly ? 'text-muted-foreground' : 'text-foreground'}
     />
   )
 }
@@ -235,10 +235,10 @@ function ActivityTableHeader({
   const headerCellClassName = cn(
     ACTIVITY_HEADER_CELL_CLASS,
     density === 'compact' ? 'h-8' : 'h-9',
-    headerSurface && 'border-b-0 bg-zinc-50 first:rounded-l-[10px] last:rounded-r-[10px]'
+    headerSurface && 'border-b-0 bg-surface-soft first:rounded-l-[10px] last:rounded-r-[10px]'
   )
   return (
-    <TableHeader className="bg-white [&_tr]:border-b-0">
+    <TableHeader className="bg-background [&_tr]:border-b-0">
       <TableRow className="hover:bg-transparent">
         <TableHead scope="col" className={cn(headerCellClassName, 'group/header pl-0')}>
           {selectionEnabled ? (
@@ -290,28 +290,28 @@ function ActivityLoadingRows({
         <TableRow
           key={rowId}
           className={cn(
-            'border-zinc-100 hover:bg-transparent',
+            'border-border-soft hover:bg-transparent',
             density === 'compact' ? 'h-9' : 'h-11'
           )}
         >
           <TableCell className="px-2 pl-0">
-            <Skeleton className="h-3 w-10 rounded-sm bg-zinc-100" />
+            <Skeleton className="h-3 w-10 rounded-sm bg-muted" />
           </TableCell>
           <TableCell className="px-2">
-            <Skeleton className="h-3 w-36 rounded-sm bg-zinc-100" />
+            <Skeleton className="h-3 w-36 rounded-sm bg-muted" />
           </TableCell>
           {showAccount ? (
             <TableCell className="px-2">
-              <Skeleton className="h-5 w-24 rounded-full bg-zinc-100" />
+              <Skeleton className="h-5 w-24 rounded-full bg-muted" />
             </TableCell>
           ) : null}
           {showCategory ? (
             <TableCell className="px-2">
-              <Skeleton className="h-3 w-24 rounded-sm bg-zinc-100" />
+              <Skeleton className="h-3 w-24 rounded-sm bg-muted" />
             </TableCell>
           ) : null}
           <TableCell className="px-2 pr-0">
-            <Skeleton className="ml-auto h-3 w-20 rounded-sm bg-zinc-100" />
+            <Skeleton className="ml-auto h-3 w-20 rounded-sm bg-muted" />
           </TableCell>
         </TableRow>
       ))}
@@ -386,7 +386,7 @@ export function TransactionActivityTable({
     <table
       aria-label="Transaction activity"
       className={cn(
-        'w-full table-fixed border-separate border-spacing-0 bg-white text-[13px]',
+        'w-full table-fixed border-separate border-spacing-0 bg-background text-[13px]',
         showAccount || showCategory ? 'min-w-[760px]' : null,
         className
       )}
@@ -456,27 +456,27 @@ export function TransactionActivityTable({
                 }}
                 tabIndex={canActivate ? 0 : undefined}
                 className={cn(
-                  'group border-zinc-100 hover:bg-transparent [&>td]:transition-colors',
+                  'group border-border-soft hover:bg-transparent [&>td]:transition-colors',
                   rowHeightClass,
                   edgeBleed &&
                     '[&>td:first-child]:relative [&>td:first-child]:before:pointer-events-none [&>td:first-child]:before:absolute [&>td:first-child]:before:inset-y-0 [&>td:first-child]:before:right-full [&>td:first-child]:before:w-8 [&>td:first-child]:before:transition-colors [&>td:last-child]:relative [&>td:last-child]:after:pointer-events-none [&>td:last-child]:after:absolute [&>td:last-child]:after:inset-y-0 [&>td:last-child]:after:left-full [&>td:last-child]:after:w-6 [&>td:last-child]:after:transition-colors',
                   canActivate &&
                     cn(
-                      'cursor-pointer hover:[&>td]:bg-zinc-100/80',
+                      'cursor-pointer hover:[&>td]:bg-muted/80',
                       edgeBleed &&
-                        'hover:[&>td:first-child]:before:rounded-l-[10px] hover:[&>td:first-child]:before:bg-zinc-100/80 hover:[&>td:last-child]:after:rounded-r-[10px] hover:[&>td:last-child]:after:bg-zinc-100/80'
+                        'hover:[&>td:first-child]:before:rounded-l-[10px] hover:[&>td:first-child]:before:bg-muted/80 hover:[&>td:last-child]:after:rounded-r-[10px] hover:[&>td:last-child]:after:bg-muted/80'
                     ),
                   transaction.id === activeTransactionId &&
                     cn(
-                      '[&>td]:bg-zinc-100',
+                      '[&>td]:bg-muted',
                       edgeBleed &&
-                        '[&>td:first-child]:before:rounded-l-[10px] [&>td:first-child]:before:bg-zinc-100 [&>td:last-child]:after:rounded-r-[10px] [&>td:last-child]:after:bg-zinc-100'
+                        '[&>td:first-child]:before:rounded-l-[10px] [&>td:first-child]:before:bg-muted [&>td:last-child]:after:rounded-r-[10px] [&>td:last-child]:after:bg-muted'
                     ),
                   selected &&
                     cn(
-                      '[&>td]:bg-zinc-100 group-hover:[&>td]:bg-zinc-100',
+                      '[&>td]:bg-muted group-hover:[&>td]:bg-muted',
                       edgeBleed &&
-                        '[&>td:first-child]:before:bg-zinc-100 [&>td:last-child]:after:bg-zinc-100'
+                        '[&>td:first-child]:before:bg-muted [&>td:last-child]:after:bg-muted'
                     ),
                   selected &&
                     !selectedAbove &&
@@ -491,7 +491,7 @@ export function TransactionActivityTable({
                 )}
               >
                 <TableCell
-                  className={cn('relative px-2 pl-0 tabular-nums text-zinc-600', cellPadClass)}
+                  className={cn('relative px-2 pl-0 tabular-nums text-secondary-text', cellPadClass)}
                 >
                   {selectionEnabled ? (
                     <CategorySelectionCheckbox
@@ -531,7 +531,7 @@ export function TransactionActivityTable({
                     </button>
                   ) : (
                     <span
-                      className={cn('block truncate', readOnly ? 'text-zinc-500' : 'text-zinc-900')}
+                      className={cn('block truncate', readOnly ? 'text-muted-foreground' : 'text-foreground')}
                     >
                       {title}
                     </span>

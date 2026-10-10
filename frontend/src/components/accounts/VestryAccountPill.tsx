@@ -7,9 +7,9 @@ export type VestryAccountPillSize = 'xs' | 'sm' | 'inline'
 export type VestryAccountPillVariant = 'masked' | 'account'
 
 const SIZE_CLASS: Record<VestryAccountPillSize, string> = {
-  xs: 'text-zinc-900',
-  sm: 'text-zinc-900',
-  inline: 'text-zinc-900',
+  xs: 'text-foreground',
+  sm: 'text-foreground',
+  inline: 'text-foreground',
 }
 
 export const VESTRY_ACCOUNT_PILL_SCALE_FROM_SM: Record<VestryAccountPillSize, number> = {
@@ -119,7 +119,7 @@ export function VestryAccountLast4({
   const scale = VESTRY_ACCOUNT_PILL_SCALE_FROM_SM[size]
   return (
     <span
-      className={cn('shrink-0 text-zinc-400', className)}
+      className={cn('shrink-0 text-subtle', className)}
       style={{
         // Match the transaction list's font-sans even inside an Inter composer.
         // Own these metrics so compact chat typography cannot reset the tail.
@@ -215,11 +215,11 @@ export function VestryAccountPill({
         data-slot="vestry-account-pill"
         style={resolvedStyle}
         className={cn(
-          'inline-flex min-w-0 max-w-full items-center overflow-hidden rounded-full border border-zinc-200/70 bg-white',
+          'inline-flex min-w-0 max-w-full items-center overflow-hidden rounded-full border border-border/70 bg-background',
           SIZE_CLASS[size],
-          interactive && 'transition-colors group-hover:border-zinc-300 group-hover:bg-zinc-50',
+          interactive && 'transition-colors group-hover:border-border-strong group-hover:bg-surface-soft',
           muted &&
-            'border-zinc-200/50 bg-zinc-50 text-zinc-400 group-hover:border-zinc-200/50 group-hover:bg-zinc-50',
+            'border-border/50 bg-surface-soft text-subtle group-hover:border-border/50 group-hover:bg-surface-soft',
           className
         )}
       >
@@ -258,11 +258,11 @@ export function VestryAccountPill({
       data-slot="vestry-account-pill"
       style={resolvedStyle}
       className={cn(
-        'inline-flex min-w-0 max-w-full items-center overflow-hidden rounded-full border border-zinc-200/70 bg-white',
+        'inline-flex min-w-0 max-w-full items-center overflow-hidden rounded-full border border-border/70 bg-background',
         SIZE_CLASS[size],
-        interactive && 'transition-colors group-hover:border-zinc-300 group-hover:bg-zinc-50',
+        interactive && 'transition-colors group-hover:border-border-strong group-hover:bg-surface-soft',
         muted &&
-          'border-zinc-200/50 bg-zinc-50 text-zinc-400 group-hover:border-zinc-200/50 group-hover:bg-zinc-50',
+          'border-border/50 bg-surface-soft text-subtle group-hover:border-border/50 group-hover:bg-surface-soft',
         className
       )}
     >

@@ -122,8 +122,8 @@ export function CsvFileDropzone({ file, disabled = false, onFileChange }: CsvFil
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'rounded-xl border border-dashed border-zinc-200 bg-white transition-[background-color,border-color,color] duration-150',
-          isDragging && 'border-zinc-400 bg-zinc-50',
+          'rounded-xl border border-dashed border-border bg-background transition-[background-color,border-color,color] duration-150',
+          isDragging && 'border-subtle bg-surface-soft',
           disabled && 'opacity-60'
         )}
       >
@@ -133,14 +133,14 @@ export function CsvFileDropzone({ file, disabled = false, onFileChange }: CsvFil
               icon={File02Icon}
               size={18}
               strokeWidth={1.6}
-              className="shrink-0 text-zinc-400"
+              className="shrink-0 text-subtle"
               aria-hidden
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium tracking-[-0.01em] text-zinc-800">
+              <p className="truncate text-sm font-medium tracking-[-0.01em] text-strong">
                 {file.name}
               </p>
-              <p className="mt-0.5 text-xs text-zinc-400">{formatFileSize(file.size)}</p>
+              <p className="mt-0.5 text-xs text-subtle">{formatFileSize(file.size)}</p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <Button
@@ -162,7 +162,7 @@ export function CsvFileDropzone({ file, disabled = false, onFileChange }: CsvFil
                 disabled={disabled}
                 aria-label={`Remove ${file.name}`}
                 title="Remove file"
-                className="size-8 p-0 text-zinc-500 hover:text-red-600"
+                className="size-8 p-0 text-muted-foreground hover:text-red-ink"
                 onClick={removeFile}
               >
                 <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
@@ -175,24 +175,24 @@ export function CsvFileDropzone({ file, disabled = false, onFileChange }: CsvFil
             disabled={disabled}
             aria-describedby={validationError ? errorId : hintId}
             onClick={openFilePicker}
-            className="flex min-h-28 w-full cursor-pointer flex-col items-center justify-center rounded-xl px-5 py-6 text-center outline-none transition-[background-color,color,box-shadow] duration-150 hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed"
+            className="flex min-h-28 w-full cursor-pointer flex-col items-center justify-center rounded-xl px-5 py-6 text-center outline-none transition-[background-color,color,box-shadow] duration-150 hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 disabled:cursor-not-allowed"
           >
             <HugeiconsIcon
               icon={Upload02Icon}
               size={20}
               strokeWidth={1.6}
-              className="mb-2 text-zinc-500"
+              className="mb-2 text-muted-foreground"
               aria-hidden
             />
-            <span className="text-sm font-medium text-zinc-800">Choose a CSV file</span>
-            <span id={hintId} className="mt-1 text-xs text-zinc-400">
+            <span className="text-sm font-medium text-strong">Choose a CSV file</span>
+            <span id={hintId} className="mt-1 text-xs text-subtle">
               or drag and drop, up to 25 MB
             </span>
           </button>
         )}
       </div>
       {validationError ? (
-        <p id={errorId} role="alert" className="mt-2 text-xs text-red-600">
+        <p id={errorId} role="alert" className="mt-2 text-xs text-red-ink">
           {validationError}
         </p>
       ) : null}

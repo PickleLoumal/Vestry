@@ -19,12 +19,12 @@ export function SectionHeader({
 }) {
   return (
     <ScrollReveal className="text-center">
-      <div className="text-[13px] tracking-tight text-zinc-500 mb-4">{eyebrow}</div>
-      <h2 className="text-[34px] md:text-[46px] font-medium leading-[1.05] tracking-[-0.025em] text-zinc-900 max-w-[22ch] mx-auto text-balance">
+      <div className="text-[13px] tracking-tight text-muted-foreground mb-4">{eyebrow}</div>
+      <h2 className="text-[34px] md:text-[46px] font-medium leading-[1.05] tracking-[-0.025em] text-foreground max-w-[22ch] mx-auto text-balance">
         {title}
       </h2>
       {sub ? (
-        <p className="mt-5 text-[15px] md:text-[16px] text-zinc-600 leading-[1.65] tracking-[-0.01em] max-w-[56ch] mx-auto">
+        <p className="mt-5 text-[15px] md:text-[16px] text-secondary-text leading-[1.65] tracking-[-0.01em] max-w-[56ch] mx-auto">
           {sub}
         </p>
       ) : null}
@@ -48,11 +48,11 @@ export function SectionTitle({
   return (
     <ScrollReveal>
       <div id={id} className="scroll-mt-24">
-        <h2 className="text-[36px] md:text-[48px] font-medium leading-[1.05] tracking-[-0.025em] text-zinc-900 max-w-[24ch] text-balance whitespace-pre-line">
+        <h2 className="text-[36px] md:text-[48px] font-medium leading-[1.05] tracking-[-0.025em] text-foreground max-w-[24ch] text-balance whitespace-pre-line">
           {title}
         </h2>
         {sub ? (
-          <p className="mt-4 text-[15px] md:text-[17px] text-zinc-600 leading-[1.6] tracking-[-0.01em] max-w-[58ch]">
+          <p className="mt-4 text-[15px] md:text-[17px] text-secondary-text leading-[1.6] tracking-[-0.01em] max-w-[58ch]">
             {sub}
           </p>
         ) : null}
@@ -84,7 +84,7 @@ export function BigTile({
         <h3 className="text-[22px] md:text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-zinc-900 text-balance max-w-[24ch]">
           {title}
         </h3>
-        <p className="mt-3 text-[14px] md:text-[15px] text-zinc-600 leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
+        <p className="mt-3 text-[14px] md:text-[15px] text-secondary-text leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
           {body}
         </p>
         {children ? (
@@ -124,10 +124,10 @@ export function SmallTile({
         {children}
       </div>
       <div className="px-0.5">
-        <h3 className="text-[15px] md:text-[16px] font-medium tracking-tight text-zinc-900">
+        <h3 className="text-[15px] md:text-[16px] font-medium tracking-tight text-foreground">
           {title}
         </h3>
-        <p className="mt-1.5 text-[13px] md:text-[14px] text-zinc-600 leading-[1.6] tracking-[-0.005em]">
+        <p className="mt-1.5 text-[13px] md:text-[14px] text-secondary-text leading-[1.6] tracking-[-0.005em]">
           {body}
         </p>
       </div>
@@ -161,7 +161,7 @@ export function FeatureCard({
         <h3 className="text-[19px] md:text-[21px] font-medium leading-[1.25] tracking-[-0.02em] text-zinc-900 mb-3 text-balance">
           {title}
         </h3>
-        <p className="text-[14px] text-zinc-600 leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
+        <p className="text-[14px] text-secondary-text leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
           {body}
         </p>
         {children ? <div className="mt-6 flex-1 flex flex-col justify-end">{children}</div> : null}
@@ -173,7 +173,7 @@ export function FeatureCard({
 /** White app-window frame for product vignettes inside gray cards. */
 export function AppWindow({ children }: { children: ReactNode }) {
   return (
-    <div className="bg-white rounded-2xl ring-1 ring-zinc-900/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)] p-4 md:p-5">
+    <div className="bg-background rounded-2xl ring-1 ring-foreground/5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_28px_rgba(0,0,0,0.06)] p-4 md:p-5">
       {children}
     </div>
   )
@@ -194,7 +194,7 @@ export function UserBubble({
   const surface =
     tone === 'paper'
       ? 'border border-transparent bg-card text-card-foreground shadow-[0_0_0_1px_rgba(0,0,0,0.02),0_6px_16px_rgba(0,0,0,0.025)]'
-      : 'bg-zinc-100 text-zinc-800'
+      : 'bg-muted text-strong'
 
   return (
     <div className={`flex ${alignment}`}>
@@ -268,11 +268,11 @@ export function FeatureBlock({
                   : `lg:col-span-5 ${reverse ? 'lg:order-2' : ''}`
             }
           >
-            <h3 className="text-[24px] md:text-[30px] font-medium leading-[1.15] tracking-[-0.025em] text-zinc-900 text-balance">
+            <h3 className="text-[24px] md:text-[30px] font-medium leading-[1.15] tracking-[-0.025em] text-foreground text-balance">
               {title}
             </h3>
             {afterTitle ? <div className="mt-4 max-w-[44ch]">{afterTitle}</div> : null}
-            <p className="mt-4 text-[14px] md:text-[15px] text-zinc-600 leading-[1.7] tracking-[-0.005em] max-w-[44ch]">
+            <p className="mt-4 text-[14px] md:text-[15px] text-secondary-text leading-[1.7] tracking-[-0.005em] max-w-[44ch]">
               {body}
             </p>
             {textFooter ? (

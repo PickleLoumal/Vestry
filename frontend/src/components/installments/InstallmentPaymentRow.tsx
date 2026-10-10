@@ -27,7 +27,7 @@ export function InstallmentPaymentRow({
   onSelect: (installment: InstallmentResponse) => void
 }) {
   return (
-    <li className="border-t border-zinc-100 first:border-t-0">
+    <li className="border-t border-border-soft first:border-t-0">
       <button
         type="button"
         aria-label={`Preview ${installment.name} installment`}
@@ -48,7 +48,7 @@ export function InstallmentPaymentRow({
             {paymentNumber != null ? (
               <span
                 aria-label={`Installment progress: ${paymentNumber} of ${installment.installments_total}`}
-                className="shrink-0 text-[11px] tabular-nums text-zinc-500"
+                className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
               >
                 {paymentNumber}/{installment.installments_total}
               </span>
@@ -58,7 +58,7 @@ export function InstallmentPaymentRow({
                 icon={RepeatIcon}
                 size={12}
                 strokeWidth={1.7}
-                className="shrink-0 text-zinc-400"
+                className="shrink-0 text-subtle"
                 aria-hidden
               />
               <time dateTime={paymentDate}>{subscriptionPaymentDateLabel(paymentDate)}</time>

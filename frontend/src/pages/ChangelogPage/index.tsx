@@ -204,7 +204,7 @@ export const ChangelogPage = () => {
           left: 0;
           right: 0;
           bottom: 0;
-          background: white;
+          background: var(--background);
           overflow-y: auto;
           z-index: 0;
         }
@@ -223,7 +223,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-normal-weight);
           line-height: var(--vestry-type-normal-line-height);
           letter-spacing: 0;
-          color: #18181b;
+          color: var(--foreground);
         }
 
         /* ============================================
@@ -239,7 +239,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-display-weight);
           line-height: var(--vestry-type-display-line-height);
           letter-spacing: var(--vestry-type-display-tracking);
-          color: #18181b;
+          color: var(--foreground);
         }
 
         /* ============================================
@@ -277,7 +277,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-small-weight);
           line-height: var(--vestry-type-small-line-height);
           letter-spacing: 0;
-          color: #a1a1aa;
+          color: var(--subtle);
         }
 
         .release-version {
@@ -286,7 +286,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-small-weight);
           line-height: var(--vestry-type-small-line-height);
           letter-spacing: 0;
-          color: #18181b;
+          color: var(--foreground);
         }
 
         .release-tags {
@@ -305,7 +305,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-xs-weight);
           line-height: var(--vestry-type-xs-line-height);
           letter-spacing: 0;
-          color: #71717a;
+          color: var(--muted-foreground);
         }
 
         .feature-tag-dot {
@@ -335,7 +335,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-display-weight);
           line-height: var(--vestry-type-display-line-height);
           letter-spacing: var(--vestry-type-display-tracking);
-          color: #18181b;
+          color: var(--foreground);
           margin: 0;
         }
 
@@ -347,17 +347,17 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-small-weight);
           line-height: var(--vestry-type-small-line-height);
           letter-spacing: 0;
-          color: #18181b;
+          color: var(--foreground);
           text-decoration: none;
           padding: 6px 14px;
-          border: 1px solid #e4e4e7;
+          border: 1px solid var(--border);
           border-radius: 100px;
           transition: background-color 0.2s, border-color 0.2s, transform 0.2s;
         }
 
         .release-link:hover {
-          background-color: #f4f4f5;
-          border-color: #d4d4d8;
+          background-color: var(--muted);
+          border-color: var(--border-strong);
           transform: translateY(-1px);
         }
 
@@ -375,7 +375,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-normal-weight);
           line-height: var(--vestry-type-normal-line-height);
           letter-spacing: 0;
-          color: #71717a;
+          color: var(--muted-foreground);
           margin-bottom: 32px;
           max-width: 640px;
         }
@@ -384,11 +384,11 @@ export const ChangelogPage = () => {
            Accordion
            ============================================ */
         .changes-container {
-          border-top: 1px solid #e8e6e1;
+          border-top: 1px solid var(--border);
         }
 
         .accordion {
-          border-bottom: 1px solid #e8e6e1;
+          border-bottom: 1px solid var(--border);
         }
 
         .accordion-header {
@@ -413,11 +413,11 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-normal-weight);
           line-height: var(--vestry-type-normal-line-height);
           letter-spacing: var(--vestry-type-title-tracking);
-          color: #18181b;
+          color: var(--foreground);
         }
 
         .accordion-count {
-          color: #a1a1aa;
+          color: var(--subtle);
           font-size: var(--vestry-type-small-size);
           font-weight: var(--vestry-type-small-weight);
           line-height: var(--vestry-type-small-line-height);
@@ -428,7 +428,7 @@ export const ChangelogPage = () => {
         .accordion-icon {
           display: flex;
           align-items: center;
-          color: #a1a1aa;
+          color: var(--subtle);
           transition: transform 0.3s;
         }
 
@@ -476,7 +476,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-normal-weight);
           line-height: var(--vestry-type-normal-line-height);
           letter-spacing: var(--vestry-type-title-tracking);
-          color: #18181b;
+          color: var(--foreground);
           margin: 0;
         }
 
@@ -485,7 +485,7 @@ export const ChangelogPage = () => {
           font-weight: var(--vestry-type-normal-weight);
           line-height: var(--vestry-type-normal-line-height);
           letter-spacing: 0;
-          color: #71717a;
+          color: var(--muted-foreground);
           margin: 0;
         }
 
@@ -498,8 +498,8 @@ export const ChangelogPage = () => {
           gap: 96px;
           margin-top: 128px;
           padding-top: 48px;
-          border-top: 1px solid #e8e6e1;
-          color: #999999;
+          border-top: 1px solid var(--border);
+          color: var(--subtle);
           font-size: var(--vestry-type-small-size);
           font-weight: var(--vestry-type-small-weight);
           line-height: var(--vestry-type-small-line-height);
@@ -539,7 +539,7 @@ export const ChangelogPage = () => {
             align-items: baseline;
             gap: 12px;
             padding-bottom: 16px;
-            border-bottom: 1px solid #e8e6e1;
+            border-bottom: 1px solid var(--border);
           }
 
           .release-tags {

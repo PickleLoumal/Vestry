@@ -24,9 +24,9 @@ function ScenarioMetricDelta({
 }) {
   return (
     <div className="flex items-baseline gap-1.5 shrink-0">
-      <span className="text-[11px] text-zinc-400 tabular-nums line-through">{before}</span>
-      <span className="text-[11px] text-zinc-300">→</span>
-      <span className="text-[12px] font-semibold tabular-nums text-zinc-900">{after}</span>
+      <span className="text-[11px] text-subtle tabular-nums line-through">{before}</span>
+      <span className="text-[11px] text-disabled">→</span>
+      <span className="text-[12px] font-semibold tabular-nums text-foreground">{after}</span>
     </div>
   )
 }
@@ -38,10 +38,10 @@ export function ScenarioVignette() {
       <TravelResearchFooter />
       <AppWindow>
         <div className="pb-3">
-          <div className="text-[13px] font-semibold tracking-tight text-zinc-900">
+          <div className="text-[13px] font-semibold tracking-tight text-foreground">
             {TRAVEL_RECOMMENDATION.title}
           </div>
-          <p className="mt-1.5 text-[11px] leading-[1.6] text-zinc-500 tracking-tight">
+          <p className="mt-1.5 text-[11px] leading-[1.6] text-muted-foreground tracking-tight">
             {TRAVEL_RECOMMENDATION.body}
           </p>
         </div>
@@ -67,10 +67,10 @@ export function ScenarioVignette() {
                     </span>
                   ) : null}
                 </span>
-                <span className="w-[52px] shrink-0 text-[13px] font-medium tracking-tight text-zinc-900">
+                <span className="w-[52px] shrink-0 text-[13px] font-medium tracking-tight text-foreground">
                   {scenario.name}
                 </span>
-                <span className="w-[92px] shrink-0 text-[14px] text-zinc-900 tabular-nums tracking-tight">
+                <span className="w-[92px] shrink-0 text-[14px] text-foreground tabular-nums tracking-tight">
                   <HkdAmount amount={scenario.total} />
                 </span>
                 <div className="ml-auto flex items-center gap-4 shrink-0">
@@ -78,12 +78,12 @@ export function ScenarioVignette() {
                     before={scenario.runway.before}
                     after={scenario.runway.after}
                   />
-                  <div className="flex items-center gap-1 shrink-0 text-zinc-900">
+                  <div className="flex items-center gap-1 shrink-0 text-foreground">
                     <HugeiconsIcon
                       icon={ArrowDown01Icon}
                       size={12}
                       strokeWidth={2}
-                      className="text-zinc-400"
+                      className="text-subtle"
                       aria-hidden
                     />
                     <span className="text-[12px] font-semibold tabular-nums">{scenario.drag}</span>

@@ -90,20 +90,20 @@ export function OnboardingCompletionInsights({ onEnter }: { onEnter: () => void 
                     <span className="wealth-insights-suffix">{insight.suffix}</span>
                   </p>
                   <p className="wealth-insights-unit">{insight.unit}</p>
-                  <p className="onboarding-copy mt-5 max-w-[30ch] text-zinc-500">
+                  <p className="onboarding-copy mt-5 max-w-[30ch] text-muted-foreground">
                     {insight.takeaway}
                   </p>
                 </>
               ) : (
                 <>
-                  <p className="onboarding-copy mb-2 text-zinc-500">Up to</p>
+                  <p className="onboarding-copy mb-2 text-muted-foreground">Up to</p>
                   <p className="wealth-insights-statement">
                     <strong>
                       <span className="block">20% higher</span>
                       <span className="block">net worth</span>
                     </strong>
                   </p>
-                  <p className="onboarding-copy mt-4 text-zinc-600">
+                  <p className="onboarding-copy mt-4 text-secondary-text">
                     Associated with stronger financial planning. Take control of your financial
                     future today.
                   </p>
@@ -120,7 +120,7 @@ export function OnboardingCompletionInsights({ onEnter }: { onEnter: () => void 
               draggable={false}
             />
           </div>
-          <p className="onboarding-detail wealth-insights-scope text-zinc-500">
+          <p className="onboarding-detail wealth-insights-scope text-muted-foreground">
             {index === 0 ? <em className="italic">{insight.scope}</em> : insight.scope}
           </p>
         </motion.div>
@@ -146,7 +146,7 @@ export function OnboardingCompletionInsights({ onEnter }: { onEnter: () => void 
           rel="noopener noreferrer"
           title={`${insight.paper} — ${insight.journal}`}
           aria-label={`Reference: ${insight.authors}. ${insight.paper}. ${insight.journal}.`}
-          className="onboarding-detail inline-flex min-w-0 max-w-full items-center justify-self-center gap-2 rounded-full bg-white py-1 pr-3 pl-[7px] text-zinc-500 no-underline shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition-colors hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-zinc-400 focus-visible:outline-offset-4"
+          className="onboarding-detail inline-flex min-w-0 max-w-full items-center justify-self-center gap-2 rounded-full bg-background py-1 pr-3 pl-[7px] text-muted-foreground no-underline shadow-[0_1px_4px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-subtle focus-visible:outline-offset-4"
         >
           <img
             src={insight.sourceIcon}

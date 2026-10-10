@@ -37,10 +37,10 @@ function RecentTransactionsEmpty({ className }: { className?: string }) {
         icon={TransactionIcon}
         size={16}
         strokeWidth={1.7}
-        className="text-zinc-300"
+        className="text-disabled"
         aria-hidden
       />
-      <p className="text-[12px] font-normal text-zinc-500">No recent transactions</p>
+      <p className="text-[12px] font-normal text-muted-foreground">No recent transactions</p>
     </div>
   )
 }
@@ -53,13 +53,13 @@ function RecentTransactionRows({ transactions }: { transactions: AccountPreviewT
           key={tx.id}
           className="flex h-8 items-center justify-between gap-3 text-[13px] font-normal tracking-[-0.01em]"
         >
-          <div className="min-w-0 truncate text-zinc-400">
+          <div className="min-w-0 truncate text-subtle">
             {tx.description || tx.transaction_type}
           </div>
           <PreviewMoney
             amount={tx.amount}
             currency={tx.currency}
-            className="shrink-0 text-[11px] font-normal text-zinc-400"
+            className="shrink-0 text-[11px] font-normal text-subtle"
           />
         </div>
       ))}
@@ -85,14 +85,14 @@ export function AccountPreviewCard({
     return (
       <div>
         <div className="flex h-7 items-center justify-between gap-3">
-          <span className="block h-3 w-24 animate-pulse rounded bg-zinc-200/80" />
-          <span className="block h-3 w-16 animate-pulse rounded bg-zinc-200/80" />
+          <span className="block h-3 w-24 animate-pulse rounded bg-surface-pressed/80" />
+          <span className="block h-3 w-16 animate-pulse rounded bg-surface-pressed/80" />
         </div>
         <VestrySelectionMenuSeparator className="my-1" />
         <div>
-          <div className="h-8 w-full animate-pulse rounded bg-zinc-50" />
-          <div className="h-8 w-full animate-pulse rounded bg-zinc-50" />
-          <div className="h-8 w-full animate-pulse rounded bg-zinc-50" />
+          <div className="h-8 w-full animate-pulse rounded bg-surface-soft" />
+          <div className="h-8 w-full animate-pulse rounded bg-surface-soft" />
+          <div className="h-8 w-full animate-pulse rounded bg-surface-soft" />
         </div>
       </div>
     )
@@ -101,10 +101,10 @@ export function AccountPreviewCard({
   if (unavailable || !preview) {
     return (
       <div className="space-y-1.5 py-0.5">
-        <p className="truncate text-[13px] font-normal tracking-[-0.01em] text-zinc-900">
+        <p className="truncate text-[13px] font-normal tracking-[-0.01em] text-foreground">
           {labelSnapshot}
         </p>
-        <p className="text-[12px] font-normal leading-5 text-zinc-500">{unavailableDescription}</p>
+        <p className="text-[12px] font-normal leading-5 text-muted-foreground">{unavailableDescription}</p>
       </div>
     )
   }
@@ -114,13 +114,13 @@ export function AccountPreviewCard({
   return (
     <div>
       <div className="flex h-7 items-center justify-between gap-3 text-[13px] font-normal tracking-[-0.01em]">
-        <p className="min-w-0 truncate text-zinc-900">{account.name}</p>
+        <p className="min-w-0 truncate text-foreground">{account.name}</p>
         <PreviewMoney
           amount={account.current_balance}
           currency={account.currency_code}
           className={cn(
             'shrink-0 text-[11px] font-normal',
-            account.current_balance < 0 ? 'text-red-600' : 'text-zinc-400'
+            account.current_balance < 0 ? 'text-red-ink' : 'text-subtle'
           )}
         />
       </div>

@@ -1,30 +1,11 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./theme.css";
+@plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --color-background: #ffffff;
-  --color-foreground: #18181b;
-  --color-card: #ffffff;
-  --color-card-foreground: #18181b;
-  --color-popover: #ffffff;
-  --color-popover-foreground: #18181b;
-  /* Slate blue — low-chroma accent; not pure zinc black */
-  --color-primary: #3b4a63;
-  --color-primary-foreground: #fafafa;
-  --color-secondary: #f4f4f5;
-  --color-secondary-foreground: #18181b;
-  --color-muted: #f4f4f5;
-  --color-muted-foreground: #71717a;
-  --color-accent: #f4f4f5;
-  --color-accent-foreground: #18181b;
-  --color-destructive: #dc2626;
-  --color-destructive-foreground: #fafafa;
-  --color-border: #e4e4e7;
-  --color-input: #e4e4e7;
-  --color-ring: #3b4a63;
-
   --color-red-700: #b91c1c;
   --color-vestry-accent: #34d399;
 
@@ -67,11 +48,11 @@
   --vestry-type-money-tracking: -0.02em;
 
   /* Vestry semantic text tones — compose with any vestry-type-* role. */
-  --vestry-text-primary: #18181b;
-  --vestry-text-secondary: #3f3f46;
-  --vestry-text-muted: #71717a;
-  --vestry-text-subtle: #a1a1aa;
-  --vestry-text-disabled: #d4d4d8;
+  --vestry-text-primary: var(--color-foreground);
+  --vestry-text-secondary: var(--color-strong);
+  --vestry-text-muted: var(--color-muted-foreground);
+  --vestry-text-subtle: var(--color-subtle);
+  --vestry-text-disabled: var(--color-disabled);
 }
 
 /* shadcn: bare `border` must not use currentColor (inherits text = near-black frames) */
@@ -173,8 +154,8 @@
 }
 
 body {
-  background-color: #ffffff;
-  color: #18181b;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
   font-family: var(--font-family-sans);
   font-weight: 400;
   -webkit-font-smoothing: antialiased;
@@ -196,7 +177,7 @@ body {
   float: left;
   margin-right: 0.18em;
   padding-top: 0.1em;
-  color: #09090b;
+  color: var(--foreground);
   font-family: var(--font-serif);
   font-size: 5.75rem;
   font-weight: 400;
@@ -578,7 +559,7 @@ input[type="number"] {
   --chart-4: oklch(0.39 0 none);
   --chart-5: oklch(0.32 0 none);
   --chart-background: oklch(0.145 0 0);
-  --chart-foreground: oklch(0.45 0 0);
+  --chart-foreground: oklch(0.94 0 0);
   --chart-foreground-muted: oklch(0.65 0.01 260);
   --chart-crosshair: oklch(0.45 0 0);
   --chart-grid: oklch(0.25 0 0);
@@ -591,27 +572,24 @@ input[type="number"] {
 }
 
 @theme inline {
-  --color-chart-1: var(----chart-1);
-  --color-chart-2: var(----chart-2);
-  --color-chart-3: var(----chart-3);
-  --color-chart-4: var(----chart-4);
-  --color-chart-5: var(----chart-5);
-  --color-chart-background: var(----chart-background);
-  --color-chart-foreground: var(----chart-foreground);
-  --color-chart-foreground-muted: var(----chart-foreground-muted);
-  --chart-line-primary: var(----chart-line-primary);
-  --chart-line-secondary: var(----chart-line-secondary);
-  --color-chart-crosshair: var(----chart-crosshair);
-  --color-chart-grid: var(----chart-grid);
-  --chart-brush-border: var(----chart-brush-border);
-  --color-chart-tooltip-background: var(----chart-tooltip-background);
-  --color-chart-tooltip-foreground: var(----chart-tooltip-foreground);
-  --color-chart-tooltip-muted: var(----chart-tooltip-muted);
-  --color-chart-marker-background: var(----chart-marker-background);
-  --color-chart-marker-border: var(----chart-marker-border);
-  --color-chart-marker-foreground: var(----chart-marker-foreground);
-  --color-chart-ring-background: var(----chart-ring-background);
-  --color-chart-label: var(----chart-label);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-background: var(--chart-background);
+  --color-chart-foreground: var(--chart-foreground);
+  --color-chart-foreground-muted: var(--chart-foreground-muted);
+  --color-chart-crosshair: var(--chart-crosshair);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-tooltip-background: var(--chart-tooltip-background);
+  --color-chart-tooltip-foreground: var(--chart-tooltip-foreground);
+  --color-chart-tooltip-muted: var(--chart-tooltip-muted);
+  --color-chart-marker-background: var(--chart-marker-background);
+  --color-chart-marker-border: var(--chart-marker-border);
+  --color-chart-marker-foreground: var(--chart-marker-foreground);
+  --color-chart-ring-background: var(--chart-ring-background);
+  --color-chart-label: var(--chart-label);
 }
 
 @layer base {
@@ -674,6 +652,8 @@ input[type="number"] {
     .vestry-type-normal *,
     .vestry-type-title,
     .vestry-type-title *,
+    .vestry-markdown-heading,
+    .vestry-markdown-heading *,
     .vestry-type-display,
     .vestry-type-display *,
     .vestry-type-money,
@@ -755,9 +735,9 @@ input[type="number"] {
 .vestry-data-table-shell {
   min-width: 0;
   overflow-x: auto;
-  border: 1px solid rgb(228 228 231 / 80%);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: 16px;
-  background: white;
+  background: var(--background);
 }
 
 .vestry-data-table {
@@ -771,7 +751,7 @@ input[type="number"] {
 }
 
 .vestry-data-table thead {
-  color: rgb(161 161 170);
+  color: var(--muted-foreground);
 }
 
 .vestry-data-table :where(th, td) {
@@ -782,11 +762,11 @@ input[type="number"] {
 }
 
 .vestry-data-table tbody {
-  border-top: 1px solid rgb(244 244 245);
+  border-top: 1px solid var(--border-soft);
 }
 
 .vestry-data-table tbody tr + tr {
-  border-top: 1px solid rgb(244 244 245);
+  border-top: 1px solid var(--border-soft);
 }
 
 .vestry-data-table tbody tr {
@@ -794,21 +774,58 @@ input[type="number"] {
 }
 
 .vestry-data-table tbody tr:hover {
-  background: rgb(250 250 250 / 70%);
+  background: var(--muted);
 }
 
 .vestry-data-table tbody th {
-  color: rgb(82 82 91);
+  color: var(--secondary-text);
   text-align: left;
 }
 
 .vestry-data-table tbody td {
-  color: rgb(63 63 70);
+  color: var(--strong);
+}
+
+/* Prose tables use the browser's intrinsic column sizing, not equal-width
+   dashboard columns. Clip preserves the rounded shell without creating a
+   scroll container that would intercept sticky positioning. */
+.vestry-chat-table-shell {
+  overflow: clip;
+}
+.vestry-data-table.vestry-answer-table {
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.vestry-answer-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--primary-ink) 5%, var(--background));
+  box-shadow: 0 1px 0 var(--border-soft);
+}
+
+.vestry-answer-table :where(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.vestry-answer-table th {
+  white-space: nowrap;
+}
+
+.vestry-answer-table tbody,
+.vestry-answer-table tbody tr + tr {
+  border-top: 0;
+}
+
+.vestry-answer-table tbody tr + tr > :is(th, td) {
+  border-top: 1px solid var(--border-soft);
 }
 
 /* Quant's grey text is supporting information, never the default UI voice. */
 .vestry-compact-typography.vestry-quant-typography
-  :is(.text-muted-foreground, .text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600):not(
+  :is(.text-muted-foreground, .text-disabled, .text-subtle, .text-secondary-text):not(
     [data-slot="vestry-account-pill"],
     [data-slot="vestry-account-pill"] *
   ) {
@@ -859,8 +876,20 @@ input[type="number"] {
   letter-spacing: inherit;
 }
 
+/* Shared Markdown heading typography for every answer renderer. */
+.vestry-markdown-heading {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: var(--vestry-type-title-tracking);
+}
+
+h1.vestry-markdown-heading { font-size: 20px; }
+h2.vestry-markdown-heading { font-size: 18px; }
+h3.vestry-markdown-heading { font-size: 16px; }
+
 /* Chat answer prose uses a deliberately more open reading rhythm than app UI. */
-.vestry-chat-markdown > article > :where(p, h1, h2, h3, h4, ol, ul, blockquote),
+.vestry-chat-markdown > article > :where(p, ol, ul, blockquote),
 .vestry-chat-markdown > article > :where(ol, ul) > li,
 .vestry-chat-markdown > article > div > table :where(th, td) {
   line-height: 2;
@@ -891,11 +920,11 @@ input[type="number"] {
 .vestry-chat-working
   :is(
     .text-muted-foreground,
-    .text-zinc-300,
-    .text-zinc-400,
-    .text-zinc-500,
-    .text-zinc-600,
-    .text-zinc-700
+    .text-disabled,
+    .text-subtle,
+    .text-muted-foreground,
+    .text-secondary-text,
+    .text-strong
   ):not(
     [data-slot="vestry-account-pill"],
     [data-slot="vestry-account-pill"] *,
@@ -945,22 +974,22 @@ input[type="number"] {
     transparent
   );
   --color-border-heavy: color-mix(in oklab, var(--color-foreground) 12%, transparent);
-  --color-token-terminal-ansi-black: #000;
-  --color-token-terminal-ansi-red: #d53538;
-  --color-token-terminal-ansi-green: #008809;
-  --color-token-terminal-ansi-yellow: #bd5800;
-  --color-token-terminal-ansi-blue: #001bcb;
-  --color-token-terminal-ansi-magenta: #751ed9;
-  --color-token-terminal-ansi-cyan: #0071ea;
-  --color-token-terminal-ansi-white: #666;
-  --color-token-terminal-ansi-bright-black: #000;
-  --color-token-terminal-ansi-bright-red: #f44a4c;
-  --color-token-terminal-ansi-bright-green: #59d24e;
-  --color-token-terminal-ansi-bright-yellow: #f87915;
-  --color-token-terminal-ansi-bright-blue: #006aff;
-  --color-token-terminal-ansi-bright-magenta: #9840ff;
-  --color-token-terminal-ansi-bright-cyan: #20b8ff;
-  --color-token-terminal-ansi-bright-white: #828282;
+  --color-token-terminal-ansi-black: var(--foreground);
+  --color-token-terminal-ansi-red: var(--red-ink);
+  --color-token-terminal-ansi-green: var(--green-ink);
+  --color-token-terminal-ansi-yellow: var(--amber-ink);
+  --color-token-terminal-ansi-blue: var(--blue-ink);
+  --color-token-terminal-ansi-magenta: var(--purple-ink);
+  --color-token-terminal-ansi-cyan: var(--cyan-ink);
+  --color-token-terminal-ansi-white: var(--secondary-text);
+  --color-token-terminal-ansi-bright-black: var(--foreground);
+  --color-token-terminal-ansi-bright-red: var(--red-ink);
+  --color-token-terminal-ansi-bright-green: var(--green-ink);
+  --color-token-terminal-ansi-bright-yellow: var(--amber-ink);
+  --color-token-terminal-ansi-bright-blue: var(--blue-ink);
+  --color-token-terminal-ansi-bright-magenta: var(--purple-ink);
+  --color-token-terminal-ansi-bright-cyan: var(--cyan-ink);
+  --color-token-terminal-ansi-bright-white: var(--secondary-text);
   --conversation-item-gap: 16px;
   --conversation-grouped-item-gap: 4px;
   color: var(--vcw-body);
@@ -1013,7 +1042,7 @@ input[type="number"] {
 
 .vestry-chat-working
   [data-work-status-text]
-  :is(.text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600, .text-zinc-700) {
+  :is(.text-disabled, .text-subtle, .text-muted-foreground, .text-secondary-text, .text-strong) {
   color: var(--vcw-body);
 }
 
@@ -1288,10 +1317,10 @@ input[type="number"] {
 .vestry-chat-working .vcw-tool-result-surface {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid rgb(228 228 231 / 80%);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: 16px;
-  background: white;
-  color: rgb(82 82 91);
+  background: var(--background);
+  color: var(--secondary-text);
   font-size: var(--vestry-type-small-size);
   line-height: var(--vestry-type-small-line-height);
 }
@@ -1310,6 +1339,11 @@ input[type="number"] {
 .vcw-tool-result-summary,
 .vcw-tool-result-content {
   padding: 10px 16px;
+}
+
+.vestry-chat-working .vcw-tool-result-table-surface > .vcw-tool-result-content + .vcw-tool-result-content {
+  border-top: 0;
+  margin-top: 16px;
 }
 
 .vcw-tool-result-summary + .vcw-tool-result-content,
@@ -1381,31 +1415,31 @@ input[type="number"] {
 
 /* Jakubantalik/thinking-orbs demo compact pill — light theme, scoped to the imported example. */
 .thinking-orbs-light-pill {
-  --pill-fill: rgba(255, 255, 255, 0.6);
-  --pill-fg: #121212;
-  --pill-stroke: 0 1px 2px rgba(0, 0, 0, 0.024), 0 0 0 1px rgba(0, 0, 0, 0.036);
+  --pill-fill: color-mix(in srgb, var(--color-background) 60%, transparent);
+  --pill-fg: var(--color-foreground);
+  --pill-stroke: var(--elevation-control);
   --shimmer-dur: 2000ms;
   --shimmer-band: 400%;
   --shimmer-ease: linear;
-  --shimmer-base: rgba(7, 7, 7, 0.45);
-  --shimmer-highlight: #0d0d0d;
+  --shimmer-base: var(--color-muted-foreground);
+  --shimmer-highlight: var(--color-foreground);
 }
 
 .vestry-chat-composer-surface {
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--composer-background);
   border-color: transparent;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.024), 0 0 0 1px rgba(0, 0, 0, 0.036);
+  box-shadow: var(--composer-shadow);
 }
 
 .chat-input-before-surface .vestry-chat-composer-surface {
-  background: white;
-  border-color: rgb(228 228 231 / 85%);
-  box-shadow: 0 8px 18px -18px rgba(0, 0, 0, 0.18);
+  background: var(--composer-before-background);
+  border-color: color-mix(in srgb, var(--color-border) 85%, transparent);
+  box-shadow: var(--composer-before-shadow);
 }
 
 .chat-input-before-surface .vestry-chat-composer-surface:focus-within {
-  border-color: rgb(228 228 231 / 85%);
-  box-shadow: 0 8px 18px -18px rgba(0, 0, 0, 0.18);
+  border-color: color-mix(in srgb, var(--color-border) 85%, transparent);
+  box-shadow: var(--composer-before-shadow);
 }
 
 .thinking-orbs-light-pill .t-shimmer {

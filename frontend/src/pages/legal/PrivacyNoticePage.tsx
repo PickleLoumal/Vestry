@@ -120,7 +120,7 @@ export function PrivacyNoticePage() {
         <p>
           Follow the steps on the{' '}
           <Link
-            className="font-medium text-zinc-950 underline underline-offset-4"
+            className="font-medium text-foreground underline underline-offset-4"
             to="/privacy-request"
           >
             privacy request page

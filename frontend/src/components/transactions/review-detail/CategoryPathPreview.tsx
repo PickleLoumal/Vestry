@@ -36,13 +36,13 @@ export function CategoryPathPreview({
       <span className="flex size-4 shrink-0 items-center justify-center">
         <CategoryTreeMarker color={defaultColorForName(selected)} />
       </span>
-      <span className="min-w-0 truncate font-medium text-zinc-900">{selected}</span>
+      <span className="min-w-0 truncate font-medium text-foreground">{selected}</span>
     </>
   )
 
   if (!parent && !parentSlot) {
     return (
-      <div className="flex min-h-7 items-center gap-2 px-1 text-[13px] text-zinc-700">
+      <div className="flex min-h-7 items-center gap-2 px-1 text-[13px] text-strong">
         {selectedRow}
       </div>
     )
@@ -50,7 +50,7 @@ export function CategoryPathPreview({
 
   return (
     <div className="px-1">
-      <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
+      <div className="flex min-h-7 items-center gap-2 text-[13px] text-strong">
         {parentSlot ?? (
           <MetaStaticPill
             testId={parentTestId}
@@ -63,7 +63,7 @@ export function CategoryPathPreview({
           />
         )}
       </div>
-      <div className="relative mt-0.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
+      <div className="relative mt-0.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-strong">
         <CategoryTreeChildConnector
           isLast
           showEndMask={false}

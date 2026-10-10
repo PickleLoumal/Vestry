@@ -23,7 +23,7 @@ export function VestryStatusPill({
       size="sm"
       className={cn(
         'h-6 gap-1.5 px-2.5 font-normal',
-        tone === 'muted' && 'text-zinc-600',
+        tone === 'muted' && 'text-secondary-text',
         className
       )}
       {...props}

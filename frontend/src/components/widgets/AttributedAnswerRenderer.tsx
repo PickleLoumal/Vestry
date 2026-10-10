@@ -329,12 +329,12 @@ const EvidenceOptionLabel = ({ item }: { item: EvidenceItem }) => {
 
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="min-w-0 truncate text-zinc-900">{label}</span>
+      <span className="min-w-0 truncate text-foreground">{label}</span>
       {transactionDate ? (
-        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{transactionDate}</span>
+        <span className="shrink-0 text-[11px] tabular-nums text-subtle">{transactionDate}</span>
       ) : null}
       {!transactionDate && periodLabel ? (
-        <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{periodLabel}</span>
+        <span className="shrink-0 text-[11px] tabular-nums text-subtle">{periodLabel}</span>
       ) : null}
     </span>
   )
@@ -356,7 +356,7 @@ const MathMarkup = ({ value, displayMode }: { value: string; displayMode: boolea
   return (
     <Tag
       className={cn(
-        '[&_.katex-error]:text-red-700',
+        '[&_.katex-error]:text-red-ink',
         displayMode && 'my-5 overflow-x-auto py-1 [&_.katex-display]:my-0'
       )}
       // biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX produces markup from a non-executable math string.
@@ -368,7 +368,7 @@ const MathMarkup = ({ value, displayMode }: { value: string; displayMode: boolea
 const Marked = ({ marks, children }: { marks: string[]; children: ReactNode }) => {
   let node = children
   for (const mark of marks) {
-    if (mark === 'strong') node = <strong className="font-semibold text-zinc-950">{node}</strong>
+    if (mark === 'strong') node = <strong className="font-semibold text-foreground">{node}</strong>
     if (mark === 'emphasis') node = <em>{node}</em>
     if (mark === 'strikethrough') node = <del>{node}</del>
     if (mark === 'code') {
@@ -382,28 +382,28 @@ const evidenceValueTextClass = (
   assessment: ClaimAssessment | undefined,
   wasPostHocVerified: boolean
 ): string => {
-  if (wasPostHocVerified) return 'text-amber-600'
-  if (assessment?.status === 'contradicted') return 'text-red-800'
+  if (wasPostHocVerified) return 'text-amber-ink'
+  if (assessment?.status === 'contradicted') return 'text-red-ink'
   if (
     !valueBindingChecked(assessment) &&
     (assessment?.status === 'unsupported' || assessment?.status === 'unverifiable')
   ) {
-    return 'text-amber-900'
+    return 'text-amber-ink'
   }
-  return 'text-zinc-950'
+  return 'text-foreground'
 }
 
 const evidenceValueDecorationClass = (assessment: ClaimAssessment | undefined): string => {
   if (assessment?.status === 'contradicted') {
-    return 'decoration-red-400 hover:decoration-red-700'
+    return 'decoration-red-400 hover:decoration-red-ink'
   }
   if (
     !valueBindingChecked(assessment) &&
     (assessment?.status === 'unsupported' || assessment?.status === 'unverifiable')
   ) {
-    return 'decoration-amber-400 hover:decoration-amber-700'
+    return 'decoration-amber-400 hover:decoration-amber-ink'
   }
-  return 'decoration-zinc-400 hover:decoration-zinc-900'
+  return 'decoration-subtle hover:decoration-foreground'
 }
 
 const PostHocConfidenceShield = ({
@@ -415,7 +415,7 @@ const PostHocConfidenceShield = ({
 }) => (
   <span
     aria-label={label}
-    className="inline-flex size-[15px] items-center justify-center text-amber-600"
+    className="inline-flex size-[15px] items-center justify-center text-amber-ink"
     data-posthoc-confidence="checked"
     title={title}
   >
@@ -570,7 +570,7 @@ const MethodPropertyRows = ({
       }
       className="min-h-[30px]"
     >
-      <span className="leading-[18px] text-zinc-600">{value}</span>
+      <span className="leading-[18px] text-secondary-text">{value}</span>
     </DetailPropertyRow>
   ))
 }
@@ -1052,7 +1052,7 @@ const PaymentClassificationRows = ({
         icon={<HugeiconsIcon icon={Link01Icon} size={14} strokeWidth={1.7} />}
         className="min-h-[30px]"
       >
-        <span className="block truncate text-zinc-600" title={snapshot.sourceUrl}>
+        <span className="block truncate text-secondary-text" title={snapshot.sourceUrl}>
           {snapshot.sourceUrl}
         </span>
       </DetailPropertyRow>
@@ -1116,7 +1116,7 @@ const CalculationEvidenceDetails = ({
             icon={<HugeiconsIcon icon={SourceCodeIcon} size={14} strokeWidth={1.7} />}
             className="min-h-[30px]"
           >
-            <code className="break-all font-mono text-[11px] text-zinc-700">
+            <code className="break-all font-mono text-[11px] text-strong">
               {formula.expression}
             </code>
           </DetailPropertyRow>
@@ -1144,8 +1144,8 @@ const CalculationEvidenceDetails = ({
                 key={input.evidence_id}
                 className="flex min-h-[30px] items-center justify-between gap-3 text-[12px]"
               >
-                <span className="min-w-0 truncate text-zinc-600">{input.label}</span>
-                <span className="shrink-0 tabular-nums text-zinc-900">
+                <span className="min-w-0 truncate text-secondary-text">{input.label}</span>
+                <span className="shrink-0 tabular-nums text-foreground">
                   {evidenceDisplayValue(input)}
                 </span>
               </div>
@@ -1206,7 +1206,7 @@ const AggregateEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
             icon={<HugeiconsIcon icon={FilterMailIcon} size={14} strokeWidth={1.7} />}
             className="min-h-[30px]"
           >
-            <span className="text-zinc-600">{filter}</span>
+            <span className="text-secondary-text">{filter}</span>
           </DetailPropertyRow>
         ) : null}
         <MethodPropertyRows item={item} excludeLabels={period ? ['Period'] : []} />
@@ -1259,7 +1259,7 @@ const ExternalEvidenceDetails = ({
             icon={<HugeiconsIcon icon={Link01Icon} size={14} strokeWidth={1.7} />}
             className="min-h-[30px]"
           >
-            <span className="block truncate text-zinc-600" title={url}>
+            <span className="block truncate text-secondary-text" title={url}>
               {url}
             </span>
           </DetailPropertyRow>
@@ -1281,11 +1281,11 @@ const QuoteEvidenceDetails = ({
   return (
     <div>
       {textSpan?.kind === 'text' ? (
-        <blockquote className="mb-2 rounded-[10px] bg-zinc-50 px-3 py-2 text-[12px] leading-[18px] text-zinc-700">
+        <blockquote className="mb-2 rounded-[10px] bg-surface-soft px-3 py-2 text-[12px] leading-[18px] text-strong">
           {textSpan.quote}
         </blockquote>
       ) : (
-        <p className="mb-2 text-[12px] leading-[18px] text-zinc-700">
+        <p className="mb-2 text-[12px] leading-[18px] text-strong">
           {evidenceDisplayValue(item)}
         </p>
       )}
@@ -1410,7 +1410,7 @@ const VerifyingNumber = ({
               className={cn(
                 'inline-block transition-[color,text-shadow] duration-500 ease-out',
                 isRunning
-                  ? 'text-amber-600 [text-shadow:0_0_7px_rgb(245_158_11_/_0.42)]'
+                  ? 'text-amber-ink [text-shadow:0_0_7px_rgb(245_158_11_/_0.42)]'
                   : 'text-inherit [text-shadow:none]'
               )}
               initial={false}
@@ -1625,7 +1625,7 @@ const EvidencePopover = ({
         type="button"
         aria-label={label}
         className={cn(
-          'rounded-[3px] outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2',
+          'rounded-[3px] outline-none focus-visible:ring-2 focus-visible:ring-subtle focus-visible:ring-offset-2',
           triggerClassName
         )}
         onClick={() => context.onEvidenceSelect?.(evidence[0]?.evidence_id ?? '')}
@@ -2627,13 +2627,13 @@ const InlineSequence = ({
 )
 
 const JsonArtifact = ({ data }: { data: unknown }) => (
-  <pre className="my-5 max-h-[32rem] overflow-auto rounded-xl border border-zinc-200 bg-zinc-950 p-4 font-mono text-[11px] leading-5 text-zinc-100">
+  <pre className="my-5 max-h-[32rem] overflow-auto rounded-xl border border-border bg-inverse p-4 font-mono text-[11px] leading-5 text-inverse-foreground">
     {JSON.stringify(data, null, 2)}
   </pre>
 )
 
 const ArtifactCaption = ({ artifact }: { artifact: ArtifactPayload }) => (
-  <figcaption className="border-b border-zinc-200 px-4 py-3 text-[12px] font-medium text-zinc-800">
+  <figcaption className="border-b border-border px-4 py-3 text-[12px] font-medium text-strong">
     {artifact.name}
   </figcaption>
 )
@@ -2690,16 +2690,16 @@ const InlineArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   const table = artifact.kind === 'table' ? artifactTable(data) : null
   if (table) {
     return (
-      <figure className="my-6 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      <figure className="my-6 overflow-hidden rounded-xl border border-border bg-background">
         <ArtifactCaption artifact={artifact} />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[36rem] border-collapse text-left">
-            <thead className="bg-zinc-50">
+            <thead className="bg-surface-soft">
               <tr>
                 {table.columns.map((column) => (
                   <th
                     key={String(column.key)}
-                    className="border-b border-zinc-200 px-4 py-2.5 text-[11px] font-medium text-zinc-500"
+                    className="border-b border-border px-4 py-2.5 text-[11px] font-medium text-muted-foreground"
                   >
                     {String(column.label ?? column.key)}
                   </th>
@@ -2710,10 +2710,10 @@ const InlineArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
               {table.rows.map((row, index) => (
                 <tr
                   key={`${JSON.stringify(row)}:${index}`}
-                  className="border-b border-zinc-100 last:border-0"
+                  className="border-b border-border-soft last:border-0"
                 >
                   {table.columns.map((column) => (
-                    <td key={column.key} className="px-4 py-3 text-[12px] text-zinc-800">
+                    <td key={column.key} className="px-4 py-3 text-[12px] text-strong">
                       {artifactTableCell(row, column)}
                     </td>
                   ))}
@@ -2731,7 +2731,7 @@ const InlineArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
     typeof data === 'string'
   ) {
     return (
-      <figure className="my-6 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      <figure className="my-6 overflow-hidden rounded-xl border border-border bg-background">
         <ArtifactCaption artifact={artifact} />
         <img
           src={data}
@@ -2743,11 +2743,11 @@ const InlineArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   }
   if (typeof data === 'string') {
     return (
-      <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-        <figcaption className="mb-2 text-[11px] font-medium text-zinc-500">
+      <figure className="my-5 rounded-xl border border-border bg-surface-soft px-4 py-3">
+        <figcaption className="mb-2 text-[11px] font-medium text-muted-foreground">
           {artifact.name}
         </figcaption>
-        <pre className="whitespace-pre-wrap font-[inherit] text-[13px] leading-6 text-zinc-800">
+        <pre className="whitespace-pre-wrap font-[inherit] text-[13px] leading-6 text-strong">
           {data}
         </pre>
       </figure>
@@ -2804,25 +2804,25 @@ const StoredArtifact = ({ artifact, href }: { artifact: ArtifactPayload; href: s
 
   if (resource.status === 'loading') {
     return (
-      <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-        <figcaption className="text-[11px] font-medium text-zinc-500">{artifact.name}</figcaption>
-        <p className="mt-2 text-[13px] text-zinc-500">Loading artifact…</p>
+      <figure className="my-5 rounded-xl border border-border bg-surface-soft px-4 py-3">
+        <figcaption className="text-[11px] font-medium text-muted-foreground">{artifact.name}</figcaption>
+        <p className="mt-2 text-[13px] text-muted-foreground">Loading artifact…</p>
       </figure>
     )
   }
   if (resource.status === 'error') {
     return (
-      <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-        <figcaption className="text-[11px] font-medium text-zinc-500">{artifact.name}</figcaption>
-        <p className="mt-2 text-[13px] text-zinc-600">Artifact unavailable.</p>
+      <figure className="my-5 rounded-xl border border-border bg-surface-soft px-4 py-3">
+        <figcaption className="text-[11px] font-medium text-muted-foreground">{artifact.name}</figcaption>
+        <p className="mt-2 text-[13px] text-secondary-text">Artifact unavailable.</p>
       </figure>
     )
   }
   if (resource.status === 'integrity-error') {
     return (
-      <figure className="my-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-        <figcaption className="text-[11px] font-medium text-red-700">{artifact.name}</figcaption>
-        <p className="mt-2 text-[13px] text-red-700">Artifact integrity check failed.</p>
+      <figure className="my-5 rounded-xl border border-red-edge bg-red-soft px-4 py-3">
+        <figcaption className="text-[11px] font-medium text-red-ink">{artifact.name}</figcaption>
+        <p className="mt-2 text-[13px] text-red-ink">Artifact integrity check failed.</p>
       </figure>
     )
   }
@@ -2831,7 +2831,7 @@ const StoredArtifact = ({ artifact, href }: { artifact: ArtifactPayload; href: s
     artifact.mime.startsWith('image/')
   ) {
     return (
-      <figure className="my-6 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      <figure className="my-6 overflow-hidden rounded-xl border border-border bg-background">
         <ArtifactCaption artifact={artifact} />
         <img
           src={resource.url ?? undefined}
@@ -2843,17 +2843,17 @@ const StoredArtifact = ({ artifact, href }: { artifact: ArtifactPayload; href: s
   }
   if (resource.text !== null) {
     return (
-      <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-        <figcaption className="mb-2 text-[11px] font-medium text-zinc-500">
+      <figure className="my-5 rounded-xl border border-border bg-surface-soft px-4 py-3">
+        <figcaption className="mb-2 text-[11px] font-medium text-muted-foreground">
           {artifact.name}
         </figcaption>
-        <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-5 text-zinc-800">
+        <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-5 text-strong">
           {resource.text}
         </pre>
         <a
           href={resource.url ?? undefined}
           download={artifact.name}
-          className="mt-3 inline-flex text-[13px] font-medium text-zinc-800 underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+          className="mt-3 inline-flex text-[13px] font-medium text-strong underline decoration-disabled underline-offset-2 transition-colors hover:decoration-strong focus-visible:decoration-foreground"
         >
           Download file
         </a>
@@ -2861,12 +2861,12 @@ const StoredArtifact = ({ artifact, href }: { artifact: ArtifactPayload; href: s
     )
   }
   return (
-    <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-      <figcaption className="text-[11px] font-medium text-zinc-500">{artifact.name}</figcaption>
+    <figure className="my-5 rounded-xl border border-border bg-surface-soft px-4 py-3">
+      <figcaption className="text-[11px] font-medium text-muted-foreground">{artifact.name}</figcaption>
       <a
         href={resource.url ?? undefined}
         download={artifact.name}
-        className="mt-2 inline-flex text-[13px] font-medium text-zinc-800 underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+        className="mt-2 inline-flex text-[13px] font-medium text-strong underline decoration-disabled underline-offset-2 transition-colors hover:decoration-strong focus-visible:decoration-foreground"
       >
         Download file
       </a>

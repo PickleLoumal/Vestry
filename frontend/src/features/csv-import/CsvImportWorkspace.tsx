@@ -148,41 +148,41 @@ function MatchList({
   emptyLabel: string
 }) {
   return (
-    <section className="border-t border-stone-200/80 px-5 py-4" aria-label={title}>
+    <section className="border-t border-warm-200/80 px-5 py-4" aria-label={title}>
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-[11px] font-semibold tracking-[-0.01em] text-zinc-900">{title}</h3>
-        <span className="text-[10px] tabular-nums text-stone-400">{matches.length}</span>
+        <h3 className="text-[11px] font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
+        <span className="text-[10px] tabular-nums text-warm-400">{matches.length}</span>
       </div>
 
       {matches.length === 0 ? (
-        <p className="mt-2 text-[10px] leading-4 text-stone-500">{emptyLabel}</p>
+        <p className="mt-2 text-[10px] leading-4 text-warm-500">{emptyLabel}</p>
       ) : (
         <ul className="mt-2.5 space-y-1.5">
           {matches.slice(0, 4).map((match) => (
             <li
               key={`${match.source_value}:${match.entity_id || matchDestination(match)}`}
-              className="rounded-[10px] border border-stone-200/70 bg-white px-2.5 py-2"
+              className="rounded-[10px] border border-warm-200/70 bg-background px-2.5 py-2"
             >
               <div className="flex items-center gap-1.5 text-[10px] leading-4">
-                <span className="min-w-0 flex-1 truncate text-stone-500" title={match.source_value}>
+                <span className="min-w-0 flex-1 truncate text-warm-500" title={match.source_value}>
                   {match.source_value}
                 </span>
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
                   size={10}
                   strokeWidth={1.7}
-                  className="shrink-0 text-stone-300"
+                  className="shrink-0 text-warm-300"
                   aria-hidden
                 />
                 <span
-                  className="min-w-0 flex-1 truncate font-medium text-zinc-800"
+                  className="min-w-0 flex-1 truncate font-medium text-strong"
                   title={matchDestination(match)}
                 >
                   {matchDestination(match)}
                 </span>
               </div>
               {match.confidence !== null && match.confidence !== undefined ? (
-                <p className="mt-1 text-[9px] tabular-nums text-stone-400">
+                <p className="mt-1 text-[9px] tabular-nums text-warm-400">
                   {confidenceLabel(match.confidence)} confidence
                 </p>
               ) : null}
@@ -204,19 +204,19 @@ function MappingSummary({ session }: { session: CsvImportSession }) {
           icon={SourceCodeIcon}
           size={13}
           strokeWidth={1.7}
-          className="text-stone-500"
+          className="text-warm-500"
           aria-hidden
         />
         <h3
           id="mapping-summary-title"
-          className="text-[11px] font-semibold tracking-[-0.01em] text-zinc-900"
+          className="text-[11px] font-semibold tracking-[-0.01em] text-foreground"
         >
           Column mapping
         </h3>
       </div>
 
       {fields.length === 0 ? (
-        <p className="mt-2.5 text-[10px] leading-4 text-stone-500">
+        <p className="mt-2.5 text-[10px] leading-4 text-warm-500">
           Mapping will appear after column analysis.
         </p>
       ) : (
@@ -226,17 +226,17 @@ function MappingSummary({ session }: { session: CsvImportSession }) {
               key={`${field.canonical_field}:${field.source_columns.join('|')}`}
               className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,0.75fr)] items-center gap-1.5 text-[10px]"
             >
-              <dt className="truncate text-stone-500" title={field.source_columns.join(' + ')}>
+              <dt className="truncate text-warm-500" title={field.source_columns.join(' + ')}>
                 {field.source_columns.join(' + ')}
               </dt>
               <HugeiconsIcon
                 icon={ArrowRight01Icon}
                 size={10}
                 strokeWidth={1.7}
-                className="text-stone-300"
+                className="text-warm-300"
                 aria-hidden
               />
-              <dd className="truncate font-medium text-zinc-800">
+              <dd className="truncate font-medium text-strong">
                 {FIELD_LABELS[field.canonical_field]}
               </dd>
             </div>
@@ -278,18 +278,18 @@ function ClarificationPanel({
   )
 
   return (
-    <section className="border-b border-stone-200/80 bg-amber-50/45 px-5 py-4">
+    <section className="border-b border-warm-200/80 bg-amber-soft/45 px-5 py-4">
       <div className="flex items-start gap-2.5">
         <HugeiconsIcon
           icon={Database01Icon}
           size={13}
           strokeWidth={1.7}
-          className="mt-0.5 shrink-0 text-amber-700"
+          className="mt-0.5 shrink-0 text-amber-ink"
           aria-hidden
         />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[11px] font-semibold text-zinc-900">Vestry needs your input</h3>
-          <p className="mt-1 text-[10px] leading-4 text-stone-600">
+          <h3 className="text-[11px] font-semibold text-foreground">Vestry needs your input</h3>
+          <p className="mt-1 text-[10px] leading-4 text-warm-600">
             Answer the uncertain parts, then I’ll run the mapping again.
           </p>
         </div>
@@ -307,7 +307,7 @@ function ClarificationPanel({
             <div key={question.id}>
               <label
                 htmlFor={`csv-question-${question.id}`}
-                className="block text-[10px] leading-4 text-zinc-700"
+                className="block text-[10px] leading-4 text-strong"
               >
                 {question.prompt}
               </label>
@@ -316,7 +316,7 @@ function ClarificationPanel({
                   id={`csv-question-${question.id}`}
                   value={answers[question.id] ?? ''}
                   onChange={(event) => onAnswerChange(question.id, event.target.value)}
-                  className="mt-1.5 h-8 w-full rounded-[9px] border border-stone-200 bg-white px-2 text-[10px] text-zinc-800 outline-none focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200"
+                  className="mt-1.5 h-8 w-full rounded-[9px] border border-warm-200 bg-background px-2 text-[10px] text-strong outline-none focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border"
                 >
                   <option value="">Choose an answer</option>
                   {options.map((option) => (
@@ -326,7 +326,7 @@ function ClarificationPanel({
                   ))}
                 </select>
               ) : (
-                <p className="mt-1 text-[9px] leading-4 text-stone-500">
+                <p className="mt-1 text-[9px] leading-4 text-warm-500">
                   Resolve the highlighted rows in the transaction preview.
                 </p>
               )}
@@ -358,7 +358,7 @@ function RowConfidence({ row }: { row: CsvImportRow }) {
         ? 'bg-amber-500'
         : 'bg-red-500'
   return (
-    <span className="inline-flex items-center gap-1.5 text-[9px] tabular-nums text-stone-400">
+    <span className="inline-flex items-center gap-1.5 text-[9px] tabular-nums text-warm-400">
       <span className={cn('size-1.5 rounded-full', tone)} aria-hidden />
       {Math.round(row.confidence * 100)}%
     </span>
@@ -381,7 +381,7 @@ function FilterSelect({
       aria-label={label}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="h-7 max-w-36 rounded-[9px] border border-stone-200 bg-white px-2 text-[10px] text-zinc-700 outline-none transition-colors hover:border-stone-300 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200"
+      className="h-7 max-w-36 rounded-[9px] border border-warm-200 bg-background px-2 text-[10px] text-strong outline-none transition-colors hover:border-warm-300 focus-visible:border-subtle focus-visible:ring-2 focus-visible:ring-border"
     >
       {children}
     </select>
@@ -406,7 +406,7 @@ function RowsTable({
         {ROW_SKELETONS.map((skeleton) => (
           <div
             key={skeleton.id}
-            className="h-14 animate-pulse rounded-[10px] bg-stone-100"
+            className="h-14 animate-pulse rounded-[10px] bg-warm-100"
             style={{ animationDelay: `${skeleton.delay}ms` }}
           />
         ))}
@@ -417,11 +417,11 @@ function RowsTable({
   if (!data || data.items.length === 0) {
     return (
       <div className="flex min-h-72 flex-col items-center justify-center px-6 text-center">
-        <span className="flex size-10 items-center justify-center rounded-full border border-stone-200 bg-stone-50 text-stone-500">
+        <span className="flex size-10 items-center justify-center rounded-full border border-warm-200 bg-warm-50 text-warm-500">
           <HugeiconsIcon icon={Database01Icon} size={16} strokeWidth={1.7} aria-hidden />
         </span>
-        <p className="mt-3 text-[12px] font-medium text-zinc-800">No matching rows</p>
-        <p className="mt-1 text-[10px] leading-4 text-stone-500">
+        <p className="mt-3 text-[12px] font-medium text-strong">No matching rows</p>
+        <p className="mt-1 text-[10px] leading-4 text-warm-500">
           Change the filters or wait for analysis to finish.
         </p>
       </div>
@@ -432,23 +432,23 @@ function RowsTable({
     <Table className="min-w-[850px] table-fixed">
       <TableHeader className="sticky top-0 z-10 bg-[#fbfaf8]">
         <TableRow className="hover:bg-transparent">
-          <TableHead className="h-9 w-14 px-3 text-[9px] font-medium text-stone-500">Row</TableHead>
-          <TableHead className="h-9 w-28 px-3 text-[9px] font-medium text-stone-500">
+          <TableHead className="h-9 w-14 px-3 text-[9px] font-medium text-warm-500">Row</TableHead>
+          <TableHead className="h-9 w-28 px-3 text-[9px] font-medium text-warm-500">
             Date
           </TableHead>
-          <TableHead className="h-9 px-3 text-[9px] font-medium text-stone-500">
+          <TableHead className="h-9 px-3 text-[9px] font-medium text-warm-500">
             Description
           </TableHead>
-          <TableHead className="h-9 w-36 px-3 text-[9px] font-medium text-stone-500">
+          <TableHead className="h-9 w-36 px-3 text-[9px] font-medium text-warm-500">
             Account
           </TableHead>
-          <TableHead className="h-9 w-36 px-3 text-[9px] font-medium text-stone-500">
+          <TableHead className="h-9 w-36 px-3 text-[9px] font-medium text-warm-500">
             Category
           </TableHead>
-          <TableHead className="h-9 w-28 px-3 text-right text-[9px] font-medium text-stone-500">
+          <TableHead className="h-9 w-28 px-3 text-right text-[9px] font-medium text-warm-500">
             Amount
           </TableHead>
-          <TableHead className="h-9 w-12 px-2 text-right text-[9px] font-medium text-stone-500">
+          <TableHead className="h-9 w-12 px-2 text-right text-[9px] font-medium text-warm-500">
             <span className="sr-only">Decision</span>
           </TableHead>
         </TableRow>
@@ -458,25 +458,25 @@ function RowsTable({
           <TableRow
             key={row.id}
             className={cn(
-              'h-14 border-stone-100 hover:bg-stone-50/80',
-              row.decision === 'exclude' && 'bg-stone-50/60 opacity-60'
+              'h-14 border-warm-100 hover:bg-warm-50/80',
+              row.decision === 'exclude' && 'bg-warm-50/60 opacity-60'
             )}
             style={{ contentVisibility: 'auto', containIntrinsicSize: '56px' }}
           >
-            <TableCell className="px-3 py-2 text-[10px] tabular-nums text-stone-400">
+            <TableCell className="px-3 py-2 text-[10px] tabular-nums text-warm-400">
               {row.row_number}
             </TableCell>
-            <TableCell className="px-3 py-2 text-[10px] tabular-nums text-zinc-700">
+            <TableCell className="px-3 py-2 text-[10px] tabular-nums text-strong">
               {formatRowDate(row.date)}
             </TableCell>
             <TableCell className="px-3 py-2">
-              <p className="truncate text-[11px] font-medium text-zinc-900">
+              <p className="truncate text-[11px] font-medium text-foreground">
                 {row.description || 'Untitled transaction'}
               </p>
               <div className="mt-1 flex items-center gap-2">
                 <RowConfidence row={row} />
                 {row.duplicate_status !== 'none' ? (
-                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] text-amber-800">
+                  <span className="rounded-full bg-amber-soft px-1.5 py-0.5 text-[9px] text-amber-ink">
                     {row.duplicate_status === 'exact' ? 'Exact duplicate' : 'Possible duplicate'}
                   </span>
                 ) : null}
@@ -486,25 +486,25 @@ function RowsTable({
                     className={cn(
                       'rounded-full px-1.5 py-0.5 text-[9px]',
                       row.semantic.status === 'auto_resolved'
-                        ? 'bg-blue-50 text-blue-700'
-                        : 'bg-amber-50 text-amber-800'
+                        ? 'bg-blue-soft text-blue-ink'
+                        : 'bg-amber-soft text-amber-ink'
                     )}
                   >
                     AI · {row.semantic.classification.replaceAll('_', ' ')}
                   </span>
                 ) : null}
                 {row.issues.length > 0 ? (
-                  <span className="truncate text-[9px] text-red-600">{row.issues[0]}</span>
+                  <span className="truncate text-[9px] text-red-ink">{row.issues[0]}</span>
                 ) : null}
               </div>
             </TableCell>
-            <TableCell className="truncate px-3 py-2 text-[10px] text-zinc-700">
+            <TableCell className="truncate px-3 py-2 text-[10px] text-strong">
               {row.account?.name || 'Unresolved'}
             </TableCell>
-            <TableCell className="truncate px-3 py-2 text-[10px] text-zinc-700">
+            <TableCell className="truncate px-3 py-2 text-[10px] text-strong">
               {row.category?.name || 'Uncategorized'}
             </TableCell>
-            <TableCell className="px-3 py-2 text-right text-[11px] font-medium tabular-nums text-zinc-900">
+            <TableCell className="px-3 py-2 text-right text-[11px] font-medium tabular-nums text-foreground">
               {formatAmount(row.amount, row.currency)}
             </TableCell>
             <TableCell className="px-2 py-2 text-right">
@@ -518,10 +518,10 @@ function RowsTable({
                   onDecisionChange(row, row.decision === 'include' ? 'exclude' : 'include')
                 }
                 className={cn(
-                  'text-stone-400',
+                  'text-warm-400',
                   row.decision === 'include'
-                    ? 'hover:bg-red-50 hover:text-red-600'
-                    : 'hover:bg-emerald-50 hover:text-emerald-700'
+                    ? 'hover:bg-red-soft hover:text-red-ink'
+                    : 'hover:bg-emerald-soft hover:text-emerald-ink'
                 )}
               >
                 <HugeiconsIcon
@@ -900,7 +900,7 @@ export function CsvImportWorkspace({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="max-h-[min(860px,calc(100vh-32px))] max-w-[min(1180px,calc(100vw-32px))] gap-0 overflow-hidden rounded-[22px] bg-white p-0"
+        className="max-h-[min(860px,calc(100vh-32px))] max-w-[min(1180px,calc(100vw-32px))] gap-0 overflow-hidden rounded-[22px] bg-background p-0"
         showClose={false}
         motion="none"
         onEscapeKeyDown={(event) => {
@@ -923,21 +923,21 @@ export function CsvImportWorkspace({
               exit="exit"
               className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
             >
-              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-stone-200/80 px-5 py-4 sm:px-6">
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-warm-200/80 px-5 py-4 sm:px-6">
                 <div className="flex min-w-0 items-start gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
                     <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.6} aria-hidden />
                   </span>
                   <div className="min-w-0">
                     <DialogTitle asChild>
-                      <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                      <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-foreground">
                         Import workspace
                       </h2>
                     </DialogTitle>
                     <DialogDescription className="sr-only">
                       Inspect CSV mappings and decide which transactions to import into the ledger.
                     </DialogDescription>
-                    <p className="mt-1 truncate text-[10px] text-stone-500">
+                    <p className="mt-1 truncate text-[10px] text-warm-500">
                       {session.filename} · {session.counts.total.toLocaleString()} rows · version{' '}
                       {session.version}
                     </p>
@@ -949,7 +949,7 @@ export function CsvImportWorkspace({
                   size="icon-sm"
                   aria-label="Close import workspace"
                   onClick={() => handleOpenChange(false)}
-                  className="rounded-full text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
+                  className="rounded-full text-warm-500 hover:bg-warm-100 hover:text-foreground"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
                 </Button>
@@ -980,13 +980,13 @@ export function CsvImportWorkspace({
                   />
                 </aside>
 
-                <main className="flex min-h-0 min-w-0 flex-col bg-white">
-                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
+                <main className="flex min-h-0 min-w-0 flex-col bg-background">
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-warm-100 px-4 py-3">
                     <div>
-                      <h3 className="text-[11px] font-semibold text-zinc-900">
+                      <h3 className="text-[11px] font-semibold text-foreground">
                         Transaction preview
                       </h3>
-                      <p className="mt-0.5 text-[9px] text-stone-500">
+                      <p className="mt-0.5 text-[9px] text-warm-500">
                         {data?.total?.toLocaleString() ?? session.counts.total.toLocaleString()}{' '}
                         matching rows
                       </p>
@@ -996,7 +996,7 @@ export function CsvImportWorkspace({
                         icon={FilterMailIcon}
                         size={12}
                         strokeWidth={1.7}
-                        className="mr-0.5 text-stone-400"
+                        className="mr-0.5 text-warm-400"
                         aria-hidden
                       />
                       <FilterSelect
@@ -1063,7 +1063,7 @@ export function CsvImportWorkspace({
 
                   {requestError ? (
                     <div
-                      className="m-4 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[10px] text-red-700"
+                      className="m-4 rounded-[12px] border border-red-edge bg-red-soft px-3 py-2 text-[10px] text-red-ink"
                       role="alert"
                     >
                       {requestError}
@@ -1079,11 +1079,11 @@ export function CsvImportWorkspace({
                         <div>
                           <h3
                             id="csv-recurring-proposals-title"
-                            className="text-[11px] font-semibold text-zinc-900"
+                            className="text-[11px] font-semibold text-foreground"
                           >
                             Recurring proposals
                           </h3>
-                          <p className="mt-0.5 text-[9px] leading-4 text-stone-500">
+                          <p className="mt-0.5 text-[9px] leading-4 text-warm-500">
                             Subscription and installment candidates use the same approval cards as
                             chat.
                           </p>
@@ -1120,8 +1120,8 @@ export function CsvImportWorkspace({
                     />
                   </div>
 
-                  <div className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-100 px-4 py-2.5">
-                    <p className="text-[9px] tabular-nums text-stone-500">
+                  <div className="flex shrink-0 items-center justify-between gap-3 border-t border-warm-100 px-4 py-2.5">
+                    <p className="text-[9px] tabular-nums text-warm-500">
                       Page {page} of {totalPages}
                       {data ? ` · ${data.total.toLocaleString()} rows` : ''}
                     </p>
@@ -1205,18 +1205,18 @@ export function CsvImportWorkspace({
               exit="exit"
               className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
             >
-              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-stone-200/80 px-5 py-4 sm:px-6">
+              <header className="flex shrink-0 items-start justify-between gap-4 border-b border-warm-200/80 px-5 py-4 sm:px-6">
                 <div className="flex min-w-0 items-start gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
                     <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.6} aria-hidden />
                   </span>
                   <div className="min-w-0">
                     <DialogTitle asChild>
-                      <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                      <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-foreground">
                         Confirm import
                       </h2>
                     </DialogTitle>
-                    <DialogDescription className="mt-1 truncate text-[10px] text-stone-500">
+                    <DialogDescription className="mt-1 truncate text-[10px] text-warm-500">
                       Review the final facts before anything is posted to the ledger.
                     </DialogDescription>
                   </div>
@@ -1227,41 +1227,41 @@ export function CsvImportWorkspace({
                   size="icon-sm"
                   aria-label="Close import workspace"
                   onClick={() => handleOpenChange(false)}
-                  className="rounded-full text-stone-500 hover:bg-stone-100 hover:text-zinc-900"
+                  className="rounded-full text-warm-500 hover:bg-warm-100 hover:text-foreground"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} aria-hidden />
                 </Button>
               </header>
 
-              <main className="min-h-0 flex-1 overflow-y-auto bg-white px-5 py-6 sm:px-8 sm:py-8">
+              <main className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-6 sm:px-8 sm:py-8">
                 <div className="mx-auto max-w-[720px]">
                   <div>
-                    <p className="text-[10px] font-medium text-stone-500">Final approval</p>
-                    <h3 className="mt-1 text-[20px] font-semibold tracking-[-0.025em] text-zinc-950">
+                    <p className="text-[10px] font-medium text-warm-500">Final approval</p>
+                    <h3 className="mt-1 text-[20px] font-semibold tracking-[-0.025em] text-foreground">
                       Check this batch before importing
                     </h3>
-                    <p className="mt-2 max-w-[600px] text-[11px] leading-5 text-stone-500">
+                    <p className="mt-2 max-w-[600px] text-[11px] leading-5 text-warm-500">
                       Only rows marked Included will be posted. Excluded rows stay out; duplicate
                       and exception counts are review signals and may overlap.
                     </p>
                   </div>
 
-                  <dl className="mt-6 border-y border-stone-200/80">
-                    <div className="grid gap-1 border-b border-stone-200/70 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
-                      <dt className="text-[10px] font-medium text-stone-500">File</dt>
-                      <dd className="min-w-0 break-words text-[11px] font-medium text-zinc-900">
+                  <dl className="mt-6 border-y border-warm-200/80">
+                    <div className="grid gap-1 border-b border-warm-200/70 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
+                      <dt className="text-[10px] font-medium text-warm-500">File</dt>
+                      <dd className="min-w-0 break-words text-[11px] font-medium text-foreground">
                         {session.filename}
                       </dd>
                     </div>
-                    <div className="grid gap-1 border-b border-stone-200/70 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
-                      <dt className="text-[10px] font-medium text-stone-500">Date range</dt>
-                      <dd className="text-[11px] font-medium text-zinc-900">
+                    <div className="grid gap-1 border-b border-warm-200/70 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
+                      <dt className="text-[10px] font-medium text-warm-500">Date range</dt>
+                      <dd className="text-[11px] font-medium text-foreground">
                         {formatDateRange(session.date_range)}
                       </dd>
                     </div>
                     <div className="grid gap-1 px-4 py-3 sm:grid-cols-[150px_minmax(0,1fr)] sm:items-center">
-                      <dt className="text-[10px] font-medium text-stone-500">Currencies</dt>
-                      <dd className="text-[11px] font-medium text-zinc-900">
+                      <dt className="text-[10px] font-medium text-warm-500">Currencies</dt>
+                      <dd className="text-[11px] font-medium text-foreground">
                         {session.currencies?.length
                           ? session.currencies.join(', ')
                           : 'Not detected'}
@@ -1272,11 +1272,11 @@ export function CsvImportWorkspace({
                   <section className="mt-6" aria-labelledby="confirm-decision-counts-title">
                     <h3
                       id="confirm-decision-counts-title"
-                      className="text-[11px] font-semibold text-zinc-900"
+                      className="text-[11px] font-semibold text-foreground"
                     >
                       Transaction decisions
                     </h3>
-                    <dl className="mt-3 grid grid-cols-2 border-y border-stone-200/80 sm:grid-cols-4">
+                    <dl className="mt-3 grid grid-cols-2 border-y border-warm-200/80 sm:grid-cols-4">
                       {(
                         [
                           ['Remaining', pendingTransactionCount(session)],
@@ -1289,14 +1289,14 @@ export function CsvImportWorkspace({
                           key={label}
                           className={cn(
                             'px-3 py-3',
-                            index === 0 && 'border-b border-r border-stone-200/80 sm:border-b-0',
-                            index === 1 && 'border-b border-stone-200/80 sm:border-b-0 sm:border-l',
-                            index === 2 && 'border-r border-stone-200/80 sm:border-r-0 sm:border-l',
-                            index === 3 && 'sm:border-l sm:border-stone-200/80'
+                            index === 0 && 'border-b border-r border-warm-200/80 sm:border-b-0',
+                            index === 1 && 'border-b border-warm-200/80 sm:border-b-0 sm:border-l',
+                            index === 2 && 'border-r border-warm-200/80 sm:border-r-0 sm:border-l',
+                            index === 3 && 'sm:border-l sm:border-warm-200/80'
                           )}
                         >
-                          <dt className="text-[9px] font-medium text-stone-500">{label}</dt>
-                          <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-zinc-950">
+                          <dt className="text-[9px] font-medium text-warm-500">{label}</dt>
+                          <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-foreground">
                             {count.toLocaleString()}
                           </dd>
                         </div>
@@ -1307,7 +1307,7 @@ export function CsvImportWorkspace({
                   <section className="mt-6" aria-labelledby="confirm-target-accounts-title">
                     <h3
                       id="confirm-target-accounts-title"
-                      className="text-[11px] font-semibold text-zinc-900"
+                      className="text-[11px] font-semibold text-foreground"
                     >
                       Matched target accounts
                     </h3>
@@ -1323,7 +1323,7 @@ export function CsvImportWorkspace({
                         ))}
                       </ul>
                     ) : (
-                      <p className="mt-2 text-[10px] leading-4 text-stone-500">
+                      <p className="mt-2 text-[10px] leading-4 text-warm-500">
                         No matched target accounts were returned for this import.
                       </p>
                     )}
@@ -1337,7 +1337,7 @@ export function CsvImportWorkspace({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: shouldReduceMotion ? 0 : -4 }}
                         transition={{ duration: shouldReduceMotion ? 0.12 : 0.16 }}
-                        className="mt-6 rounded-[12px] border border-red-100 bg-red-50 px-3 py-2 text-[10px] text-red-700"
+                        className="mt-6 rounded-[12px] border border-red-edge bg-red-soft px-3 py-2 text-[10px] text-red-ink"
                         role="alert"
                       >
                         {requestError}
@@ -1396,18 +1396,18 @@ export function CsvImportWorkspace({
                 </span>
                 <div className="min-w-0">
                   <DialogTitle asChild>
-                    <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                    <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-foreground">
                       Importing transactions
                     </h2>
                   </DialogTitle>
-                  <DialogDescription className="mt-1 truncate text-[10px] text-stone-500">
+                  <DialogDescription className="mt-1 truncate text-[10px] text-warm-500">
                     {session.filename}
                   </DialogDescription>
                 </div>
               </header>
 
               <output
-                className="flex min-h-0 flex-1 items-center justify-center bg-white px-6 py-12"
+                className="flex min-h-0 flex-1 items-center justify-center bg-background px-6 py-12"
                 aria-live="polite"
                 aria-atomic="true"
               >
@@ -1415,10 +1415,10 @@ export function CsvImportWorkspace({
                   <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] border border-stone-200/80 bg-[#f7f5f1] text-stone-700 shadow-[0_8px_24px_rgba(28,25,23,0.06)]">
                     <HugeiconsIcon icon={Database01Icon} size={26} strokeWidth={1.5} aria-hidden />
                   </div>
-                  <h3 className="mt-6 text-[22px] font-semibold tracking-[-0.03em] text-zinc-950">
+                  <h3 className="mt-6 text-[22px] font-semibold tracking-[-0.03em] text-foreground">
                     Posting approved transactions
                   </h3>
-                  <p className="mx-auto mt-3 max-w-[420px] text-[11px] leading-5 text-stone-500">
+                  <p className="mx-auto mt-3 max-w-[420px] text-[11px] leading-5 text-warm-500">
                     Vestry is committing this approved batch to the ledger as one durable operation.
                     The receipt will appear when the ledger returns a final result.
                   </p>
@@ -1427,7 +1427,7 @@ export function CsvImportWorkspace({
                     <p className="mt-1 break-words text-[11px] font-medium text-zinc-900">
                       {session.filename}
                     </p>
-                    <p className="mt-2 text-[9px] leading-4 text-stone-500">
+                    <p className="mt-2 text-[9px] leading-4 text-warm-500">
                       Closing is disabled until the ledger returns a final state.
                     </p>
                   </div>
@@ -1454,18 +1454,18 @@ export function CsvImportWorkspace({
                 </span>
                 <div className="min-w-0">
                   <DialogTitle asChild>
-                    <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-zinc-950">
+                    <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-foreground">
                       Import receipt
                     </h2>
                   </DialogTitle>
-                  <DialogDescription className="mt-1 truncate text-[10px] text-stone-500">
+                  <DialogDescription className="mt-1 truncate text-[10px] text-warm-500">
                     {session.filename}
                   </DialogDescription>
                 </div>
               </header>
 
               <output
-                className="min-h-0 flex-1 overflow-y-auto bg-white px-5 py-8 sm:px-8 sm:py-10"
+                className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-8 sm:px-8 sm:py-10"
                 aria-live="polite"
                 aria-atomic="true"
               >
@@ -1507,12 +1507,12 @@ export function CsvImportWorkspace({
                         },
                       }}
                     >
-                      <h3 className="mt-6 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950">
+                      <h3 className="mt-6 text-[24px] font-semibold tracking-[-0.035em] text-foreground">
                         {session.counts.committed !== null && session.counts.committed !== undefined
                           ? `${transactionLabel(session.counts.committed)} imported`
                           : 'Import complete'}
                       </h3>
-                      <p className="mt-2 break-words text-[11px] text-stone-500">
+                      <p className="mt-2 break-words text-[11px] text-warm-500">
                         {session.filename}
                       </p>
                     </motion.div>
@@ -1552,24 +1552,24 @@ export function CsvImportWorkspace({
                             transition: { duration: shouldReduceMotion ? 0.12 : 0.18 },
                           },
                         }}
-                        className="mx-auto mt-4 max-w-[520px] rounded-[14px] border border-amber-200/70 bg-amber-50/70 px-4 py-3 text-left"
+                        className="mx-auto mt-4 max-w-[520px] rounded-[14px] border border-amber-edge/70 bg-amber-soft/70 px-4 py-3 text-left"
                         aria-labelledby="import-follow-up-title"
                       >
                         <h4
                           id="import-follow-up-title"
-                          className="text-[10px] font-semibold text-amber-950"
+                          className="text-[10px] font-semibold text-amber-ink"
                         >
                           Follow-up review
                         </h4>
                         {proposalCount > 0 ? (
-                          <p className="mt-1 text-[10px] leading-4 text-amber-900/80">
+                          <p className="mt-1 text-[10px] leading-4 text-amber-ink/80">
                             {proposalCount.toLocaleString()} recurring{' '}
                             {proposalCount === 1 ? 'proposal needs' : 'proposals need'} separate
                             review.
                           </p>
                         ) : null}
                         {session.proposal_warnings?.length ? (
-                          <ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] leading-4 text-amber-900/80">
+                          <ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] leading-4 text-amber-ink/80">
                             {session.proposal_warnings.map((warning) => (
                               <li key={warning}>{warning}</li>
                             ))}
@@ -1593,7 +1593,7 @@ export function CsvImportWorkspace({
                       >
                         <h4
                           id="import-reconciliation-title"
-                          className="text-[10px] font-semibold text-zinc-900"
+                          className="text-[10px] font-semibold text-foreground"
                         >
                           Reconcile opening balances
                         </h4>

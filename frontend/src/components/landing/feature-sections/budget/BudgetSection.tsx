@@ -25,21 +25,21 @@ function BudgetApprovalPaceCard() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1fr)] lg:items-end">
         <div className="rounded-[20px] bg-[#f4f2f0] px-5 py-14 md:px-10 md:py-20">
           <div className="mx-auto max-w-[540px]">
-            <div className="rounded-[18px] bg-white px-5 py-5 shadow-[0_18px_50px_-34px_rgba(0,0,0,0.35)] ring-1 ring-zinc-900/[0.04]">
-              <div className="flex items-center justify-between gap-4 border-b border-zinc-100 pb-4">
+            <div className="rounded-[18px] bg-background px-5 py-5 shadow-[0_18px_50px_-34px_rgba(0,0,0,0.35)] ring-1 ring-foreground/[0.04]">
+              <div className="flex items-center justify-between gap-4 border-b border-border-soft pb-4">
                 <div className="min-w-0">
-                  <p className="truncate text-[17px] font-medium tracking-tight text-zinc-950">
+                  <p className="truncate text-[17px] font-medium tracking-tight text-foreground">
                     {BUDGET_APPROVAL_DEMO.title}
                   </p>
-                  <p className="mt-1 text-[12px] tracking-tight text-zinc-500">
+                  <p className="mt-1 text-[12px] tracking-tight text-muted-foreground">
                     {BUDGET_APPROVAL_DEMO.subtitle}
                   </p>
                 </div>
-                <p className="shrink-0 text-[17px] font-normal tracking-tight text-zinc-500 tabular-nums">
+                <p className="shrink-0 text-[17px] font-normal tracking-tight text-muted-foreground tabular-nums">
                   {BUDGET_APPROVAL_DEMO.amount}
                 </p>
               </div>
-              <p className="mt-5 text-[24px] font-medium leading-[1.08] tracking-[-0.025em] text-zinc-950">
+              <p className="mt-5 text-[24px] font-medium leading-[1.08] tracking-[-0.025em] text-foreground">
                 {BUDGET_APPROVAL_DEMO.headline}
               </p>
               <MonthlyPaceCard
@@ -51,10 +51,10 @@ function BudgetApprovalPaceCard() {
         </div>
 
         <div className="lg:pb-2">
-          <h3 className="text-[28px] md:text-[34px] font-medium leading-[1.08] tracking-[-0.025em] text-zinc-950 text-balance">
+          <h3 className="text-[28px] md:text-[34px] font-medium leading-[1.08] tracking-[-0.025em] text-foreground text-balance">
             {BUDGET_APPROVAL_DEMO.contextTitle}
           </h3>
-          <p className="mt-4 max-w-[48ch] text-[18px] md:text-[21px] leading-[1.45] tracking-[-0.015em] text-zinc-500">
+          <p className="mt-4 max-w-[48ch] text-[18px] md:text-[21px] leading-[1.45] tracking-[-0.015em] text-muted-foreground">
             {BUDGET_APPROVAL_DEMO.contextBody}
           </p>
         </div>
@@ -67,21 +67,21 @@ function BudgetStatsVignette() {
   return (
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] font-medium tracking-tight text-zinc-900">
+        <span className="text-[13px] font-medium tracking-tight text-foreground">
           Food &amp; Dining
         </span>
-        <span className="text-[11px] text-zinc-500 tracking-tight">Variable · CV 20%</span>
+        <span className="text-[11px] text-muted-foreground tracking-tight">Variable · CV 20%</span>
       </div>
       <dl className="mt-3.5 grid grid-cols-2 gap-x-5 gap-y-2.5">
         {BUDGET_STAT_ROWS.map((row) => (
           <div key={row.label} className="flex items-baseline justify-between gap-2">
-            <dt className="text-[11px] text-zinc-400 tracking-tight">{row.label}</dt>
-            <dd className="text-[12px] text-zinc-800 tabular-nums tracking-tight">{row.value}</dd>
+            <dt className="text-[11px] text-subtle tracking-tight">{row.label}</dt>
+            <dd className="text-[12px] text-strong tabular-nums tracking-tight">{row.value}</dd>
           </div>
         ))}
       </dl>
-      <div className="mt-4 pt-3 border-t border-zinc-100">
-        <span className="text-[11px] text-zinc-500 tracking-tight">{BUDGET_STATS_FOOTER}</span>
+      <div className="mt-4 pt-3 border-t border-border-soft">
+        <span className="text-[11px] text-muted-foreground tracking-tight">{BUDGET_STATS_FOOTER}</span>
       </div>
     </AppWindow>
   )
@@ -90,31 +90,31 @@ function BudgetStatsVignette() {
 function BudgetScenariosVignette() {
   return (
     <AppWindow>
-      <div className="text-[11px] text-zinc-400 tracking-tight mb-3">Two statistical scenarios</div>
+      <div className="text-[11px] text-subtle tracking-tight mb-3">Two statistical scenarios</div>
       <ul className="space-y-3">
         {BUDGET_SCENARIOS.map((scenario) => (
           <li key={scenario.name} className="flex flex-col gap-0.5">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="text-[13px] text-zinc-900 tracking-tight">{scenario.name}</span>
+              <span className="text-[13px] text-foreground tracking-tight">{scenario.name}</span>
               <span className="flex items-baseline gap-1.5 tabular-nums tracking-tight">
                 {scenario.delta ? (
                   <span className="text-[11px] text-emerald-600">{scenario.delta}</span>
                 ) : null}
-                <span className="text-[12px] text-zinc-900">{scenario.total}</span>
+                <span className="text-[12px] text-foreground">{scenario.total}</span>
               </span>
             </div>
-            <span className="text-[11px] text-zinc-500 leading-snug tracking-tight">
+            <span className="text-[11px] text-muted-foreground leading-snug tracking-tight">
               {scenario.note}
             </span>
           </li>
         ))}
       </ul>
-      <div className="mt-3.5 pt-3 border-t border-zinc-100 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <span className="text-[11px] text-zinc-400 tracking-tight">Scope</span>
+      <div className="mt-3.5 pt-3 border-t border-border-soft flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="text-[11px] text-subtle tracking-tight">Scope</span>
         {BUDGET_SCENARIO_SCOPES.map((scope) => (
           <span
             key={scope}
-            className="text-[10px] text-zinc-600 bg-zinc-50 border border-zinc-200/70 rounded px-1.5 py-0.5 tracking-tight"
+            className="text-[10px] text-secondary-text bg-surface-soft border border-border/70 rounded px-1.5 py-0.5 tracking-tight"
           >
             {scope}
           </span>
@@ -154,35 +154,35 @@ function BudgetRiskVignette() {
   return (
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3 mb-3">
-        <span className="text-[12px] font-medium tracking-tight text-zinc-900">
+        <span className="text-[12px] font-medium tracking-tight text-foreground">
           {BUDGET_RISK_DEMO.label}
         </span>
-        <span className="text-[11px] text-zinc-400 tabular-nums tracking-tight">
+        <span className="text-[11px] text-subtle tabular-nums tracking-tight">
           {BUDGET_RISK_DEMO.used}
         </span>
       </div>
       <BudgetPaceMiniStrip />
       <div className="mt-3.5 space-y-2">
         <div className="flex items-baseline justify-between gap-3">
-          <span className="text-[11px] text-zinc-500 tracking-tight">
+          <span className="text-[11px] text-muted-foreground tracking-tight">
             {BUDGET_RISK_DEMO.paceLabel}
           </span>
-          <span className="text-[12px] text-zinc-800 tabular-nums tracking-tight">
+          <span className="text-[12px] text-strong tabular-nums tracking-tight">
             {BUDGET_RISK_DEMO.paceValue}
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-3">
-          <span className="text-[11px] text-zinc-500 tracking-tight">
+          <span className="text-[11px] text-muted-foreground tracking-tight">
             {BUDGET_RISK_DEMO.runsOutLabel}
           </span>
-          <span className="text-[12px] text-zinc-800 tabular-nums tracking-tight">
+          <span className="text-[12px] text-strong tabular-nums tracking-tight">
             {BUDGET_RISK_DEMO.runsOutValue}
           </span>
         </div>
       </div>
-      <div className="mt-3.5 pt-3 border-t border-zinc-100 flex items-center gap-2">
+      <div className="mt-3.5 pt-3 border-t border-border-soft flex items-center gap-2">
         <span className="w-1.5 h-1.5 rounded-full bg-rose-500/90" />
-        <span className="text-[11px] text-zinc-500 tracking-tight">{BUDGET_RISK_DEMO.footer}</span>
+        <span className="text-[11px] text-muted-foreground tracking-tight">{BUDGET_RISK_DEMO.footer}</span>
       </div>
     </AppWindow>
   )
@@ -190,7 +190,7 @@ function BudgetRiskVignette() {
 
 export function BudgetSection() {
   return (
-    <section id="budget" className="bg-white px-6 md:px-12 py-20 md:py-28">
+    <section id="budget" className="bg-background px-6 md:px-12 py-20 md:py-28">
       <div className="max-w-[1200px] mx-auto">
         <SectionTitle
           title="Budgets you can actually keep."

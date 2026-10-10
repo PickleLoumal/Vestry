@@ -98,7 +98,7 @@ export function BudgetCompositionStrip({
 
   return (
     <div
-      className={cn('relative h-1.5 w-full rounded-full bg-zinc-100', className)}
+      className={cn('relative h-1.5 w-full rounded-full bg-muted', className)}
       aria-label={ariaLabel}
     >
       {positioned.map((segment) => {

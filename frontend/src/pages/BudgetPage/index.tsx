@@ -4,7 +4,7 @@ import { ToolPermissionCardLookupDataProvider } from '@/components/tool-permissi
 
 export function BudgetPage() {
   return (
-    <main className="min-h-screen bg-white font-sans text-[16px] font-normal text-zinc-900 tracking-[-0.01em]">
+    <main className="min-h-screen bg-background font-sans text-[16px] font-normal text-foreground tracking-[-0.01em]">
       <LandingNav />
       <ToolPermissionCardLookupDataProvider value={DEMO_LOOKUP_DATA}>
         <BudgetSection />

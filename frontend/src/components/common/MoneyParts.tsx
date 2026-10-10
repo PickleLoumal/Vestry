@@ -121,7 +121,7 @@ export function MoneyDisplayParts({
         <span
           aria-hidden
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-zinc-300',
+            'pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-surface-strong',
             lineThroughClassName
           )}
         />

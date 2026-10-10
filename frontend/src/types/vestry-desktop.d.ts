@@ -114,6 +114,7 @@ export interface DesktopMenuBarSnapshot {
 }
 
 export interface VestryDesktopApi {
+  setThemeSource?(theme: 'light' | 'dark' | 'system'): Promise<void>
   getAppInfo(): Promise<{
     version: string
     platform: string

@@ -124,7 +124,7 @@ export function CategoryCreateDialog({
             setError(null)
           }}
           disabled={saving}
-          triggerClassName="h-7 w-[100px] shrink-0 border-0 bg-transparent px-2 text-zinc-500 hover:bg-zinc-100"
+          triggerClassName="h-7 w-[100px] shrink-0 border-0 bg-transparent px-2 text-muted-foreground hover:bg-muted"
         />
       ) : null}
     </div>
@@ -153,7 +153,7 @@ export function CategoryCreateDialog({
         }}
       >
         <form onSubmit={(event) => void submit(event)} className="space-y-4" aria-busy={saving}>
-          <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-950">
+          <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-foreground">
             {isSubcategory ? 'New subcategory' : 'New category'}
           </DialogTitle>
           {isSubcategory ? (
@@ -176,14 +176,14 @@ export function CategoryCreateDialog({
                   placeholder="Select category"
                   searchPlaceholder="Search categories"
                   disabled={saving}
-                  triggerClassName="-ml-1.5 h-7 min-w-0 flex-1 rounded-md border-0 bg-transparent px-1.5 font-medium hover:bg-zinc-100"
+                  triggerClassName="-ml-1.5 h-7 min-w-0 flex-1 rounded-md border-0 bg-transparent px-1.5 font-medium hover:bg-muted"
                 />
               </div>
               {nameRow}
             </CategoryTreeTableGroupRail>
           ) : nameRow}
           {error ? (
-            <p id={`${id}-error`} role="alert" className="text-[12px] text-red-600">{error}</p>
+            <p id={`${id}-error`} role="alert" className="text-[12px] text-red-ink">{error}</p>
           ) : null}
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>

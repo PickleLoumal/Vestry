@@ -37,7 +37,7 @@ export function RowStatusRing({
         <span
           className={cn(
             'text-[11px] tabular-nums tracking-tight',
-            complete ? 'text-zinc-700' : 'text-zinc-500'
+            complete ? 'text-strong' : 'text-muted-foreground'
           )}
         >
           {done}/{total}
@@ -70,7 +70,7 @@ export function RowStatusRing({
           className={cn(
             // Confirmations land as a smooth sweep instead of a dashoffset jump.
             'motion-safe:transition-[stroke-dashoffset,stroke] motion-safe:duration-500 motion-safe:ease-out',
-            complete ? 'stroke-zinc-800' : done === 0 ? 'stroke-amber-500' : 'stroke-zinc-600'
+            complete ? 'stroke-strong' : done === 0 ? 'stroke-amber-ink' : 'stroke-secondary-text'
           )}
         />
       </svg>

@@ -243,13 +243,13 @@ const ToolGroupActiveText = ({
         <Shimmer
           as="span"
           cadenced
-          className="shrink-0 font-normal text-zinc-400"
+          className="shrink-0 font-normal text-subtle"
           textSwapOnChange={false}
         >
           {verb}
         </Shimmer>
       ) : (
-        <span className="shrink-0 font-normal text-zinc-400">{verb}</span>
+        <span className="shrink-0 font-normal text-subtle">{verb}</span>
       )}
       <span className="vcw-tool-name">{name}</span>
       {chevron}
@@ -273,13 +273,13 @@ const ToolGroupSummaryText = ({
       <span className="min-w-0 truncate">
         {parts.map((part, index) => (
           <Fragment key={`${part.verb}-${part.unit}-${index}`}>
-            {index > 0 ? <span className="text-zinc-400">,</span> : null}
+            {index > 0 ? <span className="text-subtle">,</span> : null}
             {index > 0 ? ' ' : null}
             {isActive && index === 0 ? (
               <Shimmer
                 as="span"
                 cadenced
-                className="font-normal text-zinc-400"
+                className="font-normal text-subtle"
                 textSwapOnChange={false}
               >
                 {part.verb}
@@ -294,8 +294,8 @@ const ToolGroupSummaryText = ({
                 {part.verb}
               </span>
             )}{' '}
-            <span className="text-zinc-700">{part.count}</span>{' '}
-            <span className="text-zinc-500">{part.unit}</span>
+            <span className="text-strong">{part.count}</span>{' '}
+            <span className="text-muted-foreground">{part.unit}</span>
           </Fragment>
         ))}
       </span>
@@ -632,7 +632,7 @@ const WorkActivityGroup = ({
         <Shimmer
           as="span"
           cadenced
-          className="shrink-0 font-normal text-zinc-400"
+          className="shrink-0 font-normal text-subtle"
           textSwapOnChange={false}
         >
           {summaryLabel}

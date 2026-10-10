@@ -64,13 +64,13 @@ export function CsvImportConfirmPill({
           {secondaryAction.label}
         </Button>
       ) : null}
-      <p className="flex items-center gap-1.5 whitespace-nowrap px-1.5 text-[12px] font-medium tabular-nums text-zinc-700">
+      <p className="flex items-center gap-1.5 whitespace-nowrap px-1.5 text-[12px] font-medium tabular-nums text-strong">
         {countIcon ? (
           <HugeiconsIcon
             icon={countIcon}
             size={13}
             strokeWidth={1.8}
-            className="shrink-0 text-emerald-500"
+            className="shrink-0 text-emerald-ink"
             aria-hidden
           />
         ) : null}

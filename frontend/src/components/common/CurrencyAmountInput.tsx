@@ -54,7 +54,7 @@ export function CurrencyAmountInput({
       <div
         data-currency-amount-input
         className={cn(
-          'flex h-8 min-w-0 items-center gap-1 rounded-[9px] border border-zinc-200 bg-white px-3.5 transition-colors focus-within:ring-2 focus-within:ring-zinc-300',
+          'flex h-8 min-w-0 items-center gap-1 rounded-[9px] border border-border bg-background px-3.5 transition-colors focus-within:ring-2 focus-within:ring-border-strong',
           disabled && 'opacity-50',
           className
         )}
@@ -76,7 +76,7 @@ export function CurrencyAmountInput({
           readOnly={amountReadOnly}
           disabled={disabled}
           className={cn(
-            'min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-normal tracking-normal text-zinc-950 outline-none placeholder:text-zinc-300',
+            'min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-normal tracking-normal text-foreground outline-none placeholder:text-disabled',
             amountAlign === 'end'
               ? 'text-right'
               : amountAlign === 'center'
@@ -88,7 +88,7 @@ export function CurrencyAmountInput({
           aria-hidden="true"
           className={cn(
             'shrink-0 text-[13px] font-normal tracking-normal',
-            amount ? 'text-zinc-500' : 'text-zinc-300'
+            amount ? 'text-muted-foreground' : 'text-disabled'
           )}
         >
           {normalizedCurrency}

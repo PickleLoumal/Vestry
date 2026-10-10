@@ -60,12 +60,12 @@ export function AdminLoginCard({
       <CardContent>
         <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
           {expired ? (
-            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <p className="rounded-md border border-amber-edge bg-amber-soft px-3 py-2 text-xs text-amber-ink">
               Your admin session expired. Sign in again to continue.
             </p>
           ) : null}
           <div className="flex flex-col gap-1.5 text-sm">
-            <label htmlFor={tokenInputId} className="text-zinc-700">
+            <label htmlFor={tokenInputId} className="text-strong">
               Admin token
             </label>
             <Input
@@ -82,7 +82,7 @@ export function AdminLoginCard({
             />
           </div>
           {error ? (
-            <p className="text-xs text-red-600" role="alert" data-testid="admin-login-error">
+            <p className="text-xs text-red-ink" role="alert" data-testid="admin-login-error">
               {error}
             </p>
           ) : null}

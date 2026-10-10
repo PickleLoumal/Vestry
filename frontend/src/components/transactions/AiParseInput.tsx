@@ -285,7 +285,7 @@ export function AiParseInput({
       </div>
 
       {hasError && (
-        <p className="mt-2 text-[11px] text-red-600" role="alert">
+        <p className="mt-2 text-[11px] text-red-ink" role="alert">
           {errorMsg}
         </p>
       )}

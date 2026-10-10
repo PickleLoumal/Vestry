@@ -290,8 +290,8 @@ export function PaymentTimeline({
 export function PaymentSummaryRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="vestry-type-normal flex items-center justify-between gap-5 py-[9px] font-sans">
-      <dt className="shrink-0 font-normal text-zinc-950">{label}</dt>
-      <dd className="min-w-0 text-right text-zinc-500 [overflow-wrap:anywhere]">{children}</dd>
+      <dt className="shrink-0 font-normal text-foreground">{label}</dt>
+      <dd className="min-w-0 text-right text-muted-foreground [overflow-wrap:anywhere]">{children}</dd>
     </div>
   )
 }

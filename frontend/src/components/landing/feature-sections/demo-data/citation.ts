@@ -314,8 +314,8 @@ export const DEMO_CHECKUP_ANSWER = createAttributedDemoAnswer({
 })
 
 export const SPOTLIGHT_ANSWER_TYPOGRAPHY = [
-  '[&_p]:!text-[13px] [&_p]:!leading-[1.55] [&_p]:!mb-2.5 [&_p]:!text-zinc-300',
-  '[&_li]:!text-[13px] [&_li]:!leading-[1.55] [&_li]:!text-zinc-300',
+  '[&_p]:!text-[13px] [&_p]:!leading-[1.55] [&_p]:!mb-2.5 [&_p]:!text-disabled',
+  '[&_li]:!text-[13px] [&_li]:!leading-[1.55] [&_li]:!text-disabled',
   '[&_ul]:!my-2.5 [&_ol]:!my-2.5 [&_ul]:!space-y-1.5 [&_ol]:!space-y-1.5',
   '[&_h1]:!text-[18px] [&_h1]:!mb-3 [&_h1]:!text-white',
   '[&_h2]:!text-[14px] [&_h2]:!mt-5 [&_h2]:!mb-2 [&_h2]:!text-zinc-100',

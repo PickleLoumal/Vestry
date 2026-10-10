@@ -119,6 +119,8 @@ const api = {
   },
 
   getBackendStatus: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:status'),
+  setThemeSource: (theme: 'light' | 'dark' | 'system'): Promise<void> =>
+    ipcRenderer.invoke('appearance:set-theme', theme),
 
   restartBackend: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:restart'),
 

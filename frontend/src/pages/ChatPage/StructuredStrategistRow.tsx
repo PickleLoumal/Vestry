@@ -445,7 +445,7 @@ const NarrativeSection = memo(function NarrativeSection({
   )
   if (!hasTimelineError && !msg.isLoading && msg.content.startsWith('Error:')) {
     return (
-      <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
+      <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-ink">
         {msg.content}
       </p>
     )
@@ -515,8 +515,8 @@ const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
   }
 
   return (
-    <div className="ml-1 flex flex-wrap items-center gap-2 border-l border-zinc-200 pl-2">
-      <span className="shrink-0 text-[11px] text-zinc-500">Sources</span>
+    <div className="ml-1 flex flex-wrap items-center gap-2 border-l border-border pl-2">
+      <span className="shrink-0 text-[11px] text-muted-foreground">Sources</span>
       <div className="flex items-center -space-x-1.5">
         {sourceUrls.slice(0, 5).map((url, index) => {
           const domain = getDomain(url)
@@ -530,7 +530,7 @@ const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
               rel="noopener noreferrer"
               title={domain}
               aria-label={`Open source ${domain}`}
-              className="relative flex h-5 w-5 items-center justify-center overflow-hidden rounded-full border border-zinc-200 bg-white transition-transform hover:z-10 hover:scale-110"
+              className="relative flex h-5 w-5 items-center justify-center overflow-hidden rounded-full border border-border bg-background transition-transform hover:z-10 hover:scale-110"
               style={{ zIndex: 10 - index }}
             >
               <img
@@ -542,7 +542,7 @@ const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
                   ;(event.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden')
                 }}
               />
-              <span className="hidden text-[8px] font-medium uppercase text-zinc-600">
+              <span className="hidden text-[8px] font-medium uppercase text-secondary-text">
                 {domain.charAt(0)}
               </span>
             </a>
@@ -563,7 +563,7 @@ const AnimatedStrategistLogo = () => (
     viewBox="0 0 348 417"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
-    className="size-7 overflow-visible text-zinc-300"
+    className="size-7 overflow-visible text-disabled"
     role="img"
     aria-label="Vestry work"
   >
@@ -808,10 +808,10 @@ const MessageFooterToolbar = ({
       'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors',
       'disabled:cursor-not-allowed disabled:opacity-50',
       verified
-        ? 'text-amber-600 hover:bg-amber-50 hover:text-amber-600'
+        ? 'text-amber-ink hover:bg-amber-soft hover:text-amber-ink'
         : active
-          ? 'text-zinc-900'
-          : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
+          ? 'text-foreground'
+          : 'text-subtle hover:bg-muted hover:text-strong',
     ].join(' ')
 
   const inactiveIcon = iconButtonClass(false)
@@ -1367,7 +1367,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
 
         case 'error':
           return (
-            <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
+            <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-ink">
               {item.message}
             </p>
           )

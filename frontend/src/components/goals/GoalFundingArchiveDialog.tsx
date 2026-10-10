@@ -80,7 +80,7 @@ function ReplacementField({
   const label = `Return ${sourceName} funds to`
   return (
     <div className="space-y-1.5">
-      <label className="block text-[12px] text-zinc-500" htmlFor={`goal-return-${sourceId}`}>
+      <label className="block text-[12px] text-muted-foreground" htmlFor={`goal-return-${sourceId}`}>
         {label}
       </label>
       <AccountIdentityPicker
@@ -112,36 +112,36 @@ function ReturnLeg({
   const destinationCurrency = leg.destination_currency ?? leg.source_currency
   const settledAmount = parsePositiveCurrencyAmount(draft?.settledAmount ?? '', destinationCurrency) ?? leg.estimated_settled_amount
   return (
-    <div className="border-t border-zinc-100 py-4 first:border-t-0">
+    <div className="border-t border-border-soft py-4 first:border-t-0">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_18px_minmax(0,1fr)] sm:items-center">
         <div className="min-w-0">
-          <div className="truncate text-xs text-zinc-500">Goal account</div>
+          <div className="truncate text-xs text-muted-foreground">Goal account</div>
           <MoneyParts
             amount={leg.source_amount}
             currency={leg.source_currency}
             options={goalMoneyOptions(leg.source_currency)}
-            className="mt-1 text-lg font-light text-zinc-950"
-            currencyClassName="text-[0.58em] text-zinc-400"
+            className="mt-1 text-lg font-light text-foreground"
+            currencyClassName="text-[0.58em] text-subtle"
           />
         </div>
         <HugeiconsIcon
           icon={ArrowRight01Icon}
           size={14}
           strokeWidth={1.7}
-          className="hidden text-zinc-300 sm:block"
+          className="hidden text-disabled sm:block"
           aria-hidden
         />
         <div className="min-w-0 sm:text-right">
-          <div className="truncate text-xs text-zinc-500">
+          <div className="truncate text-xs text-muted-foreground">
             {leg.destination_account_name ?? leg.original_account_name}
           </div>
-          {settledAmount == null ? <span className="text-zinc-400">—</span> : (
+          {settledAmount == null ? <span className="text-subtle">—</span> : (
           <MoneyParts
             amount={settledAmount}
             currency={destinationCurrency}
             options={goalMoneyOptions(destinationCurrency)}
-            className="mt-1 text-lg font-light text-zinc-950"
-            currencyClassName="text-[0.58em] text-zinc-400"
+            className="mt-1 text-lg font-light text-foreground"
+            currencyClassName="text-[0.58em] text-subtle"
           />
           )}
         </div>
@@ -149,36 +149,36 @@ function ReturnLeg({
 
       {leg.is_cross_currency ? (
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="text-[12px] text-zinc-500">
+          <label className="text-[12px] text-muted-foreground">
             Destination receives
-            <div className="mt-1.5 flex items-baseline gap-1 border-b border-zinc-200 pb-1 focus-within:border-zinc-500">
+            <div className="mt-1.5 flex items-baseline gap-1 border-b border-border pb-1 focus-within:border-muted-foreground">
               <input
                 aria-label={`${leg.original_account_name} return amount`}
                 inputMode="decimal"
                 value={draft?.settledAmount ?? ''}
                 onChange={(event) => onSettledChange(leg, event.target.value)}
                 disabled={disabled}
-                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-zinc-900 outline-none disabled:opacity-50"
+                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-foreground outline-none disabled:opacity-50"
               />
-              <span className="text-[11px] font-medium text-zinc-400">{destinationCurrency}</span>
+              <span className="text-[11px] font-medium text-subtle">{destinationCurrency}</span>
             </div>
           </label>
-          <label className="text-[12px] text-zinc-500">
+          <label className="text-[12px] text-muted-foreground">
             Executed rate
-            <div className="mt-1.5 flex items-baseline gap-1 border-b border-zinc-200 pb-1 focus-within:border-zinc-500">
-              <span className="text-[11px] text-zinc-400">1 {leg.source_currency} =</span>
+            <div className="mt-1.5 flex items-baseline gap-1 border-b border-border pb-1 focus-within:border-muted-foreground">
+              <span className="text-[11px] text-subtle">1 {leg.source_currency} =</span>
               <input
                 aria-label={`${leg.original_account_name} executed FX rate`}
                 inputMode="decimal"
                 value={draft?.executedRate ?? ''}
                 onChange={(event) => onRateChange(leg, event.target.value)}
                 disabled={disabled}
-                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-zinc-900 outline-none disabled:opacity-50"
+                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[17px] tabular-nums text-foreground outline-none disabled:opacity-50"
               />
-              <span className="text-[11px] font-medium text-zinc-400">{destinationCurrency}</span>
+              <span className="text-[11px] font-medium text-subtle">{destinationCurrency}</span>
             </div>
           </label>
-          <p className="text-xs text-zinc-400 sm:col-span-2">
+          <p className="text-xs text-subtle sm:col-span-2">
             System quote: 1 {leg.source_currency} = {leg.system_fx_rate} {destinationCurrency}
           </p>
         </div>
@@ -397,11 +397,11 @@ export function GoalFundingArchiveDialog({
         onEscapeKeyDown={(event) => busy && event.preventDefault()}
         onPointerDownOutside={(event) => busy && event.preventDefault()}
       >
-        <DialogHeader className="border-b border-zinc-100 px-6 py-5 pr-14 text-left">
-          <DialogTitle className="text-base font-medium text-zinc-950">
+        <DialogHeader className="border-b border-border-soft px-6 py-5 pr-14 text-left">
+          <DialogTitle className="text-base font-medium text-foreground">
             Archive funded Goal?
           </DialogTitle>
-          <DialogDescription className="mt-1 text-[13px] leading-5 text-zinc-500">
+          <DialogDescription className="mt-1 text-[13px] leading-5 text-muted-foreground">
             {isVirtual
               ? 'Review each return before the goal account closes.'
               : 'The dedicated account will be unlinked. Its balance and transactions stay unchanged.'}
@@ -411,7 +411,7 @@ export function GoalFundingArchiveDialog({
             aria-label="Close archive confirmation"
             onClick={onClose}
             disabled={busy}
-            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:opacity-40"
+            className="absolute right-4 top-4 flex size-8 items-center justify-center rounded-full text-subtle transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-strong active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle/35 disabled:opacity-40"
           >
             <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
           </button>
@@ -420,20 +420,20 @@ export function GoalFundingArchiveDialog({
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {isVirtual ? (
             <div className="flex items-baseline justify-between gap-4 py-4">
-              <span className="text-[13px] text-zinc-500">Funds to return</span>
+              <span className="text-[13px] text-muted-foreground">Funds to return</span>
               <MoneyParts
                 amount={goal.funding.current_amount}
                 currency={goal.funding.funding_account.currency_code}
                 options={goalMoneyOptions(goal.funding.funding_account.currency_code)}
-                className="text-xl font-light text-zinc-950"
-                currencyClassName="text-[0.58em] text-zinc-400"
+                className="text-xl font-light text-foreground"
+                currencyClassName="text-[0.58em] text-subtle"
               />
             </div>
           ) : null}
 
           {!preview && missingSources.length > 0 ? (
             <div className="space-y-4">
-              <p className="text-[13px] font-medium text-zinc-900">
+              <p className="text-[13px] font-medium text-foreground">
                 Replace unavailable source accounts
               </p>
               {missingSources.map((source) => (
@@ -452,7 +452,7 @@ export function GoalFundingArchiveDialog({
 
           {!preview && missingSources.length > 0 && accountsQuery.isError ? (
             <div
-              className="flex items-center justify-between gap-3 text-[13px] text-red-600"
+              className="flex items-center justify-between gap-3 text-[13px] text-red-ink"
               role="alert"
             >
               <span>Replacement accounts could not be loaded.</span>
@@ -469,7 +469,7 @@ export function GoalFundingArchiveDialog({
             missingSources.length > 0 &&
             !accountsQuery.isLoading &&
             accounts.length === 0 ? (
-            <p className="text-[13px] leading-5 text-zinc-500">
+            <p className="text-[13px] leading-5 text-muted-foreground">
               Add a real asset account before archiving this Goal.
             </p>
           ) : null}
@@ -477,7 +477,7 @@ export function GoalFundingArchiveDialog({
           {preview ? (
             <div>
               {preview.blockers.length > 0 ? (
-                <div role="alert" className="mb-4 space-y-1 text-[13px] leading-5 text-red-600">
+                <div role="alert" className="mb-4 space-y-1 text-[13px] leading-5 text-red-ink">
                   {preview.blockers.map((blocker) => (
                     <p key={blocker}>{blocker}</p>
                   ))}
@@ -485,7 +485,7 @@ export function GoalFundingArchiveDialog({
               ) : null}
               {preview.return_legs.some((leg) => leg.requires_replacement) ? (
                 <div className="mb-4 space-y-4">
-                  <p className="text-[13px] font-medium text-zinc-900">
+                  <p className="text-[13px] font-medium text-foreground">
                     Replace unavailable source accounts
                   </p>
                   {preview.return_legs
@@ -514,7 +514,7 @@ export function GoalFundingArchiveDialog({
                 />
               ))}
               {preview.return_legs.length === 0 ? (
-                <p className="text-[13px] leading-5 text-zinc-500">
+                <p className="text-[13px] leading-5 text-muted-foreground">
                   {isVirtual
                     ? 'No funds need to be returned. The Goal account will close.'
                     : 'No transfer is required. The existing account will only be unlinked.'}
@@ -530,7 +530,7 @@ export function GoalFundingArchiveDialog({
                   setValidationError(null)
                 }}
                 disabled={busy}
-                className="mt-4 text-[12px] font-medium text-zinc-500 transition-[color] hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:opacity-50"
+                className="mt-4 text-[12px] font-medium text-muted-foreground transition-[color] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:opacity-50"
               >
                 Change return accounts
               </button>
@@ -538,7 +538,7 @@ export function GoalFundingArchiveDialog({
           ) : null}
 
           {error ? (
-            <p role="alert" className="text-[13px] leading-5 text-red-600">
+            <p role="alert" className="text-[13px] leading-5 text-red-ink">
               {error}
             </p>
           ) : null}

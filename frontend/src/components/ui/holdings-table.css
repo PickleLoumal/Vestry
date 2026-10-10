@@ -6,11 +6,11 @@
   min-width: 0;
   container-type: inline-size;
   font-family: var(--font-family-sans);
-  color: var(--color-foreground);
+  color: var(--foreground);
   font-weight: var(--vestry-type-normal-weight);
   font-variant-numeric: tabular-nums;
-  --holdings-muted: var(--color-muted-foreground);
-  --holdings-line: #00000009;
+  --holdings-muted: var(--muted-foreground);
+  --holdings-line: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 .vestry-holdings,
 .vestry-holdings * {
@@ -24,10 +24,10 @@
   max-width: 100%;
   overflow: auto;
   border: 0;
-  background: #fff;
+  background: var(--card);
 }
 .vestry-holdings-scroll:focus-visible {
-  outline: 2px solid #777;
+  outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
 .vestry-holdings-table {
@@ -57,7 +57,7 @@
   text-align: left;
 }
 .vestry-holdings-table thead th {
-  background: #fff;
+  background: var(--card);
   color: var(--holdings-muted);
   font-weight: 400;
   font-size: var(--vestry-type-small-size);
@@ -78,11 +78,11 @@
   border-radius: calc(var(--holdings-unit) * 4);
 }
 .vestry-holdings-sort:hover {
-  color: #202123;
+  color: var(--foreground);
 }
 .vestry-holdings-sort:focus-visible,
 .vestry-holdings-security:focus-visible {
-  outline: 2px solid #636366;
+  outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
 .vestry-holdings-sort svg {
@@ -99,7 +99,7 @@
 }
 .vestry-holdings-row:hover,
 .vestry-holdings-row:focus-within {
-  background: #00000005;
+  background: var(--muted);
 }
 .vestry-holdings-row > * {
   position: relative;
@@ -155,8 +155,8 @@
   vertical-align: middle;
   padding: calc(var(--holdings-unit) * 5) calc(var(--holdings-unit) * 6);
   font-size: .85em;
-  color: #7d7d7f;
-  background: #efefef;
+  color: var(--muted-foreground);
+  background: var(--muted);
   border-radius: calc(var(--holdings-unit) * 8);
 }
 .vestry-holdings-allocation {
@@ -178,10 +178,10 @@
   gap: 6px;
 }
 .vestry-holdings-return[data-tone="positive"] {
-  color: #149847;
+  color: var(--green-ink);
 }
 .vestry-holdings-return[data-tone="negative"] {
-  color: #ed3327;
+  color: var(--red-ink);
 }
 .vestry-holdings-return-tag {
   padding: 2px 5px;
@@ -191,13 +191,13 @@
   font-weight: 700;
 }
 .vestry-holdings-return[data-tone="positive"] .vestry-holdings-return-tag {
-  background: #e0e7df;
+  background: var(--green-soft);
 }
 .vestry-holdings-return[data-tone="negative"] .vestry-holdings-return-tag {
-  background: #f8d5d0;
+  background: var(--red-soft);
 }
 .vestry-holdings-return[data-tone="neutral"] .vestry-holdings-return-tag {
-  background: #eaeaea;
+  background: var(--muted);
 }
 .vestry-holdings-table .vestry-holdings-empty {
   text-align: center;

@@ -300,7 +300,7 @@ function SpendSummaryChartHeadlineReserve({ reportingCurrency }: { reportingCurr
             {formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
           </p>
           <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums">
-            <span className="text-emerald-600">
+            <span className="text-emerald-ink">
               +{formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
             </span>
             <span className="text-muted-foreground">(0.0%) vs prior period</span>
@@ -313,7 +313,7 @@ function SpendSummaryChartHeadlineReserve({ reportingCurrency }: { reportingCurr
               {formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
-              <div className="size-6 shrink-0 rounded-full border border-zinc-200/80 bg-zinc-50 ring-1 ring-white" />
+              <div className="size-6 shrink-0 rounded-full border border-border/80 bg-surface-soft ring-1 ring-white" />
             </div>
           </div>
           <div className="flex min-w-0 max-w-[220px] flex-col items-start text-left">
@@ -322,7 +322,7 @@ function SpendSummaryChartHeadlineReserve({ reportingCurrency }: { reportingCurr
               {formatCurrency(0, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-start">
-              <div className="size-6 shrink-0 rounded-full border border-zinc-200/90 bg-zinc-100 ring-1 ring-white" />
+              <div className="size-6 shrink-0 rounded-full border border-border/90 bg-muted ring-1 ring-white" />
             </div>
           </div>
         </div>
@@ -347,13 +347,13 @@ function SpendChartEmptyLayout({
       <SpendSummaryChartHeadlineReserve reportingCurrency={reportingCurrency} />
       <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-zinc-200 text-sm text-muted-foreground [text-wrap:pretty]">
+          <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground [text-wrap:pretty]">
             {message}
           </div>
         </div>
         <Separator orientation="vertical" className="hidden lg:block lg:shrink-0" decorative />
         <aside
-          className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
+          className="flex w-full shrink-0 flex-col border-t border-border-soft pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
           aria-label={
             flowLabel === 'Expense'
               ? 'Top expense categories for the selected period'
@@ -430,7 +430,7 @@ function SpendHoverColumn({ dateLabel, amount, tone, reportingCurrency }: SpendH
       <span
         className={cn(
           'mb-1 text-xs font-normal',
-          isPrior ? 'text-zinc-400 dark:text-zinc-500' : 'text-muted-foreground'
+          isPrior ? 'text-subtle dark:text-zinc-500' : 'text-muted-foreground'
         )}
       >
         {dateLabel}
@@ -439,7 +439,7 @@ function SpendHoverColumn({ dateLabel, amount, tone, reportingCurrency }: SpendH
         className={cn(
           'text-xl font-light tabular-nums leading-none tracking-tight',
           /** Same token as headline KPI — never apply parent opacity here (opacity × zinc-900 ≈ gray). */
-          isPrior ? 'text-zinc-500 dark:text-zinc-400' : 'text-foreground'
+          isPrior ? 'text-muted-foreground dark:text-zinc-400' : 'text-foreground'
         )}
       >
         {formatCurrency(amount, reportingCurrency, currencyMoneyOptions(reportingCurrency))}
@@ -930,9 +930,9 @@ export function SpendingSummaryCard({
 
   const deltaToneClass = (delta: number) => {
     if (flowMode === 'expense') {
-      return delta <= 0 ? 'text-emerald-600' : 'text-rose-600'
+      return delta <= 0 ? 'text-emerald-ink' : 'text-rose-ink'
     }
-    return delta >= 0 ? 'text-emerald-600' : 'text-rose-600'
+    return delta >= 0 ? 'text-emerald-ink' : 'text-rose-ink'
   }
 
   const tagFilterControl =
@@ -981,7 +981,7 @@ export function SpendingSummaryCard({
               <SpendSummaryChartHeadlineReserve reportingCurrency={reportingCurrency} />
               <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-stretch">
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <Skeleton className="h-[320px] w-full rounded-lg bg-zinc-100" />
+                  <Skeleton className="h-[320px] w-full rounded-lg bg-muted" />
                 </div>
                 <Separator
                   orientation="vertical"
@@ -989,7 +989,7 @@ export function SpendingSummaryCard({
                   decorative
                 />
                 <aside
-                  className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
+                  className="flex w-full shrink-0 flex-col border-t border-border-soft pt-5 lg:w-[min(100%,260px)] lg:min-h-[320px] lg:border-t-0 lg:pt-0 lg:pl-6"
                   aria-hidden
                 >
                   <Skeleton className="h-3 w-24 rounded-sm" />
@@ -1071,7 +1071,7 @@ export function SpendingSummaryCard({
                   </div>
                   {focusValue != null ? (
                     <div
-                      className="flex w-full shrink-0 flex-row items-start gap-5 border-t border-zinc-100 pt-3 text-left lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
+                      className="flex w-full shrink-0 flex-row items-start gap-5 border-t border-border-soft pt-3 text-left lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
                       aria-live="polite"
                     >
                       <SpendHoverColumn
@@ -1117,7 +1117,7 @@ export function SpendingSummaryCard({
                   decorative
                 />
                 <aside
-                  className="flex w-full shrink-0 flex-col border-t border-zinc-100 pt-5 lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
+                  className="flex w-full shrink-0 flex-col border-t border-border-soft pt-5 lg:w-[min(100%,260px)] lg:border-t-0 lg:pt-0 lg:pl-6"
                   aria-label={
                     flowMode === 'expense'
                       ? 'Top expense categories for the selected period'
@@ -1188,13 +1188,13 @@ export function SpendingSummaryCard({
                 />
                 <TabsTrigger
                   value="expense"
-                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-muted-foreground transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
                 >
                   Expense
                 </TabsTrigger>
                 <TabsTrigger
                   value="income"
-                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-zinc-500 transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-zinc-900 data-[state=active]:shadow-none"
+                  className="relative z-10 min-h-8 min-w-20 rounded-lg px-3 text-[12px] font-normal text-muted-foreground transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
                 >
                   Income
                 </TabsTrigger>

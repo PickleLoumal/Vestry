@@ -51,12 +51,12 @@ function formatDateTime(value: string | null, timezone: string) {
 
 function statusMeta(automation: Automation) {
   if (automation.status === 'paused') {
-    return { label: 'Paused', dotClass: 'bg-amber-500', textClass: 'text-amber-700' }
+    return { label: 'Paused', dotClass: 'bg-amber-500', textClass: 'text-amber-ink' }
   }
   if (automation.status === 'completed') {
-    return { label: 'Completed', dotClass: 'bg-zinc-300', textClass: 'text-zinc-500' }
+    return { label: 'Completed', dotClass: 'bg-surface-strong', textClass: 'text-muted-foreground' }
   }
-  return { label: 'Active', dotClass: 'bg-emerald-500', textClass: 'text-zinc-600' }
+  return { label: 'Active', dotClass: 'bg-emerald-500', textClass: 'text-secondary-text' }
 }
 
 function modelLabel(automation: Automation) {
@@ -93,13 +93,13 @@ export function AutomationCard({
 
   return (
     <article
-      className="group relative rounded-[16px] border border-zinc-200/80 bg-white px-5 py-5 transition-[border-color,box-shadow] hover:border-zinc-300 hover:shadow-[0_10px_30px_rgba(0,0,0,0.035)]"
+      className="group relative rounded-[16px] border border-border/80 bg-background px-5 py-5 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-[0_10px_30px_rgba(0,0,0,calc(0.035*var(--shadow-strength)))]"
       data-testid={`automation-card-${automation.id}`}
     >
       <div className="flex items-start justify-between gap-5">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <h2 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-zinc-950">
+            <h2 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-foreground">
               {automation.name}
             </h2>
             <span className={cn('inline-flex items-center gap-1.5 text-[11px]', status.textClass)}>
@@ -107,13 +107,13 @@ export function AutomationCard({
               {status.label}
             </span>
             {automation.consecutive_failures > 0 ? (
-              <span className="text-[11px] text-red-600">
+              <span className="text-[11px] text-red-ink">
                 {automation.consecutive_failures} consecutive failure
                 {automation.consecutive_failures === 1 ? '' : 's'}
               </span>
             ) : null}
           </div>
-          <p className="mt-2 line-clamp-2 max-w-3xl text-[13px] leading-5 text-zinc-500">
+          <p className="mt-2 line-clamp-2 max-w-3xl text-[13px] leading-5 text-muted-foreground">
             {automation.instruction}
           </p>
         </div>
@@ -122,39 +122,39 @@ export function AutomationCard({
           variant="ghost"
           size="icon-sm"
           onClick={() => onEdit(automation)}
-          className="-mt-1 -mr-1 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-zinc-400 opacity-70 hover:bg-zinc-100 hover:text-zinc-900 group-hover:opacity-100"
+          className="-mt-1 -mr-1 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-subtle opacity-70 hover:bg-muted hover:text-foreground group-hover:opacity-100"
           aria-label={`Edit ${automation.name}`}
         >
           <HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.7} />
         </Button>
       </div>
 
-      <div className="mt-4 grid gap-2 text-[11px] text-zinc-500 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-zinc-50 px-2.5 py-2">
+      <div className="mt-4 grid gap-2 text-[11px] text-muted-foreground sm:grid-cols-2 xl:grid-cols-4">
+        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-surface-soft px-2.5 py-2">
           <HugeiconsIcon
             icon={schedule?.kind === 'once' ? Calendar03Icon : RepeatIcon}
             size={13}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-400"
+            className="shrink-0 text-subtle"
           />
-          <span className="truncate font-medium text-zinc-700">{automation.trigger_summary}</span>
+          <span className="truncate font-medium text-strong">{automation.trigger_summary}</span>
         </div>
-        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-zinc-50 px-2.5 py-2">
-          <span className="size-1.5 shrink-0 rounded-full bg-zinc-300" aria-hidden />
+        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-surface-soft px-2.5 py-2">
+          <span className="size-1.5 shrink-0 rounded-full bg-surface-strong" aria-hidden />
           <span className="truncate">
             Next · {formatDateTime(automation.next_run_at, timezone)}
           </span>
         </div>
-        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-zinc-50 px-2.5 py-2">
-          <span className="size-1.5 shrink-0 rounded-full bg-zinc-300" aria-hidden />
+        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-surface-soft px-2.5 py-2">
+          <span className="size-1.5 shrink-0 rounded-full bg-surface-strong" aria-hidden />
           <span className="truncate">{modelLabel(automation)}</span>
         </div>
-        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-zinc-50 px-2.5 py-2">
+        <div className="flex min-w-0 items-center gap-2 rounded-[9px] bg-surface-soft px-2.5 py-2">
           <HugeiconsIcon
             icon={Globe02Icon}
             size={13}
             strokeWidth={1.7}
-            className="shrink-0 text-zinc-400"
+            className="shrink-0 text-subtle"
           />
           <span className="truncate">
             {automation.execution_config.enabled_tool_names.length} capabilities ·{' '}
@@ -165,19 +165,19 @@ export function AutomationCard({
       </div>
 
       {automation.pause_reason ? (
-        <p className="mt-3 rounded-[9px] bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-800">
+        <p className="mt-3 rounded-[9px] bg-amber-soft px-3 py-2 text-[11px] leading-4 text-amber-ink">
           {automation.pause_reason}
         </p>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-zinc-100 pt-3.5">
+      <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border-soft pt-3.5">
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => onRunNow(automation)}
           disabled={!isRunnable || isBusy}
-          className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] border-zinc-200 bg-white text-[12px]"
+          className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] border-border bg-background text-[12px]"
           aria-label={`Run ${automation.name} now`}
         >
           <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />
@@ -190,7 +190,7 @@ export function AutomationCard({
             size="sm"
             onClick={() => onResume(automation)}
             disabled={isBusy}
-            className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-zinc-600"
+            className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-secondary-text"
           >
             <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />
             Resume
@@ -202,7 +202,7 @@ export function AutomationCard({
             size="sm"
             onClick={() => onPause(automation)}
             disabled={!isRunnable || isBusy}
-            className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-zinc-600"
+            className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-secondary-text"
           >
             <HugeiconsIcon icon={PauseIcon} size={13} strokeWidth={1.8} />
             Pause
@@ -214,7 +214,7 @@ export function AutomationCard({
           size="icon-sm"
           onClick={() => onDelete(automation)}
           disabled={isBusy}
-          className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-zinc-400 hover:bg-red-50 hover:text-red-600"
+          className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-subtle hover:bg-red-soft hover:text-red-ink"
           aria-label={`Delete ${automation.name}`}
         >
           <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} />
@@ -223,7 +223,7 @@ export function AutomationCard({
           asChild
           variant="ghost"
           size="sm"
-          className="ml-auto rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-zinc-600 hover:text-zinc-950"
+          className="ml-auto rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-secondary-text hover:text-foreground"
         >
           <Link to={`/automations/${encodeURIComponent(automation.id)}`}>
             View details

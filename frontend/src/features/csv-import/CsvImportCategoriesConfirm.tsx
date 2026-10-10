@@ -249,7 +249,7 @@ function CategoryTypeSection({
   if (nodes.length === 0) return null
   return (
     <section className="mt-8" aria-label={`${label} categories`}>
-      <h3 className="text-sm font-medium tracking-[-0.01em] text-zinc-950">{label}</h3>
+      <h3 className="text-sm font-medium tracking-[-0.01em] text-foreground">{label}</h3>
       <div className="-ml-[72px] -mr-16 w-[calc(100%+8.5rem)] min-w-0 overflow-x-auto pl-[72px] pr-16">
         <CategoryTreeTable
           mode="import-draft"
@@ -285,7 +285,7 @@ function StrategyPreviewTree({
           renderNode={(item, depth) => (
             <div
               className={cn(
-                'flex min-h-6 items-center gap-2 text-zinc-700',
+                'flex min-h-6 items-center gap-2 text-strong',
                 onboarding ? 'onboarding-detail' : 'text-[12px]'
               )}
             >
@@ -297,7 +297,7 @@ function StrategyPreviewTree({
               </span>
               <span
                 className={cn(
-                  'min-w-0 text-zinc-900',
+                  'min-w-0 text-foreground',
                   onboarding ? 'break-words font-normal' : 'truncate font-medium'
                 )}
               >
@@ -530,10 +530,10 @@ export function CsvImportCategoriesConfirm({
       >
         <div className="mx-auto w-full min-w-0 max-w-sm lg:col-start-2 lg:row-start-1">
           <div className="mb-6">
-            <h2 className="onboarding-title text-zinc-950">
+            <h2 className="onboarding-title text-foreground">
               {csvMode ? 'Review your categories' : 'Choose a category template'}
             </h2>
-            <p className="onboarding-detail mt-2 text-zinc-500">
+            <p className="onboarding-detail mt-2 text-muted-foreground">
               {csvMode
                 ? 'We matched these categories from your file. You can refine them later.'
                 : 'Choose a ready-made setup. You can change it later.'}
@@ -541,7 +541,7 @@ export function CsvImportCategoriesConfirm({
           </div>
 
           {csvMode ? (
-            <div className="max-h-64 overflow-y-auto rounded-[14px] border border-zinc-200 bg-white px-4 py-3 scrollbar-hide">
+            <div className="max-h-64 overflow-y-auto rounded-[14px] border border-border bg-background px-4 py-3 scrollbar-hide">
               <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} onboarding />
             </div>
           ) : strategies === null ? (
@@ -566,20 +566,20 @@ export function CsvImportCategoriesConfirm({
                     onFocus={() => setFocusedStrategyId(strategy.id)}
                     onBlur={() => setFocusedStrategyId(null)}
                     className={cn(
-                      'flex min-h-14 w-full items-center gap-3 rounded-[12px] border border-zinc-200/60 bg-white px-3 py-2.5 text-left outline-none transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.99] focus-visible:bg-zinc-50',
-                      selected && 'bg-zinc-50'
+                      'flex min-h-14 w-full items-center gap-3 rounded-[12px] border border-border/60 bg-background px-3 py-2.5 text-left outline-none transition-[background-color,transform] hover:bg-surface-soft active:scale-[0.99] focus-visible:bg-surface-soft',
+                      selected && 'bg-surface-soft'
                     )}
                   >
                     <span
-                      className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
+                      className="flex size-4 items-center justify-center rounded-full border border-subtle"
                       aria-hidden
                     >
-                      {selected ? <span className="size-2.5 rounded-full bg-zinc-950" /> : null}
+                      {selected ? <span className="size-2.5 rounded-full bg-inverse" /> : null}
                     </span>
-                    <span className="onboarding-detail min-w-0 flex-1 truncate text-zinc-950">
+                    <span className="onboarding-detail min-w-0 flex-1 truncate text-foreground">
                       {strategy.name}
                     </span>
-                    <span className="onboarding-detail shrink-0 text-zinc-500">
+                    <span className="onboarding-detail shrink-0 text-muted-foreground">
                       {strategyCategoryCount(strategy.tree)} categories
                     </span>
                   </button>
@@ -589,7 +589,7 @@ export function CsvImportCategoriesConfirm({
           )}
 
           {error || strategiesError ? (
-            <p role="alert" className="onboarding-detail mt-3 text-red-600">
+            <p role="alert" className="onboarding-detail mt-3 text-red-ink">
               {error ?? strategiesError}
             </p>
           ) : null}
@@ -619,7 +619,7 @@ export function CsvImportCategoriesConfirm({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
             >
-              <h3 className="onboarding-label mb-5 text-zinc-900">{previewStrategy.name}</h3>
+              <h3 className="onboarding-label mb-5 text-foreground">{previewStrategy.name}</h3>
               <StrategyPreviewTree nodes={previewStrategy.tree} onboarding />
             </motion.div>
           </aside>
@@ -632,11 +632,11 @@ export function CsvImportCategoriesConfirm({
     <div className="relative flex min-h-0 flex-1 flex-col" data-testid="csv-categories-confirm">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 pb-24 lg:px-8">
         <div className="mx-auto w-full max-w-4xl">
-          <p className="onboarding-detail text-zinc-500">Step 2 of 2 · Categories</p>
+          <p className="onboarding-detail text-muted-foreground">Step 2 of 2 · Categories</p>
           {csvMode ? (
             <>
-              <h2 className="onboarding-title mt-1 text-zinc-950">Confirm your category tree</h2>
-              <p className="onboarding-copy mt-2 text-zinc-500">
+              <h2 className="onboarding-title mt-1 text-foreground">Confirm your category tree</h2>
+              <p className="onboarding-copy mt-2 text-muted-foreground">
                 This tree was read from the category column in your file. Rename, recolor, or
                 regroup anything before it is created in your ledger.
               </p>
@@ -644,19 +644,19 @@ export function CsvImportCategoriesConfirm({
             </>
           ) : (
             <>
-              <h2 className="onboarding-title mt-1 text-zinc-950">
+              <h2 className="onboarding-title mt-1 text-foreground">
                 {strategyContext === 'blank'
                   ? 'Choose a category template'
                   : 'Pick a category setup'}
               </h2>
-              <p className="onboarding-copy mt-2 text-zinc-500">
+              <p className="onboarding-copy mt-2 text-muted-foreground">
                 {strategyContext === 'blank'
                   ? 'Start with a ready-made category tree. You can rename anything before using it.'
                   : 'This file has no category column, so transactions arrive uncategorized. Start from one of these suggested trees — you can rename anything before confirming.'}
               </p>
 
               {strategiesError ? (
-                <p role="alert" className="mt-6 text-xs text-red-600">
+                <p role="alert" className="mt-6 text-xs text-red-ink">
                   {strategiesError}
                 </p>
               ) : strategies === null ? (
@@ -674,8 +674,8 @@ export function CsvImportCategoriesConfirm({
                       <li
                         key={strategy.id}
                         className={cn(
-                          'rounded-xl border bg-white px-4 py-3 transition-colors',
-                          selected ? 'border-zinc-900' : 'border-zinc-200'
+                          'rounded-xl border bg-background px-4 py-3 transition-colors',
+                          selected ? 'border-foreground' : 'border-border'
                         )}
                       >
                         <div className="flex items-start justify-between gap-3">
@@ -686,8 +686,8 @@ export function CsvImportCategoriesConfirm({
                             aria-pressed={selected}
                             className="min-w-0 flex-1 text-left"
                           >
-                            <p className="text-[13px] font-medium text-zinc-900">{strategy.name}</p>
-                            <p className="mt-1 text-[11px] leading-4 text-zinc-500">
+                            <p className="text-[13px] font-medium text-foreground">{strategy.name}</p>
+                            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
                               {strategy.description}
                             </p>
                           </button>
@@ -696,7 +696,7 @@ export function CsvImportCategoriesConfirm({
                             aria-expanded={expanded}
                             aria-label={`${expanded ? 'Hide' : 'Preview'} ${strategy.name} tree`}
                             onClick={() => setExpandedStrategyId(expanded ? null : strategy.id)}
-                            className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-800"
+                            className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md text-subtle transition-colors hover:bg-muted hover:text-strong"
                           >
                             <HugeiconsIcon
                               icon={expanded ? ArrowDown01Icon : ArrowRight01Icon}
@@ -707,7 +707,7 @@ export function CsvImportCategoriesConfirm({
                           </button>
                         </div>
                         {expanded ? (
-                          <div className="mt-3 border-t border-zinc-100 pt-3">
+                          <div className="mt-3 border-t border-border-soft pt-3">
                             <StrategyPreviewTree nodes={strategy.tree} />
                           </div>
                         ) : null}
@@ -722,7 +722,7 @@ export function CsvImportCategoriesConfirm({
           )}
 
           {error ? (
-            <p role="alert" className="mt-4 text-xs text-red-600">
+            <p role="alert" className="mt-4 text-xs text-red-ink">
               {error}
             </p>
           ) : null}

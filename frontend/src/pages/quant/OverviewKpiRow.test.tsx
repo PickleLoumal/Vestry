@@ -165,7 +165,7 @@ describe('buildExpenseKpiBlock', () => {
     expect(screen.queryByText('Budget used')).not.toBeInTheDocument()
     expect(screen.queryByText('Savings rate')).not.toBeInTheDocument()
     expect(screen.getByText('Reserved')).toBeInTheDocument()
-    expect(screen.getByText('6.7%').parentElement).toHaveClass('text-emerald-600')
+    expect(screen.getByText('6.7%').parentElement).toHaveClass('text-emerald-ink')
     const hoverCard = screen.getByText('Monthly budget').parentElement
     expect(hoverCard).toHaveClass(
       '[--vestry-type-money-size:20px]',
@@ -252,7 +252,7 @@ describe('buildExpenseKpiBlock', () => {
 
     const monthlyStrips = screen.getAllByRole('img', { name: /About 76 percent/ })
     expect(screen.getByText('Deficit')).toBeInTheDocument()
-    expect(screen.getByText('5.9%').parentElement).toHaveClass('text-rose-600')
+    expect(screen.getByText('5.9%').parentElement).toHaveClass('text-rose-ink')
     expect(monthlyStrips).toHaveLength(1)
     for (const strip of monthlyStrips) {
       expect(strip.querySelectorAll('rect[fill="#dc2626"]').length).toBeGreaterThan(0)

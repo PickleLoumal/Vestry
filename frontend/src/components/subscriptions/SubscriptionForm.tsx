@@ -397,7 +397,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                   size={14}
                   strokeWidth={1.7}
                   aria-hidden
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle"
                 />
                 <Input
                   id="subscription-source-url"
@@ -572,7 +572,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                     icon={ArrowDown01Icon}
                     size={13}
                     strokeWidth={1.7}
-                    className="shrink-0 text-zinc-400"
+                    className="shrink-0 text-subtle"
                     aria-hidden
                   />
                 </Button>

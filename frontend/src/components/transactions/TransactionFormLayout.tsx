@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils'
 import type { ReactNode } from 'react'
 
 export const TRANSACTION_DESCRIPTION_CLASS =
-  'w-full min-h-16 flex-1 resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-400'
+  'w-full min-h-16 flex-1 resize-none rounded-[16px] border-0 bg-gradient-to-b from-surface-soft/80 to-background px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-foreground outline-none [font-family:var(--font-family-sans)] placeholder:text-subtle'
 
 /** Shared composition for the transaction editor and its read-only approval preview. */
 export function TransactionFormLayout({
@@ -21,7 +21,7 @@ export function TransactionFormLayout({
       <header
         className={cn(
           'flex h-14 shrink-0 items-center px-5',
-          panel ? 'justify-start border-b border-zinc-100' : 'justify-between'
+          panel ? 'justify-start border-b border-border-soft' : 'justify-between'
         )}
       >
         {header}

@@ -331,12 +331,12 @@ function ToolBadge({
 }) {
   const className =
     tone === 'green'
-      ? 'bg-emerald-50 text-emerald-700 shadow-[inset_0_0_0_1px_rgba(5,150,105,0.14)]'
+      ? 'bg-emerald-soft text-emerald-ink shadow-[inset_0_0_0_1px_rgba(5,150,105,0.14)]'
       : tone === 'amber'
-        ? 'bg-amber-50 text-amber-700 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.16)]'
+        ? 'bg-amber-soft text-amber-ink shadow-[inset_0_0_0_1px_rgba(217,119,6,0.16)]'
         : tone === 'red'
-          ? 'bg-red-50 text-red-700 shadow-[inset_0_0_0_1px_rgba(220,38,38,0.14)]'
-          : 'bg-zinc-100 text-zinc-600 shadow-[inset_0_0_0_1px_rgba(24,24,27,0.05)]'
+          ? 'bg-red-soft text-red-ink shadow-[inset_0_0_0_1px_rgba(220,38,38,0.14)]'
+          : 'bg-muted text-secondary-text shadow-[inset_0_0_0_1px_rgba(24,24,27,0.05)]'
   return (
     <span
       className={cn(
@@ -350,7 +350,7 @@ function ToolBadge({
 }
 
 const FIELD_CONTROL_CLASS =
-  'h-9 rounded-lg border-0 bg-zinc-50 text-[13px] shadow-[inset_0_0_0_1px_rgba(24,24,27,0.09)] outline-none transition-[background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-0'
+  'h-9 rounded-lg border-0 bg-surface-soft text-[13px] shadow-[inset_0_0_0_1px_rgba(24,24,27,0.09)] outline-none transition-[background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-0'
 
 function SchemaField({
   name,
@@ -371,16 +371,16 @@ function SchemaField({
   const fieldId = `tool-arg-${name.replace(/[^A-Za-z0-9_-]/g, '-')}`
 
   return (
-    <div className="grid gap-3 border-t border-zinc-100 py-4 first:border-t-0 lg:grid-cols-[minmax(0,0.88fr)_minmax(220px,1.12fr)] lg:gap-6">
+    <div className="grid gap-3 border-t border-border-soft py-4 first:border-t-0 lg:grid-cols-[minmax(0,0.88fr)_minmax(220px,1.12fr)] lg:gap-6">
       <div className="min-w-0 pt-0.5">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={fieldId} className="font-mono text-[12px] font-medium text-zinc-900">
+          <label htmlFor={fieldId} className="font-mono text-[12px] font-medium text-foreground">
             {name}
           </label>
           <ToolBadge tone={required ? 'amber' : 'zinc'}>{required ? 'Required' : type}</ToolBadge>
         </div>
         {description ? (
-          <p className="mt-1.5 text-xs leading-5 text-zinc-500">{description}</p>
+          <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{description}</p>
         ) : null}
       </div>
 
@@ -404,7 +404,7 @@ function SchemaField({
               icon={ArrowDown01Icon}
               size={14}
               strokeWidth={1.7}
-              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-subtle"
               aria-hidden
             />
           </div>
@@ -416,13 +416,13 @@ function SchemaField({
               'flex w-full cursor-pointer items-center justify-between px-3'
             )}
           >
-            <span className="text-zinc-600">{value ? 'Enabled' : 'Disabled'}</span>
+            <span className="text-secondary-text">{value ? 'Enabled' : 'Disabled'}</span>
             <input
               id={fieldId}
               type="checkbox"
               checked={Boolean(value)}
               onChange={(event) => onChange(event.target.checked)}
-              className="size-4 rounded border-zinc-300 accent-[#504B04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#504B04]/25"
+              className="size-4 rounded border-border-strong accent-selection-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selection-accent/25"
             />
           </label>
         ) : type === 'number' || type === 'integer' ? (
@@ -449,7 +449,7 @@ function SchemaField({
                 // Keep the canonical JSON editor as the validation source.
               }
             }}
-            className="h-28 w-full resize-y rounded-lg border-0 bg-zinc-50 px-3 py-2.5 font-mono text-xs leading-5 text-zinc-800 shadow-[inset_0_0_0_1px_rgba(24,24,27,0.09)] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-zinc-300"
+            className="h-28 w-full resize-y rounded-lg border-0 bg-surface-soft px-3 py-2.5 font-mono text-xs leading-5 text-strong shadow-[inset_0_0_0_1px_rgba(24,24,27,0.09)] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-border-strong"
           />
         ) : (
           <Input
@@ -493,14 +493,14 @@ function InspectorTabButton({
       aria-selected={active}
       onClick={onClick}
       className={cn(
-        'relative h-8 px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
-        active ? 'text-zinc-950' : 'text-zinc-400 hover:text-zinc-700'
+        'relative h-8 px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+        active ? 'text-foreground' : 'text-subtle hover:text-strong'
       )}
     >
       {children}
       <span
         className={cn(
-          'absolute inset-x-2 bottom-0 h-px bg-zinc-950 transition-opacity',
+          'absolute inset-x-2 bottom-0 h-px bg-inverse transition-opacity',
           active ? 'opacity-100' : 'opacity-0'
         )}
         aria-hidden
@@ -650,7 +650,7 @@ export function ToolPlaygroundPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-zinc-900">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Tools', icon: CodeIcon }]} />
 
       <main
@@ -660,31 +660,31 @@ export function ToolPlaygroundPage() {
         <div className="mx-auto w-full max-w-[1580px]">
           <header className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h1 className="text-2xl font-medium tracking-[-0.035em] text-zinc-950">
+              <h1 className="text-2xl font-medium tracking-[-0.035em] text-foreground">
                 Tool playground
               </h1>
-              <p className="mt-2 text-sm leading-6 text-zinc-500">
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 Inspect registered capabilities, shape arguments, and run safe local tools against
                 the active ledger context.
               </p>
             </div>
-            <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-zinc-500">
+            <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
               <div className="flex items-baseline gap-1.5">
-                <dd className="font-mono text-[13px] font-medium tabular-nums text-zinc-900">
+                <dd className="font-mono text-[13px] font-medium tabular-nums text-foreground">
                   {allTools.length}
                 </dd>
                 <dt>registered</dt>
               </div>
-              <div className="h-3 w-px bg-zinc-200" aria-hidden />
+              <div className="h-3 w-px bg-surface-pressed" aria-hidden />
               <div className="flex items-baseline gap-1.5">
-                <dd className="font-mono text-[13px] font-medium tabular-nums text-zinc-900">
+                <dd className="font-mono text-[13px] font-medium tabular-nums text-foreground">
                   {executableCount}
                 </dd>
                 <dt>executable</dt>
               </div>
-              <div className="h-3 w-px bg-zinc-200" aria-hidden />
+              <div className="h-3 w-px bg-surface-pressed" aria-hidden />
               <div className="flex items-baseline gap-1.5">
-                <dd className="font-mono text-[13px] font-medium tabular-nums text-zinc-900">
+                <dd className="font-mono text-[13px] font-medium tabular-nums text-foreground">
                   {groups.length - 1}
                 </dd>
                 <dt>groups</dt>
@@ -692,13 +692,13 @@ export function ToolPlaygroundPage() {
             </dl>
           </header>
 
-          <section className="grid min-h-[760px] overflow-hidden rounded-[18px] bg-white shadow-[0_0_0_1px_rgba(24,24,27,0.10),0_18px_50px_rgba(24,24,27,0.04)] xl:grid-cols-[280px_minmax(390px,1fr)_330px] 2xl:grid-cols-[310px_minmax(480px,1fr)_370px]">
-            <aside className="min-w-0 border-b border-zinc-200 bg-zinc-50/40 xl:border-b-0 xl:border-r">
-              <div className="border-b border-zinc-200 p-4">
+          <section className="grid min-h-[760px] overflow-hidden rounded-[18px] bg-background shadow-[0_0_0_1px_rgba(24,24,27,calc(0.10*var(--shadow-strength))),0_18px_50px_rgba(24,24,27,calc(0.04*var(--shadow-strength)))] xl:grid-cols-[280px_minmax(390px,1fr)_330px] 2xl:grid-cols-[310px_minmax(480px,1fr)_370px]">
+            <aside className="min-w-0 border-b border-border bg-surface-soft/40 xl:border-b-0 xl:border-r">
+              <div className="border-b border-border p-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-medium text-zinc-900">Tool catalog</h2>
-                    <p className="mt-0.5 text-xs text-zinc-400">
+                    <h2 className="text-sm font-medium text-foreground">Tool catalog</h2>
+                    <p className="mt-0.5 text-xs text-subtle">
                       {filteredTools.length} of {allTools.length} shown
                     </p>
                   </div>
@@ -710,7 +710,7 @@ export function ToolPlaygroundPage() {
                     title="Reset filters"
                     disabled={!hasActiveFilters}
                     onClick={resetFilters}
-                    className="text-zinc-400 hover:text-zinc-800"
+                    className="text-subtle hover:text-strong"
                   >
                     <HugeiconsIcon icon={FilterResetIcon} size={14} strokeWidth={1.7} aria-hidden />
                   </Button>
@@ -721,7 +721,7 @@ export function ToolPlaygroundPage() {
                     icon={Search01Icon}
                     size={15}
                     strokeWidth={1.7}
-                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
                     aria-hidden
                   />
                   <Input
@@ -754,7 +754,7 @@ export function ToolPlaygroundPage() {
                       icon={ArrowDown01Icon}
                       size={13}
                       strokeWidth={1.7}
-                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-subtle"
                       aria-hidden
                     />
                   </div>
@@ -778,18 +778,18 @@ export function ToolPlaygroundPage() {
                       icon={ArrowDown01Icon}
                       size={13}
                       strokeWidth={1.7}
-                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                      className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-subtle"
                       aria-hidden
                     />
                   </div>
                 </div>
 
-                <label className="mt-3 flex min-h-7 cursor-pointer items-center gap-2 text-xs text-zinc-600">
+                <label className="mt-3 flex min-h-7 cursor-pointer items-center gap-2 text-xs text-secondary-text">
                   <input
                     type="checkbox"
                     checked={executableOnly}
                     onChange={(event) => setExecutableOnly(event.target.checked)}
-                    className="size-3.5 rounded border-zinc-300 accent-[#504B04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#504B04]/25"
+                    className="size-3.5 rounded border-border-strong accent-selection-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selection-accent/25"
                   />
                   Executable only
                 </label>
@@ -800,15 +800,15 @@ export function ToolPlaygroundPage() {
                   <div className="space-y-2 px-2 py-3" aria-label="Loading tool catalog">
                     {[0, 1, 2, 3, 4].map((index) => (
                       <div key={index} className="animate-pulse rounded-[10px] px-2 py-2.5">
-                        <div className="h-3 w-3/4 rounded bg-zinc-200" />
-                        <div className="mt-2 h-2.5 w-1/2 rounded bg-zinc-100" />
+                        <div className="h-3 w-3/4 rounded bg-surface-pressed" />
+                        <div className="mt-2 h-2.5 w-1/2 rounded bg-muted" />
                       </div>
                     ))}
                   </div>
                 ) : catalogQuery.isError ? (
                   <div className="px-4 py-10 text-center">
-                    <p className="text-sm font-medium text-zinc-700">Catalog unavailable</p>
-                    <p className="mt-1 text-xs leading-5 text-zinc-400">
+                    <p className="text-sm font-medium text-strong">Catalog unavailable</p>
+                    <p className="mt-1 text-xs leading-5 text-subtle">
                       The registered tool list could not be loaded.
                     </p>
                     <Button
@@ -829,15 +829,15 @@ export function ToolPlaygroundPage() {
                   </div>
                 ) : toolsByGroup.length === 0 ? (
                   <div className="px-4 py-12 text-center">
-                    <p className="text-sm font-medium text-zinc-700">No matching tools</p>
-                    <p className="mt-1 text-xs leading-5 text-zinc-400">
+                    <p className="text-sm font-medium text-strong">No matching tools</p>
+                    <p className="mt-1 text-xs leading-5 text-subtle">
                       Adjust the catalog filters to widen the result set.
                     </p>
                   </div>
                 ) : (
                   toolsByGroup.map(([group, tools]) => (
                     <div key={group} className="mb-5 last:mb-0">
-                      <div className="flex items-center justify-between px-2 pb-1.5 text-[11px] font-medium text-zinc-400">
+                      <div className="flex items-center justify-between px-2 pb-1.5 text-[11px] font-medium text-subtle">
                         <span>{humanizeToken(group)}</span>
                         <span className="font-mono tabular-nums">{tools.length}</span>
                       </div>
@@ -851,17 +851,17 @@ export function ToolPlaygroundPage() {
                               aria-current={active ? 'true' : undefined}
                               onClick={() => setSelectedName(tool.name)}
                               className={cn(
-                                'group w-full rounded-[10px] px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#504B04]/20',
+                                'group w-full rounded-[10px] px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-selection-accent/20',
                                 active
-                                  ? 'bg-[#504B04]/[0.06] text-zinc-950'
-                                  : 'text-zinc-700 hover:bg-zinc-100/80'
+                                  ? 'bg-selection-accent/[0.06] text-foreground'
+                                  : 'text-strong hover:bg-muted/80'
                               )}
                             >
                               <div className="flex min-w-0 items-center gap-2">
                                 <span
                                   className={cn(
                                     'size-1.5 shrink-0 rounded-full',
-                                    active && tool.isExecutable ? 'bg-emerald-500' : 'bg-zinc-300'
+                                    active && tool.isExecutable ? 'bg-emerald-500' : 'bg-surface-strong'
                                   )}
                                   data-tool-status-marker
                                   aria-hidden
@@ -870,7 +870,7 @@ export function ToolPlaygroundPage() {
                                   {tool.name}
                                 </span>
                               </div>
-                              <div className="mt-1 truncate pl-3.5 text-[11px] text-zinc-400 transition-colors group-hover:text-zinc-500">
+                              <div className="mt-1 truncate pl-3.5 text-[11px] text-subtle transition-colors group-hover:text-muted-foreground">
                                 {tool.userFacingName}
                               </div>
                             </button>
@@ -883,12 +883,12 @@ export function ToolPlaygroundPage() {
               </div>
             </aside>
 
-            <section className="min-w-0 border-b border-zinc-200 bg-white xl:border-b-0 xl:border-r">
+            <section className="min-w-0 border-b border-border bg-background xl:border-b-0 xl:border-r">
               {selectedTool ? (
                 <div className="p-5 sm:p-6 2xl:p-7">
                   <header>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="break-all font-mono text-lg font-medium tracking-[-0.025em] text-zinc-950">
+                      <h2 className="break-all font-mono text-lg font-medium tracking-[-0.025em] text-foreground">
                         {selectedTool.name}
                       </h2>
                       <ToolBadge tone={selectedTool.isExecutable ? 'green' : 'zinc'}>
@@ -908,10 +908,10 @@ export function ToolPlaygroundPage() {
                         </ToolBadge>
                       ) : null}
                     </div>
-                    <p className="mt-1.5 text-xs font-medium text-zinc-400">
+                    <p className="mt-1.5 text-xs font-medium text-subtle">
                       {selectedTool.userFacingName}
                     </p>
-                    <p className="mt-4 max-w-3xl text-sm leading-6 text-zinc-600">
+                    <p className="mt-4 max-w-3xl text-sm leading-6 text-secondary-text">
                       {selectedTool.description || 'No description provided.'}
                     </p>
                   </header>
@@ -919,7 +919,7 @@ export function ToolPlaygroundPage() {
                   {!selectedTool.isExecutable && selectedTool.disabledReason ? (
                     <div
                       role="note"
-                      className="mt-5 flex items-start gap-2.5 rounded-[10px] bg-amber-50 px-3.5 py-3 text-xs leading-5 text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.14)]"
+                      className="mt-5 flex items-start gap-2.5 rounded-[10px] bg-amber-soft px-3.5 py-3 text-xs leading-5 text-amber-ink shadow-[inset_0_0_0_1px_rgba(217,119,6,0.14)]"
                     >
                       <HugeiconsIcon
                         icon={Alert02Icon}
@@ -932,7 +932,7 @@ export function ToolPlaygroundPage() {
                     </div>
                   ) : null}
 
-                  <dl className="mt-6 grid grid-cols-2 border-y border-zinc-100 sm:grid-cols-4 sm:divide-x sm:divide-zinc-100">
+                  <dl className="mt-6 grid grid-cols-2 border-y border-border-soft sm:grid-cols-4 sm:divide-x sm:divide-border-soft">
                     {[
                       ['Group', selectedTool.group],
                       ['Collapse', selectedTool.collapseKind],
@@ -940,8 +940,8 @@ export function ToolPlaygroundPage() {
                       ['Reference', selectedTool.resultMetadata.referenceKind],
                     ].map(([label, value]) => (
                       <div key={label} className="min-w-0 px-3 py-3 first:pl-0 sm:last:pr-0">
-                        <dt className="text-[11px] text-zinc-400">{label}</dt>
-                        <dd className="mt-1 truncate font-mono text-[11px] font-medium text-zinc-700">
+                        <dt className="text-[11px] text-subtle">{label}</dt>
+                        <dd className="mt-1 truncate font-mono text-[11px] font-medium text-strong">
                           {value}
                         </dd>
                       </div>
@@ -949,24 +949,24 @@ export function ToolPlaygroundPage() {
                   </dl>
 
                   <section className="mt-7" aria-labelledby="tool-arguments-title">
-                    <div className="flex items-end justify-between gap-4 border-b border-zinc-100 pb-3">
+                    <div className="flex items-end justify-between gap-4 border-b border-border-soft pb-3">
                       <div>
                         <div className="flex items-center gap-2">
                           <HugeiconsIcon
                             icon={FileBracesIcon}
                             size={15}
                             strokeWidth={1.7}
-                            className="text-zinc-500"
+                            className="text-muted-foreground"
                             aria-hidden
                           />
                           <h3
                             id="tool-arguments-title"
-                            className="text-sm font-medium text-zinc-900"
+                            className="text-sm font-medium text-foreground"
                           >
                             Arguments
                           </h3>
                         </div>
-                        <p className="mt-1 text-xs text-zinc-400">
+                        <p className="mt-1 text-xs text-subtle">
                           {parameterEntries.length} parameters ·{' '}
                           {(selectedTool.inputSchema.required ?? []).length} required
                         </p>
@@ -974,8 +974,8 @@ export function ToolPlaygroundPage() {
                     </div>
 
                     {parameterEntries.length === 0 ? (
-                      <div className="flex min-h-28 items-center justify-center border-b border-zinc-100 text-center">
-                        <p className="text-sm text-zinc-400">No input parameters declared.</p>
+                      <div className="flex min-h-28 items-center justify-center border-b border-border-soft text-center">
+                        <p className="text-sm text-subtle">No input parameters declared.</p>
                       </div>
                     ) : (
                       <div>
@@ -992,22 +992,22 @@ export function ToolPlaygroundPage() {
                       </div>
                     )}
 
-                    <div className="mt-4 flex flex-col gap-3 border-t border-zinc-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="mt-4 flex flex-col gap-3 border-t border-border-soft pt-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0 text-xs leading-5">
                         {jsonError ? (
-                          <span className="text-red-600">Fix the payload JSON before running.</span>
+                          <span className="text-red-ink">Fix the payload JSON before running.</span>
                         ) : requiredMissing.length > 0 ? (
-                          <span className="text-amber-700">
+                          <span className="text-amber-ink">
                             Missing required: {requiredMissing.join(', ')}
                           </span>
                         ) : selectedTool.isExecutable ? (
-                          <span className="text-zinc-400">
+                          <span className="text-subtle">
                             {selectedTool.isReadOnly
                               ? 'Read-only execution in the current context.'
                               : 'Executable in the current context.'}
                           </span>
                         ) : (
-                          <span className="text-zinc-400">Contract inspection only.</span>
+                          <span className="text-subtle">Contract inspection only.</span>
                         )}
                       </div>
                       <Button
@@ -1037,7 +1037,7 @@ export function ToolPlaygroundPage() {
 
                   {executeMutation.data || executeMutation.error ? (
                     <section
-                      className="mt-8 border-t border-zinc-200 pt-6"
+                      className="mt-8 border-t border-border pt-6"
                       aria-labelledby="execution-result-title"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1049,24 +1049,24 @@ export function ToolPlaygroundPage() {
                               strokeWidth={1.7}
                               className={
                                 executeMutation.data?.status === 'success'
-                                  ? 'text-emerald-600'
-                                  : 'text-red-600'
+                                  ? 'text-emerald-ink'
+                                  : 'text-red-ink'
                               }
                               aria-hidden
                             />
                             <h3
                               id="execution-result-title"
-                              className="text-sm font-medium text-zinc-900"
+                              className="text-sm font-medium text-foreground"
                             >
                               Execution result
                             </h3>
                           </div>
                           {executeMutation.data ? (
                             <div className="mt-2">
-                              <p className="text-sm leading-6 text-zinc-600">
+                              <p className="text-sm leading-6 text-secondary-text">
                                 {executeMutation.data.summary}
                               </p>
-                              <p className="mt-1 break-all font-mono text-[10px] leading-4 text-zinc-400">
+                              <p className="mt-1 break-all font-mono text-[10px] leading-4 text-subtle">
                                 run {executeMutation.data.runId} · call{' '}
                                 {executeMutation.data.callId}
                               </p>
@@ -1095,7 +1095,7 @@ export function ToolPlaygroundPage() {
                                   ? 'proof missing'
                                   : 'proof not required'}
                             </ToolBadge>
-                            <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                            <span className="font-mono text-[11px] tabular-nums text-subtle">
                               {executeMutation.data.durationMs} ms
                             </span>
                           </div>
@@ -1105,7 +1105,7 @@ export function ToolPlaygroundPage() {
                       {executeMutation.error ? (
                         <div
                           role="alert"
-                          className="mt-4 rounded-[10px] bg-red-50 px-3.5 py-3 text-sm text-red-700 shadow-[inset_0_0_0_1px_rgba(220,38,38,0.14)]"
+                          className="mt-4 rounded-[10px] bg-red-soft px-3.5 py-3 text-sm text-red-ink shadow-[inset_0_0_0_1px_rgba(220,38,38,0.14)]"
                         >
                           {executeMutation.error instanceof ApiError
                             ? executeMutation.error.message
@@ -1118,7 +1118,7 @@ export function ToolPlaygroundPage() {
                           {executeMutation.data.proof.status === 'missing' ? (
                             <div
                               role="alert"
-                              className="rounded-[10px] bg-amber-50 px-3.5 py-3 text-sm text-amber-800 shadow-[inset_0_0_0_1px_rgba(217,119,6,0.16)]"
+                              className="rounded-[10px] bg-amber-soft px-3.5 py-3 text-sm text-amber-ink shadow-[inset_0_0_0_1px_rgba(217,119,6,0.16)]"
                             >
                               Evidence was generated, but its source proof was not persisted
                               {executeMutation.data.proof.lastErrorType
@@ -1128,18 +1128,18 @@ export function ToolPlaygroundPage() {
                             </div>
                           ) : null}
                           <div>
-                            <h4 className="mb-2 text-xs font-medium text-zinc-500">Output</h4>
+                            <h4 className="mb-2 text-xs font-medium text-muted-foreground">Output</h4>
                             <JsonBlock value={executeMutation.data.output} />
                           </div>
                           {executeMutation.data.evidence.length > 0 ? (
                             <div>
-                              <h4 className="mb-2 text-xs font-medium text-zinc-500">Evidence</h4>
+                              <h4 className="mb-2 text-xs font-medium text-muted-foreground">Evidence</h4>
                               <JsonBlock value={executeMutation.data.evidence} />
                             </div>
                           ) : null}
                           {executeMutation.data.display ? (
                             <div>
-                              <h4 className="mb-2 text-xs font-medium text-zinc-500">
+                              <h4 className="mb-2 text-xs font-medium text-muted-foreground">
                                 Display contract
                               </h4>
                               <JsonBlock value={executeMutation.data.display} />
@@ -1157,11 +1157,11 @@ export function ToolPlaygroundPage() {
                       icon={CodeIcon}
                       size={22}
                       strokeWidth={1.4}
-                      className="mx-auto text-zinc-300"
+                      className="mx-auto text-disabled"
                       aria-hidden
                     />
-                    <p className="mt-3 text-sm font-medium text-zinc-700">No tool selected</p>
-                    <p className="mt-1 text-xs text-zinc-400">
+                    <p className="mt-3 text-sm font-medium text-strong">No tool selected</p>
+                    <p className="mt-1 text-xs text-subtle">
                       Choose a catalog entry or reset the active filters.
                     </p>
                   </div>
@@ -1169,11 +1169,11 @@ export function ToolPlaygroundPage() {
               )}
             </section>
 
-            <aside className="min-w-0 bg-zinc-50/40">
+            <aside className="min-w-0 bg-surface-soft/40">
               {selectedTool ? (
                 <div className="p-4 2xl:p-5">
-                  <div className="flex items-center justify-between gap-3 border-b border-zinc-200">
-                    <h2 className="text-sm font-medium text-zinc-900">Contract inspector</h2>
+                  <div className="flex items-center justify-between gap-3 border-b border-border">
+                    <h2 className="text-sm font-medium text-foreground">Contract inspector</h2>
                     <div
                       className="flex items-center gap-1"
                       role="tablist"
@@ -1204,7 +1204,7 @@ export function ToolPlaygroundPage() {
                     <div className="pt-4" role="tabpanel">
                       <label
                         htmlFor="tool-arguments-json"
-                        className="mb-2 block text-xs font-medium text-zinc-500"
+                        className="mb-2 block text-xs font-medium text-muted-foreground"
                       >
                         Arguments JSON
                       </label>
@@ -1214,18 +1214,18 @@ export function ToolPlaygroundPage() {
                         value={jsonText}
                         onChange={(event) => handleJsonChange(event.target.value)}
                         className={cn(
-                          'h-[360px] w-full resize-y rounded-xl border-0 bg-[#181817] p-4 font-mono text-[11px] leading-5 text-zinc-200 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)] outline-none transition-shadow placeholder:text-zinc-600 focus-visible:ring-2',
-                          jsonError ? 'ring-2 ring-red-400/50' : 'focus-visible:ring-zinc-400'
+                          'h-[360px] w-full resize-y rounded-xl border-0 bg-[#181817] p-4 font-mono text-[11px] leading-5 text-zinc-200 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.06)] outline-none transition-shadow placeholder:text-zinc-400 focus-visible:ring-2',
+                          jsonError ? 'ring-2 ring-red-edge/50' : 'focus-visible:ring-subtle'
                         )}
                       />
                       {jsonError ? (
-                        <p className="mt-2 text-xs leading-5 text-red-600">{jsonError}</p>
+                        <p className="mt-2 text-xs leading-5 text-red-ink">{jsonError}</p>
                       ) : requiredMissing.length > 0 ? (
-                        <p className="mt-2 text-xs leading-5 text-amber-700">
+                        <p className="mt-2 text-xs leading-5 text-amber-ink">
                           Missing required: {requiredMissing.join(', ')}
                         </p>
                       ) : (
-                        <p className="mt-2 text-xs leading-5 text-zinc-400">
+                        <p className="mt-2 text-xs leading-5 text-subtle">
                           Changes here stay synchronized with the form.
                         </p>
                       )}
@@ -1234,14 +1234,14 @@ export function ToolPlaygroundPage() {
 
                   {inspectorTab === 'schema' ? (
                     <div className="pt-4" role="tabpanel">
-                      <p className="mb-2 text-xs font-medium text-zinc-500">Input schema</p>
+                      <p className="mb-2 text-xs font-medium text-muted-foreground">Input schema</p>
                       <JsonBlock value={selectedTool.inputSchema} className="max-h-[640px]" />
                     </div>
                   ) : null}
 
                   {inspectorTab === 'contract' ? (
                     <div className="pt-4" role="tabpanel">
-                      <dl className="divide-y divide-zinc-100 border-y border-zinc-100">
+                      <dl className="divide-y divide-border-soft border-y border-border-soft">
                         {[
                           ['Reference', selectedTool.resultMetadata.referenceKind],
                           [
@@ -1265,19 +1265,19 @@ export function ToolPlaygroundPage() {
                           ['Fetch tool', selectedTool.resultMetadata.fetchToolName ?? 'None'],
                         ].map(([label, value]) => (
                           <div key={label} className="flex items-start justify-between gap-4 py-3">
-                            <dt className="text-xs text-zinc-400">{label}</dt>
-                            <dd className="max-w-[58%] break-words text-right font-mono text-[11px] leading-5 text-zinc-700">
+                            <dt className="text-xs text-subtle">{label}</dt>
+                            <dd className="max-w-[58%] break-words text-right font-mono text-[11px] leading-5 text-strong">
                               {value}
                             </dd>
                           </div>
                         ))}
                       </dl>
                       <div className="mt-5">
-                        <p className="mb-2 text-xs font-medium text-zinc-500">Output schema</p>
+                        <p className="mb-2 text-xs font-medium text-muted-foreground">Output schema</p>
                         {selectedTool.resultMetadata.outputSchema ? (
                           <JsonBlock value={selectedTool.resultMetadata.outputSchema} />
                         ) : (
-                          <div className="flex min-h-24 items-center justify-center border-y border-zinc-100 text-xs text-zinc-400">
+                          <div className="flex min-h-24 items-center justify-center border-y border-border-soft text-xs text-subtle">
                             No output schema declared.
                           </div>
                         )}

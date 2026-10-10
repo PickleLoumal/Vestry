@@ -122,7 +122,7 @@ export function CategoryProposal({
               <Badge
                 variant="warning"
                 size="sm"
-                className="shrink-0 rounded-md border-0 bg-amber-100 text-amber-700 hover:bg-amber-100"
+                className="shrink-0 rounded-md border-0 bg-amber-soft text-amber-ink hover:bg-amber-soft"
               >
                 New
               </Badge>
@@ -154,7 +154,7 @@ export function CategoryProposal({
                 }}
               />
             ) : (
-              <span className="min-w-0 truncate font-medium text-zinc-900">{name}</span>
+              <span className="min-w-0 truncate font-medium text-foreground">{name}</span>
             )}
           </>
         }
@@ -168,7 +168,7 @@ export function CategoryProposal({
           <HugeiconsIcon
             icon={deleting ? Delete02Icon : Edit02Icon}
             size={16}
-            className="mt-1.5 shrink-0 text-zinc-400"
+            className="mt-1.5 shrink-0 text-subtle"
             role="img"
             aria-label={deleting ? 'Remove category' : 'Update category'}
           />
@@ -182,7 +182,7 @@ export function CategoryProposal({
               <HugeiconsIcon
                 icon={ArrowRight01Icon}
                 size={14}
-                className="text-zinc-400"
+                className="text-subtle"
                 aria-hidden
               />
             </>
