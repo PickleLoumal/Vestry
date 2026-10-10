@@ -1,3 +1,4 @@
+import { CommandType } from '@univerjs/core'
 import { getPatternPreview } from '@univerjs/preset-sheets-core'
 import coreEnUS from '@univerjs/preset-sheets-core/locales/en-US'
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter'
@@ -14,6 +15,7 @@ import {
 import { IRenderManagerService, type IRender } from '@univerjs/engine-render'
 import { SheetSkeletonManagerService, getViewportByCell } from '@univerjs/sheets-ui'
 import { useEffect, useRef, useState } from 'react'
+import { useTheme } from 'next-themes'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import '@univerjs/preset-sheets-core/lib/index.css'
@@ -49,11 +51,16 @@ type PickerCell = {
   zoom: number
   row: number
   signature: string
+  geometry?: string
   selectCell: () => void
 }
 
 /** The workbook owns cell editing, formulas, clipboard and undo history. */
 export default function LedgerWorkbook(props: Props) {
+  const { resolvedTheme } = useTheme()
+  const darkMode = resolvedTheme === 'dark'
+  const initialDarkMode = useRef(darkMode)
+  const themeApi = useRef<ReturnType<typeof createUniver>['univerAPI'] | null>(null)
   const container = useRef<HTMLDivElement>(null)
   const initial = useRef(props)
   const callbacks = useRef(props)
@@ -69,6 +76,7 @@ export default function LedgerWorkbook(props: Props) {
     container.current.append(mount)
     const { initialData, sheets, lookup } = initial.current
     const { univer, univerAPI } = createUniver({
+      darkMode: initialDarkMode.current,
       locale: LocaleType.EN_US,
       // Vestry's primary is #3b4a63 (src/index.css); the remaining stops are its tints.
       theme: {
@@ -103,8 +111,16 @@ export default function LedgerWorkbook(props: Props) {
       },
       presets: [workbookCorePreset(mount), UniverSheetsFilterPreset(), UniverSheetsSortPreset()],
     })
+    themeApi.current = univerAPI
     const workbook = univerAPI.createWorkbook(initialData)
     const cells = new Map<string, PickerCell>()
+    type Viewport = NonNullable<ReturnType<typeof getViewportByCell>>
+    const viewports = new Map<Viewport, {
+      element: HTMLDivElement
+      content: HTMLDivElement
+      bounds?: string
+      translation?: string
+    }>()
     const definitions = new Map(
       sheets.map((definition) => [
         definition.id,
@@ -114,12 +130,28 @@ export default function LedgerWorkbook(props: Props) {
         },
       ])
     )
+    type RowContent = {
+      item: LedgerSheet['items'][number]
+      values: WorkbookCellPickerProps['values']
+      signature: string
+    }
+    // Only retain the visible rows. Native mutations cover edits, formula results,
+    // sorting, structural changes and undo/redo; scrolling is an operation.
+    let visibleRows = new Map<string, RowContent>()
+    const mutations = univerAPI.onCommandExecuted((command) => {
+      if (command.type === CommandType.MUTATION) visibleRows.clear()
+    })
     let viewport: ReturnType<typeof bindWorkbookViewport> = null
     const syncPickers = (layer: HTMLDivElement, render: IRender) => {
       const worksheet = workbook.getActiveSheet()
       const definition = definitions.get(worksheet.getSheetId())
       const skeleton = render.with(SheetSkeletonManagerService).getCurrentSkeleton()
       const keep = new Set<string>()
+      const nextRows = new Map<string, RowContent>()
+      const paintedViewports = new Map<Viewport, {
+        content: HTMLDivElement
+        clip: { left: number; top: number; right: number; bottom: number }
+      }>()
       let changed = false
       if (definition && skeleton) {
         const sheet = worksheet.getSheet()
@@ -127,28 +159,36 @@ export default function LedgerWorkbook(props: Props) {
         for (const bounds of skeleton.getVisibleRanges().values()) {
           for (let row = Math.max(1, bounds.startRow); row <= bounds.endRow; row++) {
             if (!sheet.getRowVisible(row)) continue
-            const rowValues = worksheet
-              .getRange(row, 0, 1, definition.fields.length + 1)
-              .getValues()[0]
-            const itemId = String(rowValues?.[definition.fields.length] ?? '')
-            const item = definition.itemsById.get(itemId)
-            if (!item) continue
-            const values = Object.fromEntries(
-              definition.fields.map((field, col) => {
-                const raw = rowValues[col]
-                const text =
-                  field.kind === 'date' && typeof raw === 'number'
-                    ? getPatternPreview('yyyy-mm-dd', raw).result
-                    : String(raw ?? '')
-                const option = lookup[field.key]?.find(
-                  (choice) => choice.label === text || choice.id === text
-                )
-                return [field.key, option?.id ?? text]
-              })
-            )
+            const rowKey = `${definition.id}:${row}`
+            let content = visibleRows.get(rowKey) ?? nextRows.get(rowKey)
+            if (!content) {
+              const rowValues = worksheet
+                .getRange(row, 0, 1, definition.fields.length + 1)
+                .getValues()[0]
+              const itemId = String(rowValues?.[definition.fields.length] ?? '')
+              const item = definition.itemsById.get(itemId)
+              if (!item) continue
+              const values = Object.fromEntries(
+                definition.fields.map((field, col) => {
+                  const raw = rowValues[col]
+                  const text =
+                    field.kind === 'date' && typeof raw === 'number'
+                      ? getPatternPreview('yyyy-mm-dd', raw).result
+                      : String(raw ?? '')
+                  const option = lookup[field.key]?.find(
+                    (choice) => choice.label === text || choice.id === text
+                  )
+                  return [field.key, option?.id ?? text]
+                })
+              )
+              content = { item, values, signature: JSON.stringify(values) }
+            }
+            nextRows.set(rowKey, content)
+            const { item, values } = content
+            const itemId = item.item_id
             const disabled = !callbacks.current.editable || item.status !== 'pending'
             // Geometry never remounts controls or rebuilds their React state.
-            const signature = JSON.stringify([values, disabled, scaleX])
+            const signature = `${content.signature}:${disabled}:${scaleX}`
             for (
               let column = Math.max(0, bounds.startColumn);
               column <= Math.min(bounds.endColumn, definition.fields.length - 1);
@@ -170,20 +210,45 @@ export default function LedgerWorkbook(props: Props) {
               const top = (geometry.startY - view.viewportScrollY) * scaleY
               const right = (geometry.endX - view.viewportScrollX) * scaleX
               const bottom = (geometry.endY - view.viewportScrollY) * scaleY
-              // The native viewport's painted bounds account for frozen panes,
-              // headers, scrollbars, zoom and partially visible cells.
-              const clip = {
-                left: Math.max(0, (view.viewBound.left - view.viewportScrollX) * scaleX),
-                top: Math.max(0, (view.viewBound.top - view.viewportScrollY) * scaleY),
-                right: Math.min(
-                  render.engine.width,
-                  (view.viewBound.right - view.viewportScrollX) * scaleX
-                ),
-                bottom: Math.min(
-                  render.engine.height,
-                  (view.viewBound.bottom - view.viewportScrollY) * scaleY
-                ),
+              let paintedViewport = paintedViewports.get(view)
+              if (!paintedViewport) {
+                // One clipping/translation owner per native pane, including frozen panes.
+                const clip = {
+                  left: Math.max(0, (view.viewBound.left - view.viewportScrollX) * scaleX),
+                  top: Math.max(0, (view.viewBound.top - view.viewportScrollY) * scaleY),
+                  right: Math.min(render.engine.width, (view.viewBound.right - view.viewportScrollX) * scaleX),
+                  bottom: Math.min(render.engine.height, (view.viewBound.bottom - view.viewportScrollY) * scaleY),
+                }
+                let pane = viewports.get(view)
+                if (!pane) {
+                  const element = document.createElement('div')
+                  element.className = 'vestry-workbook-viewport'
+                  const content = document.createElement('div')
+                  content.className = 'vestry-workbook-viewport-content'
+                  element.append(content)
+                  layer.append(element)
+                  pane = { element, content }
+                  viewports.set(view, pane)
+                }
+                // Match the cell's existing one-pixel inset at clipped grid edges.
+                const bounds = `${clip.left}:${clip.top}:${clip.right}:${clip.bottom}`
+                if (pane.bounds !== bounds) {
+                  pane.bounds = bounds
+                  Object.assign(pane.element.style, {
+                    left: `${clip.left + 1}px`, top: `${clip.top + 1}px`,
+                    width: `${Math.max(0, clip.right - clip.left - 2)}px`,
+                    height: `${Math.max(0, clip.bottom - clip.top - 2)}px`,
+                  })
+                }
+                const translation = `translate(${-view.viewportScrollX * scaleX - clip.left - 1}px, ${-view.viewportScrollY * scaleY - clip.top - 1}px)`
+                if (pane.translation !== translation) {
+                  pane.translation = translation
+                  pane.content.style.transform = translation
+                }
+                paintedViewport = { content: pane.content, clip }
+                paintedViewports.set(view, paintedViewport)
               }
+              const { clip } = paintedViewport
               if (
                 right <= clip.left ||
                 bottom <= clip.top ||
@@ -198,7 +263,7 @@ export default function LedgerWorkbook(props: Props) {
               if (!cell) {
                 const element = document.createElement('div')
                 element.className = 'vestry-workbook-cell-picker'
-                layer.append(element)
+                paintedViewport.content.append(element)
                 const newCell: PickerCell = {
                   element,
                   row,
@@ -244,6 +309,8 @@ export default function LedgerWorkbook(props: Props) {
                 cells.set(key, cell)
                 changed = true
               }
+              if (cell.element.parentElement !== paintedViewport.content)
+                paintedViewport.content.append(cell.element)
               cell.row = row
               if (cell.signature !== signature) {
                 cell.signature = signature
@@ -251,21 +318,31 @@ export default function LedgerWorkbook(props: Props) {
                 cell.zoom = scaleX
                 changed = true
               }
-              const style = cell.element.style
-              style.left = `${left + 1}px`
-              style.top = `${top + 1}px`
-              style.width = `${Math.max(0, right - left - 2)}px`
-              style.height = `${Math.max(0, bottom - top - 2)}px`
-              style.clipPath = `inset(${Math.max(0, clip.top - top)}px ${Math.max(0, right - clip.right)}px ${Math.max(0, bottom - clip.bottom)}px ${Math.max(0, clip.left - left)}px)`
+              // Cells stay in sheet coordinates. A scroll changes only the pane transform.
+              const geometryKey = `${geometry.startX}:${geometry.startY}:${geometry.endX}:${geometry.endY}:${scaleX}:${scaleY}`
+              if (cell.geometry !== geometryKey) {
+                cell.geometry = geometryKey
+                const style = cell.element.style
+                style.left = `${geometry.startX * scaleX + 1}px`
+                style.top = `${geometry.startY * scaleY + 1}px`
+                style.width = `${Math.max(0, (geometry.endX - geometry.startX) * scaleX - 2)}px`
+                style.height = `${Math.max(0, (geometry.endY - geometry.startY) * scaleY - 2)}px`
+              }
             }
           }
         }
       }
+      visibleRows = nextRows
       for (const [key, cell] of cells) {
         if (keep.has(key)) continue
         cell.element.remove()
         cells.delete(key)
         changed = true
+      }
+      for (const [view, pane] of viewports) {
+        if (paintedViewports.has(view)) continue
+        pane.element.remove()
+        viewports.delete(view)
       }
       if (changed) setPickers(new Map(cells))
     }
@@ -315,19 +392,27 @@ export default function LedgerWorkbook(props: Props) {
       viewport?.invalidate()
     })
     return () => {
+      mutations.dispose()
       subscription.dispose()
       lifecycle.dispose()
       viewport?.dispose()
       cells.clear()
+      viewports.clear()
       setPickers(new Map())
       callbacks.current.onReady(null)
       handle.current = null
+      themeApi.current = null
       // Univer owns a nested React root. Dispose outside the parent's commit;
       // each mount has its own host so StrictMode remounts cannot share a root.
       mount.remove()
       queueMicrotask(() => univer.dispose())
     }
   }, [])
+
+  useEffect(() => {
+    // Update the existing renderer; remounting would discard edits and undo history.
+    themeApi.current?.toggleDarkMode(darkMode)
+  }, [darkMode])
 
   useEffect(() => {
     handle.current?.setEditable(props.editable)

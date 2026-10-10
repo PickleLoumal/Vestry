@@ -1,3 +1,4 @@
+import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { Toaster } from '@/components/ui/sonner'
 import { ChatCsvPreviewProvider, ChatSourceAttachment } from '@/pages/ChatPage/ChatCsvPreview'
@@ -6,7 +7,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { IWorkbookData } from '@univerjs/presets'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ReplySpreadsheet from './ProposalSpreadsheet'
-import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 
 function ProposalSpreadsheet(props: ProposalCardProps) {
   return <ReplySpreadsheet {...proposalSource(props.messageId, [props])!} />
@@ -16,6 +16,9 @@ import { flushLedgerEditor } from './pendingEdits'
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
+  mount: vi.fn(),
+  dispose: vi.fn(),
+  accounts: vi.fn(),
   fetch: vi.fn(),
   blob: vi.fn(),
   toast: vi.fn(),
@@ -28,10 +31,11 @@ vi.mock('sonner', async () => {
   return { ...actual, toast: { error: mocks.toast, dismiss: mocks.dismiss } }
 })
 vi.mock('@/components/transactions/api', () => ({
-  useAccountsForType: () => ({
-    isPending: false,
-    data: { source_accounts: [], destination_accounts: [] },
-  }),
+  useTransactionAccounts: mocks.accounts,
+}))
+vi.mock('@/components/transactions/useTransactionBusinessTags', async (original) => ({
+  ...(await original<typeof import('@/components/transactions/useTransactionBusinessTags')>()),
+  useTransactionBusinessTags: () => ({ isPending: false, data: { tags: [] } }),
 }))
 vi.mock('@/shared/api', () => ({
   useListCategoriesCategoriesGet: () => ({ isPending: false, data: { items: [] } }),
@@ -49,6 +53,10 @@ vi.mock('./LedgerWorkbook', async () => {
       editable: boolean
       onChange?: () => void
     }) => {
+      useEffect(() => {
+        mocks.mount()
+        return () => { mocks.dispose() }
+      }, [])
       useEffect(() => {
         onReady({ read: mocks.read, setEditable: vi.fn() })
         return () => onReady(null)
@@ -103,6 +111,10 @@ beforeEach(() => {
     }))
   )
   vi.clearAllMocks()
+  mocks.accounts.mockReturnValue({
+    isPending: false,
+    data: { source_accounts: [], destination_accounts: [] },
+  })
   remote = fixture()
   workbook = proposalWorkbook(remote, proposalSheets([remote]), {}) as IWorkbookData
   workbook.sheets.create_transaction.cellData[1][2] = { v: 10 }
@@ -358,6 +370,9 @@ describe('spreadsheet confirmation handoff', () => {
     )
     const open = screen.getByRole('button', { name: 'Open Review.csv' })
     expect(open).toHaveTextContent('Open')
+    const approvalStatus = screen.getByLabelText('Approval status')
+    expect(approvalStatus).toHaveTextContent('Pending review')
+    expect(approvalStatus.nextElementSibling).toBe(open)
     expect(screen.getByText('Spreadsheet · CSV')).toBeInTheDocument()
     fireEvent.click(open)
     await screen.findByTestId('proposal-workbook')
@@ -389,6 +404,7 @@ describe('spreadsheet confirmation handoff', () => {
         <ChatSourceAttachment file={rejected} />
       </ChatCsvPreviewProvider>
     )
+    expect(screen.getByLabelText('Approval status')).toHaveTextContent('Rejected')
     expect(screen.getByTestId('proposal-workbook')).toHaveAttribute('data-editable', 'false')
     expect(screen.getAllByRole('tab', { name: 'Review.csv' })).toHaveLength(1)
   })
@@ -569,3 +585,120 @@ it.each([true, false])(
     else expect(edit).toHaveBeenCalledWith(1, 'save-test', 'a', 1, { patch: { amount: '10' } })
   }
 )
+
+it('loads one account catalogue and waits for choices before mounting cells', () => {
+  mocks.accounts.mockReturnValue({ isPending: true, data: undefined })
+  render(<ProposalSpreadsheet proposalGroup={fixture()} messageId={1} canAct />)
+  expect(mocks.accounts).toHaveBeenCalledTimes(1)
+  expect(screen.queryByTestId('proposal-workbook')).not.toBeInTheDocument()
+  expect(screen.getByRole('status', { name: 'Loading' })).toHaveClass('size-4', 'rounded-full')
+  expect(screen.getByRole('status')).toHaveTextContent('')
+})
+
+it('surfaces account lookup failures instead of leaving all cells loading', () => {
+  mocks.accounts.mockReturnValue({ isPending: false, isError: true, data: undefined })
+  render(<ProposalSpreadsheet proposalGroup={fixture()} messageId={1} canAct />)
+  expect(screen.queryByTestId('proposal-workbook')).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load choices')
+})
+
+
+it("preserves the workbook for a version acknowledgement and refreshes externally changed revisions", async () => {
+	const group = fixture();
+	const props = {
+		proposalGroup: group,
+		messageId: 1,
+		canAct: true,
+		onEditProposalGroupItem: vi.fn(),
+	};
+	const view = render(<ProposalSpreadsheet {...props} />);
+	view.rerender(
+		<ProposalSpreadsheet {...props} proposalGroup={{ ...group, version: 2 }} />,
+	);
+	expect(mocks.mount).toHaveBeenCalledTimes(1);
+	expect(mocks.dispose).not.toHaveBeenCalled();
+	console.log(
+		"AUDIT_VERSION",
+		JSON.stringify({
+			mounts: mocks.mount.mock.calls.length,
+			disposes: mocks.dispose.mock.calls.length,
+		}),
+	);
+	const changed = structuredClone(group);
+	changed.version = 3;
+	changed.items[0].current_revision.revision_id = "external-edit";
+	changed.items[0].current_revision.payload.amount = "99";
+	view.rerender(<ProposalSpreadsheet {...props} proposalGroup={changed} />);
+	await waitFor(() => expect(mocks.mount).toHaveBeenCalledTimes(2));
+});
+
+it.each([false, true])(
+	"keeps an acknowledged save mounted unless the server changes other values (canonical change: %s)",
+	async (canonicalChange) => {
+		const group = fixture();
+		const edit = vi.fn(
+			async (
+				_message: number,
+				_group: string,
+				id: string,
+				_version: number,
+				patch: Record<string, unknown>,
+			) => {
+				const item = remote.items.find((item) => item.item_id === id)!;
+				item.current_revision = {
+					...item.current_revision,
+					revision_id: `${id}-${++remote.version}`,
+					payload: {
+						...item.current_revision.payload,
+						...patch,
+						...(canonicalChange ? { description: "canonical" } : {}),
+					},
+				};
+				return structuredClone(remote);
+			},
+		);
+		const props = {
+			proposalGroup: group,
+			messageId: 1,
+			canAct: true,
+			onEditProposalGroupItem: edit,
+		};
+		const view = render(<ProposalSpreadsheet {...props} />);
+		await act(async () => {
+			await flushLedgerEditor(group.group_id, group.version);
+		});
+		view.rerender(
+			<ProposalSpreadsheet
+				{...props}
+				proposalGroup={structuredClone(remote)}
+			/>,
+		);
+		expect(edit).toHaveBeenCalledTimes(2);
+		expect(mocks.mount).toHaveBeenCalledTimes(canonicalChange ? 2 : 1);
+		// A delayed projection from before the save cannot roll the workbook back.
+		view.rerender(<ProposalSpreadsheet {...props} />);
+		expect(mocks.mount).toHaveBeenCalledTimes(canonicalChange ? 2 : 1);
+	},
+);
+
+it("refreshes proposal status even when the revision ID has not changed", () => {
+	const group = fixture();
+	const props = {
+		proposalGroup: group,
+		messageId: 1,
+		canAct: true,
+		onEditProposalGroupItem: vi.fn(),
+	};
+	const view = render(<ProposalSpreadsheet {...props} />);
+	const approved = structuredClone(group);
+	approved.version++;
+	approved.items.forEach((item) => {
+		item.status = "approved";
+	});
+	view.rerender(<ProposalSpreadsheet {...props} proposalGroup={approved} />);
+	expect(mocks.mount).toHaveBeenCalledTimes(2);
+	expect(screen.getByTestId("proposal-workbook")).toHaveAttribute(
+		"data-editable",
+		"false",
+	);
+});

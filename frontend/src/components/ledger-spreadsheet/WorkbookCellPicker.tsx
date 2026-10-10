@@ -8,8 +8,8 @@ import {
   TypePicker,
 } from '@/components/transactions/AccountTransactionCreateForm'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
-import { useAccountsForType } from '@/components/transactions/api'
-import type { TransactionType } from '@/components/transactions/types'
+import { useTransactionAccounts } from '@/components/transactions/api'
+import type { TransactionAccounts, TransactionType } from '@/components/transactions/types'
 import {
   BUSINESS_TAG_FALLBACK,
   mergeFormTagsForUpdate,
@@ -21,7 +21,7 @@ import type { CategoryRecord } from '@/features/categories/types'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
 import { Tick02Icon } from '@hugeicons/core-free-icons'
-import { useId } from 'react'
+import { createContext, memo, useContext, useId, useMemo } from 'react'
 
 export function hasWorkbookPicker(field: ProposalFieldConfig) {
   return (
@@ -41,26 +41,116 @@ export type WorkbookCellPickerProps = {
   onChange: (patch: Record<string, string>) => void
 }
 
+type TypeOptions = {
+  accounts?: TransactionAccounts
+  categories: CategoryRecord[]
+  currencies: string[]
+}
+export type WorkbookPickerOptions = {
+  byType: Record<TransactionType, TypeOptions>
+  tagOptions: string[]
+}
+
+function typeOptions(
+  type: TransactionType,
+  accounts: TransactionAccounts | undefined,
+  categories: CategoryRecord[]
+): TypeOptions {
+  return {
+    accounts,
+    categories: categories.filter((category) => category.type === type),
+    currencies: Array.from(
+      new Set(
+        [...(accounts?.source_accounts ?? []), ...(accounts?.destination_accounts ?? [])].map(
+          (account) => account.currency_code
+        )
+      )
+    ),
+  }
+}
+
+export function workbookPickerOptions(
+  accounts: Record<TransactionType, TransactionAccounts | undefined>,
+  categories: CategoryRecord[],
+  tagOptions: string[]
+): WorkbookPickerOptions {
+  return {
+    byType: {
+      expense: typeOptions('expense', accounts.expense, categories),
+      income: typeOptions('income', accounts.income, categories),
+      transfer: typeOptions('transfer', accounts.transfer, categories),
+    },
+    tagOptions,
+  }
+}
+
+// One query owner for a workbook; small standalone change cards still own their queries.
+export const WorkbookPickerOptionsContext = createContext<WorkbookPickerOptions | null>(null)
+
+export const WorkbookCellPicker = memo(function WorkbookCellPicker(props: WorkbookCellPickerProps) {
+  const options = useContext(WorkbookPickerOptionsContext)
+  const type: TransactionType =
+    props.values.type === 'income' || props.values.type === 'transfer'
+      ? props.values.type
+      : 'expense'
+  return options ? (
+    <PickerContent
+      {...props}
+      type={type}
+      {...options.byType[type]}
+      tagOptions={options.tagOptions}
+    />
+  ) : (
+    <StandalonePicker {...props} type={type} />
+  )
+})
+
+function StandalonePicker(props: WorkbookCellPickerProps & { type: TransactionType }) {
+  const accounts = useTransactionAccounts()
+  const categories = useListCategoriesCategoriesGet()
+  const tags = useTransactionBusinessTags()
+  const options = useMemo(
+    () =>
+      typeOptions(props.type, accounts.data, (categories.data?.items ?? []) as CategoryRecord[]),
+    [props.type, accounts.data, categories.data]
+  )
+  return (
+    <PickerContent
+      {...props}
+      {...options}
+      loading={accounts.isPending}
+      tagOptions={Array.from(
+        new Set([...BUSINESS_TAG_FALLBACK, ...resolveBusinessTagOptions(tags.data)])
+      )}
+    />
+  )
+}
+
 /** Uses the transaction dialog's actual pickers; this component only maps cell values. */
-export function WorkbookCellPicker({
+function PickerContent({
   previousValue,
   disabled,
   field,
   values,
   onChange,
-}: WorkbookCellPickerProps) {
+  type,
+  accounts,
+  categories,
+  tagOptions,
+  currencies,
+  loading = false,
+}: WorkbookCellPickerProps & {
+  type: TransactionType
+  accounts?: TransactionAccounts
+  categories: CategoryRecord[]
+  currencies: string[]
+  tagOptions: string[]
+  loading?: boolean
+}) {
   const pickerId = useId()
-  const type: TransactionType =
-    values.type === 'income' || values.type === 'transfer' ? values.type : 'expense'
-  const accounts = useAccountsForType(type)
-  const categories = useListCategoriesCategoriesGet()
-  const tags = useTransactionBusinessTags()
   const value = values[field.key] ?? ''
-  const sourceAccounts = accounts.data?.source_accounts ?? []
-  const destinationAccounts = accounts.data?.destination_accounts ?? []
-  const tagOptions = Array.from(
-    new Set([...BUSINESS_TAG_FALLBACK, ...resolveBusinessTagOptions(tags.data)])
-  )
+  const sourceAccounts = accounts?.source_accounts ?? []
+  const destinationAccounts = accounts?.destination_accounts ?? []
   const currentTags = (values.tags ?? '')
     .split(',')
     .map((tag) => tag.trim())
@@ -87,9 +177,7 @@ export function WorkbookCellPicker({
         value={value}
         currencyCodes={currencyCodes}
         variant="pill"
-        userCurrencyCodes={[...sourceAccounts, ...destinationAccounts].map(
-          (account) => account.currency_code
-        )}
+        userCurrencyCodes={currencies}
         onValueChange={select}
       />
     )
@@ -108,9 +196,7 @@ export function WorkbookCellPicker({
         previousValue={previousValue}
         disabled={disabled}
         value={value}
-        categories={((categories.data?.items ?? []) as CategoryRecord[]).filter(
-          (category) => category.type === type
-        )}
+        categories={categories}
         onValueChange={select}
       />
     )
@@ -136,7 +222,7 @@ export function WorkbookCellPicker({
         label={field.label}
         value={value}
         accounts={choices}
-        loading={accounts.isPending}
+        loading={loading}
         disabledAccountId={destination ? values.source_account_id : undefined}
         onValueChange={select}
       />
