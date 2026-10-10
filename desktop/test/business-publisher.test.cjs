@@ -7,13 +7,18 @@ const http = require('node:http')
 const { spawnSync } = require('node:child_process')
 const publisher = path.resolve(__dirname, '../scripts/publish-business-release.mjs')
 
+function shellQuote(value) {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
 async function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'business-publisher-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const bin = path.join(dir, 'bin'); fs.mkdirSync(bin)
   const stateFile = path.join(dir, 'github.json')
   fs.writeFileSync(stateFile, JSON.stringify({ releases: [], calls: [], nextId: 1 }))
-  fs.writeFileSync(path.join(bin, 'gh'), `#!${process.execPath}
+  const fakeGhScript = path.join(bin, 'gh.cjs')
+  fs.writeFileSync(fakeGhScript, `
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const state=JSON.parse(fs.readFileSync(process.env.FAKE_GH_STATE)),args=process.argv.slice(2)
 state.calls.push(args)
@@ -50,6 +55,10 @@ if(args[1]==='upload'){
 }
 if(args[1]==='delete-asset'){release.assets=release.assets.filter(a=>a.name!==args[3]);done('deleted')}
 done('Unexpected command',1)
+`)
+  // A shebang cannot contain the runner's Node path when the volume has spaces.
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh
+exec ${shellQuote(process.execPath)} ${shellQuote(fakeGhScript)} "$@"
 `, { mode: 0o755 })
   const signer = await import('../scripts/business-updates.mjs')
   const keys = path.join(dir, 'keys'), root = path.join(dir, 'root.json'), output = path.join(dir, 'output')
