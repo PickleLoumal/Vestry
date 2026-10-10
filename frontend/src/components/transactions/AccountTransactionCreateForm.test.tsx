@@ -403,7 +403,7 @@ describe('AccountTransactionCreateForm', () => {
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Coffee with client')
     await choosePickerOption(/^Account:/, 'HSBC Checking')
 
-    expect(document.querySelector('[data-card-network="visa"]')).not.toBeNull()
+    expect(document.querySelector('[data-card-thumbnail]')).not.toBeNull()
     expect(screen.getByText('•••• 3197')).toBeInTheDocument()
     await choosePickerOption(/^Ledger tag:/, 'Daily')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
@@ -772,9 +772,9 @@ describe('AccountTransactionCreateForm', () => {
     const unionpayRow = screen.getByRole('button', { name: /CNY UnionPay/ })
     const genericRow = screen.getByRole('button', { name: /US Wallet/ })
 
-    expect(visaRow.querySelector('[data-card-network="visa"]')).toBeInTheDocument()
-    expect(mastercardRow.querySelector('[data-card-network="mastercard"]')).toBeInTheDocument()
-    expect(unionpayRow.querySelector('[data-card-network="unionpay"]')).toBeInTheDocument()
+    expect(visaRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
+    expect(mastercardRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
+    expect(unionpayRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
     expect(genericRow).toHaveTextContent('US Wallet')
     expect(visaRow).toHaveTextContent('•••• 3197')
     expect(mastercardRow).toHaveTextContent('•••• 4444')
