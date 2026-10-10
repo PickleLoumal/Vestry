@@ -6073,7 +6073,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       group('Changed', [
         item('Accounts', 'Refined card artwork, account selection, and repayment proposals.'),
         item('CSV imports', 'Reuse completed classification and improve large-table scrolling and editing.'),
-        item('Transaction tags', 'Budget tags are optional for transactions.'),
+        item('Chat transaction tags', 'Budget tags are optional for transaction proposals in Chat.'),
         item('Chat attachments', 'Refined drag and drop, with removal controls shown on hover.'),
         item('Chat answers', 'Improved tables, task lists, formulas, account mentions, and source display.'),
         item('Memory', 'Improved Markdown display and organization progress.'),
