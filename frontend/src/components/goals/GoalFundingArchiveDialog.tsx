@@ -19,7 +19,7 @@ import {
   normalizeGoalDecimalPrecision,
 } from '@/components/goals/goalDecimal'
 import { goalCurrencyFractionDigits, goalMoneyOptions } from '@/components/goals/goalFundsMoney'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { toastIcons } from '@/components/ui/toast-icons'
@@ -197,7 +197,7 @@ export function GoalFundingArchiveDialog({
 }) {
   const previewArchive = usePreviewGoalArchive(goal.id)
   const archiveGoal = useArchiveGoal(goal.id)
-  const accountsQuery = useAccountsForType('transfer')
+  const accountsQuery = useTransactionAccounts()
   const [replacementIds, setReplacementIds] = useState<Record<string, string>>({})
   const [fxDrafts, setFxDrafts] = useState<Record<string, FxDraft>>({})
   const [actionability, setActionability] = useState<GoalArchiveActionability | null>(null)

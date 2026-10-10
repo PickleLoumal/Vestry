@@ -68,7 +68,7 @@ export function SubscriptionCard({
         aria-label={`Open ${sub.name} subscription details`}
         className={cn(
           'absolute inset-0 z-0 rounded-sm',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-white'
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background'
         )}
       />
 

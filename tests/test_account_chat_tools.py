@@ -99,7 +99,9 @@ async def test_account_change_approval_uses_same_repository_transaction_and_acto
 
 def test_account_tool_publishes_all_api_fields_and_exact_money():
     parameters = ledger_tools._account_change_parameters()
-    create, update = parameters["properties"]["fields"]["anyOf"]
+    create, update = [
+        branch["properties"]["fields"] for branch in parameters["oneOf"][:2]
+    ]
     assert set(create["properties"]) == set(AccountCreateRequest.model_fields)
     assert set(update["properties"]) == set(AccountUpdateRequest.model_fields)
     assert create["properties"]["opening_balance"]["type"] == "string"
@@ -117,6 +119,109 @@ def test_account_tool_publishes_all_api_fields_and_exact_money():
         "card_last4": None,
         "credit_card": {"credit_limit": "1234567890123.45"},
     }
+
+
+@pytest.mark.parametrize(
+    "arguments,valid",
+    [
+        ({"action": "create", "fields": {"name": "Card"}}, False),
+        (
+            {"action": "create", "fields": {"name": "Cash", "currency_code": "HKD"}},
+            True,
+        ),
+        (
+            {"action": "update", "account_id": "account-1", "fields": {"name": "New"}},
+            True,
+        ),
+        ({"action": "update", "fields": {"name": "New"}}, False),
+        ({"action": "update", "account_id": "account-1", "fields": {}}, False),
+        ({"action": "delete", "account_id": "account-1"}, True),
+        (
+            {"action": "delete", "account_id": "account-1", "fields": {"name": "New"}},
+            False,
+        ),
+    ],
+)
+def test_account_tool_schema_binds_fields_to_action(arguments, valid):
+    from jsonschema import Draft202012Validator
+
+    assert (
+        Draft202012Validator(ledger_tools._account_change_parameters()).is_valid(
+            arguments
+        )
+        is valid
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "profile,missing",
+    [
+        (None, ["statement_day", "payment_due_day"]),
+        ({}, ["statement_day", "payment_due_day"]),
+        ({"statement_day": 14}, ["payment_due_day"]),
+        ({"payment_due_day": 8}, ["statement_day"]),
+    ],
+)
+async def test_missing_card_dates_are_repairable_at_the_runtime_boundary(
+    profile, missing
+):
+    from pydantic import ValidationError
+
+    from vestry.application.services.proposals import ProposalService
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_outcome import ToolOutcome, ToolOutcomeKind
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tools.spec import _proposal_tool_def
+
+    service = ProposalService(store=InMemoryProposalStore(), executors={})
+    schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    name = "propose_account_change"
+    definition = _proposal_tool_def(
+        next(s for s in schemas if s["name"] == name), handler=handlers[name]
+    )
+    runtime = build_runtime_tool_handlers(
+        custom_tool_handlers={name: handlers[name]},
+        tool_defs=(definition,),
+        attribution_run=AttributionRun.open(
+            run_id="card-validation", session_id="card-validation"
+        ),
+    )[name]
+    fields = {
+        "name": "Card",
+        "account_type": "credit_card",
+        "currency_code": "HKD",
+        "credit_card": profile,
+    }
+    # REST and Chat retain the same nested field locations.
+    with pytest.raises(ValidationError) as error:
+        AccountCreateRequest.model_validate(fields)
+    assert [e["loc"] for e in error.value.errors()] == [
+        ("credit_card", field) for field in missing
+    ]
+    with ledger_tools.proposal_runtime_context(
+        session_id="card-validation", actor="actor-1"
+    ):
+        outcome = await runtime(
+            {"action": "create", "fields": fields}, call_id="missing-dates"
+        )
+    assert outcome.kind is ToolOutcomeKind.INPUT_REJECTED
+    payload = outcome.public_payload()
+    assert payload["validation_issues"] == [
+        {
+            "path": f"$.fields.credit_card.{field}",
+            "code": "missing",
+            "message": "Field required",
+        }
+        for field in missing
+    ]
+    assert "temporarily unavailable" not in payload["summary"]
+    assert (
+        ToolOutcome.from_durable_payload(outcome.to_durable_payload()).public_payload()
+        == payload
+    )
 
 
 @pytest.mark.parametrize(

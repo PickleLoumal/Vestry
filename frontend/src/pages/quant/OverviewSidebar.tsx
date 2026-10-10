@@ -14,7 +14,7 @@ import {
 } from '@/components/subscriptions/SubscriptionCalendar'
 import { SubscriptionPaymentRow } from '@/components/subscriptions/SubscriptionPaymentRow'
 import { useSubscriptions } from '@/components/subscriptions/api'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { useCategories } from '@/features/categories/hooks'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
@@ -218,7 +218,7 @@ export function OverviewSidebar({
     { start_date: monthStart, end_date: monthEnd, as_of: asOf },
     { query: { staleTime: 60_000 } }
   )
-  const { data: accountsData } = useAccountsForType('expense')
+  const { data: accountsData } = useTransactionAccounts()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const fxRates = layoutContext?.marketData?.fx_rates
   const subscriptionItems = subData?.items ?? []

@@ -61,7 +61,7 @@ const EXPERT_TEAM_BACKGROUNDS = [
 ] as const
 const BUDGET_RING_TICK_COUNT = 96
 const BUDGET_RING_TICKS = Array.from({ length: BUDGET_RING_TICK_COUNT }, (_, tick) => tick)
-const BUDGET_RING_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const BUDGET_RING_EMPTY_FILL = 'color-mix(in srgb, var(--progress-track) 70%, transparent)'
 const BUDGET_RING_MARKER_FILL = '#f2b705'
 const BUDGET_RING_PROJECTED_FILL = '#8b7cf0'
 const BUDGET_RING_CRITICAL_FILL = '#dc2626'
@@ -189,7 +189,7 @@ function BudgetRingMarkerHotspot({
         </TooltipTrigger>
         <TooltipContent
           side="top"
-          className="rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-zinc-700 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+          className="rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-strong shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
         >
           {description}
         </TooltipContent>
@@ -287,7 +287,7 @@ function AutomationExpertCover({ backgroundIndex }: { backgroundIndex: number })
       <div
         className={cn(
           EXPERT_SURFACE_RADIUS_CLASS,
-          'h-36 bg-zinc-100 bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,0.18)]'
+          'h-36 bg-muted bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,calc(0.18*var(--shadow-strength)))]'
         )}
         style={{ backgroundImage: `url("${background}")` }}
       />
@@ -626,7 +626,7 @@ function ExpertAutomationCard({
       className={cn(
         EXPERT_CARD_WIDTH_CLASS,
         EXPERT_SURFACE_RADIUS_CLASS,
-        'group shrink-0 snap-start overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_6px_18px_rgba(0,0,0,0.06)]',
+        'group shrink-0 snap-start overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.055),0_6px_18px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]',
         OVERVIEW_OUTER_CARD_SHADOW_CLASS
       )}
     >

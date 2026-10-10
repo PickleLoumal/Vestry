@@ -583,7 +583,7 @@ export const renderSubscriptionCard = (
         {/* Bottom meta — set 1.5cm below the middle; no divider of its own */}
         {showBottom ? (
           <div
-            className="mt-[1.5cm] flex flex-col divide-y divide-zinc-100"
+            className="mt-[1.5cm] flex flex-col divide-y divide-border-soft"
             data-landing-divider-group="subscription-meta"
           >
             {bottomRows.map((row) => {

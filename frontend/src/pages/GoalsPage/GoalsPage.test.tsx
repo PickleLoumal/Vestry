@@ -18,7 +18,7 @@ const apiMocks = vi.hoisted(() => ({
   useReviseGoalDefinition: vi.fn(),
   useTransitionGoalLifecycle: vi.fn(),
   useGoalFundingHistory: vi.fn(),
-  useAccountsForType: vi.fn(),
+  useTransactionAccounts: vi.fn(),
 }))
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast: toastMocks }))
@@ -36,7 +36,7 @@ vi.mock('@/components/goals/api', () => ({
   useSetGoalFundingBalanceInclusion: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }))
 vi.mock('@/components/transactions/api', () => ({
-  useAccountsForType: apiMocks.useAccountsForType,
+  useTransactionAccounts: apiMocks.useTransactionAccounts,
 }))
 vi.mock('@/components/goals/GoalFundingActions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/goals/GoalFundingActions')>()
@@ -257,7 +257,7 @@ const series = {
 
 describe('Goals library', () => {
   beforeEach(() => {
-    apiMocks.useAccountsForType.mockReturnValue({
+    apiMocks.useTransactionAccounts.mockReturnValue({
       data: { source_accounts: [], destination_accounts: [] },
       isLoading: false,
       isError: false,
@@ -547,7 +547,7 @@ describe('Goals library', () => {
     { isLoading: true, isError: false },
     { isLoading: false, isError: true },
   ])('does not submit while funding accounts are unavailable (%j)', async (status) => {
-    apiMocks.useAccountsForType.mockReturnValue({ ...status, refetch: vi.fn() })
+    apiMocks.useTransactionAccounts.mockReturnValue({ ...status, refetch: vi.fn() })
     render(
       <MemoryRouter>
         <GoalCreatePage />

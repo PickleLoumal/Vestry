@@ -302,7 +302,7 @@ export const renderInstallmentCard = (
       {/* Detail fields — read mode, directly under title (label left, value right) */}
       {!isEditing && (
         <div
-          className="flex flex-col divide-y divide-zinc-100"
+          className="flex flex-col divide-y divide-border-soft"
           data-landing-divider-group="installment-meta"
         >
           {rows

@@ -377,6 +377,7 @@ export function InstallmentsPage() {
                   <InstallmentsTable
                     installments={visibleInstallments}
                     accountNameById={accountNameById}
+                    accounts={accounts}
                     onOpenDetails={(plan) => {
                       setActionError(null)
                       setDetailId(plan.id)

@@ -58,7 +58,7 @@ import { goalFactorSetValidationError } from '@/components/goals/goalFactorValid
 import { goalCurrencyFractionDigits } from '@/components/goals/goalFundsMoney'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { getPeriodDates } from '@/components/transactions/periodRange'
 import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
@@ -690,7 +690,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
       )?.observation.scope_payload.reporting_currency ??
       goal?.definition.funding_plan?.currency ??
       'currency')
-  const accountsQuery = useAccountsForType('transfer', {
+  const accountsQuery = useTransactionAccounts({
     enabled: creating && includeFunding && fundingMode === 'existing',
   })
   const fundingAccounts = useMemo(
@@ -1622,7 +1622,7 @@ function GoalAnalyticsPanel({
             <output className="inline-flex items-center gap-1.5 text-xs text-subtle">
               <span
                 aria-hidden
-                className="size-3 animate-spin rounded-full border border-zinc-200 border-t-zinc-500"
+                className="size-3 animate-spin rounded-full border border-border border-t-muted-foreground"
               />
               Updating
             </output>

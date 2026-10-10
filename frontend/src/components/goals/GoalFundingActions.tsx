@@ -45,7 +45,6 @@ function goalFundingAccountOption(funding: GoalFunding): AccountOption {
     name: funding.funding_account.name,
     type: 'asset',
     currency_code: funding.funding_account.currency_code,
-    current_balance: Number(funding.current_amount),
     card_network: 'generic',
   }
 }

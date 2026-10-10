@@ -12,7 +12,7 @@ import {
   useUnbindGoalFunding,
 } from '@/components/goals/api'
 import { createGoalCommandIdempotencyKey } from '@/components/goals/goalCommand'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -47,7 +47,7 @@ export function GoalFundingBindingDialog({
   const previewBinding = usePreviewGoalFundingBinding()
   const rebind = useRebindGoalFunding(goal.id)
   const unbind = useUnbindGoalFunding(goal.id)
-  const accountsQuery = useAccountsForType('transfer', { enabled: action !== 'unbind' })
+  const accountsQuery = useTransactionAccounts({ enabled: action !== 'unbind' })
   const [fundingMode, setFundingMode] = useState<GoalFundingMode>(
     action === 'rebind' && goal.funding?.funding_mode === 'virtual' ? 'existing' : 'virtual'
   )

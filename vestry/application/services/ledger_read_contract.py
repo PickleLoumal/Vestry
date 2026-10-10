@@ -465,6 +465,52 @@ class LedgerCardStatementReadResponse(BaseModel):
         return self
 
 
+class LedgerStatementHistoryItem(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    id: str
+    cycle_start_date: str
+    closing_date: str
+    due_date: str
+    previous_balance: ExactDecimal
+    new_charges: ExactDecimal
+    payments_credits: ExactDecimal
+    statement_balance: ExactDecimal
+    paid_amount: ExactDecimal
+    cash_paid_amount: ExactDecimal
+    remaining_due: ExactDecimal
+    minimum_payment_due: ExactDecimal
+    excluded_carry_amount: ExactDecimal
+    planned_payment_amount: ExactDecimal
+    balance_correction_amount: ExactDecimal
+    cycle_state: str
+    obligation_state: str
+    reminder_state: str
+    manually_closed: bool
+    carry_forward_disabled: bool
+    is_confirmed: bool
+    payment_attribution_basis: str
+
+
+class LedgerCardStatementHistoryItem(LedgerAccountIdentitySnapshot):
+    currency: str
+    statements: list[LedgerStatementHistoryItem]
+
+
+class LedgerCardStatementHistoryReadResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    cards: list[LedgerCardStatementHistoryItem]
+    count: int
+    query_scope: dict[str, Any]
+
+    @model_validator(mode="after")
+    def validate_count(self) -> LedgerCardStatementHistoryReadResponse:
+        if self.count != len(self.cards):
+            raise ValueError("card statement count does not match cards")
+        return self
+
+
 class LedgerCreditCardPaymentStatement(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -474,9 +520,10 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     statement_balance: ExactDecimal
     remaining_due: ExactDecimal
     minimum_payment_due: ExactDecimal
-    effective_paid_amount: ExactDecimal
+    paid_amount: ExactDecimal
+    cash_paid_amount: ExactDecimal
     is_confirmed: bool
-    cycle_state: Literal["open", "naturally_closed", "manually_closed"]
+    cycle_state: Literal["open", "naturally_closed"]
     obligation_state: Literal["forecast", "unpaid", "partially_paid"]
     payment_attribution_basis: Literal["posting_date"]
     reminder_state: str
@@ -769,7 +816,7 @@ _LEDGER_READ_TOOL_MODELS: dict[str, type[BaseModel]] = {
     "ledger_subscriptions_read": LedgerSubscriptionsReadResponse,
     "ledger_installments_read": LedgerInstallmentsReadResponse,
     "subscription_search": SubscriptionSearchResponse,
-    "ledger_card_statement_read": LedgerCardStatementReadResponse,
+    "ledger_card_statement_read": LedgerCardStatementHistoryReadResponse,
     "ledger_credit_card_payment_options_read": (
         LedgerCreditCardPaymentOptionsReadResponse
     ),

@@ -1332,6 +1332,15 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
         if observation.locator == "goal.funding.funding_account.is_virtual"
     )
 
+    # An individually cited amount still carries the complete authoritative
+    # funding basis, so selecting an account balance cannot shed attribution.
+    assert current.metadata["goal_context"]["funding"] == funding
+    assert (
+        status.metadata["goal_context"]["funding"]["include_account_balance"]
+        is include_balance
+    )
+    assert status.metadata["goal_context"]["funding"]["attributed_amount"] == "1000"
+    assert status.metadata["goal_context"]["factors"] == []
     assert current.source_revision == "funding-progress@1:content-bound-revision"
     assert current.source_revision != str(funding["binding_revision"])
     assert current.metadata["source_record_key"] == funding["source_record_key"]

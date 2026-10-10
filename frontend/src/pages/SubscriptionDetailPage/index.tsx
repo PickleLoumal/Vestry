@@ -13,7 +13,7 @@ import {
   useSubscriptionChargeStats,
   useSubscriptions,
 } from '@/components/subscriptions'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -69,7 +69,7 @@ export function SubscriptionDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useSubscriptions(false, asOf)
-  const { data: accountsData } = useAccountsForType('expense')
+  const { data: accountsData } = useTransactionAccounts()
   const { data: categoriesData } = useListCategoriesCategoriesGet()
   const deleteSubscription = useDeleteSubscription()
 
@@ -265,7 +265,7 @@ export function SubscriptionDetailPage() {
           )}
 
           <section
-            className="overflow-hidden rounded-[18px] bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_16px_44px_rgba(0,0,0,0.06)]"
+            className="overflow-hidden rounded-[18px] bg-background shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_16px_44px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]"
             aria-label="Subscription overview"
           >
             <div className="flex min-h-[520px] flex-col">
@@ -393,7 +393,7 @@ export function SubscriptionDetailPage() {
                     </p>
                   </div>
                 ) : (
-                  <ul className="min-h-0 flex-1 divide-y divide-zinc-100 overflow-y-auto">
+                  <ul className="min-h-0 flex-1 divide-y divide-border-soft overflow-y-auto">
                     {recentHeroCharges.map((charge) => (
                       <li
                         key={charge.transaction.id}

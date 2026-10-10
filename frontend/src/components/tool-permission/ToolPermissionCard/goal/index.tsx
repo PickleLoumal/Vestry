@@ -73,7 +73,7 @@ function FundingPlanSummary({
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-subtle">
                   <span className="opacity-45 grayscale">
-                    <AccountCardThumbnail account={{ id: 'no-account', name: '', card_network: 'generic' }} width={24} artId={null} color="graphite" />
+                    <AccountCardThumbnail account={{ id: 'no-account', name: '', card_network: 'generic' }} width={24} artId={null} />
                   </span>
                   {fundingAccountName ?? 'No account'}
                 </span>
@@ -94,7 +94,7 @@ type DefinitionDraft = {
 }
 
 const inlineEditClassName =
-  'box-border h-7 rounded-md bg-transparent px-1.5 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)] disabled:opacity-50'
+  'box-border h-7 rounded-md bg-transparent px-1.5 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-background hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.08),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] focus:bg-background focus:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.12),0_0_0_3px_rgb(var(--surface-edge-rgb)/0.05)] disabled:opacity-50'
 
 function DefinitionCard({
   model,

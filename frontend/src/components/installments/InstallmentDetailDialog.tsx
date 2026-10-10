@@ -205,7 +205,7 @@ export function InstallmentDetailDialog({
           <div className="grid items-start gap-x-8 gap-y-3 sm:grid-cols-2">
             <section aria-label="Payment terms" className="pt-4">
               <h3 className="mb-2 font-medium">Plan details</h3>
-              <dl className="divide-y divide-zinc-100">
+              <dl className="divide-y divide-border-soft">
                 <DetailRow label="Frequency">{frequency}</DetailRow>
                 <DetailRow label="Progress">
                   {plan.installments_paid} / {total} billed

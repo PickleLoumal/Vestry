@@ -23,7 +23,7 @@ vi.mock('@/components/goals/api', () => ({
 }))
 
 vi.mock('@/components/transactions/api', () => ({
-  useAccountsForType: () => ({
+  useTransactionAccounts: () => ({
     data: { source_accounts: [], destination_accounts: [] },
     isLoading: false,
     isError: false,

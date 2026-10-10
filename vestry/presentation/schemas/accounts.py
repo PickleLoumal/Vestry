@@ -11,7 +11,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from vestry.ledger.account_classification import DebtClass, LiquidityClass
 from vestry.ledger.business_date import ledger_business_date
@@ -25,7 +32,7 @@ AccountType = Literal["asset", "liability", "credit_card"]
 PaymentMode = Literal["minimum", "full", "custom"]
 TimelineSegmentState = Literal["pending", "active", "inactive"]
 PaymentProgressKind = Literal["paid", "overpaid"]
-CreditCardCycleState = Literal["open", "naturally_closed", "manually_closed"]
+CreditCardCycleState = Literal["open", "naturally_closed"]
 CreditCardObligationState = Literal["forecast", "unpaid", "partially_paid", "paid"]
 CreditCardReminderDisposition = Literal["active", "user_suppressed"]
 CreditCardReminderState = Literal[
@@ -138,7 +145,7 @@ class CreditCardProfileResponse(CreditCardProfileInput):
 class CreditCardSeedStatementInput(BaseModel):
     model_config = ConfigDict(strict=False)
 
-    statement_balance: Decimal = Field(..., ge=0, allow_inf_nan=False, strict=False)
+    statement_balance: Decimal = Field(..., allow_inf_nan=False, strict=False)
     closing_date: date
     due_date: date
     minimum_due: Decimal = Field(..., ge=0, allow_inf_nan=False, strict=False)
@@ -147,7 +154,7 @@ class CreditCardSeedStatementInput(BaseModel):
     def validate_statement_dates_and_amounts(self) -> CreditCardSeedStatementInput:
         if self.due_date <= self.closing_date:
             raise ValueError("due_date must be after closing_date")
-        if self.minimum_due > self.statement_balance:
+        if self.minimum_due > max(self.statement_balance, Decimal(0)):
             raise ValueError("minimum_due cannot exceed statement_balance")
         return self
 
@@ -168,27 +175,39 @@ class CreditCardStatementResponse(BaseModel):
     payments_credits: float
     statement_balance: float
     minimum_payment_due: float
-    paid_amount: float
+    paid_amount: float = Field(
+        description="Post-closing settlement, capped at the positive statement balance."
+    )
     minimum_remaining_due: float
     full_payment_available: bool
     minimum_payment_available: bool
     later_applied_amount: float
     previous_balance_display: float
-    carry_forward_balance: float
-    carry_forward_kind: Literal["owing", "overpaid", "settled"]
+    closing_balance_display: float
+    closing_balance_kind: Literal["owing", "overpaid", "settled"]
     activity_amounts: dict[str, float]
     credit_activity_total: float
     correction_activity_total: float
     charge_transaction_ids: list[str] = Field(default_factory=list)
     credit_transaction_ids: list[str] = Field(default_factory=list)
     correction_transaction_ids: list[str] = Field(default_factory=list)
-    cash_paid_amount: float
-    effective_paid_amount: float
+    cash_paid_amount: float = Field(
+        description="Cash after closing, excluding in-cycle payments and refunds."
+    )
+    cycle_cash_payments: float = Field(
+        description="Cash already included in this cycle balance; not subtracted again."
+    )
+    balance_basis_adjustment: float
+    ledger_difference: float | None = Field(
+        description=(
+            "Latest bank-confirmed balance minus ledger balance "
+            "at that closing date; null when ledger history is unavailable."
+        )
+    )
+    planned_payment_amount: float
     statement_credit_amount: float
     balance_correction_amount: float
-    signed_remainder: float
     remaining_due: float
-    settlement_remaining_due: float
     payment_progress_label: str
     payment_progress_kind: PaymentProgressKind
     payment_progress_paid_percent: int = Field(..., ge=0, le=100)
@@ -437,15 +456,14 @@ class AccountCreateRequest(BaseModel):
             self.credit_card is not None or self.seed_statement is not None
         ) and self.account_type != "credit_card":
             raise ValueError("credit_card metadata requires account_type='credit_card'")
-        if self.account_type == "credit_card" and (
-            self.credit_card is None
-            or self.credit_card.statement_day is None
-            or self.credit_card.payment_due_day is None
-        ):
-            raise ValueError(
-                "Credit cards require both credit_card.statement_day "
-                "and credit_card.payment_due_day (1-31)"
-            )
+        if self.account_type == "credit_card":
+            missing = [
+                {"type": "missing", "loc": ("credit_card", field), "input": None}
+                for field in ("statement_day", "payment_due_day")
+                if self.credit_card is None or getattr(self.credit_card, field) is None
+            ]
+            if missing:
+                raise ValidationError.from_exception_data(type(self).__name__, missing)
         return self
 
 

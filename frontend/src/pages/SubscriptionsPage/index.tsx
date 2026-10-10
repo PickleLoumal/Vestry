@@ -10,7 +10,7 @@ import {
   daysUntil,
   useSubscriptions,
 } from '@/components/subscriptions'
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { OrbitCarousel } from '@/components/ui/OrbitCarousel'
 import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
@@ -103,7 +103,7 @@ export function SubscriptionsPage() {
 
   const asOf = getLocalDateKey(today, timezone)
   const { data, isLoading, isError } = useSubscriptions(false, asOf)
-  const { data: accountsData } = useAccountsForType('expense')
+  const { data: accountsData } = useTransactionAccounts()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
   const pageLoading = isLoading || reportingCurrencyLoading || !reportingCurrency

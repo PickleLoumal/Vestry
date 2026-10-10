@@ -37,9 +37,9 @@ const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
   signDisplay: 'never',
 }
 
-const KPI_FAVORABLE_TEXT = 'text-[#2F7D45]'
-const KPI_LIABILITY_TEXT = 'text-[#B45A66]'
-const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const KPI_FAVORABLE_TEXT = 'text-green-ink'
+const KPI_LIABILITY_TEXT = 'text-rose-ink'
+const KPI_TICK_EMPTY_FILL = 'color-mix(in srgb, var(--progress-track) 70%, transparent)'
 const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
 const KPI_TICK_PROJECTED_MARKER_FILL = '#8b7cf0'
 const KPI_TICK_DEFICIT_FILL = '#dc2626'
@@ -789,7 +789,7 @@ function ToolbarDailyBudgetRing({
         cy={cx}
         r={radius}
         fill="none"
-        className="text-zinc-200"
+        className="text-progress-track"
         stroke="currentColor"
         strokeWidth={stroke}
       />

@@ -31,6 +31,7 @@ import type { ChartData, ChartEvent, Chart as ChartJS, ChartOptions } from 'char
 import { getRelativePosition } from 'chart.js/helpers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Line } from 'react-chartjs-2'
+import { useTheme } from 'next-themes'
 
 const TOP_CATEGORY_COUNT = 5
 
@@ -58,7 +59,7 @@ function SpendChartHoverCard({
   const visibleCategories = categories.slice(0, 4)
   return (
     <div
-      className="pointer-events-none absolute z-20 min-w-[196px] rounded-[12px] border border-zinc-200/30 bg-white/95 px-3 py-2 text-left shadow-[0_1px_2px_rgba(0,0,0,0.025),0_6px_18px_rgba(0,0,0,0.04)] backdrop-blur transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)]"
+      className="pointer-events-none absolute z-20 min-w-[196px] rounded-[12px] border border-border/30 bg-background/95 px-3 py-2 text-left shadow-[0_1px_2px_rgba(0,0,0,calc(0.025*var(--shadow-strength))),0_6px_18px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] backdrop-blur transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.2,0,0,1)]"
       style={{ transform: `translate3d(${x}px, ${y}px, 0)` }}
     >
       <p className="text-[11px] font-normal text-muted-foreground">{label}</p>
@@ -539,6 +540,13 @@ export function SpendingSummaryCard({
   const timezone = useProfileTimezone()
   const { currency: savedReportingCurrency } = useReportingCurrency()
   const reportingCurrency = savedReportingCurrency ?? ''
+  const { resolvedTheme } = useTheme()
+  const chartRef = useRef<ChartJS<'line'>>(null)
+  // Canvas colors are resolved from the same CSS tokens after the root theme changes.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => chartRef.current?.update('none'))
+    return () => cancelAnimationFrame(frame)
+  }, [resolvedTheme])
   const [flowMode, setFlowMode] = useState<SpendFlowMode>('expense')
   const [chartHoverPoint, setChartHoverPoint] = useState<ChartHoverPoint | null>(null)
   const chartHoverActiveRef = useRef(false)
@@ -842,7 +850,7 @@ export function SpendingSummaryCard({
         border: { display: false },
         grid: { display: false },
         ticks: {
-          color: '#a1a1aa',
+          color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--muted-foreground').trim(),
           font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
           maxRotation: 0,
           maxTicksLimit: period === '1w' ? 7 : period === '1m' ? 8 : undefined,
@@ -851,11 +859,11 @@ export function SpendingSummaryCard({
       y: {
         border: { display: false },
         grid: {
-          color: flowMode === 'income' ? 'rgba(156, 189, 143, 0.2)' : 'rgba(161, 161, 170, 0.2)',
+          color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--border-soft').trim(),
           tickBorderDash: [4, 4],
         },
         ticks: {
-          color: '#a1a1aa',
+          color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--muted-foreground').trim(),
           font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
           callback: (value: string | number) =>
             formatCurrency(
@@ -866,7 +874,7 @@ export function SpendingSummaryCard({
         },
       },
     }),
-    [period, flowMode]
+    [period, reportingCurrency]
   )
 
   const lineChartOptions = useMemo((): ChartOptions<'line'> => {
@@ -902,7 +910,7 @@ export function SpendingSummaryCard({
         pointRadius: 0,
         pointHoverRadius: 3,
         pointHoverBorderWidth: 2,
-        pointHoverBackgroundColor: '#fff',
+        pointHoverBackgroundColor: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--card').trim(),
         pointHoverBorderColor: stroke,
         fill: true,
         backgroundColor: (ctx: { chart: ChartJS }) => {
@@ -1108,7 +1116,7 @@ export function SpendingSummaryCard({
                         y={chartHoverPoint.y}
                       />
                     ) : null}
-                    <Line key={chartKey} data={lineChartData} options={lineChartOptions} />
+                    <Line ref={chartRef} key={chartKey} data={lineChartData} options={lineChartOptions} />
                   </div>
                 </div>
                 <Separator
@@ -1180,10 +1188,10 @@ export function SpendingSummaryCard({
               className="flex w-full justify-center sm:w-auto sm:justify-start"
               aria-label="Expense or income"
             >
-              <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-[#F7F7F7] p-1 shadow-[0_1px_2px_rgba(0,0,0,0.018),0_3px_8px_rgba(0,0,0,0.018)]">
+              <TabsList className="relative flex h-10 overflow-hidden rounded-[12px] border-0 bg-surface-soft p-1 shadow-[0_1px_2px_rgba(0,0,0,calc(0.018*var(--shadow-strength))),0_3px_8px_rgba(0,0,0,calc(0.018*var(--shadow-strength)))]">
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03),0_5px_12px_rgba(0,0,0,0.03)] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
+                  className="pointer-events-none absolute inset-y-1 left-1 w-20 rounded-lg bg-background shadow-[0_1px_2px_rgba(0,0,0,calc(0.03*var(--shadow-strength))),0_5px_12px_rgba(0,0,0,calc(0.03*var(--shadow-strength)))] transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)]"
                   style={{ transform: `translateX(${flowModeIndex * 5}rem)` }}
                 />
                 <TabsTrigger

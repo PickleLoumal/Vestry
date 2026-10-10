@@ -4,8 +4,8 @@ export function InstallmentProgressRing({
   size = 14,
   radius = 5,
   strokeWidth = 1.75,
-  trackClassName = 'stroke-zinc-200',
-  indicatorClassName = 'stroke-zinc-500',
+  trackClassName = 'stroke-progress-track',
+  indicatorClassName = 'stroke-muted-foreground',
 }: {
   current: number
   total: number

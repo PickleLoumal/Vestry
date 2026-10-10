@@ -1,10 +1,11 @@
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { AccountValueDash } from '@/components/accounts/AccountValueDash'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { HoldingsPieIcon } from '@/components/ui/HoldingsPieIcon'
 import { HoldingsTable } from '@/components/ui/holdings-table'
-import type { InstallmentResponse } from '@/shared/api/generated/model'
+import type { AccountResponse, InstallmentResponse } from '@/shared/api/generated/model'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { CreditCardChangeIcon, RepeatIcon } from '@hugeicons/core-free-icons'
+import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   FREQUENCY_LABEL,
@@ -18,10 +19,12 @@ import {
 export function InstallmentsTable({
   installments,
   accountNameById,
+  accounts = [],
   onOpenDetails,
 }: {
   installments: InstallmentResponse[]
   accountNameById: Map<string, string>
+  accounts?: Pick<AccountResponse, 'id' | 'name' | 'card_network'>[]
   onOpenDetails: (plan: InstallmentResponse) => void
 }) {
   return (
@@ -48,6 +51,10 @@ export function InstallmentsTable({
       </thead>
       <tbody>
         {installments.map((plan) => {
+          const account = accounts.find((account) => account.id === plan.account_id) ?? {
+            id: plan.account_id,
+            name: accountNameById.get(plan.account_id) ?? '',
+          }
           const active = plan.status === 'active'
           const days = daysUntil(plan.next_due_date)
           return (
@@ -67,7 +74,7 @@ export function InstallmentsTable({
                   onClick={() => onOpenDetails(plan)}
                   className="vestry-holdings-security w-full cursor-pointer border-0 bg-transparent p-0 text-left"
                 >
-                  <HugeiconsIcon icon={CreditCardChangeIcon} size={18} aria-hidden />
+                  <AccountCardThumbnail account={account} width={24} />
                   <span className="vestry-holdings-security-name">{plan.name}</span>
                   {plan.auto_post && active ? (
                     <HugeiconsIcon

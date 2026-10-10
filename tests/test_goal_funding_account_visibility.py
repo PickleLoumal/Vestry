@@ -242,12 +242,7 @@ async def test_generic_account_pickers_request_real_accounts_only(monkeypatch) -
 
     monkeypatch.setattr(repo, "list_accounts", fake_list_accounts)
 
-    picker_result = await repo.get_accounts_for_type("transfer")
     all_result = await repo.get_all_accounts()
 
-    assert picker_result == {
-        "source_accounts": [{"id": "real-account"}],
-        "destination_accounts": [{"id": "real-account"}],
-    }
     assert all_result == [{"id": "real-account"}]
-    assert calls == [(None, False), (None, False)]
+    assert calls == [(None, False)]
