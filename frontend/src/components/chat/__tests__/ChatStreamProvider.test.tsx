@@ -296,6 +296,8 @@ describe('ChatStreamProvider (event-sourced store)', () => {
 
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_started')
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_completed', {
+      run_id: 'background-run',
+      session_id: 'session-a',
       result: 'completed',
     })
     expect(
@@ -326,6 +328,8 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       expect.anything()
     )
     expect(telemetryMocks.captureTelemetryEvent).toHaveBeenCalledWith('chat_run_interrupted', {
+      run_id: 'live-run',
+      session_id: 'session-1',
       result: 'interrupted',
     })
   })
