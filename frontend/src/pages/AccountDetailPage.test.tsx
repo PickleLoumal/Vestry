@@ -214,7 +214,7 @@ describe('AccountDetailPage', () => {
   ])('uses the canonical signed card balance %s for the detail headline', (balance, formatted) => {
     Object.assign(accountHooks.account, { type: 'credit_card', current_balance: balance })
     renderAccountDetailPage()
-    const label = screen.getByText('Balance', { selector: 'div.text-zinc-600' })
+    const label = screen.getByText('Balance', { selector: 'div.text-secondary-text' })
     expect(
       within(label.nextElementSibling as HTMLElement).getByLabelText(String(formatted))
     ).toBeInTheDocument()
@@ -343,7 +343,7 @@ describe('AccountDetailPage', () => {
     const dialogHeader = dialog.querySelector('header')
     expect(dialogHeader).not.toBeNull()
     expect(within(dialogHeader as HTMLElement).getByText('Reconcile')).toBeInTheDocument()
-    const accountHeaderPill = dialogHeader?.querySelector('[data-slot="vestry-account-pill"]')
+    const accountHeaderPill = dialogHeader?.querySelector('[data-account-mention-id]')
     expect(accountHeaderPill).toHaveTextContent('Cash account')
     expect(
       within(dialog).getByRole('heading', { name: 'Reconcile current balance' })
@@ -574,7 +574,7 @@ describe('AccountDetailPage', () => {
 
     expect(
       await screen.findByText(
-        'Carry excluded from the next forecast. This statement remains in your payment history.'
+        'Carry excluded from your payment plan. Your statement balance and actual debt remain unchanged.'
       )
     ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore carry forward' }))
