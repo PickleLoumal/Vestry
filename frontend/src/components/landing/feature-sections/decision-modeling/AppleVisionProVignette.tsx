@@ -103,7 +103,7 @@ export function AppleVisionProVignette() {
           </div>
         </div>
 
-        <dl className="mt-6 divide-y divide-zinc-100 border-t border-zinc-100">
+        <dl className="mt-6 divide-y divide-border-soft border-t border-border-soft">
           {APPLE_VISION_IMPACT_ROWS.map((row) => (
             <div key={row.label} className="flex items-baseline justify-between py-3">
               <div className="min-w-0 flex-1 pr-2">

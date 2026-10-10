@@ -86,7 +86,7 @@ function SkillsVignette() {
 function PipelineStrip() {
   return (
     <ScrollReveal>
-      <div className="bg-[#f4f2f0] rounded-[20px] px-6 md:px-10 py-10 md:py-12">
+      <div className="bg-warm-panel rounded-[20px] px-6 md:px-10 py-10 md:py-12">
         <div className="max-w-[620px] mx-auto">
           <UserBubble>
             Can I afford 10 days in Tokyo in March without touching the emergency fund?

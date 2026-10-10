@@ -135,7 +135,7 @@ function MatchEvidenceVignette() {
         </span>
       </div>
 
-      <ul className="mt-4 divide-y divide-zinc-100">
+      <ul className="mt-4 divide-y divide-border-soft">
         {MATCH_EVIDENCE.map((row) => (
           <li
             key={row.desc}

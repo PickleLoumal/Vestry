@@ -80,8 +80,8 @@ export function BigTile({
 }) {
   return (
     <ScrollReveal delay={delay} className={className}>
-      <div className="h-full bg-[#f4f2f0] rounded-[20px] px-6 md:px-9 pt-8 md:pt-10 pb-7 md:pb-9 flex flex-col">
-        <h3 className="text-[22px] md:text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-zinc-900 text-balance max-w-[24ch]">
+      <div className="h-full bg-warm-panel rounded-[20px] px-6 md:px-9 pt-8 md:pt-10 pb-7 md:pb-9 flex flex-col">
+        <h3 className="text-[22px] md:text-[26px] font-medium leading-[1.2] tracking-[-0.02em] text-foreground text-balance max-w-[24ch]">
           {title}
         </h3>
         <p className="mt-3 text-[14px] md:text-[15px] text-secondary-text leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
@@ -120,7 +120,7 @@ export function SmallTile({
       {/* Subgrid: every tile in the row shares row 1 (gray block) and row 2
           (caption), so gray blocks are exactly equal height regardless of
           caption length. The white window keeps its natural size, centered. */}
-      <div className="bg-[#f4f2f0] rounded-[20px] p-5 md:p-6 flex flex-col justify-center min-w-0 [&>*]:w-full">
+      <div className="bg-warm-panel rounded-[20px] p-5 md:p-6 flex flex-col justify-center min-w-0 [&>*]:w-full">
         {children}
       </div>
       <div className="px-0.5">
@@ -157,8 +157,8 @@ export function FeatureCard({
 
   return (
     <ScrollReveal delay={delay} className={spanClass}>
-      <div className="h-full bg-[#f6f6f4] rounded-[20px] p-6 md:p-8 flex flex-col">
-        <h3 className="text-[19px] md:text-[21px] font-medium leading-[1.25] tracking-[-0.02em] text-zinc-900 mb-3 text-balance">
+      <div className="h-full bg-warm-canvas rounded-[20px] p-6 md:p-8 flex flex-col">
+        <h3 className="text-[19px] md:text-[21px] font-medium leading-[1.25] tracking-[-0.02em] text-foreground mb-3 text-balance">
           {title}
         </h3>
         <p className="text-[14px] text-secondary-text leading-[1.65] tracking-[-0.005em] max-w-[52ch]">
@@ -251,7 +251,7 @@ export function FeatureBlock({
 
   return (
     <ScrollReveal delay={delay} className="h-full">
-      <div className="relative h-full bg-[#f6f6f4] rounded-[24px] px-6 md:px-12 py-12 md:py-16">
+      <div className="relative h-full bg-warm-canvas rounded-[24px] px-6 md:px-12 py-12 md:py-16">
         <div
           className={
             isStack

@@ -190,7 +190,7 @@ function EducationFundingTable() {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100">
+          <tbody className="divide-y divide-border-soft">
             {EDUCATION_FUNDING_LINES.map((line) => (
               <tr
                 key={line.label}

@@ -77,7 +77,7 @@ export function BooksSection() {
             <p className="rounded-[6px] bg-muted px-6 py-4 font-mono text-[12px] font-medium uppercase leading-none tracking-[0.08em] text-muted-foreground md:text-[13px]">
               Others
             </p>
-            <ul className="mt-8 divide-y divide-zinc-200/80">
+            <ul className="mt-8 divide-y divide-border/80">
               <li className="py-5">Fragmented financial records</li>
               <li className="py-5">Broken syncs</li>
               <li className="py-5">External models rebuilding state</li>
@@ -88,7 +88,7 @@ export function BooksSection() {
             <p className="rounded-[6px] bg-inverse px-6 py-4 font-mono text-[12px] font-medium uppercase leading-none tracking-[0.08em] text-inverse-foreground md:text-[13px]">
               The Vestry Way
             </p>
-            <ul className="mt-8 divide-y divide-zinc-300">
+            <ul className="mt-8 divide-y divide-border-strong">
               <li className="py-5">User-owned ledger state</li>
               <li className="py-5">Local deterministic financial logic</li>
               <li className="py-5">Validated execution environment</li>

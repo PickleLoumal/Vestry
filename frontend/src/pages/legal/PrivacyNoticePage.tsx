@@ -54,9 +54,9 @@ export function PrivacyNoticePage() {
       <LegalSection title="Feedback">
         <p>
           Feedback is sent only when you choose to submit it. It can include the category, message,
-          app version, and any diagnostics you review and attach. If you attach diagnostics and
-          enable crash reporting, a copy of your submitted feedback text and available session/tool
-          references also goes to Sentry. Do not include passwords, account
+          your account identity, and any diagnostics you review and attach. Feedback goes directly
+          to Sentry even if automatic crash reporting is disabled. Session and tool references are
+          included only when you attach diagnostics. Do not include passwords, account
           numbers, API keys, or information that is not needed to understand your request.
         </p>
         <p>
@@ -64,16 +64,15 @@ export function PrivacyNoticePage() {
           than seven days.
         </p>
         <p>
-          Submitted feedback is sent to Vestry&apos;s hosted API and stored in Vestry PostgreSQL,
-          not in Supabase. Submitted feedback and attached diagnostics are deleted no later than 12
-          months after receipt.
+          Submitted feedback and attached diagnostics are stored in Sentry. Retention follows the
+          Sentry project and service configuration for the deployment.
         </p>
       </LegalSection>
 
       <LegalSection title="Service providers">
         <p>
           Vestry uses service providers only to deliver features you invoke: Supabase for account
-          access, Vestry&apos;s hosted service for feedback, Sentry for optional diagnostics,
+          access, Sentry for submitted feedback and optional diagnostics,
           configured AI providers for AI requests, data providers for search or market-data
           requests, and GitHub Releases for signed application updates. These providers receive
           standard network metadata in addition to the minimum request data needed for their

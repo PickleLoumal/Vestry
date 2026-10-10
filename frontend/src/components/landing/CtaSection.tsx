@@ -5,7 +5,7 @@ export function CtaSection() {
   return (
     <section id="access" className="bg-background px-6 md:px-12 pt-16 pb-12">
       <div className="max-w-[1200px] mx-auto">
-        <div className="bg-[#f6f6f4] rounded-[24px] px-8 md:px-14 py-14 md:py-20 text-center">
+        <div className="bg-warm-canvas rounded-[24px] px-8 md:px-14 py-14 md:py-20 text-center">
           <ScrollReveal>
             <h2 className="text-[34px] md:text-[48px] font-medium leading-[1.05] tracking-[-0.025em] text-foreground text-balance max-w-[20ch] mx-auto">
               Money deserves judgment. Get both.

@@ -23,7 +23,7 @@ function BudgetApprovalPaceCard() {
   return (
     <ScrollReveal delay={0.03}>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1fr)] lg:items-end">
-        <div className="rounded-[20px] bg-[#f4f2f0] px-5 py-14 md:px-10 md:py-20">
+        <div className="rounded-[20px] bg-warm-panel px-5 py-14 md:px-10 md:py-20">
           <div className="mx-auto max-w-[540px]">
             <div className="rounded-[18px] bg-background px-5 py-5 shadow-[0_18px_50px_-34px_rgba(0,0,0,0.35)] ring-1 ring-foreground/[0.04]">
               <div className="flex items-center justify-between gap-4 border-b border-border-soft pb-4">
@@ -137,7 +137,7 @@ function BudgetPaceMiniStrip() {
             ? '#dc2626'
             : isFilled
               ? '#6dad95'
-              : 'rgba(228,228,231,0.7)'
+              : 'color-mix(in srgb, var(--progress-track) 70%, transparent)'
         return (
           <span
             key={`pace-tick-${tick}`}

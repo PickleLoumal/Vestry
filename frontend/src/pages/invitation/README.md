@@ -4,7 +4,7 @@ Standalone React letter at `/invitation.html`, dated September 13, 2026. The Eng
 
 The invitation displays three consecutive sheets: the invitation, the beta calendar and programme letter, then the conversation schedule. `BetaPlan.tsx` contains the latter two sheets; there is no separate beta-plan HTML entry. There is no next-page button. The translucent sheet and its download overlay are not mounted.
 
-The final sheet's highlighted “here” links directly to the Apple Silicon DMG. On page load, the public GitHub Releases API selects the most recently published release with an arm64 DMG, including beta prereleases. If the API is unavailable, the verified v0.2.95 download remains usable (checked 4 October 2026); this fallback does not guarantee the latest version while the API is unavailable.
+The download button links directly to the verified public Apple Silicon DMG for v0.2.99, pinned at the user's request on 9 October 2026. The displayed version and download URL are defined together in `InvitationMacDownload.tsx`. The page does not query the GitHub Releases API or fall back to an older version. The existing download opening time is 8 October 2026 at 14:30 Hong Kong time.
 
 From `frontend/`:
 

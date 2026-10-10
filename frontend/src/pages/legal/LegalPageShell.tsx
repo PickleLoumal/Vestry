@@ -14,8 +14,8 @@ export function LegalPageShell({
   children: ReactNode
 }) {
   return (
-    <div className="min-h-screen bg-[#fcfcfc] font-sans text-zinc-900">
-      <header className="border-b border-zinc-200/80 bg-white">
+    <div className="min-h-screen bg-surface-soft font-sans text-foreground">
+      <header className="border-b border-border/80 bg-background">
         <nav className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-6 lg:px-8">
           <Link
             to="/"

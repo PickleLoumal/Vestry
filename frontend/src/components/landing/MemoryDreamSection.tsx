@@ -107,7 +107,7 @@ function DreamRunVignette() {
         </span>
         <span className="ml-auto text-[11px] text-subtle tracking-tight">last run updated 4</span>
       </div>
-      <ul className="divide-y divide-zinc-100">
+      <ul className="divide-y divide-border-soft">
         {DREAM_RUNS.map((r) => (
           <li key={r.when} className="flex items-baseline gap-3 py-2.5">
             <span

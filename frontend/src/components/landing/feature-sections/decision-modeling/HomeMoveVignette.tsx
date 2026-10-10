@@ -60,7 +60,7 @@ export function HomeMoveVignette() {
           </div>
         </div>
 
-        <div className="mt-7 divide-y divide-zinc-100 border-t border-zinc-100">
+        <div className="mt-7 divide-y divide-border-soft border-t border-border-soft">
           {HOME_MOVE_STAT_ROWS.map((row) => (
             <div key={row.label} className="py-3">
               <div className="flex items-baseline justify-between">

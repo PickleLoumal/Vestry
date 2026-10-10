@@ -5,16 +5,11 @@ import { InvitationMacDownload } from './InvitationMacDownload'
 describe('invitation download opening time', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => new Promise(() => {}))
-    )
   })
 
   afterEach(() => {
     cleanup()
     vi.useRealTimers()
-    vi.unstubAllGlobals()
   })
 
   it('has no download destination before 14:30 Hong Kong time and unlocks without reloading', () => {
@@ -48,8 +43,11 @@ describe('invitation download opening time', () => {
   it('allows download when the page is opened at the opening time', () => {
     vi.setSystemTime(new Date('2026-10-08T14:30:00+08:00'))
     render(<InvitationMacDownload />)
-    expect(screen.getByRole('link', { name: /Download for macOS/ })).not.toHaveAttribute(
-      'aria-disabled'
+    const link = screen.getByRole('link', { name: /Download for macOS.*0\.2\.99/ })
+    expect(link).not.toHaveAttribute('aria-disabled')
+    expect(link).toHaveAttribute(
+      'href',
+      'https://github.com/PickleLoumal/Vestry-Releases/releases/download/v0.2.99/Vestry-0.2.99-arm64.dmg'
     )
   })
 

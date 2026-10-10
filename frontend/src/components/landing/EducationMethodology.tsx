@@ -455,7 +455,7 @@ function GlideScheduleTable() {
             <th className="py-2 text-right font-semibold">Engine μ / σ</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {EDUCATION_GLIDE_PATH.map((stage) => (
             <tr key={stage.yearsToGoal}>
               <td className="py-2 pr-3 font-medium tabular-nums text-strong">
@@ -501,7 +501,7 @@ function CashflowLadderTable() {
             <th className="py-2 font-semibold">Note</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {years.map((year) => {
             const isPeak = year === EDUCATION_HONEST.peakYear
             return (
@@ -540,7 +540,7 @@ function DiscountSensitivityTable() {
             <th className="py-2 text-right font-semibold">PV @ 2.0% → FR</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {EDUCATION_DISCOUNT_SENSITIVITY.map((row) => (
             <tr key={row.scenario}>
               <td className="py-2 pr-3 font-medium text-strong">{row.scenario}</td>
@@ -578,7 +578,7 @@ function StochasticTable() {
             <th className="py-2 text-right font-semibold">GC 10th pctile</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100">
+        <tbody className="divide-y divide-border-soft">
           {EDUCATION_STOCHASTIC.map((row) => (
             <tr key={row.contribution}>
               <td className="py-2 pr-3 tabular-nums text-strong">
@@ -651,7 +651,7 @@ function ContrastTable() {
             <th className="py-2 font-semibold">Proposed methodology (base case)</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100 align-top">
+        <tbody className="divide-y divide-border-soft align-top">
           {rows.map(([dim, naive, proposed]) => (
             <tr key={dim}>
               <td className="py-2 pr-3 font-medium text-strong">{dim}</td>
@@ -693,7 +693,7 @@ function SleeveTable() {
             <th className="py-2 font-semibold">Posture</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-100 align-top">
+        <tbody className="divide-y divide-border-soft align-top">
           {EDUCATION_SLEEVES.map((sleeve) => (
             <tr key={sleeve.id}>
               <td className="py-2 pr-3 font-medium text-strong">

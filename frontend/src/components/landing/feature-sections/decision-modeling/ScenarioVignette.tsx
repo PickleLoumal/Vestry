@@ -54,7 +54,7 @@ export function ScenarioVignette() {
               'linear-gradient(to bottom, transparent, white 55px, white calc(100% - 55px), transparent)',
           }}
         >
-          <div className="divide-y divide-zinc-100">
+          <div className="divide-y divide-border-soft">
             {TRAVEL_SCENARIOS.map((scenario) => (
               <div
                 key={scenario.name}

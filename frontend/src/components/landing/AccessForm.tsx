@@ -75,7 +75,7 @@ export function AccessForm({
       onSubmit={handleSubmit}
       className={`w-full max-w-[500px] ${centered ? 'mx-auto text-center' : ''}`}
     >
-      <div className="relative inline-flex w-full max-w-[500px] flex-col items-center gap-y-2 rounded-xl border border-[rgba(33,33,33,0.1)] bg-transparent md:h-[62px] md:flex-row md:gap-x-1 md:gap-y-0 md:bg-white">
+      <div className="relative inline-flex w-full max-w-[500px] flex-col items-center gap-y-2 rounded-xl border border-[rgba(33,33,33,0.1)] dark:border-border bg-transparent md:h-[62px] md:flex-row md:gap-x-1 md:gap-y-0 md:bg-background">
         <input
           id={id}
           type="email"

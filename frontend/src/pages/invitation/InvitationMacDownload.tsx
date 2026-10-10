@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import macAppIconUrl from '../../../../desktop/build/icon.png'
 
 const downloadOpensAt = Date.parse('2026-10-08T14:30:00+08:00')
+const download = {
+  url: 'https://github.com/PickleLoumal/Vestry-Releases/releases/download/v0.2.99/Vestry-0.2.99-arm64.dmg',
+  version: '0.2.99',
+}
 
 export function InvitationMacDownload() {
   const [remainingSeconds, setRemainingSeconds] = useState(() =>
@@ -15,10 +19,6 @@ export function InvitationMacDownload() {
   ]
     .map((value) => String(value).padStart(2, '0'))
     .join(':')
-  const [download, setDownload] = useState({
-    url: 'https://github.com/PickleLoumal/Vestry-Releases/releases/download/v0.2.95/Vestry-0.2.95-arm64.dmg',
-    version: '0.2.95',
-  })
   useEffect(() => {
     let timeout: number | undefined
     const updateCountdown = () => {
@@ -34,44 +34,6 @@ export function InvitationMacDownload() {
     return () => {
       window.clearTimeout(timeout)
       window.removeEventListener('focus', updateCountdown)
-    }
-  }, [])
-  useEffect(() => {
-    const controller = new AbortController()
-    const refresh = () => {
-      void fetch(
-        'https://api.github.com/repos/PickleLoumal/Vestry-Releases/releases?per_page=100',
-        {
-          signal: controller.signal,
-          cache: 'no-store',
-        }
-      )
-        .then(async (response) => {
-          if (!response.ok) return
-          const releases: {
-            draft: boolean
-            published_at: string
-            assets: { name: string; browser_download_url: string }[]
-          }[] = await response.json()
-          const dmg = releases
-            .filter((release) => !release.draft)
-            .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))
-            .flatMap((release) => release.assets)
-            .find((asset) => asset.name.endsWith('-arm64.dmg'))
-          if (dmg && !controller.signal.aborted) {
-            const version = /^Vestry-(.+)-arm64\.dmg$/.exec(dmg.name)?.[1]
-            if (version) setDownload({ url: dmg.browser_download_url, version })
-          }
-        })
-        .catch(() => {})
-    }
-    refresh()
-    const interval = window.setInterval(refresh, 60_000)
-    window.addEventListener('focus', refresh)
-    return () => {
-      controller.abort()
-      window.clearInterval(interval)
-      window.removeEventListener('focus', refresh)
     }
   }, [])
   return (
