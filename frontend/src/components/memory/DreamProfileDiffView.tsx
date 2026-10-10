@@ -32,6 +32,7 @@ import DiffWorker from '@pierre/diffs/worker/worker.js?worker'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { type CSSProperties, type ReactNode, memo, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { useTheme } from 'next-themes'
 
 interface DreamProfileDiffViewProps {
   comparison: DreamProfileComparisonResponse
@@ -55,7 +56,7 @@ const DIFF_STYLE: DiffsStyle = {
 }
 
 const TOOLBAR_TOOLTIP_CLASS_NAME =
-  'mb-0.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-none text-zinc-900 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]'
+  'mb-0.5 rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]'
 
 const DREAM_DIFF_WORKER_POOL_OPTIONS: WorkerPoolOptions = {
   workerFactory: () => new DiffWorker(),
@@ -252,6 +253,7 @@ function DreamDiffRenderer({
   wordWrap: boolean
 }) {
   const workerPool = useWorkerPool()
+  const { resolvedTheme } = useTheme()
 
   useEffect(() => {
     void workerPool
@@ -266,7 +268,7 @@ function DreamDiffRenderer({
       oldFile={oldFile}
       newFile={newFile}
       options={{
-        themeType: 'light',
+        themeType: resolvedTheme === 'dark' ? 'dark' : 'light',
         diffIndicators: 'bars',
         diffStyle,
         disableFileHeader: true,

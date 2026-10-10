@@ -245,12 +245,6 @@ export function MemoryManagerPage() {
                               Delete
                             </button>
                           </section>
-                          <time
-                            dateTime={page.updated_at}
-                            className="block text-xs text-muted-foreground"
-                          >
-                            Updated {new Date(page.updated_at).toLocaleDateString()}
-                          </time>
                           {(
                             [
                               ['Related', page.links ?? []],

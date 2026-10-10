@@ -2,7 +2,7 @@
 
 No session persistence, memory recursion, MCP, apps, plugins or ledger tools.
 Approval is Never, as in Codex phase2::agent_config; managed commands can write
-only the memory workspace. Disabled/external parent policies are inherited.
+knowledge pages and private scratch state. Parent policies are inherited.
 """
 
 from __future__ import annotations
@@ -98,22 +98,41 @@ class ConsolidationCommands:
     async def exec(self, arguments: dict, *, call_id: str | None = None) -> dict:
         del call_id  # Shared invocation protocol; processes have their own IDs.
         args = ExecArguments.model_validate(arguments)
+        layout = None
+        if self.sandbox:
+            # Source records and application-owned controls remain read-only.
+            # Scratch state stays outside the inspected/published memory tree.
+            knowledge = self.root / "knowledge"
+            scratch = self.root / ".git" / "memory-command-runtime"
+            home, temporary = scratch / "home", scratch / "tmp"
+            for directory in (knowledge, home, temporary):
+                directory.mkdir(parents=True, exist_ok=True)
+            layout = SandboxLayout(
+                work_dir=knowledge,
+                data_dir=self.root,
+                outputs_dir=knowledge,
+                home_dir=home,
+                tmp_dir=temporary,
+                results_path=knowledge / "results.json",
+            )
+        workdir = args.workdir or "."
+        child_home = layout.home_dir if layout else Path.home()
+        if workdir == "~" or workdir.startswith("~/"):
+            directory = child_home / workdir[2:] if workdir != "~" else child_home
+        else:
+            directory = Path(workdir)
+            if not directory.is_absolute():
+                directory = self.root / directory
+        directory = directory.resolve(strict=True)
+        if not directory.is_dir():
+            raise ValueError("Memory command workdir must be a directory")
         command = SandboxCommand(
             shell=Path(args.shell or os.environ.get("SHELL", "/bin/sh")),
             command=args.cmd,
             login=args.login,
-            workdir=Path(args.workdir).resolve() if args.workdir else self.root,
+            workdir=directory,
         )
         if self.sandbox:
-            # No additional writable home/tmp roots. All writes stay in memory_root.
-            layout = SandboxLayout(
-                self.root,
-                self.root,
-                self.root,
-                self.root,
-                self.root,
-                self.root / "results.json",
-            )
             launch = self.sandbox.builder(layout, command)
             argv, environment = launch.argv, dict(launch.env)
         else:

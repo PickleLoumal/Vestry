@@ -47,7 +47,7 @@ export function DreamProfilePreview({
   const showContentFade = !isLoading && !error && Boolean(profile?.content_markdown)
 
   return (
-    <VestryCard className="group relative max-h-44 transition-shadow hover:shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_22px_rgba(0,0,0,0.04)]">
+    <VestryCard className="group relative max-h-44 transition-shadow hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_10px_22px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]">
       <Link
         to="/settings/memory/dream"
         className="block p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40"

@@ -3,10 +3,9 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useMemoryFile } from '@/hooks/useMemoryFiles'
 import type { WikiPage, WikiSource } from '@/shared/api/generated/model'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { ConversationSourceLink } from './ConversationSourceLink'
 import { MemoryContent } from './MemoryContent'
+import { MemoryMarkdownRenderer } from './MemoryMarkdownRenderer'
 
 export function MemoryTopicHeading({ title, updatedAt }: { title: string; updatedAt?: string }) {
   return (
@@ -50,43 +49,37 @@ export function MemoryTopicBody({
     )
     .replace(/\[cite:(\d+)\]/g, (_, n) => `[${n}](#evidence=${Number(n) - 1})`)
   return (
-    <article
-      aria-label="Memory content"
-      className="prose prose-zinc w-full max-w-[45rem] text-[15px] leading-7 prose-headings:font-medium prose-headings:tracking-tight prose-a:text-foreground prose-a:underline-offset-4"
+    <MemoryMarkdownRenderer
+      className="w-full max-w-[45rem] text-[15px] leading-7"
+      components={{
+        a: ({ node: _node, href, children, ...props }) =>
+          href?.startsWith('#topic=') ? (
+            <button
+              type="button"
+              className="inline cursor-pointer rounded bg-muted px-1 text-left underline decoration-border underline-offset-4 hover:bg-muted/70"
+              onClick={() => onOpenTopic(decodeURIComponent(href.slice(7)))}
+            >
+              {children}
+            </button>
+          ) : href?.startsWith('#evidence=') ? (
+            <button
+              type="button"
+              className="mx-0.5 inline text-xs text-muted-foreground hover:text-foreground"
+              aria-label={`Open source ${Number(href.slice(10)) + 1}`}
+              onClick={() => {
+                const source = page.sources?.[Number(href.slice(10))]
+                if (source) onOpenSource(source)
+              }}
+            >
+              <sup>{children}</sup>
+            </button>
+          ) : (
+            <a {...props} href={href}>{children}</a>
+          ),
+      }}
     >
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          h1: ({ children }) => <h2>{children}</h2>,
-          a: ({ href, children }) =>
-            href?.startsWith('#topic=') ? (
-              <button
-                type="button"
-                className="inline cursor-pointer rounded bg-muted px-1 text-left underline decoration-border underline-offset-4 hover:bg-muted/70"
-                onClick={() => onOpenTopic(decodeURIComponent(href.slice(7)))}
-              >
-                {children}
-              </button>
-            ) : href?.startsWith('#evidence=') ? (
-              <button
-                type="button"
-                className="mx-0.5 inline text-xs text-muted-foreground hover:text-foreground"
-                aria-label={`Open source ${Number(href.slice(10)) + 1}`}
-                onClick={() => {
-                  const source = page.sources?.[Number(href.slice(10))]
-                  if (source) onOpenSource(source)
-                }}
-              >
-                <sup>{children}</sup>
-              </button>
-            ) : (
-              <a href={href}>{children}</a>
-            ),
-        }}
-      >
-        {body}
-      </ReactMarkdown>
-    </article>
+      {body}
+    </MemoryMarkdownRenderer>
   )
 }
 

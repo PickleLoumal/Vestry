@@ -6,7 +6,6 @@ import { DesktopMenuBarBridge } from '@/components/desktop/DesktopMenuBarBridge'
 import { DesktopUpdateProgress } from '@/components/desktop/DesktopUpdateProgress'
 import { DevProfiler } from '@/components/dev/PerformanceMonitor'
 import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
-import { MemoryOrganizationToast } from '@/components/memory/MemoryOrganizationToast'
 import { Toaster } from '@/components/ui/sonner'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
 import { AutomationUpdatesBridge } from '@/features/automations/AutomationUpdatesBridge'
@@ -263,7 +262,6 @@ function App() {
           <BetaFeedbackProvider>
             <Toaster />
             <UserDataCacheBoundary>
-              <MemoryOrganizationToast />
               <ChatStreamProvider>
                 <AppContent />
               </ChatStreamProvider>

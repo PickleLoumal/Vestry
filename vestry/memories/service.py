@@ -22,7 +22,11 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDone,
     ResponseCompleted,
 )
-from vestry.infrastructure.sentry_telemetry import runtime_trace_id
+from vestry.infrastructure.sentry_telemetry import (
+    diagnostic_user_scope,
+    resolve_diagnostic_user,
+    runtime_trace_id,
+)
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.runtime_context import set_runtime_identity
@@ -284,7 +288,10 @@ class Memories:
                 pending = await self.extract_changes(
                     user_id, candidates, limit=self.config.max_rollouts_per_startup
                 )
-                if self.is_online(user_id) and store.status()["jobs"]:
+                if self.is_online(user_id) and any(
+                    job["kind"] == PHASE2 and job["status"] != "done"
+                    for job in store.status()["jobs"]
+                ):
                     await self.consolidate(user_id, thread_id)
                     _report_pending_sources(self.organization(user_id), pending)
             except asyncio.CancelledError:
@@ -393,7 +400,9 @@ class Memories:
             set_runtime_identity(
                 user_id=user_id, session_id=thread_id, run_id=diagnostics["run_id"]
             ),
-            sentry_sdk.isolation_scope() as scope,
+            diagnostic_user_scope(
+                await resolve_diagnostic_user(user_id, refresh=True)
+            ) as scope,
             sentry_sdk.start_transaction(
                 name="Memory extraction",
                 op="background.memory",
@@ -401,7 +410,6 @@ class Memories:
             ),
         ):
             scope.set_tag("run_id", diagnostics["run_id"])
-            scope.set_tag("user_id", user_id)
             scope.set_tag("thread_id", thread_id)
             result, completion = "", None
             try:
@@ -627,7 +635,9 @@ class Memories:
                 session_id=worker_id,
             ),
             set_runtime_identity(user_id=user_id, session_id=worker_id, run_id=run_id),
-            sentry_sdk.isolation_scope() as scope,
+            diagnostic_user_scope(
+                await resolve_diagnostic_user(user_id, refresh=True)
+            ) as scope,
             sentry_sdk.start_transaction(
                 name="Memory consolidation",
                 op="background.memory",
@@ -635,7 +645,6 @@ class Memories:
             ),
         ):
             scope.set_tag("run_id", run_id)
-            scope.set_tag("user_id", user_id)
             store, published_root = self.store(user_id), self.home(user_id) / "memories"
             published_view = await _workspace_io(snapshot, published_root)
             await asyncio.to_thread(
@@ -810,10 +819,23 @@ class Memories:
                                 if not name.startswith("knowledge/")
                                 and name not in {"memory_summary.md", wiki.CONTROL}
                             }
-                            if (
-                                changed_evidence != protected
-                                or wiki.read_control(root) != controls
-                            ):
+                            protected_changes = [
+                                {
+                                    "path": name,
+                                    "before": protected.get(name),
+                                    "after": changed_evidence.get(name),
+                                }
+                                for name in sorted(
+                                    set(protected) | set(changed_evidence)
+                                )
+                                if protected.get(name) != changed_evidence.get(name)
+                            ]
+                            controls_changed = wiki.read_control(root) != controls
+                            if protected_changes or controls_changed:
+                                diagnostics.update(
+                                    protected_changes=protected_changes,
+                                    controls_changed=controls_changed,
+                                )
                                 raise ValueError(
                                     "memory generator modified source evidence or "
                                     "controls"

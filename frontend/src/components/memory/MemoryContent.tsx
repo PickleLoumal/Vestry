@@ -1,6 +1,5 @@
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { WikiSource } from '@/shared/api/generated/model'
+import { MemoryMarkdownRenderer } from './MemoryMarkdownRenderer'
 
 type RecordValue = Record<string, any>
 const valueText = (value: any): string =>
@@ -109,11 +108,8 @@ export function MemoryContent({ content, path }: { content: string; path: string
       `[${label ?? id.split('/').at(-1)?.replaceAll('-', ' ')}](/memory?topic=${encodeURIComponent(id)})`
   )
   return (
-    <div
-      aria-label="Memory content"
-      className="prose prose-sm max-w-none break-words text-zinc-700 prose-headings:font-medium prose-headings:text-zinc-800 prose-p:leading-7 prose-table:block prose-table:overflow-x-auto"
-    >
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{linked}</ReactMarkdown>
-    </div>
+    <MemoryMarkdownRenderer className="prose-sm text-strong prose-headings:text-strong prose-p:leading-7">
+      {linked}
+    </MemoryMarkdownRenderer>
   )
 }

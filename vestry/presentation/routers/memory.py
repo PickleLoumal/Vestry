@@ -56,13 +56,17 @@ def memory_knowledge(current_user: CurrentUser = Depends(get_current_user)):
     if (
         organization
         and organization.stage
-        in {"queued", "preparing", "organizing", "reviewing", "publishing"}
+        in {"preparing", "organizing", "reviewing", "publishing"}
     ) or (job and job["status"] == "running"):
         state = "updating"
+    elif organization and organization.stage == "queued":
+        state = "waiting"
     elif (organization and organization.stage in {"failed", "cancelled"}) or (
         job and job.get("last_error")
     ):
         state = "failed"
+    elif job and job["status"] == "pending":
+        state = "waiting"
     return wiki.WikiCatalog(
         pages=items,
         state=state,

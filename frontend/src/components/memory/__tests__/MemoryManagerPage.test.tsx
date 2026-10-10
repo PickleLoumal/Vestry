@@ -4,11 +4,10 @@ import { MemoryManagerPage } from '@/pages/MemoryManagerPage'
 import { MemorySettingsPage } from '@/pages/MemorySettingsPage'
 import type { WikiCatalog, WikiOrganization } from '@/shared/api/generated/model'
 import { focusManager } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryOrganizationToast } from '../MemoryOrganizationToast'
 import { jsonResponse, makeFetchRouter, renderWithClient } from './testUtils'
 
 const ORIGINAL_FETCH = globalThis.fetch
@@ -102,17 +101,9 @@ describe('MemoryManagerPage', () => {
     expect(screen.queryByTestId('dream-inspector')).not.toBeInTheDocument()
   })
 
-  it.each([
-    ['completed', 'Memory organized', 'success'],
-    ['failed', 'Could not organize memory', 'error'],
-    ['cancelled', 'Memory organization stopped', 'error'],
-    ['partial', 'Updated 1 topic; 1 still needs review', 'warning'],
-    ['request-failed', 'Could not start memory organization', 'error'],
-    ['missing', '', 'dismissed'],
-  ] as const)(
-    'keeps one toast across navigation until organization is %s',
-    async (stage, message, type) => {
-      const success = vi.spyOn(toast, 'success')
+  it.each(['completed', 'failed', 'cancelled', 'partial', 'request-failed', 'missing'] as const)(
+    'keeps organization feedback in the page without toasts when %s',
+    async (stage) => {
       let accept!: (response: Response) => void
       let organization: WikiOrganization | null = null
       let state: WikiCatalog['state'] = 'ready'
@@ -124,29 +115,25 @@ describe('MemoryManagerPage', () => {
         {
           match: (url, init) =>
             url.endsWith('/memory/knowledge/rebuild') && init?.method === 'POST',
-          handler: () =>
-            new Promise<Response>((resolve) => {
-              accept = resolve
-            }),
+          handler: () => new Promise<Response>((resolve) => { accept = resolve }),
         },
         {
           match: (url) => url.endsWith('/memory/knowledge'),
-          handler: () =>
-            jsonResponse(200, {
-              state,
-              organization,
-              learn_from_conversations: true,
-              use_in_answers: true,
-              pages: [],
-            }),
+          handler: () => jsonResponse(200, {
+            state,
+            organization,
+            learn_from_conversations: true,
+            use_in_answers: true,
+            pages: [],
+          }),
         },
       ])
       const { client } = renderWithClient(
         <MemoryRouter initialEntries={['/settings/memory']}>
           <UserAuthProvider>
             <Toaster />
-            <MemoryOrganizationToast />
             <Link to="/chat">Switch page</Link>
+            <Link to="/settings/memory">Memory settings</Link>
             <Routes>
               <Route path="/settings/memory" element={<MemorySettingsPage />} />
               <Route path="/chat" element={<h1>Chat</h1>} />
@@ -155,110 +142,59 @@ describe('MemoryManagerPage', () => {
         </MemoryRouter>
       )
       focusManager.setFocused(true)
-      const organize = await screen.findByRole('button', { name: 'Organize memory' })
-      fireEvent.click(organize)
-      const notification = (await screen.findByText('Organizing memory')).closest(
-        '[data-sonner-toast]'
-      ) as HTMLElement
-      expect(within(notification).getByRole('progressbar')).toHaveClass('sr-only')
-      expect(within(notification).getByRole('progressbar')).not.toHaveAttribute('value')
-      expect(within(notification).getByText('Organizing memory')).toHaveClass('bg-clip-text')
-      expect(notification.querySelector('span[aria-hidden="true"]')).toBeNull()
-      expect(notification.querySelector('[data-description]')).toBeNull()
-      expect(notification).not.toHaveTextContent('%')
-      expect(notification).toHaveAttribute('data-type', 'loading')
-      expect(notification.querySelector('[data-icon]')).toBeVisible()
-      expect(notification.querySelector('[data-icon]')).not.toBeEmptyDOMElement()
-      fireEvent.click(screen.getByRole('link', { name: 'Switch page' }))
-      expect(screen.getByRole('heading', { name: 'Chat' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Organize memory' })).not.toBeInTheDocument()
+      fireEvent.click(await screen.findByRole('button', { name: 'Organize memory' }))
+      expect(await screen.findByRole('progressbar', { name: 'Memory organization' })).toBeInTheDocument()
+      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0)
+      await waitFor(() => expect(accept).toBeDefined())
+
       if (stage === 'request-failed') {
         accept(jsonResponse(500, { detail: 'Organization unavailable' }))
-        await waitFor(() => expect(notification).toHaveAttribute('data-type', 'error'))
-        expect(within(notification).getByText(message)).toBeInTheDocument()
-        expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
+        expect(await screen.findByRole('alert')).toHaveTextContent('Organization unavailable')
+        expect(screen.getByRole('button', { name: 'Organize memory' })).toBeEnabled()
+        expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0)
         return
       }
       organization = {
         id: 'organization-run',
-        progress: null,
+        progress: 25,
         stage: 'organizing',
         detail: 'Reading and updating memory files',
-        commentary: '正在合并礼物规划中重复的偏好。',
       }
       state = 'updating'
       accept(jsonResponse(202, { id: organization.id, progress: null, stage: 'queued' }))
       await waitFor(() =>
-        expect(
-          client.getQueryData<WikiCatalog>(['memory-knowledge', USER.id])?.organization?.stage
-        ).toBe('organizing')
+        expect(screen.getByRole('progressbar')).toHaveAttribute('value', '25')
       )
-      await waitFor(() =>
-        expect(within(notification).getByText('正在合并礼物规划中重复的偏好。')).toHaveClass(
-          'bg-clip-text'
-        )
-      )
-      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
-      expect(success).not.toHaveBeenCalled()
-      expect(within(notification).getByText('正在合并礼物规划中重复的偏好。')).toBeVisible()
-      expect(within(notification).queryByText('Reading and updating memory files')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Organize memory' })).toBeDisabled()
+      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0)
 
-      organization = {
-        id: 'organization-run',
-        progress: null,
-        stage: 'reviewing',
-        detail: 'Reviewing sources for 3 updated topics',
-        commentary: '已核对礼物偏好的来源，正在整理人物关系。',
-      }
-      await waitFor(
-        () =>
-          expect(
-            client.getQueryData<WikiCatalog>(['memory-knowledge', USER.id])?.organization?.stage
-          ).toBe('reviewing'),
-        { timeout: 4000 }
-      )
-      await waitFor(() =>
-        expect(
-          within(notification).getByText('已核对礼物偏好的来源，正在整理人物关系。')
-        ).toHaveClass('bg-clip-text')
-      )
-      expect(within(notification).queryByText('Reviewing sources for 3 updated topics')).toBeNull()
-      expect(within(notification).getByRole('progressbar')).not.toHaveAttribute('value')
-      expect(notification.querySelector('span[aria-hidden="true"]')).toBeNull()
-      expect(notification).toHaveAttribute('data-type', 'loading')
-      expect(notification).not.toHaveTextContent('%')
-      expect(within(notification).queryByText('正在合并礼物规划中重复的偏好。')).not.toBeInTheDocument()
-      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
-      expect(success).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('link', { name: 'Switch page' }))
+      expect(screen.getByRole('heading', { name: 'Chat' })).toBeInTheDocument()
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0)
 
-      if (stage === 'missing') {
-        organization = null
-        state = 'empty'
-        await waitFor(() => expect(notification).not.toBeInTheDocument(), { timeout: 5000 })
-        expect(success).not.toHaveBeenCalled()
-        return
-      }
-      organization = {
+      organization = stage === 'missing' ? null : {
         id: 'organization-run',
         progress: stage === 'completed' ? 100 : null,
         stage: stage === 'partial' ? 'failed' : stage,
         ...(stage === 'partial' ? {
           detail: 'Updated 1 topic; 1 still needs review',
           updated_topics: ['Research'],
-          failed_topics: {'domains/subscriptions': 'Unsupported claim'},
+          failed_topics: { 'domains/subscriptions': 'Unsupported claim' },
         } : {}),
       }
-      state = stage === 'completed' ? 'ready' : stage === 'partial' ? 'updating' : 'failed'
-      await waitFor(() => expect(notification).toHaveAttribute('data-type', type), {
-        timeout: 4000,
-      })
-      expect(within(notification).getByText(message)).toBeInTheDocument()
-      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
+      state = stage === 'missing' ? 'empty' : stage === 'completed' ? 'ready' : 'failed'
+      fireEvent.click(screen.getByRole('link', { name: 'Memory settings' }))
+      await waitFor(() =>
+        expect(client.getQueryData<WikiCatalog>(['memory-knowledge', USER.id])?.organization)
+          .toEqual(organization)
+      )
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Organize memory' })).toBeEnabled()
+      )
       expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
-      expect(notification.querySelector('span[aria-hidden="true"]')).toBeNull()
       await act(() => client.invalidateQueries({ queryKey: ['memory-knowledge', USER.id] }))
-      expect(success).toHaveBeenCalledTimes(stage === 'completed' ? 1 : 0)
-      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
+      expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0)
     }
   )
 })

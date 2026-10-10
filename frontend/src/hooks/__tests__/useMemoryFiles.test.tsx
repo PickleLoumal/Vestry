@@ -15,9 +15,10 @@ vi.mock('@/lib/userClient', () => ({
 }))
 afterEach(() => vi.useRealTimers())
 
-it('polls an active update and stops fetching the catalog when it becomes ready', async () => {
+it('polls waiting work through active updating and stops when ready', async () => {
   vi.useFakeTimers()
   vi.mocked(userClient.get)
+    .mockResolvedValueOnce({ state: 'waiting', pages: [] })
     .mockResolvedValueOnce({ state: 'updating', pages: [] })
     .mockResolvedValue({ state: 'ready', pages: [] })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -26,11 +27,13 @@ it('polls an active update and stops fetching the catalog when it becomes ready'
   )
   const { result, unmount } = renderHook(() => useMemoryWiki('actor'), { wrapper })
   await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(result.current.data?.state).toBe('waiting')
+  await act(() => vi.advanceTimersByTimeAsync(2001))
   expect(result.current.data?.state).toBe('updating')
   await act(() => vi.advanceTimersByTimeAsync(2001))
   expect(result.current.data?.state).toBe('ready')
   await act(() => vi.advanceTimersByTimeAsync(60_000))
-  expect(userClient.get).toHaveBeenCalledTimes(2)
+  expect(userClient.get).toHaveBeenCalledTimes(3)
   unmount()
   client.clear()
 })

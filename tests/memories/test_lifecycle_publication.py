@@ -307,6 +307,88 @@ def memory(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_sandbox_scratch_does_not_enter_evidence_or_publication(
+    memory, monkeypatch
+):
+    import platform
+
+    from vestry.memories import publication
+    from vestry.memories import service as module
+    from vestry.memories.worker import ConsolidationCommands
+
+    if platform.system() != "Darwin":
+        pytest.skip("Requires the native macOS sandbox")
+
+    async def worker(**kwargs):
+        root = kwargs["root"]
+        commands = ConsolidationCommands(root, parent_policy="managed")
+        cmd = (
+            'printf \'print("temporary helper")\' > "$TMPDIR/scratch.py"; '
+            'python "$TMPDIR/scratch.py"'
+        )
+        try:
+            result = await commands.exec(
+                {
+                    "cmd": cmd,
+                    "login": False,
+                }
+            )
+            assert result["exit_code"] == 0
+            assert "temporary helper" in result["output"]
+        finally:
+            await commands.close()
+        write_summary(root, "Reviewed knowledge")
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    assert await memory.consolidate(USER, user_requested=True) == "succeeded"
+    published = memory.home(USER) / "memories"
+    paths = publication.entries(published)
+    assert not any(
+        "scratch" in name or "memory-command-runtime" in name for name in paths
+    )
+    assert (
+        published / "sessions/test.jsonl"
+    ).read_text() == "Original fixture evidence\n"
+    assert "Reviewed knowledge" in memory.files(USER).read(
+        ReadArguments(path="knowledge/topics/current.md")
+    )["content"]
+
+
+@pytest.mark.asyncio
+async def test_real_source_changes_remain_rejected_with_hash_diagnostics(
+    memory, monkeypatch
+):
+    from vestry.memories import service as module
+
+    failures = []
+    monkeypatch.setattr(
+        module.logger, "exception", lambda _event, **fields: failures.append(fields)
+    )
+
+    async def worker(**kwargs):
+        root = kwargs["root"]
+        (root / "sessions/test.jsonl").write_text("Changed source\n")
+        write_summary(root, "Invalid source replacement")
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    assert await memory.consolidate(USER, user_requested=True) == "failed"
+    source_change = next(
+        change for change in failures[0]["protected_changes"]
+        if change["path"] == "sessions/test.jsonl"
+    )
+    assert source_change["before"] != source_change["after"]
+    assert len(source_change["before"]) == len(source_change["after"]) == 40
+    assert not failures[0]["controls_changed"]
+    published = memory.home(USER) / "memories"
+    assert (
+        published / "sessions/test.jsonl"
+    ).read_text() == "Original fixture evidence\n"
+    assert "Original memory" in memory.files(USER).read(
+        ReadArguments(path="knowledge/topics/current.md")
+    )["content"]
+
+
+@pytest.mark.asyncio
 async def test_consolidation_is_invisible_until_validated_publication(
     memory, monkeypatch
 ):

@@ -382,7 +382,7 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
     assert response.json()["model_responses"] == 0
     assert response.json()["started_at"] is None
     assert repeated.json()["id"] == response.json()["id"]
-    assert catalog["state"] == "updating"
+    assert catalog["state"] == "waiting"
     assert catalog["organization"] == response.json()
     await started.wait()
     service.start("alice", "background-trigger")

@@ -111,9 +111,16 @@ describe('Connected memory library', () => {
     state.data = {
       ...state.data,
       state: 'updating',
-      pages: [...state.data.pages, topic('projects/later', 'Related project', 'Published later. [cite:1]')],
+      pages: [
+        ...state.data.pages,
+        topic('projects/later', 'Related project', 'Published later. [cite:1]'),
+      ],
     }
-    view.rerender(<MemoryRouter><MemoryManagerPage /></MemoryRouter>)
+    view.rerender(
+      <MemoryRouter>
+        <MemoryManagerPage />
+      </MemoryRouter>
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Related project' }))
     expect(screen.getByRole('heading', { name: 'Related project', level: 1 })).toBeInTheDocument()
   })
@@ -247,6 +254,22 @@ describe('Memory settings', () => {
         <MemorySettingsPage />
       </MemoryRouter>
     )
+  it.each([
+    ['waiting', 'queued', 'Waiting to update', true],
+    ['failed', 'failed', 'Update failed. You can try again.', false],
+    ['failed', 'cancelled', 'Stopped', false],
+    ['ready', 'completed', 'Up to date', false],
+  ])('shows %s without an active progress indicator', (status, stage, label, disabled) => {
+    state.data.state = status
+    state.data.organization = { id: 'restored', stage }
+    mountSettings()
+    expect(screen.getByText(label as string)).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Organize memory' })
+    expect(button).toHaveAttribute('aria-busy', 'false')
+    if (disabled) expect(button).toBeDisabled()
+    else expect(button).toBeEnabled()
+  })
   it('shows real activity without inventing a completion percentage', () => {
     vi.useFakeTimers()
     try {
@@ -318,12 +341,11 @@ describe('Memory settings', () => {
         <MemorySettingsPage />
       </MemoryRouter>
     )
-    const progress = screen.getByRole('progressbar', { name: 'Memory organization' })
-    expect(progress.closest('button')).toBeDisabled()
-    expect(progress.closest('button')).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByText('Waiting…')).toBeInTheDocument()
-    expect(progress.closest('button')).toHaveTextContent('Organize memory')
-    expect(progress).not.toHaveAttribute('aria-valuenow')
+    const button = screen.getByRole('button', { name: 'Organize memory' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-busy', 'false')
+    expect(screen.getByText('Waiting to update')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(screen.queryByText(/20 model responses/)).not.toBeInTheDocument()
     state.pending = false
     state.data.state = 'updating'
