@@ -12,10 +12,11 @@ struct ReferenceSnapshot: Decodable, Sendable {
     let categories: [Category]?
     let tags: [Tag]?
     let currencies: [Currency]?
+    var profile: UserProfileSnapshot? = nil
 
     enum CodingKeys: String, CodingKey {
         case ledgerID = "ledger_id"
-        case actor, revision, unchanged, ledger, timezone, accounts, categories, tags, currencies
+        case actor, revision, unchanged, ledger, timezone, accounts, categories, tags, currencies, profile
     }
     struct Ledger: Decodable, Sendable {
         let id: String
@@ -76,10 +77,12 @@ struct ReferenceSnapshot: Decodable, Sendable {
         let color: String?
         let notes: String?
         let sortOrder: Int
+        let archivedAt: String?
         enum CodingKeys: String, CodingKey {
             case id, name, type, color, notes
             case fullPath = "full_path", parentID = "parent_id", isLeaf = "is_leaf"
             case iconKey = "icon_key", sortOrder = "sort_order"
+            case archivedAt = "archived_at"
         }
     }
     struct Tag: Decodable, Sendable {
@@ -147,6 +150,9 @@ enum ReferenceDataService {
             if let local = try context.fetch(FetchDescriptor<LedgerSnapshot>()).first,
                local.id == snapshot.ledgerID, let timezone = snapshot.timezone {
                 local.timezone = timezone
+                if let profile = snapshot.profile {
+                    local.userProfileJSON = try JSONEncoder().encode(profile)
+                }
                 try context.save()
             }
             return
@@ -171,11 +177,15 @@ enum ReferenceDataService {
         let localAccounts = try context.fetch(FetchDescriptor<AccountSnapshot>())
         let localCategories = try context.fetch(FetchDescriptor<CategorySnapshot>())
         let localTags = try context.fetch(FetchDescriptor<TagSnapshot>())
-        let accountsByID = Dictionary(uniqueKeysWithValues: localAccounts.map { ($0.id, $0) })
+        var accountsByID = Dictionary(uniqueKeysWithValues: localAccounts.map { ($0.id, $0) })
         let categoriesByID = Dictionary(uniqueKeysWithValues: localCategories.map { ($0.id, $0) })
         let tagsByID = Dictionary(uniqueKeysWithValues: localTags.map { ($0.id, $0) })
         let accountIDs = Set(accounts.map(\.id))
         let tagIDs = Set(tags.map(\.id))
+        let renamedAccountIDs = accounts.filter {
+            accountsByID[$0.id]?.name != $0.name || accountsByID[$0.id]?.cardLast4 != $0.cardLast4
+        }.map { Optional($0.id) }
+        let renamedCategoryIDs = categories.filter { categoriesByID[$0.id]?.fullPath != $0.fullPath }.map { Optional($0.id) }
         // Retain missing records as unavailable so historical references survive.
         for local in localAccounts where !accountIDs.contains(local.id) { local.isArchived = true }
         for local in localCategories where !categoryIDs.contains(local.id) { local.isArchived = true }
@@ -184,6 +194,7 @@ enum ReferenceDataService {
             let local = accountsByID[remote.id] ?? AccountSnapshot(id: remote.id, name: remote.name,
                 currencyCode: remote.currencyCode, symbolName: accountSymbol(remote.type))
             if accountsByID[remote.id] == nil { context.insert(local) }
+            accountsByID[remote.id] = local
             local.name = remote.name
             local.currencyCode = remote.currencyCode
             local.cardLast4 = remote.cardLast4
@@ -204,7 +215,7 @@ enum ReferenceDataService {
             local.kindRaw = kind.rawValue
             local.parentID = remote.parentID
             local.isLeaf = remote.isLeaf
-            local.isArchived = false
+            local.isArchived = remote.archivedAt != nil
             local.sortOrder = remote.sortOrder
             local.iconKey = remote.iconKey
             local.color = remote.color
@@ -217,17 +228,57 @@ enum ReferenceDataService {
             local.isBusiness = remote.isBusiness
             local.isArchived = false
         }
+        // Update only cached display labels affected by reference changes;
+        // financial facts and pending phone edits retain their stable IDs.
+        if !renamedAccountIDs.isEmpty || !renamedCategoryIDs.isEmpty {
+            let affected = try context.fetch(FetchDescriptor<CapturedTransaction>(predicate: #Predicate {
+                renamedAccountIDs.contains($0.sourceAccountID) ||
+                renamedAccountIDs.contains($0.destinationAccountID) ||
+                renamedCategoryIDs.contains($0.categoryID)
+            }))
+            let names = accountsByID.mapValues(\.displayName)
+            let paths = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.fullPath) })
+            for transaction in affected {
+                if let id = transaction.sourceAccountID, let name = names[id] { transaction.sourceAccountName = name }
+                if let id = transaction.destinationAccountID, let name = names[id] { transaction.destinationAccountName = name }
+                if let id = transaction.categoryID, let path = paths[id] { transaction.categoryPath = path }
+            }
+        }
         let currencyData = try JSONEncoder().encode(currencies)
-        if let local = localLedgers.first {
+        let local: LedgerSnapshot
+        if let existing = localLedgers.first {
+            local = existing
             local.name = ledger.name
             local.reportingCurrency = ledger.reportingCurrency
             local.timezone = timezone
             local.revision = snapshot.revision
             local.currenciesJSON = currencyData
         } else {
-            context.insert(LedgerSnapshot(id: ledger.id, name: ledger.name, reportingCurrency: ledger.reportingCurrency,
-                timezone: timezone, revision: snapshot.revision, currenciesJSON: currencyData))
+            local = LedgerSnapshot(id: ledger.id, name: ledger.name, reportingCurrency: ledger.reportingCurrency,
+                timezone: timezone, revision: snapshot.revision, currenciesJSON: currencyData)
+            context.insert(local)
         }
+        if let profile = snapshot.profile {
+            local.userProfileJSON = try JSONEncoder().encode(profile)
+        }
+        try context.save()
+    }
+
+    static func refreshAvatar(context: ModelContext, credentials: VestryCredentials) async throws {
+        guard let ledger = try context.fetch(FetchDescriptor<LedgerSnapshot>()).first,
+              let profile = ledger.userProfile else { return }
+        guard let url = profile.avatarURL else {
+            if ledger.avatarImageData != nil || ledger.avatarImageURL != nil {
+                ledger.avatarImageData = nil
+                ledger.avatarImageURL = nil
+                try context.save()
+            }
+            return
+        }
+        if ledger.avatarImageURL == url && ledger.avatarImageData != nil { return }
+        let data = try await VestryAPIClient.shared.avatarData(url, credentials: credentials)
+        ledger.avatarImageData = data
+        ledger.avatarImageURL = url
         try context.save()
     }
 

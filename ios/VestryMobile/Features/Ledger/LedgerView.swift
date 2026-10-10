@@ -7,6 +7,9 @@ struct LedgerView: View {
     @Environment(SyncCoordinator.self) private var syncCoordinator
     @Query(sort: \CapturedTransaction.transactionDate, order: .reverse) private var allTransactions: [CapturedTransaction]
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var filterSelection
+
     @State private var selectedFilter: LedgerFilter = .all
     @State private var capturePresentation: CapturePresentation?
 
@@ -26,13 +29,15 @@ struct LedgerView: View {
         NavigationStack {
             ZStack {
                 VestryCanvas()
-                VStack(spacing: 0) {
-                    VestryPageHeader("我的流水") {
-                        ledgerActions
+                ledgerContent
+                    .safeAreaBar(edge: .top, spacing: 0) {
+                        VStack(spacing: 0) {
+                            VestryPageHeader("我的流水") {
+                                ledgerActions
+                            }
+                            filterBar
+                        }
                     }
-                    filterBar
-                    ledgerContent
-                }
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $capturePresentation) { presentation in
@@ -44,46 +49,46 @@ struct LedgerView: View {
         .enableInjection()
     }
 
-    @ViewBuilder
     private var ledgerContent: some View {
-        if transactions.isEmpty {
-            ContentUnavailableView(
-                "还没有流水",
-                systemImage: "tray",
-                description: Text("保存第一笔日常流水后，它会出现在这里。")
-            )
-        } else {
-            List {
-                ForEach(groupedTransactions, id: \.day) { group in
-                    Section {
-                        ForEach(group.transactions) { transaction in
-                            Button {
-                                capturePresentation = .edit(transaction)
-                            } label: {
-                                TransactionLedgerRow(transaction: transaction)
-                            }
-                            .buttonStyle(.plain)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(.init(top: 0, leading: 20, bottom: 0, trailing: 20))
-                            .listRowSeparator(.hidden)
+        List {
+            ForEach(groupedTransactions, id: \.day) { group in
+                Section {
+                    ForEach(group.transactions) { transaction in
+                        Button {
+                            capturePresentation = .edit(transaction)
+                        } label: {
+                            TransactionLedgerRow(transaction: transaction)
                         }
-                    } header: {
-                        Text(dayTitle(group.day))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .textCase(nil)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .listRowInsets(.init(top: 4, leading: 20, bottom: 4, trailing: 20))
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(.init(top: 0, leading: 20, bottom: 0, trailing: 20))
+                        .listRowSeparator(.hidden)
                     }
+                } header: {
+                    Text(dayTitle(group.day))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textCase(nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .listRowInsets(.init(top: 4, leading: 20, bottom: 4, trailing: 20))
                 }
             }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 36)
-            .contentMargins(.top, 0, for: .scrollContent)
-            .scrollContentBackground(.hidden)
-            .vestryScrollEdgeEffect()
-            .refreshable {
-                await syncCoordinator.synchronize(context: modelContext)
+        }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 36)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .vestryScrollEdgeEffect()
+        .refreshable {
+            await syncCoordinator.synchronize(context: modelContext)
+        }
+        .overlay {
+            if transactions.isEmpty {
+                ContentUnavailableView(
+                    "还没有流水",
+                    systemImage: "tray",
+                    description: Text("保存第一笔日常流水后，它会出现在这里。")
+                )
             }
         }
     }
@@ -122,14 +127,17 @@ struct LedgerView: View {
                         .frame(height: 32)
                     }
                     .buttonStyle(.plain)
-                    .modifier(
-                        SelectedFilterPill(
-                            isSelected: selectedFilter == filter,
-                            tint: filter.glassTint
-                        )
-                    )
+                    .matchedGeometryEffect(id: filter, in: filterSelection)
                     .accessibilityAddTraits(selectedFilter == filter ? .isSelected : [])
                 }
+            }
+            .background(alignment: .leading) {
+                // Keep one glass surface alive; only its matched frame changes.
+                Color.clear
+                    .glassEffect(.regular.tint(selectedFilter.glassTint).interactive(), in: .capsule)
+                    .matchedGeometryEffect(id: selectedFilter, in: filterSelection, isSource: false)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: selectedFilter)
+                    .allowsHitTesting(false)
             }
 
             Spacer(minLength: 0)
@@ -158,23 +166,6 @@ struct LedgerView: View {
         )
         guard let firstCharacter = title.first else { return title }
         return String(firstCharacter).uppercased(with: .current) + String(title.dropFirst())
-    }
-}
-
-private struct SelectedFilterPill: ViewModifier {
-    let isSelected: Bool
-    let tint: Color?
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isSelected {
-            content.glassEffect(
-                .regular.tint(tint).interactive(),
-                in: .capsule
-            )
-        } else {
-            content
-        }
     }
 }
 

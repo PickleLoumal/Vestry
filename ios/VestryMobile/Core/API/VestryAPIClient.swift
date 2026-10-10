@@ -52,7 +52,7 @@ actor VestryAPIClient {
               url.scheme == credentials.baseURL.scheme else { throw APIError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = path == "/transactions/parse" ? 95 : 30
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -62,6 +62,29 @@ actor VestryAPIClient {
     }
 
     private func perform<Response: Decodable>(_ request: URLRequest, credentials: VestryCredentials) async throws -> Response {
+        let data = try await responseData(request, credentials: credentials)
+        do {
+            return try JSONDecoder().decode(Response.self, from: data)
+        } catch {
+            throw APIError.decoding(error)
+        }
+    }
+
+    func avatarData(_ avatarURL: String, credentials: VestryCredentials) async throws -> Data {
+        if avatarURL.hasPrefix("/uploads/avatars/") {
+            return try await responseData(request("/sync/avatar", method: "GET", credentials: credentials),
+                                          credentials: credentials)
+        }
+        guard let url = URL(string: avatarURL), url.scheme == "https" else { throw APIError.invalidURL }
+        // External profile images use ordinary HTTPS without the device grant.
+        let (data, response) = try await session.data(from: url)
+        guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
+            throw APIError.invalidResponse
+        }
+        return data
+    }
+
+    private func responseData(_ request: URLRequest, credentials: VestryCredentials) async throws -> Data {
         let transport: URLSession
         if let pin = credentials.certificateSHA256 {
             // TLS challenges are connection-scoped, not request-scoped. A new
@@ -87,11 +110,7 @@ actor VestryAPIClient {
             let detail = (try? JSONDecoder().decode(ErrorEnvelope.self, from: data).detail)
             throw APIError.server(status: http.statusCode, detail: detail)
         }
-        do {
-            return try JSONDecoder().decode(Response.self, from: data)
-        } catch {
-            throw APIError.decoding(error)
-        }
+        return data
     }
 
     enum APIError: LocalizedError {
@@ -112,6 +131,16 @@ actor VestryAPIClient {
 
     private struct ErrorEnvelope: Decodable {
         let detail: String?
+        enum CodingKeys: String, CodingKey { case detail }
+        private struct StructuredDetail: Decodable { let message: String?; let code: String? }
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            if let message = try? values.decode(String.self, forKey: .detail) {
+                detail = message
+            } else if let structured = try? values.decode(StructuredDetail.self, forKey: .detail) {
+                detail = structured.message ?? structured.code
+            } else { detail = nil }
+        }
     }
 }
 

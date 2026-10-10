@@ -7,6 +7,20 @@ import SwiftData
 final class CaptureViewModel {
     var draft = TransactionDraft()
     var errorMessage: String?
+    private(set) var intakeIssues: [String] = []
+
+    // Service entry point only: the existing screen layout is unchanged.
+    // The caller reviews this draft before invoking the ordinary save method.
+    func prepareFromInput(text: String?, images: [TransactionIntakeService.Image] = [],
+                          context: ModelContext, credentials: VestryCredentials) async throws {
+        let result = try await TransactionIntakeService.parse(text: text, images: images,
+            context: context, credentials: credentials)
+        guard let ledger = try context.fetch(FetchDescriptor<LedgerSnapshot>()).first else {
+            throw SyncCoordinator.SyncFailure.rejected("请先同步电脑账本")
+        }
+        draft = try result.draft(timezone: ledger.timezone)
+        intakeIssues = result.issues
+    }
 
     init(transaction: CapturedTransaction? = nil) {
         guard let transaction else { return }
@@ -49,12 +63,24 @@ final class CaptureViewModel {
         accounts: [AccountSnapshot],
         categories: [CategorySnapshot]
     ) throws -> CapturedTransaction {
+        guard editingTransaction?.remoteReadOnly != true else {
+            throw SyncCoordinator.SyncFailure.rejected("此流水包含手机暂不支持的精度或业务类型，请在电脑处理")
+        }
         guard let amount = draft.amountMinorUnits,
               let sourceAccountID = draft.sourceAccountID,
               let account = accounts.first(where: { $0.id == sourceAccountID && !$0.isArchived })
         else { throw ValidationFailure.missingRequiredFields }
+        guard draft.isValid, account.currencyCode == draft.currencyCode.uppercased() else {
+            throw ValidationFailure.missingRequiredFields
+        }
+        if let categoryID = draft.categoryID, draft.kind != .transfer {
+            guard categories.contains(where: { $0.id == categoryID && !$0.isArchived && $0.kind == draft.kind }) else {
+                throw SyncCoordinator.SyncFailure.rejected("请选择此类流水的有效分类")
+            }
+        }
         if draft.kind == .transfer {
-            guard draft.destinationAccountID != nil else {
+            guard let destination = accounts.first(where: { $0.id == draft.destinationAccountID && !$0.isArchived }),
+                  destination.currencyCode == account.currencyCode else {
                 throw ValidationFailure.missingDestinationAccount
             }
             if draft.destinationAccountID == sourceAccountID {
@@ -71,6 +97,7 @@ final class CaptureViewModel {
             transaction = editingTransaction
             transaction.kind = draft.kind
             transaction.amountMinorUnits = amount
+            transaction.remoteAmountDecimal = nil
             transaction.currencyCode = draft.currencyCode.uppercased()
             transaction.descriptionText = description
             transaction.transactionDate = draft.transactionDate
@@ -123,6 +150,7 @@ final class CaptureViewModel {
             sourceAccountID: account.id
         )
         errorMessage = nil
+        intakeIssues = []
     }
 
     enum ValidationFailure: LocalizedError {

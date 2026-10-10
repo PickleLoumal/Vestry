@@ -360,8 +360,10 @@ def create_desktop_app():
     # when SPA navigation middleware serves index.html before API routing.
     install_desktop_startup_guard(app)
     from vestry.desktop.business_updates import install_business_update_admission
+    from vestry.desktop.mobile_access import install_mobile_listener
 
     install_business_update_admission(app)
+    install_mobile_listener(app)
     _start_parent_pipe_watchdog()
     return app
 

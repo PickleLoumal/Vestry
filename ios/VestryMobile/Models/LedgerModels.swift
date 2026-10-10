@@ -63,6 +63,12 @@ final class CapturedTransaction {
     var remoteTransactionID: String?
     var remoteJournalEntryID: String?
     var remoteLedgerID: String?
+    // Preserve the complete desktop projection, including fields the current
+    // capture form cannot edit. Never round canonical money on the wire.
+    var remotePayloadData: Data?
+    var remoteAmountDecimal: String?
+    var remoteReadOnly: Bool = false
+    var remoteDeleted: Bool = false
     var pendingOperationData: Data?
     var pendingOperationRevision: Int?
     var pendingOperationMethod: String?
@@ -162,7 +168,8 @@ final class CapturedTransaction {
     }
 
     var decimalAmount: Decimal {
-        Decimal(amountMinorUnits) / 100
+        remoteAmountDecimal.flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }
+            ?? Decimal(amountMinorUnits) / 100
     }
 
     var signedAmountMinorUnits: Int64 {
@@ -266,6 +273,19 @@ final class TagSnapshot {
     }
 }
 
+struct UserProfileSnapshot: Codable, Sendable {
+    let username: String
+    let displayName: String?
+    let avatarURL: String?
+
+    enum CodingKeys: String, CodingKey {
+        case username
+        case displayName = "display_name", avatarURL = "avatar_url"
+    }
+
+    var name: String { displayName ?? username }
+}
+
 @Model
 final class LedgerSnapshot {
     @Attribute(.unique) var id: String
@@ -273,7 +293,15 @@ final class LedgerSnapshot {
     var reportingCurrency: String
     var timezone: String
     var revision: Int64
+    var transactionRevision: Int64?
     var currenciesJSON: Data
+    var userProfileJSON: Data?
+    var avatarImageURL: String?
+    @Attribute(.externalStorage) var avatarImageData: Data?
+
+    var userProfile: UserProfileSnapshot? {
+        userProfileJSON.flatMap { try? JSONDecoder().decode(UserProfileSnapshot.self, from: $0) }
+    }
 
     init(id: String, name: String, reportingCurrency: String, timezone: String,
          revision: Int64, currenciesJSON: Data) {

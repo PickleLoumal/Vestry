@@ -24,7 +24,9 @@ struct VestryMobileApp: App {
                 LedgerSnapshot.self,
             ])
             modelContainer = try ModelContainer(for: schema)
+            #if DEBUG
             try AppBootstrap.seedReferenceDataIfNeeded(context: modelContainer.mainContext)
+            #endif
         } catch {
             fatalError("Unable to initialize Vestry local ledger: \(error)")
         }

@@ -9,9 +9,14 @@ struct ProfileView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncCoordinator.self) private var syncCoordinator
     @Query private var allTransactions: [CapturedTransaction]
+    @Query private var ledgers: [LedgerSnapshot]
 
     @AppStorage("vestry.faceIDEnabled") private var faceIDEnabled = false
     @State private var showingBinding = false
+
+    private var ledger: LedgerSnapshot? { syncCoordinator.isBound ? ledgers.first : nil }
+    private var profile: UserProfileSnapshot? { ledger?.userProfile }
+    private var displayName: String { profile?.name ?? "Vestry" }
 
     private var pendingCount: Int {
         allTransactions.filter { !$0.isTombstoned && $0.syncState != .posted }.count
@@ -56,15 +61,23 @@ struct ProfileView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 17)
                     .fill(.black.gradient)
-                Text("V")
-                    .font(.system(size: 24, weight: .regular, design: .serif))
-                    .foregroundStyle(.white)
+                if let ledger, ledger.avatarImageURL == profile?.avatarURL,
+                   let data = ledger.avatarImageData, let avatar = UIImage(data: data) {
+                    Image(uiImage: avatar)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Text(String(displayName.prefix(1)).uppercased())
+                        .font(.system(size: 24, weight: .regular, design: .serif))
+                        .foregroundStyle(.white)
+                }
             }
             .frame(width: 52, height: 52)
+            .clipShape(.rect(cornerRadius: 17))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Vestry").font(.headline)
-                Text(syncCoordinator.accountEmail)
+                Text(displayName).font(.headline)
+                Text(profile?.username ?? syncCoordinator.accountEmail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

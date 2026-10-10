@@ -99,15 +99,15 @@
 			knownRegions = (
 				en,
 				Base,
-				zh-Hans,
+				"zh-Hans",
 			);
 			mainGroup = A10000000000000000000004;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
-			productRefGroup = A10000000000000000000005 /* Products */;
 			packageReferences = (
 				A10000000000000000000013 /* XCRemoteSwiftPackageReference "Inject" */,
 			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A10000000000000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -184,6 +184,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_TEAM = 7M3B96P9P7;
 				EMIT_FRONTEND_COMMAND_LINES = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VestryMobileInfo.plist;
@@ -216,6 +217,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_TEAM = 7M3B96P9P7;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = VestryMobileInfo.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
