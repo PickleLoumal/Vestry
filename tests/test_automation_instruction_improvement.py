@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,13 +18,17 @@ from vestry.runtime.providers.base import ProviderRegistry
 class _InstructionClient:
     enabled = True
 
-    def __init__(self, output: str) -> None:
+    def __init__(self, output: str, *, status: str | None = None) -> None:
         self.output = output
+        self.status = status
         self.requests: list[dict[str, Any]] = []
 
     async def create(self, **kwargs: Any) -> dict[str, str]:
         self.requests.append(kwargs)
-        return {"output_text": self.output}
+        response = {"output_text": self.output}
+        if self.status is not None:
+            response["status"] = self.status
+        return response
 
     async def close(self) -> None:
         return None
@@ -33,12 +38,14 @@ class _InstructionClient:
 
 
 @pytest.mark.asyncio
-async def test_improver_uses_selected_model_context_and_returns_instruction_only() -> (
-    None
-):
+@pytest.mark.parametrize("response_status", [None, "completed"])
+async def test_improver_uses_selected_model_context_and_returns_instruction_only(
+    response_status: str | None,
+) -> None:
     client = _InstructionClient(
         "Review weekly cash flow, flag material budget variances, and return "
-        "a concise action summary."
+        "a concise action summary.",
+        status=response_status,
     )
     service = AutomationInstructionImprover(
         provider_registry=ProviderRegistry(xai_factory=lambda: client)
@@ -100,3 +107,63 @@ async def test_improver_consumes_canonical_streaming_assistant_deltas() -> None:
 
     assert improved == ("Review weekly cash flow and flag material budget variances.")
     assert client.requests[0]["stream"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["incomplete", "failed", "cancelled"])
+@pytest.mark.parametrize("typed_response", [False, True])
+async def test_improver_rejects_partial_non_streaming_instruction(
+    status: str, typed_response: bool
+) -> None:
+    class _PartialInstructionClient(_InstructionClient):
+        async def create(self, **kwargs: Any) -> Any:
+            self.requests.append(kwargs)
+            payload = {"status": status, "output_text": "Review all accounts."}
+            return SimpleNamespace(**payload) if typed_response else payload
+
+    client = _PartialInstructionClient("")
+    service = AutomationInstructionImprover(
+        provider_registry=ProviderRegistry(xai_factory=lambda: client)
+    )
+
+    with pytest.raises(RuntimeError, match="did not complete"):
+        await service.improve(
+            instruction="Review all accounts, but exclude closed accounts.",
+            model_mode="fast",
+        )
+    assert len(client.requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["missing", "incomplete", "length"])
+async def test_improver_rejects_partial_streaming_instruction(terminal: str) -> None:
+    class _PartialStreamingClient(_InstructionClient):
+        async def create(self, **kwargs: Any) -> Any:
+            self.requests.append(kwargs)
+
+            async def events() -> Any:
+                for event in assistant_message_events("Review all accounts."):
+                    yield event
+                if terminal != "missing":
+                    yield ResponseCompleted(
+                        response_id="partial-response",
+                        usage={},
+                        terminal_status=(
+                            "incomplete" if terminal == "incomplete" else "completed"
+                        ),
+                        finish_reason="length" if terminal == "length" else None,
+                    )
+
+            return events()
+
+    client = _PartialStreamingClient("")
+    service = AutomationInstructionImprover(
+        provider_registry=ProviderRegistry(gemini_factory=lambda: client)
+    )
+
+    with pytest.raises(RuntimeError, match="did not complete"):
+        await service.improve(
+            instruction="Review all accounts, but exclude closed accounts.",
+            model_mode="gemini-thinking",
+        )
+    assert len(client.requests) == 1

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from vestry.automation.instruction import validate_automation_instruction
@@ -11,6 +11,7 @@ from vestry.infrastructure.clients.response_turn_adapter import (
     extract_response_delta_text,
     extract_response_text,
 )
+from vestry.infrastructure.clients.responses_types import ResponseCompleted
 from vestry.orchestrator.chat_model_modes import (
     provider_options_for_chat_model_mode,
     resolve_chat_model_mode,
@@ -101,14 +102,35 @@ class AutomationInstructionImprover:
         with ai_usage_scope(scenario="automation_instruction_improvement"):
             if resolved.capabilities.supports_non_streaming:
                 response = await resolved.client.create(**request, stream=False)
+                response_status = (
+                    response.get("status")
+                    if isinstance(response, Mapping)
+                    else getattr(response, "status", None)
+                )
+                # Compact adapter projections may omit status; an explicit
+                # unsuccessful status must never publish a partial instruction.
+                if response_status is not None and response_status != "completed":
+                    raise RuntimeError("The model did not complete the instruction")
                 output = extract_response_text(response)
             else:
                 response_stream = await resolved.client.create(**request, stream=True)
                 chunks: list[str] = []
+                completed = False
                 async for event in response_stream:
+                    if isinstance(event, ResponseCompleted):
+                        if (
+                            event.terminal_status != "completed"
+                            or event.finish_reason == "length"
+                        ):
+                            raise RuntimeError(
+                                "The model did not complete the instruction"
+                            )
+                        completed = True
                     text = extract_response_delta_text(event)
                     if text is not None:
                         chunks.append(text)
+                if not completed:
+                    raise RuntimeError("The model did not complete the instruction")
                 output = "".join(chunks)
 
         improved = _normalize_model_output(output)
