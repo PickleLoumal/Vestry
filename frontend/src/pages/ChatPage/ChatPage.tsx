@@ -30,6 +30,7 @@ import { toast } from 'sonner'
 import type { AgentActivityState } from './AgentActivityPill'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
+import { ChatNavigationRail } from './ChatNavigationRail'
 import { ChatScrollLayoutProvider } from './ChatScrollLayoutContext'
 import { collectChatSources } from './chatSources'
 import { proposalSource } from './chatWorkspaceFiles'
@@ -698,12 +699,26 @@ export default function ChatPage({
     return () => setChatSessionApi(null)
   }, [sessionId, sessionRefreshTrigger, handleSessionDeleted, setChatSessionApi])
 
+  const handleNavigationJump = useCallback(() => {
+    handleUserScrollIntent({ type: 'pointerdown' })
+  }, [handleUserScrollIntent])
+
+  const messageTurnIds = useMemo(() => {
+    let turnId: number | undefined
+    return chatHistory.map((message) => {
+      if (message.role === 'user') turnId = message.id
+      return turnId
+    })
+  }, [chatHistory])
+
   const transcriptRows = useMemo(
     () =>
       chatHistory.map((msg, index) => (
         <div
           key={msg.id}
           data-chat-message-role={msg.role}
+          data-chat-message-id={msg.id}
+          data-chat-turn-id={messageTurnIds[index]}
           className={cn(
             index > 0 &&
               (msg.role === 'strategist' && chatHistory[index - 1]?.role === 'user'
@@ -742,6 +757,7 @@ export default function ChatPage({
     [
       chatHistory,
       latestTurnAnchorIndex,
+      messageTurnIds,
       handleActiveMessageRef,
       pendingQuestion?.permission.callId,
       pendingToolPermission?.permission.callId,
@@ -1007,6 +1023,12 @@ export default function ChatPage({
                       className="cw-chat-top-fade"
                     />
 
+                    <ChatNavigationRail
+                      key={sessionId ?? 'new-session'}
+                      messages={chatHistory}
+                      scrollContainerRef={scrollContainerRef}
+                      onNavigate={handleNavigationJump}
+                    />
                     {/* Sources live in the workspace panel; the transcript stays visible. */}
                     <div
                       ref={scrollContainerRef}
@@ -1021,6 +1043,7 @@ export default function ChatPage({
                         <div ref={scrollViewportContentRef} className="px-8 pt-12 md:px-16">
                           <div
                             ref={scrollContentRef}
+                            data-chat-navigation-content
                             className="mx-auto w-full max-w-3xl"
                             style={{
                               paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
