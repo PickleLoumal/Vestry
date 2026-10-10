@@ -264,7 +264,9 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         "card_statement",
     ]
     assert set(upcoming_parameters["required"]) == {"as_of", "source_types"}
-    assert "reminder-suppressed statements are omitted" in preview_description
+    assert "Includes settled and manually closed statements" in preview_description
+    assert "Manually closed statements are excluded" in payment_read_description
+    assert "propose_credit_card_statement_control" in preview_description
     assert "disabled carry-forward" not in preview_description
     assert "ledger_card_statement_read owns finalized bills" in accounts_description
     assert "payment choices, not additive cash obligations" in payment_read_description

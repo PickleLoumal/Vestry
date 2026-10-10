@@ -31,6 +31,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
+import sentry_sdk
 from fastapi import Cookie, Header, HTTPException, Request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -39,6 +40,7 @@ from vestry.application.services.profiles import (
     UserProfile,
 )
 from vestry.config import get_settings
+from vestry.desktop.sentry import diagnostic_user
 from vestry.infrastructure.auth.supabase import SupabaseJwtError, SupabaseJwtVerifier
 from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE
 from vestry.logging import get_logger
@@ -474,7 +476,9 @@ async def get_supabase_current_user(
     """
     if not _supabase_auth_enabled():
         raise HTTPException(status_code=503, detail="Supabase auth is not configured")
-    return await _get_current_user_from_supabase(authorization)
+    user = await _get_current_user_from_supabase(authorization)
+    sentry_sdk.set_user(diagnostic_user(user.id, user.username, user.display_name))
+    return user
 
 
 async def get_current_user(
@@ -482,13 +486,14 @@ async def get_current_user(
     session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
     request: Request = None,
 ) -> CurrentUser:
-    import sentry_sdk
-
     user = await _resolve_current_user(authorization, session_cookie, request)
     # Legacy development bearer principals use the secret itself as their id.
     # Only real account UUIDs are identities suitable for diagnostics.
-    if isinstance(user.id, UUID):
-        sentry_sdk.set_user({"id": str(user.id), "username": user.username})
+    sentry_sdk.set_user(
+        diagnostic_user(user.id, user.username, user.display_name)
+        if isinstance(user.id, UUID)
+        else None
+    )
     return user
 
 

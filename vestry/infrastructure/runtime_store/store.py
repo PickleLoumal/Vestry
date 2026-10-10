@@ -2876,13 +2876,13 @@ class RuntimeStore:
 
         return interactions
 
-    async def retrieve_interactions(
+    async def retrieve_turn_sidecars(
         self,
         interaction_ids: list[str],
         *,
         user_id: str | None = None,
-    ) -> list[Interaction]:
-        """Return an exact ordered Turn sidecar snapshot across thread forks."""
+    ) -> list[dict[str, Any]]:
+        """Read mutable Turn fields without re-reading canonical answers."""
 
         if not interaction_ids:
             return []
@@ -2892,7 +2892,9 @@ class RuntimeStore:
         async with self._connection() as conn:
             rows = await conn.fetch(
                 """
-                SELECT c.*, f.vote AS feedback_vote
+                SELECT c.id, c.session_id,
+                       c.interaction_metadata->'proposal_groups' AS proposal_groups,
+                       f.vote AS feedback_vote
                 FROM rag_conversations AS c
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
@@ -2902,7 +2904,15 @@ class RuntimeStore:
                 interaction_ids,
                 owner,
             )
-        return [self._interaction_from_rag_conversation_row(row) for row in rows]
+        return [
+            {
+                "id": row["id"],
+                "session_id": row["session_id"],
+                "feedback_vote": row["feedback_vote"],
+                "proposal_groups": self._parse_jsonb(row["proposal_groups"]) or [],
+            }
+            for row in rows
+        ]
 
     async def get_interaction(
         self,

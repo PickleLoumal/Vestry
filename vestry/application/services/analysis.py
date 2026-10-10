@@ -269,7 +269,7 @@ class AnalysisService:
         )
         return await self._hydrate_history_rows(raw, user_id=user_id)
 
-    async def get_turn_history(
+    async def get_turn_sidecars(
         self,
         turn_ids: list[str],
         *,
@@ -277,8 +277,16 @@ class AnalysisService:
     ) -> list[dict]:
         """Get mutable answer sidecars for an exact ordered Turn snapshot."""
 
-        raw = await self._history.get_turn_history(turn_ids, user_id=user_id)
-        return await self._hydrate_history_rows(raw, user_id=user_id)
+        rows = await self._history.get_turn_sidecars(turn_ids, user_id=user_id)
+        for row in rows:
+            groups = row["proposal_groups"]
+            if groups:
+                row["proposal_groups"] = await _hydrate_proposal_groups_from_store(
+                    groups,
+                    self._proposal_service,
+                    actor=user_id,
+                )
+        return rows
 
     async def _hydrate_history_rows(
         self,

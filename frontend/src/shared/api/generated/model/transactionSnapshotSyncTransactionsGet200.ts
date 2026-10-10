@@ -6,8 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface FeedbackContext {
-  session_id?: string | null
-  interaction_id?: string | null
-  message_id?: string | null
-}
+export type TransactionSnapshotSyncTransactionsGet200 = { [key: string]: unknown }

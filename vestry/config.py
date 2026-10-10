@@ -1052,9 +1052,7 @@ class Settings(BaseSettings):
     runtime_db_local_dsn: str = Field(
         default="postgresql://vestry:vestry_password@localhost:5433/vestry_rag",
         validation_alias=AliasChoices("runtime_db_local_dsn", "RUNTIME_DB_LOCAL_DSN"),
-        description=(
-            "Local PostgreSQL DSN for the runtime database (PostgreSQL)."
-        ),
+        description=("Local PostgreSQL DSN for the runtime database (PostgreSQL)."),
     )
     runtime_db_cloud_dsn: str | None = Field(
         default=None,
@@ -1303,7 +1301,6 @@ class Settings(BaseSettings):
     def is_xai_configured(self) -> bool:
         """Check if x.ai Agent Tools is configured."""
         return bool(self.xai_api_key)
-
 
     @property
     def is_otel_configured(self) -> bool:

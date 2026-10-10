@@ -8,7 +8,7 @@
 import type { TransactionResponseInstallmentKind } from './transactionResponseInstallmentKind'
 
 /**
- * Response schema for a single transaction.
+ * Read model enriched with reporting-currency valuation.
  */
 export interface TransactionResponse {
   id: string
@@ -16,10 +16,6 @@ export interface TransactionResponse {
   type: string
   amount: number
   currency: string
-  /** Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates) */
-  amount_base: number
-  /** Ledger reporting currency used for amount_base. */
-  reporting_currency: string
   entry_kind: string
   /** Installment business role from journal provenance. */
   installment_kind?: TransactionResponseInstallmentKind
@@ -57,4 +53,8 @@ export interface TransactionResponse {
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
+  /** Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates) */
+  amount_base: number
+  /** Ledger reporting currency used for amount_base. */
+  reporting_currency: string
 }

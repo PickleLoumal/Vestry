@@ -15,10 +15,10 @@ import {
 import { toast } from 'sonner'
 import { createPortal } from 'react-dom'
 
-import { useAccountsForType } from '@/components/transactions/api'
+import { useTransactionAccounts } from '@/components/transactions/api'
 import { buildCategoryTree } from '@/components/transactions/categoryUi'
 import type {
-  AccountsForTypeResponse,
+  TransactionAccounts,
   CategoryOption,
   TransactionType,
 } from '@/components/transactions/types'
@@ -37,7 +37,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
-import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
+import type { BusinessTagsPayload } from '@/shared/businessTags'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import {
   BalanceScaleIcon,
@@ -56,7 +56,7 @@ import { CreditCardPaymentProposal } from './creditCardPayment'
 import { StatementControlProposal } from './statementControl'
 import { renderGoalCard } from './goal'
 import { renderInstallmentCard } from './installment'
-import { itemRequiresBudgetTag, normalizedTagValues } from './shared/businessTags'
+import { itemRequiresBudgetTag, proposalMissingBudgetTag } from './shared/businessTags'
 import type { ProposalLedgerDraftCtx } from './shared/controls'
 import { buildEditPatch, initialDraftValueForField } from './shared/drafts'
 import { editableFieldsForItem } from './shared/fieldConfig'
@@ -78,7 +78,7 @@ import type { ProposalCardProps } from './types'
 export type ToolPermissionCardLookupData = {
   /** Explicit timezone for offline previews; live cards use the actor profile. */
   timezone?: string
-  accountsData?: AccountsForTypeResponse
+  accountsData?: TransactionAccounts
   categories?: CategoryOption[]
   businessTagsData?: BusinessTagsPayload
 }
@@ -542,7 +542,7 @@ export function useProposalGroupController({
     draftValues.category_type,
   ])
 
-  const { data: queriedAccountsData } = useAccountsForType(draftTxnType, {
+  const { data: queriedAccountsData } = useTransactionAccounts({
     enabled: ledgerLookupActive && !lookupData?.accountsData,
   })
   const accountsData = lookupData?.accountsData ?? queriedAccountsData
@@ -599,29 +599,13 @@ export function useProposalGroupController({
       !isCreditCardPaymentGroup && !isStatementControlGroup &&
       (Boolean(proposalGroup.summary) || !isBudgetPlanGroup))
   const editingItemMissingRequiredTag = useMemo(() => {
-    if (!ledgerLookupActive || !editingItem) {
-      return false
-    }
-    // Subscriptions never require a business tag at save time.
-    if (subscriptionLedgerEditActive) {
-      return false
-    }
-    if (ledgerEditActive && draftTxnType === 'transfer') {
-      return false
-    }
-    return !normalizedTagValues(draftValues.tags ?? initialDraftValues.tags ?? '').some((tag) =>
-      ledgerBusinessTagCoveredByOptions(tag, tagOptions)
+    if (!editingItem) return false
+    return proposalMissingBudgetTag(
+      editingItem.action_type,
+      { type: draftTxnType, tags: draftValues.tags ?? initialDraftValues.tags },
+      tagOptions
     )
-  }, [
-    draftTxnType,
-    draftValues.tags,
-    editingItem,
-    initialDraftValues.tags,
-    ledgerEditActive,
-    ledgerLookupActive,
-    subscriptionLedgerEditActive,
-    tagOptions,
-  ])
+  }, [draftTxnType, draftValues.tags, editingItem, initialDraftValues.tags, tagOptions])
 
   const proposalLedgerDraftCtx = useMemo(
     (): ProposalLedgerDraftCtx => ({
@@ -634,7 +618,7 @@ export function useProposalGroupController({
     [profileTimezone, draftTxnType, accountsData, categoryOptions, tagOptions]
   )
 
-  // Drop account IDs that are invalid for the loaded `/accounts/for-type?transaction_type=` payload.
+  // Drop account IDs that are invalid for the loaded account catalogue.
   useEffect(() => {
     if (!ledgerLookupActive || !accountsData) {
       return
@@ -761,12 +745,12 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
   return (
     <ProposalGroupCardContent
       {...props}
-      summaryOnly={hasSpreadsheet && props.proposalGroup.items.length >= 20}
+      attachmentOnly={hasSpreadsheet && props.proposalGroup.items.length >= 20}
     />
   )
 }
 
-const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boolean }) => {
+const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: boolean }) => {
   const controller = useProposalGroupController(props)
   const prefersReducedMotion = useReducedMotion()
   const compactTransactionTable = Boolean(props.compactTransactionTable)
@@ -922,7 +906,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
             }}
           />
         </motion.div>
-      ) : decisionOutcome === 'approved' || decisionOutcome === 'rejected' ? (
+      ) : !props.attachmentOnly && (decisionOutcome === 'approved' || decisionOutcome === 'rejected') ? (
         <motion.div
           key={decisionOutcome}
           initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
@@ -945,8 +929,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
   )
 
   const renderDetails = () => {
-    if (props.summaryOnly)
-      return <p className="text-sm">{items.length} ledger proposals ready to review.</p>
+    if (props.attachmentOnly) return null
 
     // The carousel owns scenario selection; its actions use the same composer host.
     if (isBudgetPlanGroup) {
@@ -975,7 +958,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
           ariaLabel="Subscriptions"
           itemLabel={(item) => buildSubscriptionDisplayModel(item).name}
           navigationDisabled={editingItemId !== null}
-          cardClassName="rounded-[18px] border-transparent bg-card px-6 pt-5 pb-30 shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]"
+          cardClassName="rounded-[18px] border-transparent bg-card px-6 pt-5 pb-30 shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_10px_24px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]"
           renderItem={(item) =>
             renderSubscriptionCard(
               item,
@@ -1001,7 +984,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     if (isInstallmentGroup) {
       return (
         <div className="w-full">
-          <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
+          <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_10px_24px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]">
             <CardContent className="flex flex-col gap-0 p-0">
               <div className="overflow-x-auto px-6 py-6">
                 <div className="flex flex-col gap-4">
@@ -1150,13 +1133,13 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     }
 
     const proposalCard = (
-      <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]">
+      <Card className="overflow-hidden rounded-[18px] border-transparent bg-card shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.025),0_10px_24px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]">
         {hasProposalHeader ? (
           <CardHeader className="flex flex-col gap-0 p-0">
             <div className="flex items-start justify-between gap-4 px-6 pb-5 pt-6">
               <div className="flex min-w-0 flex-col gap-1">
                 <CardTitle className="text-balance text-lg font-semibold leading-snug tracking-tight text-foreground">
-                  {isCreditCardPaymentGroup ? 'Credit-card payment' : 'Proposal'}
+                  Proposal
                 </CardTitle>
               </div>
               {!isPendingGroup ? (
@@ -1209,7 +1192,13 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
             {isCreditCardPaymentGroup || isStatementControlGroup ? (
               <div className="flex flex-col gap-4">
                 {items.map((item) => (
-                  <CreditCardPaymentProposal key={item.item_id} item={item} />
+                  <StatementProposal
+                    key={item.item_id}
+                    item={item}
+                    status={
+                      item.status === 'pending' && !isPendingGroup ? proposalGroup.status : item.status
+                    }
+                  />
                 ))}
               </div>
             ) : isInstallmentGroup ? (

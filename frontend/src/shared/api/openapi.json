@@ -4826,95 +4826,13 @@
         }
       }
     },
-    "/transactions/accounts/for-type": {
-      "get": {
-        "tags": [
-          "Transactions"
-        ],
-        "summary": "Get Accounts For Type",
-        "description": "Get accounts suitable for a transaction type.\n\n- expense: source = asset accounts, destination = expense accounts\n- income: source = revenue accounts, destination = asset accounts\n- transfer: source = asset accounts, destination = asset accounts\n\nArgs:\n    transaction_type: Type of transaction.\n\nReturns:\n    Source and destination account options.",
-        "operationId": "get_accounts_for_type_transactions_accounts_for_type_get",
-        "parameters": [
-          {
-            "name": "transaction_type",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "enum": [
-                "expense",
-                "income",
-                "transfer"
-              ],
-              "type": "string",
-              "description": "Transaction type to get accounts for",
-              "title": "Transaction Type"
-            },
-            "description": "Transaction type to get accounts for"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AccountsForTypeResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/transactions/accounts/all": {
       "get": {
         "tags": [
           "Transactions"
         ],
         "summary": "Get All Accounts",
-        "description": "Get all accounts of all types.\n\nReturns:\n    List of all accounts.",
+        "description": "Visible account identities for transaction pickers, independent of balances.",
         "operationId": "get_all_accounts_transactions_accounts_all_get",
         "parameters": [
           {
@@ -19177,65 +19095,6 @@
         }
       }
     },
-    "/feedback": {
-      "post": {
-        "tags": [
-          "Feedback"
-        ],
-        "summary": "Submit Feedback",
-        "operationId": "submit_feedback_feedback_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeedbackCreate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeedbackReceipt"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/landing/access-requests": {
       "post": {
         "tags": [
@@ -19352,6 +19211,212 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccessRequestListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/transactions": {
+      "get": {
+        "tags": [
+          "Device sync"
+        ],
+        "summary": "Transaction Snapshot",
+        "operationId": "transaction_snapshot_sync_transactions_get",
+        "parameters": [
+          {
+            "name": "ledger_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ledger Id"
+            }
+          },
+          {
+            "name": "known_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Known Revision"
+            }
+          },
+          {
+            "name": "snapshot_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot Revision"
+            }
+          },
+          {
+            "name": "after_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Transaction Snapshot Sync Transactions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/avatar": {
+      "get": {
+        "tags": [
+          "Device sync"
+        ],
+        "summary": "Profile Avatar",
+        "operationId": "profile_avatar_sync_avatar_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -20142,10 +20207,6 @@
             "type": "string",
             "title": "Currency Code"
           },
-          "current_balance": {
-            "type": "number",
-            "title": "Current Balance"
-          },
           "card_network": {
             "type": "string",
             "title": "Card Network",
@@ -20168,8 +20229,7 @@
           "id",
           "name",
           "type",
-          "currency_code",
-          "current_balance"
+          "currency_code"
         ],
         "title": "AccountOption",
         "description": "Account option for dropdown selection."
@@ -20813,31 +20873,6 @@
         ],
         "title": "AccountingJobKindSummaryResponse",
         "description": "Payload-free completion counts for one run-accounting job kind."
-      },
-      "AccountsForTypeResponse": {
-        "properties": {
-          "source_accounts": {
-            "items": {
-              "$ref": "#/components/schemas/AccountOption"
-            },
-            "type": "array",
-            "title": "Source Accounts"
-          },
-          "destination_accounts": {
-            "items": {
-              "$ref": "#/components/schemas/AccountOption"
-            },
-            "type": "array",
-            "title": "Destination Accounts"
-          }
-        },
-        "type": "object",
-        "required": [
-          "source_accounts",
-          "destination_accounts"
-        ],
-        "title": "AccountsForTypeResponse",
-        "description": "Response with accounts suitable for a transaction type."
       },
       "AiUsageComparison": {
         "properties": {
@@ -26454,8 +26489,7 @@
           "statement_balance": {
             "anyOf": [
               {
-                "type": "number",
-                "minimum": 0.0
+                "type": "number"
               },
               {
                 "type": "string",
@@ -26843,7 +26877,8 @@
           },
           "paid_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Paid Amount",
+            "description": "Post-closing settlement, capped at the positive statement balance."
           },
           "minimum_remaining_due": {
             "type": "number",
@@ -26865,18 +26900,18 @@
             "type": "number",
             "title": "Previous Balance Display"
           },
-          "carry_forward_balance": {
+          "closing_balance_display": {
             "type": "number",
-            "title": "Carry Forward Balance"
+            "title": "Closing Balance Display"
           },
-          "carry_forward_kind": {
+          "closing_balance_kind": {
             "type": "string",
             "enum": [
               "owing",
               "overpaid",
               "settled"
             ],
-            "title": "Carry Forward Kind"
+            "title": "Closing Balance Kind"
           },
           "activity_amounts": {
             "additionalProperties": {
@@ -26916,11 +26951,33 @@
           },
           "cash_paid_amount": {
             "type": "number",
-            "title": "Cash Paid Amount"
+            "title": "Cash Paid Amount",
+            "description": "Cash after closing, excluding in-cycle payments and refunds."
           },
-          "effective_paid_amount": {
+          "cycle_cash_payments": {
             "type": "number",
-            "title": "Effective Paid Amount"
+            "title": "Cycle Cash Payments",
+            "description": "Cash already included in this cycle balance; not subtracted again."
+          },
+          "balance_basis_adjustment": {
+            "type": "number",
+            "title": "Balance Basis Adjustment"
+          },
+          "ledger_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Difference",
+            "description": "Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable."
+          },
+          "planned_payment_amount": {
+            "type": "number",
+            "title": "Planned Payment Amount"
           },
           "statement_credit_amount": {
             "type": "number",
@@ -26930,17 +26987,9 @@
             "type": "number",
             "title": "Balance Correction Amount"
           },
-          "signed_remainder": {
-            "type": "number",
-            "title": "Signed Remainder"
-          },
           "remaining_due": {
             "type": "number",
             "title": "Remaining Due"
-          },
-          "settlement_remaining_due": {
-            "type": "number",
-            "title": "Settlement Remaining Due"
           },
           "payment_progress_label": {
             "type": "string",
@@ -27100,8 +27149,7 @@
             "type": "string",
             "enum": [
               "open",
-              "naturally_closed",
-              "manually_closed"
+              "naturally_closed"
             ],
             "title": "Cycle State"
           },
@@ -27212,18 +27260,19 @@
           "minimum_payment_available",
           "later_applied_amount",
           "previous_balance_display",
-          "carry_forward_balance",
-          "carry_forward_kind",
+          "closing_balance_display",
+          "closing_balance_kind",
           "activity_amounts",
           "credit_activity_total",
           "correction_activity_total",
           "cash_paid_amount",
-          "effective_paid_amount",
+          "cycle_cash_payments",
+          "balance_basis_adjustment",
+          "ledger_difference",
+          "planned_payment_amount",
           "statement_credit_amount",
           "balance_correction_amount",
-          "signed_remainder",
           "remaining_due",
-          "settlement_remaining_due",
           "payment_progress_label",
           "payment_progress_kind",
           "payment_progress_paid_percent",
@@ -32309,458 +32358,6 @@
         "type": "object",
         "title": "ExpenseOverviewOneMonth",
         "description": "Daily expense series for the overview 1M tab."
-      },
-      "FeedbackContext": {
-        "properties": {
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "interaction_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Interaction Id"
-          },
-          "message_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "FeedbackContext"
-      },
-      "FeedbackCreate": {
-        "properties": {
-          "idempotency_key": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Idempotency Key"
-          },
-          "category": {
-            "type": "string",
-            "enum": [
-              "bug",
-              "idea",
-              "question",
-              "ai_response",
-              "other"
-            ],
-            "title": "Category"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "help_menu",
-              "settings",
-              "thumbs_down"
-            ],
-            "title": "Source"
-          },
-          "reasons": {
-            "items": {
-              "type": "string",
-              "enum": [
-                "incorrect",
-                "unclear",
-                "missing_context",
-                "tool_data_problem",
-                "other"
-              ]
-            },
-            "type": "array",
-            "maxItems": 5,
-            "title": "Reasons"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "incorrect",
-                  "unclear",
-                  "missing_context",
-                  "tool_data_problem",
-                  "other"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "message": {
-            "type": "string",
-            "maxLength": 5000,
-            "minLength": 1,
-            "title": "Message"
-          },
-          "allow_contact": {
-            "type": "boolean",
-            "title": "Allow Contact",
-            "default": false
-          },
-          "installation_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Installation Id"
-          },
-          "app_version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "App Version"
-          },
-          "build_sha": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Build Sha"
-          },
-          "platform": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 32
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Platform"
-          },
-          "architecture": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 32
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Architecture"
-          },
-          "locale": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 32
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locale"
-          },
-          "diagnostics": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FeedbackDiagnostics"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FeedbackContext"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "idempotency_key",
-          "category",
-          "source",
-          "message"
-        ],
-        "title": "FeedbackCreate"
-      },
-      "FeedbackDiagnostics": {
-        "properties": {
-          "schema_version": {
-            "type": "integer",
-            "const": 1,
-            "title": "Schema Version"
-          },
-          "app_version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "App Version"
-          },
-          "backend_version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backend Version"
-          },
-          "database_schema_version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Database Schema Version"
-          },
-          "os_version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Os Version"
-          },
-          "architecture": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 32
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Architecture"
-          },
-          "locale": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 32
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locale"
-          },
-          "sidecar_state": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 32
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sidecar State"
-          },
-          "error_codes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "title": "Error Codes"
-          },
-          "recent_events": {
-            "items": {
-              "$ref": "#/components/schemas/FeedbackRecentEvent"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "title": "Recent Events"
-          },
-          "sentry_event_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sentry Event Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "schema_version"
-        ],
-        "title": "FeedbackDiagnostics"
-      },
-      "FeedbackReceipt": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "shortId": {
-            "type": "string",
-            "title": "Shortid"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "received",
-              "queued_for_notification"
-            ],
-            "title": "State"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "shortId",
-          "state",
-          "createdAt"
-        ],
-        "title": "FeedbackReceipt"
-      },
-      "FeedbackRecentEvent": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "enum": [
-              "app_started",
-              "app_ready",
-              "app_start_failed",
-              "auth_started",
-              "auth_completed",
-              "auth_failed",
-              "onboarding_started",
-              "onboarding_completed",
-              "account_created",
-              "import_started",
-              "import_completed",
-              "import_failed",
-              "chat_run_started",
-              "chat_run_completed",
-              "chat_run_failed",
-              "chat_run_cancelled",
-              "proposal_reviewed",
-              "feedback_opened",
-              "feedback_submitted",
-              "feedback_queued",
-              "feedback_failed",
-              "sidecar_start_failed",
-              "sidecar_restarted",
-              "update_available",
-              "update_installed",
-              "update_failed",
-              "telemetry_preference_changed"
-            ],
-            "title": "Name"
-          },
-          "occurred_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Occurred At"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result"
-          },
-          "error_code": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 64,
-                "pattern": "^[a-zA-Z0-9_.:-]+$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Code"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "occurred_at"
-        ],
-        "title": "FeedbackRecentEvent"
       },
       "FinancialMission": {
         "properties": {
@@ -40794,10 +40391,15 @@
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Minimum Payment Due"
           },
-          "effective_paid_amount": {
+          "paid_amount": {
             "type": "string",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Effective Paid Amount"
+            "title": "Paid Amount"
+          },
+          "cash_paid_amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Cash Paid Amount"
           },
           "is_confirmed": {
             "type": "boolean",
@@ -40807,8 +40409,7 @@
             "type": "string",
             "enum": [
               "open",
-              "naturally_closed",
-              "manually_closed"
+              "naturally_closed"
             ],
             "title": "Cycle State"
           },
@@ -40858,7 +40459,8 @@
           "statement_balance",
           "remaining_due",
           "minimum_payment_due",
-          "effective_paid_amount",
+          "paid_amount",
+          "cash_paid_amount",
           "is_confirmed",
           "cycle_state",
           "obligation_state",
@@ -49038,7 +48640,7 @@
           "transaction": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TransactionResponse"
+                "$ref": "#/components/schemas/TransactionReceipt"
               },
               {
                 "type": "null"
@@ -49669,16 +49271,6 @@
             "type": "string",
             "title": "Currency"
           },
-          "amount_base": {
-            "type": "number",
-            "title": "Amount Base",
-            "description": "Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)"
-          },
-          "reporting_currency": {
-            "type": "string",
-            "title": "Reporting Currency",
-            "description": "Ledger reporting currency used for amount_base."
-          },
           "entry_kind": {
             "type": "string",
             "title": "Entry Kind"
@@ -50020,6 +49612,16 @@
             "type": "boolean",
             "title": "Exclude From Ei",
             "default": false
+          },
+          "amount_base": {
+            "type": "number",
+            "title": "Amount Base",
+            "description": "Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency",
+            "description": "Ledger reporting currency used for amount_base."
           }
         },
         "type": "object",
@@ -50029,16 +49631,16 @@
           "type",
           "amount",
           "currency",
-          "amount_base",
-          "reporting_currency",
           "entry_kind",
           "description",
           "date",
           "source_account",
-          "destination_account"
+          "destination_account",
+          "amount_base",
+          "reporting_currency"
         ],
         "title": "TransactionResponse",
-        "description": "Response schema for a single transaction."
+        "description": "Read model enriched with reporting-currency valuation."
       },
       "TransactionRestoreRequest": {
         "properties": {
@@ -50771,6 +50373,7 @@
             "enum": [
               "empty",
               "ready",
+              "waiting",
               "updating",
               "failed",
               "migration_needed"
@@ -51169,6 +50772,387 @@
           "body"
         ],
         "title": "WikiWrite"
+      },
+      "TransactionReceipt": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "journal_entry_id": {
+            "type": "string",
+            "title": "Journal Entry Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "entry_kind": {
+            "type": "string",
+            "title": "Entry Kind"
+          },
+          "installment_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "charge",
+                  "fee",
+                  "adjustment"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Kind",
+            "description": "Installment business role from journal provenance."
+          },
+          "installment_payment_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Payment Number"
+          },
+          "installment_payments_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Payments Total"
+          },
+          "subscription_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Id",
+            "description": "Source subscription id when this row is a posted subscription charge."
+          },
+          "subscription_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Name"
+          },
+          "subscription_source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Source Url"
+          },
+          "subscription_icon_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Icon Key"
+          },
+          "subscription_icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Icon Url"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "original_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Currency"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "settled_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Currency"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          },
+          "fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Source"
+          },
+          "reference_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Fx Rate"
+          },
+          "reference_fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Fx Rate Source"
+          },
+          "fx_gain_loss_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Gain Loss Amount"
+          },
+          "fx_gain_loss_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Gain Loss Currency"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "source_account": {
+            "type": "string",
+            "title": "Source Account"
+          },
+          "source_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account Id"
+          },
+          "destination_account": {
+            "type": "string",
+            "title": "Destination Account"
+          },
+          "destination_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account Id"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
+          },
+          "category_icon_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Icon Key"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "journal_entry_id",
+          "type",
+          "amount",
+          "currency",
+          "entry_kind",
+          "description",
+          "date",
+          "source_account",
+          "destination_account"
+        ],
+        "title": "TransactionReceipt",
+        "description": "Committed transaction facts, independent of reporting-currency valuation."
       }
     }
   }

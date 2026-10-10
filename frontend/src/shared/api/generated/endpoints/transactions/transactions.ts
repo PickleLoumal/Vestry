@@ -22,11 +22,9 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
-  AccountsForTypeResponse,
   AllAccountsResponse,
   BusinessTagsResponse,
   DeleteTransactionTransactionsTransactionIdDeleteParams,
-  GetAccountsForTypeTransactionsAccountsForTypeGetParams,
   HTTPValidationError,
   LedgerRecentSpendingReadResponse,
   ListTransactionsTransactionsListGetParams,
@@ -1669,198 +1667,12 @@ export const useRestoreTransactionTransactionsTransactionIdRestorePost = <
     queryClient
   )
 }
-export const getGetAccountsForTypeTransactionsAccountsForTypeGetUrl = (
-  params: GetAccountsForTypeTransactionsAccountsForTypeGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/transactions/accounts/for-type?${stringifiedParams}`
-    : `/transactions/accounts/for-type`
-}
-
-/**
- * Get accounts suitable for a transaction type.
- *
- * - expense: source = asset accounts, destination = expense accounts
- * - income: source = revenue accounts, destination = asset accounts
- * - transfer: source = asset accounts, destination = asset accounts
- *
- * Args:
- *     transaction_type: Type of transaction.
- *
- * Returns:
- *     Source and destination account options.
- * @summary Get Accounts For Type
- */
-export const getAccountsForTypeTransactionsAccountsForTypeGet = async (
-  params: GetAccountsForTypeTransactionsAccountsForTypeGetParams,
-  options?: RequestInit
-): Promise<AccountsForTypeResponse> => {
-  return customFetch<AccountsForTypeResponse>(
-    getGetAccountsForTypeTransactionsAccountsForTypeGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getGetAccountsForTypeTransactionsAccountsForTypeGetQueryKey = (
-  params?: GetAccountsForTypeTransactionsAccountsForTypeGetParams
-) => {
-  return [`/transactions/accounts/for-type`, ...(params ? [params] : [])] as const
-}
-
-export const getGetAccountsForTypeTransactionsAccountsForTypeGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-  TError = HTTPValidationError,
->(
-  params: GetAccountsForTypeTransactionsAccountsForTypeGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-        TError,
-        TData
-      >
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ?? getGetAccountsForTypeTransactionsAccountsForTypeGetQueryKey(params)
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>
-  > = () => getAccountsForTypeTransactionsAccountsForTypeGet(params)
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetAccountsForTypeTransactionsAccountsForTypeGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>
->
-export type GetAccountsForTypeTransactionsAccountsForTypeGetQueryError = HTTPValidationError
-
-export function useGetAccountsForTypeTransactionsAccountsForTypeGet<
-  TData = Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-  TError = HTTPValidationError,
->(
-  params: GetAccountsForTypeTransactionsAccountsForTypeGetParams,
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-          TError,
-          Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetAccountsForTypeTransactionsAccountsForTypeGet<
-  TData = Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-  TError = HTTPValidationError,
->(
-  params: GetAccountsForTypeTransactionsAccountsForTypeGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-          TError,
-          Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetAccountsForTypeTransactionsAccountsForTypeGet<
-  TData = Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-  TError = HTTPValidationError,
->(
-  params: GetAccountsForTypeTransactionsAccountsForTypeGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get Accounts For Type
- */
-
-export function useGetAccountsForTypeTransactionsAccountsForTypeGet<
-  TData = Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-  TError = HTTPValidationError,
->(
-  params: GetAccountsForTypeTransactionsAccountsForTypeGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getAccountsForTypeTransactionsAccountsForTypeGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getGetAccountsForTypeTransactionsAccountsForTypeGetQueryOptions(
-    params,
-    options
-  )
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>
-  }
-
-  return withQueryKey(query, queryOptions.queryKey)
-}
-
 export const getGetAllAccountsTransactionsAccountsAllGetUrl = () => {
   return `/transactions/accounts/all`
 }
 
 /**
- * Get all accounts of all types.
- *
- * Returns:
- *     List of all accounts.
+ * Visible account identities for transaction pickers, independent of balances.
  * @summary Get All Accounts
  */
 export const getAllAccountsTransactionsAccountsAllGet = async (

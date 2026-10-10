@@ -510,6 +510,7 @@ def create_app() -> FastAPI:
                 from vestry.presentation.dependencies.providers import (
                     get_automation_service,
                     get_financial_mission_service,
+                    get_market_data_engine,
                     get_session_manager,
                 )
 
@@ -543,7 +544,8 @@ def create_app() -> FastAPI:
                             dispatcher=session_manager.dispatch_automation_turn,
                             worker_id=f"api:{uuid.uuid4()}",
                             event_relay=AutomationEventRelay(
-                                service=automation_service
+                                service=automation_service,
+                                market_data_provider=get_market_data_engine(),
                             ).run_once,
                             max_dispatches_per_cycle=1,
                             dispatch_batch_delay_seconds=1.0,

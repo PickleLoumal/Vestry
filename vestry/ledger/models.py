@@ -26,7 +26,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -472,7 +472,7 @@ class CreditCardStatementModel(Base):
     cycle_start_date: Mapped[date] = mapped_column(Date, nullable=False)
     closing_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    previous_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    confirmed_previous_balance: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     confirmed_balance: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
     confirmed_minimum_payment_due: Mapped[Decimal | None] = mapped_column(
         Numeric(24, 4)
@@ -801,6 +801,7 @@ class JournalEntryModel(Base):
         DateTime(timezone=True), nullable=True
     )
     status_change_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mutation_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

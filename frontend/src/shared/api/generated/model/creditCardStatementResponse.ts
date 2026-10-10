@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { CreditCardStatementResponseActivityAmounts } from './creditCardStatementResponseActivityAmounts'
-import type { CreditCardStatementResponseCarryForwardKind } from './creditCardStatementResponseCarryForwardKind'
+import type { CreditCardStatementResponseClosingBalanceKind } from './creditCardStatementResponseClosingBalanceKind'
 import type { CreditCardStatementResponseCycleState } from './creditCardStatementResponseCycleState'
 import type { CreditCardStatementResponseObligationState } from './creditCardStatementResponseObligationState'
 import type { CreditCardStatementResponsePaymentProgressKind } from './creditCardStatementResponsePaymentProgressKind'
@@ -29,27 +29,32 @@ export interface CreditCardStatementResponse {
   payments_credits: number
   statement_balance: number
   minimum_payment_due: number
+  /** Post-closing settlement, capped at the positive statement balance. */
   paid_amount: number
   minimum_remaining_due: number
   full_payment_available: boolean
   minimum_payment_available: boolean
   later_applied_amount: number
   previous_balance_display: number
-  carry_forward_balance: number
-  carry_forward_kind: CreditCardStatementResponseCarryForwardKind
+  closing_balance_display: number
+  closing_balance_kind: CreditCardStatementResponseClosingBalanceKind
   activity_amounts: CreditCardStatementResponseActivityAmounts
   credit_activity_total: number
   correction_activity_total: number
   charge_transaction_ids?: string[]
   credit_transaction_ids?: string[]
   correction_transaction_ids?: string[]
+  /** Cash after closing, excluding in-cycle payments and refunds. */
   cash_paid_amount: number
-  effective_paid_amount: number
+  /** Cash already included in this cycle balance; not subtracted again. */
+  cycle_cash_payments: number
+  balance_basis_adjustment: number
+  /** Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable. */
+  ledger_difference: number | null
+  planned_payment_amount: number
   statement_credit_amount: number
   balance_correction_amount: number
-  signed_remainder: number
   remaining_due: number
-  settlement_remaining_due: number
   payment_progress_label: string
   payment_progress_kind: CreditCardStatementResponsePaymentProgressKind
   /**

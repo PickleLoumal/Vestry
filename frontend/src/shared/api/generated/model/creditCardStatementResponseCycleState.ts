@@ -12,5 +12,4 @@ export type CreditCardStatementResponseCycleState =
 export const CreditCardStatementResponseCycleState = {
   open: 'open',
   naturally_closed: 'naturally_closed',
-  manually_closed: 'manually_closed',
 } as const

@@ -6,10 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type CreditCardStatementResponseCarryForwardKind =
-  (typeof CreditCardStatementResponseCarryForwardKind)[keyof typeof CreditCardStatementResponseCarryForwardKind]
+export type CreditCardStatementResponseClosingBalanceKind =
+  (typeof CreditCardStatementResponseClosingBalanceKind)[keyof typeof CreditCardStatementResponseClosingBalanceKind]
 
-export const CreditCardStatementResponseCarryForwardKind = {
+export const CreditCardStatementResponseClosingBalanceKind = {
   owing: 'owing',
   overpaid: 'overpaid',
   settled: 'settled',

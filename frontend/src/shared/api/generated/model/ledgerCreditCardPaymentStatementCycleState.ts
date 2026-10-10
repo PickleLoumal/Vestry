@@ -12,5 +12,4 @@ export type LedgerCreditCardPaymentStatementCycleState =
 export const LedgerCreditCardPaymentStatementCycleState = {
   open: 'open',
   naturally_closed: 'naturally_closed',
-  manually_closed: 'manually_closed',
 } as const

@@ -14,7 +14,6 @@ export interface AccountOption {
   name: string
   type: string
   currency_code: string
-  current_balance: number
   card_network?: string
   card_last4?: string | null
 }

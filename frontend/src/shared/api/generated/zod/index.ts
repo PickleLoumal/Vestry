@@ -3045,14 +3045,6 @@ export const ListTransactionsTransactionsListGetResponse = zod
           type: zod.string(),
           amount: zod.number(),
           currency: zod.string(),
-          amount_base: zod
-            .number()
-            .describe(
-              'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
-            ),
-          reporting_currency: zod
-            .string()
-            .describe('Ledger reporting currency used for amount_base.'),
           entry_kind: zod.string(),
           installment_kind: zod
             .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
@@ -3102,8 +3094,16 @@ export const ListTransactionsTransactionsListGetResponse = zod
             .default(
               listTransactionsTransactionsListGetResponseTransactionsItemExcludeFromEiDefault
             ),
+          amount_base: zod
+            .number()
+            .describe(
+              'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
+            ),
+          reporting_currency: zod
+            .string()
+            .describe('Ledger reporting currency used for amount_base.'),
         })
-        .describe('Response schema for a single transaction.')
+        .describe('Read model enriched with reporting-currency valuation.')
     ),
     total: zod.number(),
     page: zod.number(),
@@ -3530,12 +3530,6 @@ export const GetTransactionTransactionsTransactionIdGetResponse = zod
     type: zod.string(),
     amount: zod.number(),
     currency: zod.string(),
-    amount_base: zod
-      .number()
-      .describe(
-        'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
-      ),
-    reporting_currency: zod.string().describe('Ledger reporting currency used for amount_base.'),
     entry_kind: zod.string(),
     installment_kind: zod
       .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
@@ -3581,8 +3575,14 @@ export const GetTransactionTransactionsTransactionIdGetResponse = zod
     exclude_from_ei: zod
       .boolean()
       .default(getTransactionTransactionsTransactionIdGetResponseExcludeFromEiDefault),
+    amount_base: zod
+      .number()
+      .describe(
+        'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
+      ),
+    reporting_currency: zod.string().describe('Ledger reporting currency used for amount_base.'),
   })
-  .describe('Response schema for a single transaction.')
+  .describe('Read model enriched with reporting-currency valuation.')
 
 /**
  * Update an existing transaction.
@@ -3778,14 +3778,6 @@ export const UpdateTransactionTransactionsTransactionIdPutResponse = zod
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
-            amount_base: zod
-              .number()
-              .describe(
-                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
-              ),
-            reporting_currency: zod
-              .string()
-              .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.string(),
             installment_kind: zod
               .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
@@ -3836,7 +3828,7 @@ export const UpdateTransactionTransactionsTransactionIdPutResponse = zod
                 updateTransactionTransactionsTransactionIdPutResponseTransactionOneExcludeFromEiDefault
               ),
           })
-          .describe('Response schema for a single transaction.'),
+          .describe('Committed transaction facts, independent of reporting-currency valuation.'),
         zod.null(),
       ])
       .optional(),
@@ -4096,14 +4088,6 @@ export const CreateTransactionTransactionsPostResponse = zod
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
-            amount_base: zod
-              .number()
-              .describe(
-                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
-              ),
-            reporting_currency: zod
-              .string()
-              .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.string(),
             installment_kind: zod
               .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
@@ -4152,7 +4136,7 @@ export const CreateTransactionTransactionsPostResponse = zod
               .boolean()
               .default(createTransactionTransactionsPostResponseTransactionOneExcludeFromEiDefault),
           })
-          .describe('Response schema for a single transaction.'),
+          .describe('Committed transaction facts, independent of reporting-currency valuation.'),
         zod.null(),
       ])
       .optional(),
@@ -4198,14 +4182,6 @@ export const RestoreTransactionTransactionsTransactionIdRestorePostResponse = zo
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
-            amount_base: zod
-              .number()
-              .describe(
-                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
-              ),
-            reporting_currency: zod
-              .string()
-              .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.string(),
             installment_kind: zod
               .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
@@ -4256,7 +4232,7 @@ export const RestoreTransactionTransactionsTransactionIdRestorePostResponse = zo
                 restoreTransactionTransactionsTransactionIdRestorePostResponseTransactionOneExcludeFromEiDefault
               ),
           })
-          .describe('Response schema for a single transaction.'),
+          .describe('Committed transaction facts, independent of reporting-currency valuation.'),
         zod.null(),
       ])
       .optional(),
@@ -4265,76 +4241,7 @@ export const RestoreTransactionTransactionsTransactionIdRestorePostResponse = zo
   .describe('Response schema for transaction creation.')
 
 /**
- * Get accounts suitable for a transaction type.
- *
- * - expense: source = asset accounts, destination = expense accounts
- * - income: source = revenue accounts, destination = asset accounts
- * - transfer: source = asset accounts, destination = asset accounts
- *
- * Args:
- *     transaction_type: Type of transaction.
- *
- * Returns:
- *     Source and destination account options.
- * @summary Get Accounts For Type
- */
-export const GetAccountsForTypeTransactionsAccountsForTypeGetQueryParams = zod.object({
-  transaction_type: zod
-    .enum(['expense', 'income', 'transfer'])
-    .describe('Transaction type to get accounts for'),
-})
-
-export const GetAccountsForTypeTransactionsAccountsForTypeGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const getAccountsForTypeTransactionsAccountsForTypeGetResponseSourceAccountsItemCardNetworkDefault = `generic`
-export const getAccountsForTypeTransactionsAccountsForTypeGetResponseDestinationAccountsItemCardNetworkDefault = `generic`
-
-export const GetAccountsForTypeTransactionsAccountsForTypeGetResponse = zod
-  .object({
-    source_accounts: zod.array(
-      zod
-        .object({
-          id: zod.string(),
-          name: zod.string(),
-          type: zod.string(),
-          currency_code: zod.string(),
-          current_balance: zod.number(),
-          card_network: zod
-            .string()
-            .default(
-              getAccountsForTypeTransactionsAccountsForTypeGetResponseSourceAccountsItemCardNetworkDefault
-            ),
-          card_last4: zod.union([zod.string(), zod.null()]).optional(),
-        })
-        .describe('Account option for dropdown selection.')
-    ),
-    destination_accounts: zod.array(
-      zod
-        .object({
-          id: zod.string(),
-          name: zod.string(),
-          type: zod.string(),
-          currency_code: zod.string(),
-          current_balance: zod.number(),
-          card_network: zod
-            .string()
-            .default(
-              getAccountsForTypeTransactionsAccountsForTypeGetResponseDestinationAccountsItemCardNetworkDefault
-            ),
-          card_last4: zod.union([zod.string(), zod.null()]).optional(),
-        })
-        .describe('Account option for dropdown selection.')
-    ),
-  })
-  .describe('Response with accounts suitable for a transaction type.')
-
-/**
- * Get all accounts of all types.
- *
- * Returns:
- *     List of all accounts.
+ * Visible account identities for transaction pickers, independent of balances.
  * @summary Get All Accounts
  */
 export const GetAllAccountsTransactionsAccountsAllGetHeader = zod.object({
@@ -4352,7 +4259,6 @@ export const GetAllAccountsTransactionsAccountsAllGetResponse = zod
           name: zod.string(),
           type: zod.string(),
           currency_code: zod.string(),
-          current_balance: zod.number(),
           card_network: zod
             .string()
             .default(
@@ -37810,3 +37716,53 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
   ),
   total: zod.number(),
 })
+
+/**
+ * @summary Transaction Snapshot
+ */
+export const transactionSnapshotSyncTransactionsGetQueryKnownRevisionOneMin = 0
+
+export const transactionSnapshotSyncTransactionsGetQuerySnapshotRevisionOneMin = 0
+
+export const transactionSnapshotSyncTransactionsGetQueryLimitDefault = 200
+export const transactionSnapshotSyncTransactionsGetQueryLimitMax = 500
+
+export const TransactionSnapshotSyncTransactionsGetQueryParams = zod.object({
+  ledger_id: zod.string().uuid(),
+  known_revision: zod
+    .union([
+      zod.number().min(transactionSnapshotSyncTransactionsGetQueryKnownRevisionOneMin),
+      zod.null(),
+    ])
+    .optional(),
+  snapshot_revision: zod
+    .union([
+      zod.number().min(transactionSnapshotSyncTransactionsGetQuerySnapshotRevisionOneMin),
+      zod.null(),
+    ])
+    .optional(),
+  after_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(transactionSnapshotSyncTransactionsGetQueryLimitMax)
+    .default(transactionSnapshotSyncTransactionsGetQueryLimitDefault),
+})
+
+export const TransactionSnapshotSyncTransactionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const TransactionSnapshotSyncTransactionsGetResponse = zod.record(
+  zod.string(),
+  zod.unknown()
+)
+
+/**
+ * @summary Profile Avatar
+ */
+export const ProfileAvatarSyncAvatarGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const ProfileAvatarSyncAvatarGetResponse = zod.unknown()
