@@ -21,6 +21,10 @@ import {
 } from '@/components/settings/planUsagePresentation'
 import { useAiReportingCurrency } from '@/components/settings/useAiReportingCurrency'
 import { usePlanUsage } from '@/components/settings/usePlanUsage'
+import {
+  type PlanUsagePreferences,
+  usePlanUsagePreferences,
+} from '@/components/settings/usePlanUsagePreferences'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/badge'
@@ -38,6 +42,7 @@ import {
 } from '@/components/ui/grouped-form-surface'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { Alert02Icon, Calendar03Icon, PencilEdit02Icon } from '@hugeicons/core-free-icons'
@@ -45,6 +50,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip } from 'recharts'
+import { toast } from 'sonner'
 import './PlanUsagePage.css'
 
 const MODEL_COLORS = [
@@ -100,17 +106,30 @@ function DailyUsageTooltip({
 }
 
 export function PlanUsagePage() {
+  const { me } = useUserAuth()
+  const { preferences, updatePreferences } = usePlanUsagePreferences(me?.id)
+  const { extraUsage, spendLimit } = preferences
+  const savePreferences = (patch: Partial<PlanUsagePreferences>) => {
+    if (!me?.id) return false
+    try {
+      updatePreferences(patch)
+      return true
+    } catch {
+      toast.error('Could not save plan preferences', {
+        description: 'Allow local storage and try again.',
+      })
+      return false
+    }
+  }
   const timezone = useProfileTimezone()
   const today = useLocalDateKey(timezone)
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null)
   const plan = DEMO_PLANS[2]
   const [plansOpen, setPlansOpen] = useState(false)
-  const [extraUsage, setExtraUsage] = useState(false)
   const [usageInfoOpen, setUsageInfoOpen] = useState(false)
   const conversion = useAiReportingCurrency()
   const { currency: reportingCurrency, rate: reportingRate } = conversion
   const [spendLimitOpen, setSpendLimitOpen] = useState(false)
-  const [spendLimit, setSpendLimit] = useState<number | null>(null)
   const [spendLimitDraft, setSpendLimitDraft] = useState('')
   const [highlightedModelKey, setHighlightedModelKey] = useState<string | null>(null)
   const currentMonth = today.slice(0, 7)
@@ -169,7 +188,7 @@ export function PlanUsagePage() {
         title={
           <>
             {SETTINGS_PAGES.plan.text}
-            <sup className="ml-2 text-[10px] font-medium tracking-wide text-muted-foreground">
+            <sup className="top-[calc(-0.5em_-_2px)] ml-2 text-[10px] font-medium tracking-wide text-muted-foreground">
               BETA
             </sup>
           </>
@@ -188,14 +207,7 @@ export function PlanUsagePage() {
                 </div>
                 <p className="vestry-type-small text-muted-foreground">
                   Renews on {usageDateLabel(resetDate)}. Next charge{' '}
-                  <AiMoney usd={plan.monthlyPrice} />.{' '}
-                  <button
-                    type="button"
-                    className="underline underline-offset-2 hover:text-foreground"
-                    onClick={() => setPlansOpen(true)}
-                  >
-                    See all plans
-                  </button>
+                  <AiMoney usd={plan.monthlyPrice} />.
                 </p>
               </div>
               <div className="flex items-center gap-4">
@@ -423,8 +435,8 @@ export function PlanUsagePage() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={extraUsage}
-                      onClick={() => setExtraUsage(true)}
+                      disabled={!me?.id || extraUsage}
+                      onClick={() => savePreferences({ extraUsage: true })}
                     >
                       {extraUsage ? 'On-demand usage enabled' : 'Enable on-demand usage'}
                     </Button>
@@ -586,7 +598,8 @@ export function PlanUsagePage() {
               <Switch
                 id="plan-extra-usage"
                 checked={extraUsage}
-                onCheckedChange={setExtraUsage}
+                disabled={!me?.id}
+                onCheckedChange={(extraUsage) => savePreferences({ extraUsage })}
                 aria-describedby="on-demand-usage-description"
               />
             </SettingsRow>
@@ -606,6 +619,7 @@ export function PlanUsagePage() {
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Edit spend limit"
+                  disabled={!me?.id}
                   onClick={() => {
                     setSpendLimitDraft(
                       spendLimit === null || reportingRate === null
@@ -652,7 +666,7 @@ export function PlanUsagePage() {
               <DialogTitle>{fields.extraUsage.text}</DialogTitle>
               <DialogDescription>
                 On-demand usage lets you continue after reaching your plan’s included tokens. These
-                plan controls are a preview: changes apply only on this page and do not enable
+                plan controls are a preview: your choices are saved on this device and do not enable
                 billing or enforce a spending limit.
               </DialogDescription>
             </DialogHeader>
@@ -668,8 +682,7 @@ export function PlanUsagePage() {
                 const value =
                   spendLimitDraft.trim() === '' ? null : Number(spendLimitDraft) / reportingRate
                 if (value !== null && (!Number.isFinite(value) || value < 0)) return
-                setSpendLimit(value)
-                setSpendLimitOpen(false)
+                if (savePreferences({ spendLimit: value })) setSpendLimitOpen(false)
               }}
             >
               <DialogHeader>
@@ -677,7 +690,7 @@ export function PlanUsagePage() {
                   Edit spend limit
                 </DialogTitle>
                 <DialogDescription>
-                  Leave blank for no limit. This preview applies only on this page.
+                  Leave blank for no limit. This preview is saved on this device.
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-3">

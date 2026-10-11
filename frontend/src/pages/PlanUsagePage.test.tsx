@@ -11,10 +11,15 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const customFetch = vi.hoisted(() => vi.fn())
+const auth = vi.hoisted(() => ({ userId: 'owner' as string | null }))
+const toastError = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast: { error: toastError } }))
 vi.mock('@/components/settings/useAiReportingCurrency', () => ({
   useAiReportingCurrency: () => ({ currency: 'HKD', rate: 7.8 }),
 }))
-vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: { id: 'owner' } }) }))
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({ me: auth.userId ? { id: auth.userId } : null }),
+}))
 vi.mock('@/shared/api', () => ({ customFetch }))
 vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/Hong_Kong' }))
 vi.mock('recharts', () => ({
@@ -70,17 +75,18 @@ const response = {
 
 function showPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
-  return render(
+  const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <PlanUsagePage />
-      </MemoryRouter>
+      <MemoryRouter>{children}</MemoryRouter>
     </QueryClientProvider>
   )
+  return render(<PlanUsagePage />, { wrapper })
 }
 
 describe('PlanUsagePage', () => {
   beforeEach(() => {
+    window.localStorage.clear()
+    auth.userId = 'owner'
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-10-11T12:00:00Z'))
     customFetch.mockReset().mockResolvedValue(response)
@@ -127,6 +133,52 @@ describe('PlanUsagePage', () => {
     expect(customFetch).toHaveBeenCalledTimes(1)
   })
 
+  it('restores enabled and disabled on-demand usage after the page is reopened', async () => {
+    const first = showPage()
+    await screen.findByText('deepseek-v4-high')
+    await userEvent.click(screen.getByRole('button', { name: 'Enable on-demand usage' }))
+    first.unmount()
+
+    const reopened = showPage()
+    await screen.findByText('deepseek-v4-high')
+    expect(screen.getByRole('switch', { name: 'On-Demand Usage' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'On-demand usage enabled' })).toBeDisabled()
+    expect(screen.queryByText(/At this pace, you'll run out/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('switch', { name: 'On-Demand Usage' }))
+    reopened.unmount()
+
+    showPage()
+    await screen.findByText('deepseek-v4-high')
+    expect(screen.getByRole('switch', { name: 'On-Demand Usage' })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Enable on-demand usage' })).toBeEnabled()
+  })
+
+  it('keeps on-demand preferences isolated when the active account changes', async () => {
+    const page = showPage()
+    await screen.findByText('deepseek-v4-high')
+    await userEvent.click(screen.getByRole('button', { name: 'Enable on-demand usage' }))
+    auth.userId = 'other-owner'
+    page.rerender(<PlanUsagePage />)
+    expect(screen.getByRole('switch', { name: 'On-Demand Usage' })).not.toBeChecked()
+    auth.userId = 'owner'
+    page.rerender(<PlanUsagePage />)
+    expect(screen.getByRole('switch', { name: 'On-Demand Usage' })).toBeChecked()
+  })
+
+  it('reports failed persistence and leaves on-demand usage disabled', async () => {
+    showPage()
+    await screen.findByText('deepseek-v4-high')
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Enable on-demand usage' }))
+    expect(screen.getByRole('switch', { name: 'On-Demand Usage' })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Enable on-demand usage' })).toBeEnabled()
+    expect(toastError).toHaveBeenCalledWith('Could not save plan preferences', {
+      description: 'Allow local storage and try again.',
+    })
+  })
+
   it('opens the existing plan dialog from the usage actions', async () => {
     showPage()
     await screen.findByText('deepseek-v4-high')
@@ -138,11 +190,15 @@ describe('PlanUsagePage', () => {
   })
 
   it('edits, cancels and clears the preview spend limit without changing billing', async () => {
-    showPage()
+    const first = showPage()
     await screen.findByText('deepseek-v4-high')
     await userEvent.click(screen.getByRole('button', { name: 'Edit spend limit' }))
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Monthly limit' }), '50')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByText('50')).toBeInTheDocument()
+    first.unmount()
+    showPage()
+    await screen.findByText('deepseek-v4-high')
     expect(screen.getByText('50')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Edit spend limit' }))
     await userEvent.clear(screen.getByRole('spinbutton', { name: 'Monthly limit' }))
@@ -153,7 +209,7 @@ describe('PlanUsagePage', () => {
     await userEvent.clear(screen.getByRole('spinbutton', { name: 'Monthly limit' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByText('No Limit')).toBeInTheDocument()
-    expect(customFetch).toHaveBeenCalledTimes(1)
+    expect(customFetch).toHaveBeenCalledTimes(2)
   })
 
   it('uses a complete prior calendar month and forwards that range to request details', async () => {
