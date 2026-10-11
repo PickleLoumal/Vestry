@@ -17,8 +17,8 @@ export function StatementControlProposal({
   const reminders = details.control === 'reminders'
   const action = reminders
     ? enabled
-      ? 'Enable statement reminders'
-      : 'Disable statement reminders'
+      ? 'Reopen statement'
+      : 'Close statement as handled'
     : enabled
       ? 'Restore carry forward'
       : 'Disable carry forward'

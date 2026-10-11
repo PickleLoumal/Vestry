@@ -242,10 +242,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
             "payment_kind",
             "cycle_state_before",
             "obligation_state_before",
-            "reminder_state_before",
-            "reminder_state_after",
-            "control",
-            "enabled",
+            "action",
         ):
             if metadata.get(field) is not None:
                 cell[field] = str(metadata[field])

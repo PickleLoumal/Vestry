@@ -16,6 +16,7 @@ from vestry.application.services.financial_tool_contract import (
     FiniteNumber,
     StrictFinancialModel,
 )
+from vestry.application.services.ledger_read_contract import StatementPaymentStatus
 from vestry.domain.financial_metrics import assert_finite_numbers
 
 
@@ -192,6 +193,8 @@ class QuantAccountSnapshot(StrictFinancialModel):
     type: str
     currency_code: str = Field(pattern=r"^[A-Z]{3}$")
     current_balance: FiniteNumber
+    statement_payment_status: StatementPaymentStatus | None = None
+    installment_outstanding_amount: FiniteNumber | None = None
     account_role: str
     include_net_worth: bool
     card_network: str

@@ -151,39 +151,7 @@ def extract_balance_evidence(
     return _materialize_observations(rows)
 
 
-def extract_account_snapshot_evidence(
-    payload: dict[str, Any],
-) -> list[EvidenceObservation]:
-    account = payload.get("account")
-    if not isinstance(account, dict):
-        return []
-
-    balance = _coerce_decimal(account.get("current_balance"))
-    if balance is None:
-        return []
-
-    currency = str(account.get("currency_code") or "")
-    name = str(account.get("name") or "Account")
-    return _materialize_observations(
-        [
-            {
-                "source": "quant",
-                "kind": "metric",
-                "label": f"{name} balance",
-                "numeric_value": balance,
-                "display_value": _fmt_currency(balance, currency),
-                "unit": "currency",
-                "currency": currency,
-                "scope": "user_financial",
-                "locator": "account.current_balance",
-                "api_endpoint": "ledger_sql/get_account_snapshot",
-            }
-        ]
-    )
-
-
 # ---------------------------------------------------------------------------
 __all__ = [
-    "extract_account_snapshot_evidence",
     "extract_balance_evidence",
 ]

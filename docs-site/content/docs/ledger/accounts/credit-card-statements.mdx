@@ -71,7 +71,7 @@ Read every statement on two separate axes.
 - **Open** — activity can still change the cycle forecast.
 - **Naturally closed** — the configured closing boundary has passed.
 
-Manual close is a separate reminder disposition. It does not change whether a cycle is open or naturally closed.
+Manual close records your confirmation that the statement has been handled. It removes that statement from Chat reads, evidence, reminders and payment choices. Its original accounting history remains available on the account page for review or reopening.
 
 ### Payment state
 
@@ -83,8 +83,8 @@ Manual close is a separate reminder disposition. It does not change whether a cy
 
 The important non-equivalences are:
 
-- **closed** does not mean **paid**;
-- **manually closed** does not mean **waived**;
+- **naturally closed** means the billing boundary has passed;
+- **manually closed** means you have marked the statement handled; it does not create a synthetic payment transaction;
 - **paid** does not mean the card has no later charges;
 - **open** does not mean **overdue**, even when the forecast is positive.
 
@@ -240,15 +240,17 @@ Debt and card credit always remain in the accounting balance. Disabling carry-fo
 
 In the card's statement timeline, select the statement amount to open its breakdown. For a finalized statement, choose **Disable carry forward** or **Restore carry forward**. Restoring carry-forward reverses the payment-plan exclusion; it is separate from **Reopen statement**.
 
-Carry-forward does not itself suppress reminders. Use manual-close state to understand suppressed recommendations and keep the two controls separate.
+Carry-forward controls the later payment plan. A fully excluded open-cycle plan is not returned to Chat as a payment choice. Manually closed statements remain hidden until you explicitly reopen them.
 
 ## Manual close
 
-Manual close suppresses reminders for the selected statement. It does not rebuild the configured cycle calendar or move later charges and payments into a new cycle. The unpaid obligation remains unpaid.
+Manual close means you confirm that the selected statement has already been handled. Chat no longer receives that statement or its historical unpaid figures as evidence. The account page retains the original dates, amounts, paid attribution and close history; reopening makes the statement available to Chat again.
 
-Review the selected cycle and date before confirming and keep a note explaining the disposition. Reopening removes that manual-close suppression. Carry-forward remains a separate payment-planning choice.
+Account reads, Quant account snapshots and statement reads share the same statement payment status: payment required, forecast only, or no payment required. Credit-card payment facts come from the visible statements. Account balances and Quant account positions remain queryable, including credit-card overpayments; they describe the accounting position separately from the statement payment status. Closing a statement does not hide or alter account balances, installment commitments or net-worth breakdowns.
 
-Open the statement breakdown and select **Close statement** to suppress its reminders, or **Reopen statement** to restore them. You can also ask Chat to close or reopen a statement, or disable or restore its carry-forward setting. Chat reads the exact statement and presents a proposal; only approval applies the change. A changed control or statement calendar requires a new proposal. Manually closed statements remain visible in Chat history reads but are excluded from payment proposals until reopened. Closing a statement after preparing a payment also blocks approval of that stale payment proposal.
+Review the selected cycle and date before confirming and keep a note explaining the disposition. Reopening makes the statement available to Chat again. Carry-forward remains a separate payment-planning choice.
+
+Open the statement breakdown and select **Close statement** to mark it handled, or **Reopen statement** to make it available again. You can also ask Chat to close or reopen a statement, or disable or restore its carry-forward setting. Chat reads the exact statement and presents a proposal; only approval applies the change. A changed control or statement calendar requires a new proposal. Manually closed statements are excluded from Chat reads, evidence and payment proposals until explicitly reopened. Closing a statement after preparing a payment also blocks approval of that stale payment proposal.
 
 ## Reminders and upcoming payments
 

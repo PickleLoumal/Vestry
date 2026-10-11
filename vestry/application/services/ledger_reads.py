@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from vestry.application.services.credit_card_payment import (
     credit_card_payment_snapshot_fingerprint,
     is_credit_card_statement_payment_eligible,
+    read_credit_card_assistant_state,
 )
 from vestry.application.services.installment_policy import (
     persisted_installment_schedule,
@@ -939,34 +940,16 @@ class LedgerReadService:
     async def accounts_summary(self) -> dict[str, Any]:
         ledger_id = await self._account_repo.resolved_ledger_id()
         accounts = await self._all_accounts()
-        card_accounts = [
-            account for account in accounts if account.get("type") == "credit_card"
-        ]
-        pending_by_account = await self._pending_card_statement_by_account(
-            [str(account.get("id") or "") for account in card_accounts],
-            currencies_by_account={
-                str(account.get("id") or ""): self._required_currency(
-                    account.get("currency_code"), source="account"
+        items = [self._json_safe_account(account) for account in accounts]
+        for item in items:
+            if item["type"] == "credit_card":
+                state = await read_credit_card_assistant_state(
+                    self._statement_repo, str(item["id"]), as_of=self._today()
                 )
-                for account in card_accounts
-            },
-        )
-        items = []
-        credit_cards = []
-        for account in accounts:
-            payload = self._json_safe_account(account)
-            repayment = self._repayment_summary(
-                account,
-                pending_by_account.get(str(account.get("id") or "")),
-            )
-            if repayment is not None:
-                payload["repayment_summary"] = repayment
-                credit_cards.append(repayment)
-            items.append(payload)
+                item["statement_payment_status"] = state["statement_payment_status"]
         return {
             "accounts": items,
             "count": len(items),
-            "credit_card_repayment_summaries": credit_cards,
             "query_scope": scope_payload_with_fingerprint(
                 {
                     "ledger_id": ledger_id,
@@ -1076,8 +1059,23 @@ class LedgerReadService:
             for (active, frequency, currency), amount in sorted(totals.items())
         ]
 
+    async def _assistant_card_statements(
+        self, account_id: str, *, as_of: date
+    ) -> list[dict[str, Any]]:
+        """Only statements still available for assistant follow-up.
+
+        Manual close is the user's acknowledgement that a bill is handled. Its
+        audit record stays in the account page, outside the assistant's facts.
+        A fully excluded open-cycle payment plan must not reintroduce those bills
+        through the next cycle's carried accounting balance.
+        """
+        state = await read_credit_card_assistant_state(
+            self._statement_repo, account_id, as_of=as_of
+        )
+        return state["statements"]
+
     async def card_statements(self, *, account_id: str | None = None) -> dict[str, Any]:
-        """Read every canonical cycle, including settled and suppressed history."""
+        """Read assistant-visible cycles; account-page audit history stays separate."""
         as_of = self._today()
         ledger_id = await self._account_repo.resolved_ledger_id()
         cards = []
@@ -1087,13 +1085,18 @@ class LedgerReadService:
                 account_id is not None and card_id != account_id
             ):
                 continue
-            rows = await self._statement_repo.list_statements(card_id, as_of=as_of)
+            state = await read_credit_card_assistant_state(
+                self._statement_repo, card_id, as_of=as_of
+            )
+            rows = state["statements"]
             cards.append(
                 {
                     **self._account_identity(account),
+                    "statement_payment_status": state["statement_payment_status"],
                     "currency": self._required_currency(
                         account.get("currency_code"), source="account"
                     ),
+                    "visible_statement_count": len(rows),
                     "statements": [
                         {
                             field: row[field]
@@ -1106,6 +1109,9 @@ class LedgerReadService:
         return {
             "cards": cards,
             "count": len(cards),
+            "visible_statement_count": sum(
+                card["visible_statement_count"] for card in cards
+            ),
             "query_scope": scope_payload_with_fingerprint(
                 {
                     "ledger_id": ledger_id,
@@ -1175,7 +1181,7 @@ class LedgerReadService:
         remainder is positive, whether the cycle is finalized or still open —
         an open-cycle payment is a mid-cycle prepayment against the accruing
         forecast, the same transfer the account detail page performs.
-        Reminder suppression is exposed independently and never erases the obligation.
+        User-handled statements and fully excluded forecasts are not payment choices.
         """
 
         effective_as_of = as_of or self._today()
@@ -1222,9 +1228,8 @@ class LedgerReadService:
             currency = self._required_currency(
                 account.get("currency_code"), source="card account"
             )
-            statements = await self._statement_repo.list_statements(
-                card_id,
-                as_of=effective_as_of,
+            statements = await self._assistant_card_statements(
+                card_id, as_of=effective_as_of
             )
             payable = []
             for row in statements:
@@ -1926,47 +1931,6 @@ class LedgerReadService:
     @staticmethod
     def _open_status(*, occurrence_date: date, today: date) -> str:
         return "overdue" if occurrence_date < today else "due"
-
-    def _repayment_summary(
-        self,
-        account: dict[str, Any],
-        pending_statement: dict[str, Any] | None,
-    ) -> dict[str, Any] | None:
-        if account.get("type") != "credit_card":
-            return None
-        credit_card = account.get("credit_card")
-        if not isinstance(credit_card, dict):
-            return None
-        if pending_statement is not None:
-            return {
-                "statement_id": str(pending_statement.get("id") or ""),
-                **self._account_identity(account),
-                "currency": self._required_currency(
-                    account.get("currency_code"), source="account"
-                ),
-                "due_date": pending_statement.get("due_date"),
-                "amount_due": pending_statement.get("remaining_due"),
-                "minimum_payment_due": pending_statement.get("minimum_payment_due"),
-                "status": pending_statement.get("status"),
-                "source": "pending_statement",
-                "amount_kind": "settlement_remaining_due",
-                "recommendation_allowed": True,
-            }
-        due_date = self._forecast_due_date(credit_card)
-        return {
-            "statement_id": None,
-            **self._account_identity(account),
-            "currency": self._required_currency(
-                account.get("currency_code"), source="account"
-            ),
-            "due_date": due_date,
-            "amount_due": credit_card.get("next_statement_amount"),
-            "minimum_payment_due": None,
-            "status": "forecast",
-            "source": "profile_forecast",
-            "amount_kind": "open_cycle_forecast",
-            "recommendation_allowed": False,
-        }
 
     def _card_statement_preview_payload(
         self,

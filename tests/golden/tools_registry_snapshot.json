@@ -76,7 +76,7 @@
         "extract_card_statement_read_evidence"
       ],
       "source_override": null,
-      "summary": "Complete credit-card statement history"
+      "summary": "Credit-card statements available to Chat"
     },
     "ledger_categories_read": {
       "extractors": [
@@ -234,6 +234,7 @@
     "ledger_categories_read",
     "ledger_transactions_query",
     "propose_category_change",
+    "propose_credit_card_statement_control",
     "propose_transaction",
     "propose_transaction_change",
     "propose_transactions",
@@ -1854,14 +1855,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "5",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
-        "tool_ref": "ledger_accounts_read@2"
+        "tool_ref": "ledger_accounts_read@5"
       },
       "display": {
         "activity_surface": "work",
@@ -1895,7 +1896,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only account inventory and balance reconciliation. A card's signed_balance_including_unposted_installments is its signed posted balance minus unposted_installment_commitments; those commitments are already included in this balance, but not in pending_statement. Positive card balances are ledger credit positions, negative balances are debt; neither is a credit limit. liquidity_class is the stored asset classification; unclassified does not establish accessible cash. A goal binding does not by itself restrict the whole account balance. Net-worth asset breakdowns use posted balances and carry installments separately as liabilities; these are different balance bases. For obligations due within a date window, use ledger_upcoming_payments_read with horizon_days and source_types: total installment commitments are not that window's payments. ledger_card_statement_read owns finalized bills, payments and unbilled forecasts.",
+        "description": "Read-only account inventory, current balances and statement payment status. Credit-card current_balance includes unposted installment commitments; statement_lookup resolves individual bills and payment choices. liquidity_class is the stored asset classification; unclassified does not establish accessible cash. A goal binding does not by itself restrict the whole account balance. For obligations due within a date window, use ledger_upcoming_payments_read with horizon_days and source_types.",
         "name": "ledger_accounts_read",
         "parameters": {
           "additionalProperties": false,
@@ -1909,14 +1910,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "4",
+        "contract_version": "7",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1e10839c019409649a584a5965ee079287432029dffc840ff1059f6914df063c",
-        "tool_ref": "ledger_card_statement_read@4"
+        "tool_ref": "ledger_card_statement_read@7"
       },
       "display": {
         "activity_surface": "work",
@@ -1929,7 +1930,7 @@
         "user_facing_name": "Ledger Card Statement Read"
       },
       "evidence": {
-        "default_summary": "Complete credit-card statement history",
+        "default_summary": "Credit-card statements available to Chat",
         "extractors": [
           "extract_card_statement_read_evidence"
         ],
@@ -1950,7 +1951,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read complete credit-card statement history and the open cycle as of today. Includes settled and manually closed statements, cash_paid_amount, settlement paid_amount, remaining_due, cycle boundaries, reminder state and per-statement carry_forward_disabled. All amounts come from the canonical statement projection. An open cycle is a forecast. is_confirmed=false means ledger-derived, not a bank-confirmed bill. Closing-day activity belongs to the cycle ending that day; the following cycle starts after that boundary. Do not sum overlapping carried balances. Carry-forward controls change later payment plans only, not statement balances, remaining_due, paid or card balance. Restore carry forward reverses the plan exclusion; Reopen statement removes manual-close reminder suppression. Neither records a payment. Use propose_credit_card_statement_control to prepare either control for approval.",
+        "description": "Read credit-card statements available to Chat as of today. User-handled (manually closed) statements and fully excluded open-cycle plans are omitted before evidence generation. Includes cash_paid_amount, settlement paid_amount, remaining_due, cycle boundaries, reminder state and per-statement carry_forward_disabled. All amounts come from the canonical statement projection. An open cycle is a forecast. is_confirmed=false means ledger-derived, not a bank-confirmed bill. Closing-day activity belongs to the cycle ending that day; the following cycle starts after that boundary. Do not sum overlapping carried balances. Carry-forward controls change later payment plans only, not statement balances, remaining_due, paid or card balance. Restore carry forward reverses the plan exclusion; Manual close acknowledges a statement as handled; reopen makes it available to Chat again. Full closed history is available in the account page. Use propose_credit_card_statement_control for explicit user-requested controls.",
         "name": "ledger_card_statement_read",
         "parameters": {
           "additionalProperties": false,
@@ -2029,14 +2030,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "5",
+        "contract_version": "6",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:d1ee81d775027661730028fe9e0ed69b3a2dfe520ab8445e9643e93cbaf65a87",
-        "tool_ref": "ledger_credit_card_payment_options_read@5"
+        "tool_ref": "ledger_credit_card_payment_options_read@6"
       },
       "display": {
         "activity_surface": "work",
@@ -2070,7 +2071,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Select a recorded statement and asset funding account for propose_credit_card_payment. Omit account_id for all cards. These are payment choices, not additive cash obligations: both old naturally closed bills and the open cycle may contain carried balances. Manually closed statements are excluded; read their history with ledger_card_statement_read and reopen through propose_credit_card_statement_control before proposing payment. remaining_due deducts applied payments but does not remove carry overlap between statements. For payment-window totals, use ledger_upcoming_payments_read, which removes that overlap. paid_amount includes credits and balance corrections; cash_paid_amount is post-closing cash paid in card currency and is the amount that counts toward minimum_payment_due. is_confirmed distinguishes issuer confirmation from derived ledger bills. Reminder suppression does not erase debt.",
+        "description": "Select a recorded statement and asset funding account for propose_credit_card_payment. Omit account_id for all cards. These are payment choices, not additive cash obligations: both old naturally closed bills and the open cycle may contain carried balances. User-handled statements and fully excluded forecasts are omitted. remaining_due deducts applied payments but does not remove carry overlap between statements. For payment-window totals, use ledger_upcoming_payments_read, which removes that overlap. paid_amount includes credits and balance corrections; cash_paid_amount is post-closing cash paid in card currency and is the amount that counts toward minimum_payment_due. is_confirmed distinguishes issuer confirmation from derived ledger bills.",
         "name": "ledger_credit_card_payment_options_read",
         "parameters": {
           "additionalProperties": false,
@@ -4166,14 +4167,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
-        "exposure": "searchable",
+        "contract_version": "2",
+        "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4e6a7fa670b3193c82ff3c11bd44530df828db66da6180a1a1baebc22ef0ba56",
-        "tool_ref": "propose_credit_card_statement_control@1"
+        "schema_digest": "sha256:298e21fdcd5e7a2d582f76486f426747a077492ab65d7d294ea2273f09fa794e",
+        "tool_ref": "propose_credit_card_statement_control@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4207,7 +4208,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a statement close/reopen or carry-forward disable/restore for user approval. Read ledger_card_statement_read first and use the exact account_id and statement_id. control=reminders with enabled=false closes reminders; enabled=true reopens them. control=carry_forward with enabled=false excludes older unpaid debt from later payment plans; enabled=true restores it. Neither control pays, waives or changes ledger debt. Only approval changes the control; changed calendar/control revisions require a new proposal.",
+        "description": "Prepare a statement close/reopen or carry-forward disable/restore for user approval. Read ledger_card_statement_read first and use the exact account_id and statement_id. action=close records the user confirmation that the statement is already settled/handled, removing it from Chat reads and payment choices. action=reopen makes it available again on explicit user request. action=disable_carry_forward excludes old balances from later payment plans; action=restore_carry_forward restores that plan. Account-page history and posted transactions are preserved. Only approval changes the control; changed calendar/control revisions require a new proposal.",
         "name": "propose_credit_card_statement_control",
         "parameters": {
           "additionalProperties": false,
@@ -4216,17 +4217,15 @@
               "title": "Account Id",
               "type": "string"
             },
-            "control": {
+            "action": {
               "enum": [
-                "reminders",
-                "carry_forward"
+                "close",
+                "reopen",
+                "disable_carry_forward",
+                "restore_carry_forward"
               ],
-              "title": "Control",
+              "title": "Action",
               "type": "string"
-            },
-            "enabled": {
-              "title": "Enabled",
-              "type": "boolean"
             },
             "note": {
               "anyOf": [
@@ -4248,8 +4247,7 @@
           "required": [
             "account_id",
             "statement_id",
-            "control",
-            "enabled"
+            "action"
           ],
           "title": "StatementControlArguments",
           "type": "object"
@@ -6887,14 +6885,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "4",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:ec0be71d215cb427e8eeb1655f4357950aecd54af2511d76a22c75e4a48b7615",
-        "tool_ref": "quant_account_snapshot@2"
+        "tool_ref": "quant_account_snapshot@4"
       },
       "display": {
         "activity_surface": "work",
@@ -6928,7 +6926,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Single-account balance and metadata snapshot: current balance, account type/currency, and last activity date. Use this when the user asks about a specific @mentioned account's balance/assets/holdings. For that account's transaction history, call ledger_transactions_query with account_ids_any. If exactly one account was @mentioned, omit account_id and the runtime will use that account.",
+        "description": "Single-account balance, metadata and statement payment status. Credit-card current_balance includes unposted installment commitments. Individual bills are read through ledger_card_statement_read. Returns account type/currency, and last activity date. Use this when the user asks about a specific @mentioned account's balance/assets/holdings. For that account's transaction history, call ledger_transactions_query with account_ids_any. If exactly one account was @mentioned, omit account_id and the runtime will use that account.",
         "name": "quant_account_snapshot",
         "parameters": {
           "additionalProperties": false,
@@ -6947,14 +6945,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "9",
+        "contract_version": "10",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:b074c329934eced8294b42dbc1b0b8679472a42aba4ebf8607e6049f157b0a6b",
-        "tool_ref": "quant_deep_scan@9"
+        "tool_ref": "quant_deep_scan@10"
       },
       "display": {
         "activity_surface": "work",
@@ -7021,14 +7019,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "5",
+        "contract_version": "6",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:5290dd03972e71f7469a9c3d2419af22c2d4864c1bd946e27a933f7a80885abe",
-        "tool_ref": "quant_get_balance@5"
+        "tool_ref": "quant_get_balance@6"
       },
       "display": {
         "activity_surface": "work",

@@ -165,6 +165,47 @@ export const ConsumeChatSuggestionChatSuggestionsConsumedPostBody = zod.object({
 export const ConsumeChatSuggestionChatSuggestionsConsumedPostResponse = zod.void()
 
 /**
+ * @summary Transaction Snapshot
+ */
+export const transactionSnapshotSyncTransactionsGetQueryKnownRevisionOneMin = 0
+
+export const transactionSnapshotSyncTransactionsGetQuerySnapshotRevisionOneMin = 0
+
+export const transactionSnapshotSyncTransactionsGetQueryLimitDefault = 200
+export const transactionSnapshotSyncTransactionsGetQueryLimitMax = 500
+
+export const TransactionSnapshotSyncTransactionsGetQueryParams = zod.object({
+  ledger_id: zod.string().uuid(),
+  known_revision: zod
+    .union([
+      zod.number().min(transactionSnapshotSyncTransactionsGetQueryKnownRevisionOneMin),
+      zod.null(),
+    ])
+    .optional(),
+  snapshot_revision: zod
+    .union([
+      zod.number().min(transactionSnapshotSyncTransactionsGetQuerySnapshotRevisionOneMin),
+      zod.null(),
+    ])
+    .optional(),
+  after_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(transactionSnapshotSyncTransactionsGetQueryLimitMax)
+    .default(transactionSnapshotSyncTransactionsGetQueryLimitDefault),
+})
+
+export const TransactionSnapshotSyncTransactionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const TransactionSnapshotSyncTransactionsGetResponse = zod.record(
+  zod.string(),
+  zod.unknown()
+)
+
+/**
  * @summary Reference Snapshot
  */
 export const referenceSnapshotSyncReferenceGetQueryKnownRevisionOneMin = 0
@@ -184,6 +225,15 @@ export const ReferenceSnapshotSyncReferenceGetHeader = zod.object({
 })
 
 export const ReferenceSnapshotSyncReferenceGetResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * @summary Profile Avatar
+ */
+export const ProfileAvatarSyncAvatarGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const ProfileAvatarSyncAvatarGetResponse = zod.unknown()
 
 /**
  * @summary User Login
@@ -1340,7 +1390,7 @@ export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
       backlinks: zod.array(zod.string()).optional(),
     })
   ),
-  state: zod.enum(['empty', 'ready', 'updating', 'failed', 'migration_needed']),
+  state: zod.enum(['empty', 'ready', 'waiting', 'updating', 'failed', 'migration_needed']),
   updated_at: zod.union([zod.string(), zod.null()]).optional(),
   learn_from_conversations: zod
     .boolean()
@@ -4767,6 +4817,9 @@ export const ReadAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       type: zod.string(),
       currency_code: zod.string(),
       current_balance: zod.number(),
+      statement_payment_status: zod
+        .union([zod.enum(['payment_required', 'forecast_only', 'no_payment_required']), zod.null()])
+        .optional(),
       installment_outstanding_amount: zod
         .union([zod.number(), zod.null()])
         .optional()
@@ -4795,46 +4848,9 @@ export const ReadAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault),
       card_last4: zod.union([zod.string(), zod.null()]).optional(),
       last_activity_date: zod.union([zod.string(), zod.null()]).optional(),
-      repayment_summary: zod
-        .union([
-          zod.object({
-            account_id: zod.string(),
-            account_name: zod.string(),
-            card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
-            card_last4: zod.union([zod.string(), zod.null()]).optional(),
-            statement_id: zod.union([zod.string(), zod.null()]).optional(),
-            currency: zod.string(),
-            due_date: zod.union([zod.string(), zod.null()]).optional(),
-            amount_due: zod.union([zod.number(), zod.null()]).optional(),
-            minimum_payment_due: zod.union([zod.number(), zod.null()]).optional(),
-            status: zod.string(),
-            source: zod.string(),
-            amount_kind: zod.enum(['open_cycle_forecast', 'settlement_remaining_due']),
-            recommendation_allowed: zod.boolean(),
-          }),
-          zod.null(),
-        ])
-        .optional(),
     })
   ),
   count: zod.number(),
-  credit_card_repayment_summaries: zod.array(
-    zod.object({
-      account_id: zod.string(),
-      account_name: zod.string(),
-      card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
-      card_last4: zod.union([zod.string(), zod.null()]).optional(),
-      statement_id: zod.union([zod.string(), zod.null()]).optional(),
-      currency: zod.string(),
-      due_date: zod.union([zod.string(), zod.null()]).optional(),
-      amount_due: zod.union([zod.number(), zod.null()]).optional(),
-      minimum_payment_due: zod.union([zod.number(), zod.null()]).optional(),
-      status: zod.string(),
-      source: zod.string(),
-      amount_kind: zod.enum(['open_cycle_forecast', 'settlement_remaining_due']),
-      recommendation_allowed: zod.boolean(),
-    })
-  ),
   query_scope: zod.record(zod.string(), zod.unknown()),
 })
 
@@ -4922,7 +4938,9 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemMinimumPaymentDueRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp =
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemPaidAmountRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemCashPaidAmountRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemPaymentSnapshotFingerprintRegExp =
   new RegExp('^[a-f0-9]{64}$')
@@ -4983,13 +5001,18 @@ export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
             .regex(
               readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemMinimumPaymentDueRegExp
             ),
-          effective_paid_amount: zod
+          paid_amount: zod
             .string()
             .regex(
-              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemPaidAmountRegExp
+            ),
+          cash_paid_amount: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemCashPaidAmountRegExp
             ),
           is_confirmed: zod.boolean(),
-          cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
+          cycle_state: zod.enum(['open', 'naturally_closed']),
           obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid']),
           payment_attribution_basis: zod.literal('posting_date'),
           reminder_state: zod.string(),
@@ -5064,27 +5087,38 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   payments_credits: zod.number(),
   statement_balance: zod.number(),
   minimum_payment_due: zod.number(),
-  paid_amount: zod.number(),
+  paid_amount: zod
+    .number()
+    .describe('Post-closing settlement, capped at the positive statement balance.'),
   minimum_remaining_due: zod.number(),
   full_payment_available: zod.boolean(),
   minimum_payment_available: zod.boolean(),
   later_applied_amount: zod.number(),
   previous_balance_display: zod.number(),
-  carry_forward_balance: zod.number(),
-  carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+  closing_balance_display: zod.number(),
+  closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
   activity_amounts: zod.record(zod.string(), zod.number()),
   credit_activity_total: zod.number(),
   correction_activity_total: zod.number(),
   charge_transaction_ids: zod.array(zod.string()).optional(),
   credit_transaction_ids: zod.array(zod.string()).optional(),
   correction_transaction_ids: zod.array(zod.string()).optional(),
-  cash_paid_amount: zod.number(),
-  effective_paid_amount: zod.number(),
+  cash_paid_amount: zod
+    .number()
+    .describe('Cash after closing, excluding in-cycle payments and refunds.'),
+  cycle_cash_payments: zod
+    .number()
+    .describe('Cash already included in this cycle balance; not subtracted again.'),
+  balance_basis_adjustment: zod.number(),
+  ledger_difference: zod
+    .union([zod.number(), zod.null()])
+    .describe(
+      'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
+    ),
+  planned_payment_amount: zod.number(),
   statement_credit_amount: zod.number(),
   balance_correction_amount: zod.number(),
-  signed_remainder: zod.number(),
   remaining_due: zod.number(),
-  settlement_remaining_due: zod.number(),
   payment_progress_label: zod.string(),
   payment_progress_kind: zod.enum(['paid', 'overpaid']),
   payment_progress_paid_percent: zod
@@ -5138,7 +5172,7 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
     .default(
       listCreditCardStatementsAccountsAccountIdStatementsGetResponseManualCloseActionableDefault
     ),
-  cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
+  cycle_state: zod.enum(['open', 'naturally_closed']),
   obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
   payment_attribution_basis: zod.literal('posting_date'),
   reminder_disposition: zod
@@ -5343,27 +5377,38 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       payments_credits: zod.number(),
       statement_balance: zod.number(),
       minimum_payment_due: zod.number(),
-      paid_amount: zod.number(),
+      paid_amount: zod
+        .number()
+        .describe('Post-closing settlement, capped at the positive statement balance.'),
       minimum_remaining_due: zod.number(),
       full_payment_available: zod.boolean(),
       minimum_payment_available: zod.boolean(),
       later_applied_amount: zod.number(),
       previous_balance_display: zod.number(),
-      carry_forward_balance: zod.number(),
-      carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+      closing_balance_display: zod.number(),
+      closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
       activity_amounts: zod.record(zod.string(), zod.number()),
       credit_activity_total: zod.number(),
       correction_activity_total: zod.number(),
       charge_transaction_ids: zod.array(zod.string()).optional(),
       credit_transaction_ids: zod.array(zod.string()).optional(),
       correction_transaction_ids: zod.array(zod.string()).optional(),
-      cash_paid_amount: zod.number(),
-      effective_paid_amount: zod.number(),
+      cash_paid_amount: zod
+        .number()
+        .describe('Cash after closing, excluding in-cycle payments and refunds.'),
+      cycle_cash_payments: zod
+        .number()
+        .describe('Cash already included in this cycle balance; not subtracted again.'),
+      balance_basis_adjustment: zod.number(),
+      ledger_difference: zod
+        .union([zod.number(), zod.null()])
+        .describe(
+          'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
+        ),
+      planned_payment_amount: zod.number(),
       statement_credit_amount: zod.number(),
       balance_correction_amount: zod.number(),
-      signed_remainder: zod.number(),
       remaining_due: zod.number(),
-      settlement_remaining_due: zod.number(),
       payment_progress_label: zod.string(),
       payment_progress_kind: zod.enum(['paid', 'overpaid']),
       payment_progress_paid_percent: zod
@@ -5419,7 +5464,7 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         .default(
           payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManualCloseActionableDefault
         ),
-      cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
+      cycle_state: zod.enum(['open', 'naturally_closed']),
       obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
       payment_attribution_basis: zod.literal('posting_date'),
       reminder_disposition: zod
@@ -5495,27 +5540,38 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod.number(),
+    paid_amount: zod
+      .number()
+      .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
     later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
-    carry_forward_balance: zod.number(),
-    carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+    closing_balance_display: zod.number(),
+    closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
     activity_amounts: zod.record(zod.string(), zod.number()),
     credit_activity_total: zod.number(),
     correction_activity_total: zod.number(),
     charge_transaction_ids: zod.array(zod.string()).optional(),
     credit_transaction_ids: zod.array(zod.string()).optional(),
     correction_transaction_ids: zod.array(zod.string()).optional(),
-    cash_paid_amount: zod.number(),
-    effective_paid_amount: zod.number(),
+    cash_paid_amount: zod
+      .number()
+      .describe('Cash after closing, excluding in-cycle payments and refunds.'),
+    cycle_cash_payments: zod
+      .number()
+      .describe('Cash already included in this cycle balance; not subtracted again.'),
+    balance_basis_adjustment: zod.number(),
+    ledger_difference: zod
+      .union([zod.number(), zod.null()])
+      .describe(
+        'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
+      ),
+    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
-    signed_remainder: zod.number(),
     remaining_due: zod.number(),
-    settlement_remaining_due: zod.number(),
     payment_progress_label: zod.string(),
     payment_progress_kind: zod.enum(['paid', 'overpaid']),
     payment_progress_paid_percent: zod
@@ -5571,7 +5627,7 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .default(
         updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManualCloseActionableDefault
       ),
-    cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
+    cycle_state: zod.enum(['open', 'naturally_closed']),
     obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
     payment_attribution_basis: zod.literal('posting_date'),
     reminder_disposition: zod
@@ -5646,27 +5702,38 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
-    paid_amount: zod.number(),
+    paid_amount: zod
+      .number()
+      .describe('Post-closing settlement, capped at the positive statement balance.'),
     minimum_remaining_due: zod.number(),
     full_payment_available: zod.boolean(),
     minimum_payment_available: zod.boolean(),
     later_applied_amount: zod.number(),
     previous_balance_display: zod.number(),
-    carry_forward_balance: zod.number(),
-    carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+    closing_balance_display: zod.number(),
+    closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
     activity_amounts: zod.record(zod.string(), zod.number()),
     credit_activity_total: zod.number(),
     correction_activity_total: zod.number(),
     charge_transaction_ids: zod.array(zod.string()).optional(),
     credit_transaction_ids: zod.array(zod.string()).optional(),
     correction_transaction_ids: zod.array(zod.string()).optional(),
-    cash_paid_amount: zod.number(),
-    effective_paid_amount: zod.number(),
+    cash_paid_amount: zod
+      .number()
+      .describe('Cash after closing, excluding in-cycle payments and refunds.'),
+    cycle_cash_payments: zod
+      .number()
+      .describe('Cash already included in this cycle balance; not subtracted again.'),
+    balance_basis_adjustment: zod.number(),
+    ledger_difference: zod
+      .union([zod.number(), zod.null()])
+      .describe(
+        'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
+      ),
+    planned_payment_amount: zod.number(),
     statement_credit_amount: zod.number(),
     balance_correction_amount: zod.number(),
-    signed_remainder: zod.number(),
     remaining_due: zod.number(),
-    settlement_remaining_due: zod.number(),
     payment_progress_label: zod.string(),
     payment_progress_kind: zod.enum(['paid', 'overpaid']),
     payment_progress_paid_percent: zod
@@ -5722,7 +5789,7 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .default(
         updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManualCloseActionableDefault
       ),
-    cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
+    cycle_state: zod.enum(['open', 'naturally_closed']),
     obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
     payment_attribution_basis: zod.literal('posting_date'),
     reminder_disposition: zod
@@ -6704,8 +6771,6 @@ export const createAccountAccountsPostBodyCreditCardOnePlannedMonthlyPaymentOneE
 export const createAccountAccountsPostBodyCreditCardOnePlannedMonthlyPaymentTwoRegExp = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
-export const createAccountAccountsPostBodySeedStatementOneStatementBalanceOneMin = 0
-
 export const createAccountAccountsPostBodySeedStatementOneStatementBalanceTwoRegExp = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
@@ -6822,7 +6887,7 @@ export const CreateAccountAccountsPostBody = zod
       .union([
         zod.object({
           statement_balance: zod.union([
-            zod.number().min(createAccountAccountsPostBodySeedStatementOneStatementBalanceOneMin),
+            zod.number(),
             zod
               .string()
               .regex(createAccountAccountsPostBodySeedStatementOneStatementBalanceTwoRegExp),
@@ -37405,246 +37470,6 @@ export const DeleteCsvImportRawDataImportsSessionIdRawDataDeleteHeader = zod.obj
 export const DeleteCsvImportRawDataImportsSessionIdRawDataDeleteResponse = zod.void()
 
 /**
- * @summary Submit Feedback
- */
-export const SubmitFeedbackFeedbackPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const submitFeedbackFeedbackPostBodyReasonsMax = 5
-
-export const submitFeedbackFeedbackPostBodyMessageMax = 5000
-
-export const submitFeedbackFeedbackPostBodyAllowContactDefault = false
-export const submitFeedbackFeedbackPostBodyAppVersionOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyBuildShaOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyPlatformOneMax = 32
-
-export const submitFeedbackFeedbackPostBodyArchitectureOneMax = 32
-
-export const submitFeedbackFeedbackPostBodyLocaleOneMax = 32
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneAppVersionOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneBackendVersionOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneDatabaseSchemaVersionOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneOsVersionOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneArchitectureOneMax = 32
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneLocaleOneMax = 32
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneSidecarStateOneMax = 32
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneErrorCodesMax = 20
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsItemResultOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsItemErrorCodeOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsItemErrorCodeOneRegExp =
-  new RegExp('^[a-zA-Z0-9_.:-]+$')
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsMax = 20
-
-export const submitFeedbackFeedbackPostBodyDiagnosticsOneSentryEventIdOneMax = 64
-
-export const submitFeedbackFeedbackPostBodyContextOneSessionIdOneMax = 128
-
-export const submitFeedbackFeedbackPostBodyContextOneInteractionIdOneMax = 128
-
-export const submitFeedbackFeedbackPostBodyContextOneMessageIdOneMax = 128
-
-export const SubmitFeedbackFeedbackPostBody = zod.object({
-  idempotency_key: zod.string().uuid(),
-  category: zod.enum(['bug', 'idea', 'question', 'ai_response', 'other']),
-  source: zod.enum(['help_menu', 'settings', 'thumbs_down']),
-  reasons: zod
-    .array(zod.enum(['incorrect', 'unclear', 'missing_context', 'tool_data_problem', 'other']))
-    .max(submitFeedbackFeedbackPostBodyReasonsMax)
-    .optional(),
-  reason: zod
-    .union([
-      zod.enum(['incorrect', 'unclear', 'missing_context', 'tool_data_problem', 'other']),
-      zod.null(),
-    ])
-    .optional(),
-  message: zod.string().min(1).max(submitFeedbackFeedbackPostBodyMessageMax),
-  allow_contact: zod.boolean().default(submitFeedbackFeedbackPostBodyAllowContactDefault),
-  installation_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-  app_version: zod
-    .union([zod.string().max(submitFeedbackFeedbackPostBodyAppVersionOneMax), zod.null()])
-    .optional(),
-  build_sha: zod
-    .union([zod.string().max(submitFeedbackFeedbackPostBodyBuildShaOneMax), zod.null()])
-    .optional(),
-  platform: zod
-    .union([zod.string().max(submitFeedbackFeedbackPostBodyPlatformOneMax), zod.null()])
-    .optional(),
-  architecture: zod
-    .union([zod.string().max(submitFeedbackFeedbackPostBodyArchitectureOneMax), zod.null()])
-    .optional(),
-  locale: zod
-    .union([zod.string().max(submitFeedbackFeedbackPostBodyLocaleOneMax), zod.null()])
-    .optional(),
-  diagnostics: zod
-    .union([
-      zod.object({
-        schema_version: zod.number(),
-        app_version: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOneAppVersionOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        backend_version: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOneBackendVersionOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        database_schema_version: zod
-          .union([
-            zod
-              .string()
-              .max(submitFeedbackFeedbackPostBodyDiagnosticsOneDatabaseSchemaVersionOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        os_version: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOneOsVersionOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        architecture: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOneArchitectureOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        locale: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOneLocaleOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        sidecar_state: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOneSidecarStateOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        error_codes: zod
-          .array(zod.string())
-          .max(submitFeedbackFeedbackPostBodyDiagnosticsOneErrorCodesMax)
-          .optional(),
-        recent_events: zod
-          .array(
-            zod.object({
-              name: zod.enum([
-                'app_started',
-                'app_ready',
-                'app_start_failed',
-                'auth_started',
-                'auth_completed',
-                'auth_failed',
-                'onboarding_started',
-                'onboarding_completed',
-                'account_created',
-                'import_started',
-                'import_completed',
-                'import_failed',
-                'chat_run_started',
-                'chat_run_completed',
-                'chat_run_failed',
-                'chat_run_cancelled',
-                'proposal_reviewed',
-                'feedback_opened',
-                'feedback_submitted',
-                'feedback_queued',
-                'feedback_failed',
-                'sidecar_start_failed',
-                'sidecar_restarted',
-                'update_available',
-                'update_installed',
-                'update_failed',
-                'telemetry_preference_changed',
-              ]),
-              occurred_at: zod.string().datetime({ offset: true }),
-              result: zod
-                .union([
-                  zod
-                    .string()
-                    .max(submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsItemResultOneMax),
-                  zod.null(),
-                ])
-                .optional(),
-              error_code: zod
-                .union([
-                  zod
-                    .string()
-                    .max(
-                      submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsItemErrorCodeOneMax
-                    )
-                    .regex(
-                      submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsItemErrorCodeOneRegExp
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
-            })
-          )
-          .max(submitFeedbackFeedbackPostBodyDiagnosticsOneRecentEventsMax)
-          .optional(),
-        sentry_event_id: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOneSentryEventIdOneMax),
-            zod.null(),
-          ])
-          .optional(),
-      }),
-      zod.null(),
-    ])
-    .optional(),
-  context: zod
-    .union([
-      zod.object({
-        session_id: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyContextOneSessionIdOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        interaction_id: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyContextOneInteractionIdOneMax),
-            zod.null(),
-          ])
-          .optional(),
-        message_id: zod
-          .union([
-            zod.string().max(submitFeedbackFeedbackPostBodyContextOneMessageIdOneMax),
-            zod.null(),
-          ])
-          .optional(),
-      }),
-      zod.null(),
-    ])
-    .optional(),
-})
-
-export const SubmitFeedbackFeedbackPostResponse = zod.object({
-  id: zod.string().uuid(),
-  shortId: zod.string(),
-  state: zod.enum(['received', 'queued_for_notification']),
-  createdAt: zod.string().datetime({ offset: true }),
-})
-
-/**
  * Capture a waitlist email. Idempotent on the normalized address.
  * @summary Create Access Request
  */
@@ -37716,53 +37541,3 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
   ),
   total: zod.number(),
 })
-
-/**
- * @summary Transaction Snapshot
- */
-export const transactionSnapshotSyncTransactionsGetQueryKnownRevisionOneMin = 0
-
-export const transactionSnapshotSyncTransactionsGetQuerySnapshotRevisionOneMin = 0
-
-export const transactionSnapshotSyncTransactionsGetQueryLimitDefault = 200
-export const transactionSnapshotSyncTransactionsGetQueryLimitMax = 500
-
-export const TransactionSnapshotSyncTransactionsGetQueryParams = zod.object({
-  ledger_id: zod.string().uuid(),
-  known_revision: zod
-    .union([
-      zod.number().min(transactionSnapshotSyncTransactionsGetQueryKnownRevisionOneMin),
-      zod.null(),
-    ])
-    .optional(),
-  snapshot_revision: zod
-    .union([
-      zod.number().min(transactionSnapshotSyncTransactionsGetQuerySnapshotRevisionOneMin),
-      zod.null(),
-    ])
-    .optional(),
-  after_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-  limit: zod
-    .number()
-    .min(1)
-    .max(transactionSnapshotSyncTransactionsGetQueryLimitMax)
-    .default(transactionSnapshotSyncTransactionsGetQueryLimitDefault),
-})
-
-export const TransactionSnapshotSyncTransactionsGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const TransactionSnapshotSyncTransactionsGetResponse = zod.record(
-  zod.string(),
-  zod.unknown()
-)
-
-/**
- * @summary Profile Avatar
- */
-export const ProfileAvatarSyncAvatarGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const ProfileAvatarSyncAvatarGetResponse = zod.unknown()

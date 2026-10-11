@@ -143,8 +143,8 @@ describe('ToolPermissionCard.statementControl', () => {
   beforeEach(setupToolPermissionCardMocks)
 
   it.each([
-    ['reminders', false, 'Disable statement reminders'],
-    ['reminders', true, 'Enable statement reminders'],
+    ['reminders', false, 'Close statement as handled'],
+    ['reminders', true, 'Reopen statement'],
     ['carry_forward', false, 'Disable carry forward'],
     ['carry_forward', true, 'Restore carry forward'],
   ] as const)('renders %s=%s as an approval, without payment fields', async (control, enabled, action) => {

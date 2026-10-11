@@ -1,6 +1,5 @@
 """Approved statement controls reuse the account-page repository writes."""
 
-from datetime import date
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -12,9 +11,6 @@ from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
     statement_control_snapshot,
 )
-from vestry.ledger.services.credit_card_statement_projection import (
-    project_credit_card_statement,
-)
 from vestry.market.tools import MarketDataProvider
 
 
@@ -23,12 +19,20 @@ class StatementControlArguments(BaseModel):
 
     account_id: str
     statement_id: str
-    control: Literal["reminders", "carry_forward"]
-    enabled: bool
+    action: Literal["close", "reopen", "disable_carry_forward", "restore_carry_forward"]
     note: str | None = None
 
 
-class StatementControlCommand(StatementControlArguments):
+class StatementControlCommand(BaseModel):
+    """Durable approval command; independent of the assistant's action vocabulary."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    account_id: str
+    statement_id: str
+    control: Literal["reminders", "carry_forward"]
+    enabled: bool
+    note: str | None = None
     action_contract_ref: Literal["propose_credit_card_statement_control@1"]
     expected_snapshot: dict[str, Any]
 
@@ -37,6 +41,8 @@ async def prepare_statement_control(
     arguments: dict[str, Any], *, market_data_provider: MarketDataProvider
 ) -> dict[str, Any]:
     request = StatementControlArguments.model_validate(arguments)
+    control = "reminders" if request.action in {"close", "reopen"} else "carry_forward"
+    enabled = request.action in {"reopen", "restore_carry_forward"}
     as_of = ledger_business_date()
     async with session_scope() as session:
         with ledger_unit_of_work_scope(session):
@@ -52,54 +58,33 @@ async def prepare_statement_control(
     row = next((row for row in rows if row["id"] == request.statement_id), None)
     if row is None:
         raise ValueError("Credit card statement not found")
-    snapshot = statement_control_snapshot(row, request.control)
-    if snapshot["enabled"] == request.enabled:
+    snapshot = statement_control_snapshot(row, control)
+    if snapshot["enabled"] == enabled:
         raise ValueError("Statement control already has the requested state")
     command = StatementControlCommand(
-        **request.model_dump(),
+        account_id=request.account_id,
+        statement_id=request.statement_id,
+        note=request.note,
+        control=control,
+        enabled=enabled,
         action_contract_ref="propose_credit_card_statement_control@1",
         expected_snapshot=snapshot,
     )
     action = (
-        (
-            "Enable statement reminders"
-            if request.enabled
-            else "Disable statement reminders"
-        )
-        if request.control == "reminders"
-        else ("Restore carry forward" if request.enabled else "Disable carry forward")
-    )
-    manual_close_date = (
-        (None if request.enabled else as_of)
-        if request.control == "reminders"
-        else (
-            date.fromisoformat(row["manual_close_date"])
-            if row["manual_close_date"]
-            else None
-        )
-    )
-    preview = project_credit_card_statement(
-        statement_balance=row["statement_balance"],
-        paid_amount=row["paid_amount"],
-        closing_date=date.fromisoformat(row["closing_date"]),
-        due_date=date.fromisoformat(row["due_date"]),
-        manual_close_date=manual_close_date,
-        as_of=as_of,
-        currency=account["currency_code"],
+        ("Reopen statement" if enabled else "Close statement as handled")
+        if control == "reminders"
+        else ("Restore carry forward" if enabled else "Disable carry forward")
     )
     return {
         "tool_summary": (
             f"Prepared {action} for statement {request.statement_id}, "
-            f"closing {row['closing_date']}; awaiting approval. "
-            f"As of {as_of.isoformat()}, "
-            f"reminder_state before={row['reminder_state']}; "
-            f"preview after approval={preview.reminder_state}; "
-            f"obligation_state={preview.obligation_state}."
+            f"closing {row['closing_date']}; awaiting approval."
         ),
         "payload": command.model_dump(mode="json"),
         "summary": action,
         "details": {
             "action": action,
+            "operation": request.action,
             "account_id": request.account_id,
             "account_name": account["name"],
             "card_network": account.get("card_network"),
@@ -107,26 +92,13 @@ async def prepare_statement_control(
             "statement_id": request.statement_id,
             "closing_date": row["closing_date"],
             "due_date": row["due_date"],
-            "control": request.control,
-            "enabled": request.enabled,
+            "control": control,
+            "enabled": enabled,
             "previous_enabled": snapshot["enabled"],
             "as_of": as_of.isoformat(),
-            "reminder_state_before": row["reminder_state"],
-            "reminder_state_after": preview.reminder_state,
-            "obligation_state": preview.obligation_state,
-            "currency": account["currency_code"],
-            "current_balance": format(account["current_balance"], "f"),
-            **{
-                field: format(row[field], "f")
-                for field in (
-                    "statement_balance",
-                    "remaining_due",
-                    "paid_amount",
-                    "cash_paid_amount",
-                    "excluded_carry_amount",
-                    "planned_payment_amount",
-                )
-            },
+            "manually_closed_after": (
+                not enabled if control == "reminders" else row["manually_closed"]
+            ),
         },
     }
 
@@ -154,9 +126,6 @@ async def execute_statement_control(payload: dict[str, Any]) -> dict[str, Any]:
         "account_id": command.account_id,
         "statement_id": row["id"],
         "closing_date": row["closing_date"],
-        "reminders_enabled": not row["manually_closed"],
-        "obligation_state": row["obligation_state"],
-        "remaining_due": row["remaining_due"],
+        "manually_closed": row["manually_closed"],
         "carry_forward_disabled": row["carry_forward_disabled"],
-        "reminder_state": row["reminder_state"],
     }

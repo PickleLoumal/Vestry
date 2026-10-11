@@ -320,7 +320,8 @@ async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
                         f"{entry['item']['label']}: "
                         f"[{entry['item']['display_value']}](value:{entry['model_ref']})."
                         if entry["item"].get("quantity")
-                        else f"{entry['item']['label']}: {entry['item']['display_value']} "
+                        else f"{entry['item']['label']}: "
+                        f"{entry['item']['display_value']} "
                         f"[cite:{entry['model_ref']}]."
                     )
                     for entry in entries
@@ -403,8 +404,9 @@ async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
             assert D(september["remaining_due"]) == 378
             assert september["recommendation_allowed"]
         history = {row["closing_date"]: row for row in preview["statements"]}
-        assert history["2026-09-14"]["manually_closed"] is closed
-        assert D(history["2026-09-14"]["cash_paid_amount"]) == 116
+        assert ("2026-09-14" in history) is not closed
+        if not closed:
+            assert D(history["2026-09-14"]["cash_paid_amount"]) == 116
         assert D(history["2026-10-14"]["statement_balance"]) == D("1981.30")
     for disabled in (True, False):
         response = await http.patch(
@@ -592,8 +594,13 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
             {
                 "account_id": card,
                 "statement_id": statement_id,
-                "control": control,
-                "enabled": enabled,
+                "action": (
+                    ("reopen" if enabled else "close")
+                    if control == "reminders"
+                    else (
+                        "restore_carry_forward" if enabled else "disable_carry_forward"
+                    )
+                ),
             },
             session_id=session_id,
             actor=owner,
@@ -601,11 +608,8 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
         evidence = _attach_evidence("propose_credit_card_statement_control", result)[
             "evidence"
         ]
-        quantities = {
-            item["quantity"]["measure"]: item["quantity"] for item in evidence
-        }
-        assert D(quantities["current_balance"]["decimal_value"]) == D("-1981.30")
-        assert quantities["remaining_due"]["currency"] == "CNY"
+        assert evidence
+        assert all(not item.get("quantity") for item in evidence)
         assert all(
             item["metadata"]["statement_id"] == statement_id for item in evidence
         )
@@ -616,11 +620,14 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
 
         for item in evidence:
             cell = model_evidence_cell("v1", item)
-            assert cell["control"] == control
-            assert cell["enabled"] == str(enabled)
-            assert cell["obligation_state"] == "partially_paid"
-            assert cell["reminder_state_before"]
-            assert cell["reminder_state_after"]
+            assert cell["action"] == (
+                ("reopen" if enabled else "close")
+                if control == "reminders"
+                else ("restore_carry_forward" if enabled else "disable_carry_forward")
+            )
+            assert "obligation_state" not in cell
+            assert "remaining_due" not in cell
+            assert cell["citation_marker"]
         return result["proposal_group"]
 
     for control, enabled in (
@@ -634,10 +641,8 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
         assert group["kind"] == "credit_card_statement_control"
         details = group["items"][0]["current_revision"]["details"]
         if control == "reminders":
-            assert details["reminder_state_after"] == (
-                "overdue" if enabled else "suppressed"
-            )
-            assert details["obligation_state"] == "partially_paid"
+            assert details["manually_closed_after"] is not enabled
+            assert "obligation_state" not in details
         assert before == await repo.list_statements(card), (
             "Preparation must not mutate controls"
         )
@@ -880,20 +885,15 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
             {
                 "account_id": card,
                 "statement_id": row["id"],
-                "control": "reminders",
-                "enabled": enabled,
+                "action": "reopen" if enabled else "close",
             },
             session_id=session,
             actor=owner,
         )
         group = result["proposal_group"]
         details = group["items"][0]["current_revision"]["details"]
-        assert details["obligation_state"] == "paid"
-        assert (
-            details["reminder_state_before"]
-            == details["reminder_state_after"]
-            == "resolved"
-        )
+        assert details["manually_closed_after"] is not enabled
+        assert "obligation_state" not in details
         await service.approve_all(
             group["group_id"], actor=owner, expected_version=group["version"]
         )
@@ -906,3 +906,126 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
         assert D(str(settled["remaining_due"])) == 0
         assert D(str(settled["paid_amount"])) == D("1981.30")
         assert (await accounts.get_account_by_id(card))["current_balance"] == 0
+
+
+async def test_handled_csv_statements_are_absent_from_tool_and_evidence(pulse_case):
+    """Reproduce closed history plus excluded next-cycle carry from the screenshot."""
+    import json
+
+    from vestry.application.services.ledger_reads import LedgerReadService
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    repo, accounts, card, _http = pulse_case
+    await accounts.update_account(
+        card, credit_card={"statement_day": 6, "payment_due_day": 2}
+    )
+    before = await repo.list_statements(card)
+    handled_ids = set()
+    for row in before:
+        if row["cycle_state"] == "naturally_closed":
+            handled_ids.add(row["id"])
+            await repo.update_manual_close(
+                account_id=card, statement_id=row["id"], closed=True
+            )
+            await repo.update_carry_forward(
+                account_id=card, statement_id=row["id"], disabled=True
+            )
+    reads = LedgerReadService(
+        market_data_provider=PROVIDER, today_provider=lambda: TODAY
+    )
+    statements = _attach_evidence(
+        "ledger_card_statement_read", await reads.card_statements(account_id=card)
+    )
+    options = _attach_evidence(
+        "ledger_credit_card_payment_options_read",
+        await reads.credit_card_payment_options(account_id=card, as_of=TODAY),
+    )
+    account_facts = _attach_evidence(
+        "ledger_accounts_read", await reads.accounts_summary()
+    )
+    assert "credit_card_repayment_summaries" not in account_facts
+    assert all("repayment_summary" not in a for a in account_facts["accounts"])
+    assert all(
+        e.get("group") != "card_repayment_summary" for e in account_facts["evidence"]
+    )
+    # Exercise both real read paths, their shared evidence policy and the exact
+    # model projection. Raw account money remains available to the account UI.
+    from vestry.agents.quant.agent import QuantAgent
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    registry = _build_registry()
+    definitions = {td.name: td for td in registry.tool_defs}
+    ledger_handlers = build_ledger_read_handlers(market_data_provider=PROVIDER)
+    quant_handlers = build_quant_handlers(QuantAgent(market_data_provider=PROVIDER))
+    runtime = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            "ledger_accounts_read": ledger_handlers["ledger_accounts_read"],
+            "quant_account_snapshot": quant_handlers["quant_account_snapshot"],
+        },
+        tool_defs=[
+            definitions[name]
+            for name in ("ledger_accounts_read", "quant_account_snapshot")
+        ],
+        attribution_run=AttributionRun.open(run_id="closed-balance", session_id="test"),
+    )
+    account_facts = (
+        await runtime["ledger_accounts_read"]({}, call_id="accounts")
+    ).public_payload()
+    snapshot = (
+        await runtime["quant_account_snapshot"](
+            {"account_id": card}, call_id="snapshot"
+        )
+    ).public_payload()
+    assert D(str(snapshot["account"]["current_balance"])) == D("-1981.30")
+    assert snapshot["account"]["statement_payment_status"] == "no_payment_required"
+    assert statements["cards"][0]["statement_payment_status"] == "no_payment_required"
+    assert (
+        next(a for a in account_facts["accounts"] if a["id"] == card)[
+            "statement_payment_status"
+        ]
+        == "no_payment_required"
+    )
+
+    for tool_name, payload in (
+        ("ledger_accounts_read", account_facts),
+        ("quant_account_snapshot", snapshot),
+    ):
+        model = project_tool_model_output(payload, definitions[tool_name])
+        model_text = json.dumps(model, default=str)
+        assert "-1,981.30" in model_text
+        assert "no_payment_required" in model_text
+        assert "ledger_card_statement_read" in model_text
+        assert card in model_text
+        assert any(
+            e["item"].get("quantity", {}).get("decimal_value") == "-1981.3"
+            or e["item"].get("quantity", {}).get("decimal_value") == "-1981.30"
+            for e in payload["evidence"]
+            if e["item"].get("quantity")
+        )
+    assert D(str((await accounts.get_account_by_id(card))["current_balance"])) == D(
+        "-1981.30"
+    )
+    assert statements["cards"][0]["statements"] == []
+    assert options["cards"][0]["payable_statements"] == []
+    serialized = json.dumps([statements, options], default=str)
+    assert all(statement_id not in serialized for statement_id in handled_ids)
+    assert "1981.30" not in serialized and "1981.3" not in serialized
+    after = await repo.list_statements(card)
+    money = ("statement_balance", "paid_amount", "cash_paid_amount", "remaining_due")
+    assert [{k: r[k] for k in money} for r in before] == [
+        {k: r[k] for k in money} for r in after
+    ]
+    target = next(r for r in after if r["closing_date"] == "2026-10-06")
+    await repo.update_manual_close(
+        account_id=card, statement_id=target["id"], closed=False
+    )
+    reopened = await reads.card_statements(account_id=card)
+    assert [r["id"] for r in reopened["cards"][0]["statements"]] == [target["id"]]
+    assert reopened["cards"][0]["statement_payment_status"] == "payment_required"
+    reopened_options = await reads.credit_card_payment_options(
+        account_id=card, as_of=TODAY
+    )
+    assert target["id"] in {
+        r["statement_id"] for r in reopened_options["cards"][0]["payable_statements"]
+    }

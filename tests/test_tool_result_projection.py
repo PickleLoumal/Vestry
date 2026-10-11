@@ -1495,11 +1495,12 @@ def test_account_definition_survives_tool_projection_and_history_rehydration():
         for e in output["evidence"]
         if e["item"]["locator"].endswith(".current_balance")
     )
-    cell = project_accounts_read_for_model(output)["accounts"][0][
-        "signed_balance_including_unposted_installments"
-    ]
+    cell = project_accounts_read_for_model(output)["accounts"][0]["current_balance"]
     assert cell["definition"] == entry["item"]["metadata"]["calculation_method"]
-    assert "positive is overpayment, negative is debt" in cell["definition"]
+    assert (
+        "positive is overpayment, negative is accounting liability"
+        in cell["definition"]
+    )
     assert cell["label"] == entry["item"]["label"]
     # Older retained authoring cells are refreshed from the canonical snapshot,
     # rather than keeping a stale interpretation alongside the new value.

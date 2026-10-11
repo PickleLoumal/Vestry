@@ -147,7 +147,7 @@ def _merchant_spending_scope() -> dict[str, object]:
     )
 
 
-def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
+def test_accounts_evidence_does_not_republish_statement_forecast() -> None:
     evidence = extract_accounts_read_evidence(
         {
             "accounts": [
@@ -171,17 +171,8 @@ def test_accounts_fact_labels_profile_amount_as_forecast_not_due() -> None:
     )
 
     labels = [fact.label for fact in evidence]
-    assert "Pulse CNY next statement forecast" in labels
-    assert "Pulse CNY card amount due" not in labels
-    account = next(
-        fact for fact in evidence if fact.label == "Pulse CNY account balance"
-    )
-    forecast = next(
-        fact for fact in evidence if fact.label == "Pulse CNY next statement forecast"
-    )
-    assert account.metadata["source_record_key"] == "account-pulse"
-    assert forecast.metadata["entity_type"] == "statement"
-    assert forecast.metadata["due_date"] == "2026-08-02"
+    assert labels == ["Pulse CNY account balance"]
+    assert evidence[0].metadata["source_record_key"] == "account-pulse"
 
 
 class _FakeReadService:
@@ -214,7 +205,6 @@ class _FakeReadService:
             ),
             "accounts": [],
             "count": 0,
-            "credit_card_repayment_summaries": [],
         }
 
     async def subscriptions_summary(self, **_kwargs):
@@ -600,6 +590,8 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
             assert account_id == "card-1"
             assert as_of == date(2026, 6, 10)
             common = {
+                "manually_closed": False,
+                "planned_payment_amount": 900.0,
                 "statement_balance": 1000.0,
                 "minimum_payment_due": 200.0,
                 "paid_amount": 100.0,
@@ -914,8 +906,8 @@ def _statement_history_payload():
         "balance_correction_amount": Decimal("0"),
         "cycle_state": "naturally_closed",
         "obligation_state": "partially_paid",
-        "reminder_state": "suppressed",
-        "manually_closed": True,
+        "reminder_state": "overdue",
+        "manually_closed": False,
         "carry_forward_disabled": True,
         "is_confirmed": True,
         "payment_attribution_basis": "posting_date",
@@ -929,9 +921,12 @@ def _statement_history_payload():
                 "card_last4": "1234",
                 "currency": "HKD",
                 "statements": [row],
+                "visible_statement_count": 1,
+                "statement_payment_status": "payment_required",
             }
         ],
         "count": 1,
+        "visible_statement_count": 1,
         "query_scope": scope_payload_with_fingerprint(
             {
                 "ledger_id": "ledger-test",
@@ -943,8 +938,92 @@ def _statement_history_payload():
     }
 
 
+def test_statement_tool_contract_rejects_user_handled_history():
+    from pydantic import ValidationError
+
+    from vestry.application.services.ledger_read_contract import (
+        LedgerCardStatementHistoryReadResponse,
+    )
+
+    payload = _statement_history_payload()
+    payload["cards"][0]["statements"][0]["manually_closed"] = True
+    with pytest.raises(ValidationError, match="manually_closed"):
+        LedgerCardStatementHistoryReadResponse.model_validate(payload)
+
+
 @pytest.mark.asyncio
-async def test_card_statement_read_keeps_closed_history_and_exact_evidence(monkeypatch):
+@pytest.mark.parametrize("statement_counts", [[], [0], [1, 0], [1, 2]])
+async def test_statement_card_and_visible_counts_share_evidence_path(
+    monkeypatch, statement_counts
+):
+    from copy import deepcopy
+
+    payload = _statement_history_payload()
+    template = payload["cards"][0]
+    payload["cards"] = []
+    for index, count in enumerate(statement_counts):
+        card = deepcopy(template)
+        card["account_id"] = f"card-{index}"
+        card["account_name"] = f"Card {index}"
+        card["visible_statement_count"] = count
+        card["statements"] = [
+            {**template["statements"][0], "id": f"statement-{index}-{row}"}
+            for row in range(count)
+        ]
+        card["statement_payment_status"] = (
+            "payment_required" if count else "no_payment_required"
+        )
+        payload["cards"].append(card)
+    payload["count"] = len(statement_counts)
+    payload["visible_statement_count"] = sum(statement_counts)
+
+    class HistoryService:
+        async def card_statements(self, **_kwargs):
+            return payload
+
+    monkeypatch.setattr(
+        ledger_read_handlers, "LedgerReadService", lambda **_kwargs: HistoryService()
+    )
+    read_handlers = ledger_read_handlers.build_ledger_read_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={
+            "ledger_card_statement_read": read_handlers["ledger_card_statement_read"]
+        },
+        tool_defs=_runtime_tool_defs("ledger_card_statement_read"),
+        attribution_run=AttributionRun.open(run_id="run-counts", session_id="session"),
+    )
+    output = (
+        await handlers["ledger_card_statement_read"]({}, call_id="read")
+    ).public_payload()
+    view = project_card_statement_for_model(output)
+    assert "count" not in view
+    cells = [
+        (view["card_count"], len(statement_counts), "card_count"),
+        (
+            view["visible_statement_count"],
+            sum(statement_counts),
+            "visible_statement_count",
+        ),
+        *[
+            (card["visible_statement_count"], count, "visible_statement_count")
+            for card, count in zip(view["cards"], statement_counts, strict=True)
+        ],
+    ]
+    for cell, count, measure in cells:
+        assert cell["value_marker"] == f"[{count}](value:{cell['ref']})"
+        evidence = next(
+            row["item"] for row in output["evidence"] if row["model_ref"] == cell["ref"]
+        )
+        assert Decimal(evidence["quantity"]["decimal_value"]) == count
+        assert evidence["quantity"]["canonical_unit"] == "count"
+        assert evidence["quantity"]["measure"] == measure
+    assert len({cell["ref"] for cell, _, _ in cells}) == len(cells)
+
+
+@pytest.mark.asyncio
+async def test_card_statement_read_keeps_visible_statement_exact_evidence(monkeypatch):
     class HistoryService:
         async def card_statements(self, **_kwargs):
             return _statement_history_payload()
@@ -953,11 +1032,12 @@ async def test_card_statement_read_keeps_closed_history_and_exact_evidence(monke
         ledger_read_handlers, "LedgerReadService", lambda **_kwargs: HistoryService()
     )
     run = AttributionRun.open(run_id="run-card", session_id="session")
+    read_handlers = ledger_read_handlers.build_ledger_read_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
-            "ledger_card_statement_read": ledger_read_handlers.build_ledger_read_handlers(
-                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-            )["ledger_card_statement_read"]
+            "ledger_card_statement_read": read_handlers["ledger_card_statement_read"]
         },
         tool_defs=_runtime_tool_defs("ledger_card_statement_read"),
         attribution_run=run,
@@ -967,11 +1047,11 @@ async def test_card_statement_read_keeps_closed_history_and_exact_evidence(monke
     ).public_payload()
     statement = project_card_statement_for_model(output)["cards"][0]["statements"][0]
     assert statement["id"] == "statement-1"
-    assert statement["reminders_enabled"] is False
+    assert "reminders_enabled" not in statement
     assert "manually_closed" not in statement
     assert statement["carry_forward_disabled"]
     assert statement["obligation_state"]["value"] == "partially_paid"
-    assert statement["reminder_state"]["value"] == "suppressed"
+    assert statement["reminder_state"]["value"] == "overdue"
     assert statement["reminder_state"]["citation_marker"]
     assert statement["cycle_start_date"] == "2026-04-18"
     assert (
@@ -1335,7 +1415,6 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                     }
                 ],
                 "count": 1,
-                "credit_card_repayment_summaries": [],
             }
 
         async def subscriptions_summary(self, **_kwargs):
@@ -1537,10 +1616,8 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
     labels = [item.label for item in evidence]
     assert "Matched transaction count" in labels
     assert "Coffee expense (2026-06-10)" in labels
-    assert (
-        "HSBC Pulse HKD signed balance including unposted installment commitments"
-        in labels
-    )
+    assert "HSBC Pulse HKD account balance" in labels
+    assert not any("signed balance" in label for label in labels)
     assert "Netflix subscription amount" in labels
     assert "HSBC Pulse HKD 2026-05-18 statement balance" in labels
     assert "Netflix debt charge (2026-06-12)" in labels
@@ -1562,7 +1639,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         for key, value in expected_transaction_metadata.items()
     )
     for label in (
-        "HSBC Pulse HKD signed balance including unposted installment commitments",
+        "HSBC Pulse HKD account balance",
         "Netflix subscription amount",
         "HSBC Pulse HKD 2026-05-18 statement balance",
         "Netflix debt charge (2026-06-12)",

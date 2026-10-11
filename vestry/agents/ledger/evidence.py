@@ -938,62 +938,32 @@ def extract_credit_card_proposal_evidence(
                 obligation_state_before=details.get("obligation_state"),
             )
         else:
-            metadata.update(
-                control=details["control"],
-                enabled=details["enabled"],
-                reminder_state_before=details["reminder_state_before"],
-                reminder_state_after=details["reminder_state_after"],
-                obligation_state=details["obligation_state"],
+            metadata.update(action=details["operation"])
+            _add_literal_evidence(
+                rows,
+                label=f"{account_name} {details['closing_date']} {details['action']}",
+                value=details["operation"],
+                datatype="string",
+                field_id="statement_action",
+                entity_id=identity,
+                period_id=observed_at,
+                locator=f"proposal_group.items.{index}.current_revision.details.operation",
+                api_endpoint="tool:propose_credit_card_statement_control",
+                calculation_method=(
+                    "Pending user-approved control. Manual close acknowledges the "
+                    "statement as handled and removes it from Chat statement reads "
+                    "and payment choices; reopen restores its visibility. "
+                    "Carry-forward controls change later payment plans."
+                ),
+                group="credit_card_proposal",
+                metadata=metadata,
             )
+            continue
         fields = (
-            (
-                ("payment_amount", "payment_currency", "Proposed card receipt"),
-                ("funding_amount", "funding_currency", "Proposed funding debit"),
-            )
-            if payment
-            else (
-                (
-                    "current_balance",
-                    "currency",
-                    "Current signed card balance; unchanged by this control",
-                ),
-                (
-                    "remaining_due",
-                    "currency",
-                    "Selected statement unpaid balance; unchanged by this control",
-                ),
-                (
-                    "statement_balance",
-                    "currency",
-                    "Selected statement closing balance; unchanged by this control",
-                ),
-                (
-                    "paid_amount",
-                    "currency",
-                    "Current settlement paid; unchanged by this control",
-                ),
-                (
-                    "cash_paid_amount",
-                    "currency",
-                    "Current post-closing cash paid; unchanged by this control",
-                ),
-                (
-                    "excluded_carry_amount",
-                    "currency",
-                    "Current excluded carry from earlier statements; before control",
-                ),
-                (
-                    "planned_payment_amount",
-                    "currency",
-                    "Current selected statement plan, before this control",
-                ),
-            )
+            ("payment_amount", "payment_currency", "Proposed card receipt"),
+            ("funding_amount", "funding_currency", "Proposed funding debit"),
         )
-        tool_name = (
-            "propose_credit_card_payment"
-            if payment
-            else "propose_credit_card_statement_control"
-        )
+        tool_name = "propose_credit_card_payment"
         for field, currency_field, label in fields:
             _add_currency_evidence(
                 rows,
@@ -1009,16 +979,120 @@ def extract_credit_card_proposal_evidence(
                     "the preparation snapshot; approval status describes the "
                     "operation, not whether the statement is settled. Actual "
                     "settlement comes from a fresh statement read."
-                    if payment
-                    else "Persisted proposal revision; approval required. "
-                    "Control snapshots describe current ledger facts, not a payment"
                 ),
                 group="credit_card_proposal",
                 metadata=metadata,
                 entity_scope=identity,
                 temporal_scope=observed_at,
-                measure=f"proposed_{field}" if payment else field,
+                measure=f"proposed_{field}",
             )
+    return _materialize_observations(rows)
+
+
+def _append_statement_payment_status_evidence(
+    rows: list[dict[str, Any]],
+    account: dict[str, Any],
+    *,
+    locator_prefix: str,
+    api_endpoint: str,
+) -> None:
+    account_id = str(account.get("account_id") or account.get("id") or "")
+    name = str(account.get("account_name") or account.get("name") or "Card")
+    _add_literal_evidence(
+        rows,
+        label=f"{name} statement payment status",
+        value=account.get("statement_payment_status"),
+        datatype="string",
+        field_id="statement_payment_status",
+        entity_id=account_id,
+        locator=f"{locator_prefix}.statement_payment_status",
+        api_endpoint=api_endpoint,
+        calculation_method="Payment eligibility of assistant-visible statements",
+        group="card_statement_summary",
+        metadata=_metadata_with_account_identity(
+            {"entity_type": "account", "source_record_key": account_id},
+            account,
+            account_id=account_id,
+            account_name=name,
+        ),
+    )
+
+
+def _append_account_read_evidence(
+    rows: list[dict[str, Any]],
+    account: dict[str, Any],
+    *,
+    locator_prefix: str,
+    api_endpoint: str,
+) -> None:
+    """One account evidence policy for ledger inventory and Quant snapshots."""
+    name = _safe_name(account.get("name"), "Account")
+    currency = str(account.get("currency_code") or "")
+    account_id = str(account.get("id") or "").strip()
+    account_metadata = _metadata_with_account_identity(
+        {
+            "entity_type": "account",
+            "source_record_key": account_id,
+            "account_type": str(account.get("type") or "").strip(),
+            "liquidity_class": account.get("liquidity_class"),
+            "debt_class": account.get("debt_class"),
+            "currency": currency,
+            "last_activity_date": str(account.get("last_activity_date") or "").strip(),
+        },
+        account,
+        account_id=account_id,
+        account_name=name,
+    )
+    if account.get("type") == "credit_card":
+        _append_statement_payment_status_evidence(
+            rows, account, locator_prefix=locator_prefix, api_endpoint=api_endpoint
+        )
+    _add_currency_evidence(
+        rows,
+        label=f"{name} account balance",
+        value=account.get("current_balance"),
+        currency=currency,
+        locator=f"{locator_prefix}.current_balance",
+        api_endpoint=api_endpoint,
+        calculation_method=(
+            "Posted ledger balance minus unposted installment commitments; "
+            "positive is overpayment, negative is accounting liability"
+            if account.get("type") == "credit_card"
+            else "Ledger account current balance"
+        ),
+        group="accounts",
+        metadata=account_metadata,
+        entity_scope=account_id or name,
+        measure="current_balance",
+    )
+
+    _add_currency_evidence(
+        rows,
+        label=f"{name} unposted installment commitments",
+        value=account.get("installment_outstanding_amount"),
+        currency=currency,
+        locator=f"{locator_prefix}.installment_outstanding_amount",
+        api_endpoint=api_endpoint,
+        calculation_method="Unposted contractual installments in account currency",
+        group="accounts",
+        metadata=account_metadata,
+        entity_scope=account_id or name,
+        measure="installment_outstanding_amount",
+    )
+
+
+def extract_account_snapshot_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    rows: list[dict[str, Any]] = []
+    account = payload.get("account")
+    if isinstance(account, dict):
+        _append_account_read_evidence(
+            rows,
+            account,
+            locator_prefix="account",
+            api_endpoint="ledger_sql/get_account_snapshot",
+        )
     return _materialize_observations(rows)
 
 
@@ -1046,116 +1120,12 @@ def extract_accounts_read_evidence(
     for idx, account in enumerate(payload.get("accounts") or []):
         if not isinstance(account, dict):
             continue
-        name = _safe_name(account.get("name"), "Account")
-        currency = str(account.get("currency_code") or "")
-        account_id = str(account.get("id") or "").strip()
-        account_metadata = _metadata_with_account_identity(
-            {
-                "entity_type": "account",
-                "source_record_key": account_id,
-                "account_type": str(account.get("type") or "").strip(),
-                "liquidity_class": account.get("liquidity_class"),
-                "debt_class": account.get("debt_class"),
-                "currency": currency,
-                "last_activity_date": str(
-                    account.get("last_activity_date") or ""
-                ).strip(),
-            },
+        _append_account_read_evidence(
+            rows,
             account,
-            account_id=account_id,
-            account_name=name,
-        )
-        _add_currency_evidence(
-            rows,
-            label=(
-                f"{name} signed balance including unposted installment commitments"
-                if account.get("type") == "credit_card"
-                else f"{name} account balance"
-            ),
-            value=account.get("current_balance"),
-            currency=currency,
-            locator=f"accounts.{idx}.current_balance",
+            locator_prefix=f"accounts.{idx}",
             api_endpoint="GET /accounts/read-summary",
-            calculation_method=(
-                "Posted ledger balance minus unposted installment commitments; "
-                "positive is overpayment, negative is debt"
-                if account.get("type") == "credit_card"
-                else "Ledger account current balance"
-            ),
-            group="accounts",
-            metadata=account_metadata,
-            entity_scope=account_id or name,
-            measure="current_balance",
         )
-
-        _add_currency_evidence(
-            rows,
-            label=f"{name} unposted installment commitments",
-            value=account.get("installment_outstanding_amount"),
-            currency=currency,
-            locator=f"accounts.{idx}.installment_outstanding_amount",
-            api_endpoint="GET /accounts/read-summary",
-            calculation_method="Unposted contractual installments in account currency",
-            group="accounts",
-            metadata=account_metadata,
-            entity_scope=account_id or name,
-            measure="installment_outstanding_amount",
-        )
-
-        repayment = account.get("repayment_summary")
-        if isinstance(repayment, dict):
-            is_forecast = (
-                repayment.get("amount_kind") == "open_cycle_forecast"
-                or repayment.get("recommendation_allowed") is False
-                or repayment.get("status") == "forecast"
-                or repayment.get("source") == "profile_forecast"
-            )
-            _add_currency_evidence(
-                rows,
-                label=(
-                    f"{name} next statement forecast"
-                    if is_forecast
-                    else f"{name} card amount due"
-                ),
-                value=repayment.get("amount_due"),
-                currency=str(repayment.get("currency") or currency),
-                locator=f"accounts.{idx}.repayment_summary.amount_due",
-                api_endpoint="GET /accounts/read-summary",
-                calculation_method=(
-                    "Open-cycle credit card statement forecast"
-                    if is_forecast
-                    else "Finalized statement remaining due"
-                ),
-                group="card_repayment_summary",
-                source="calc",
-                kind="derived",
-                metadata=_metadata_with_account_identity(
-                    {
-                        "entity_type": "statement",
-                        "source_record_key": (
-                            str(repayment.get("account_id") or "").strip()
-                            if is_forecast
-                            else str(repayment.get("statement_id") or "").strip()
-                        ),
-                        "statement_id": str(
-                            repayment.get("statement_id") or ""
-                        ).strip(),
-                        "amount_kind": str(repayment.get("amount_kind") or "").strip(),
-                        "due_date": str(repayment.get("due_date") or "").strip(),
-                        "status": str(repayment.get("status") or "").strip(),
-                        "source": str(repayment.get("source") or "").strip(),
-                        "currency": str(repayment.get("currency") or currency).strip(),
-                    },
-                    repayment,
-                    account_id=account_id,
-                    account_name=name,
-                ),
-                temporal_scope=str(repayment.get("due_date") or "").strip() or None,
-                entity_scope=str(repayment.get("account_id") or account_id),
-                measure=(
-                    "open_cycle_forecast" if is_forecast else "settlement_remaining_due"
-                ),
-            )
 
     return _materialize_observations(rows)
 
@@ -1476,7 +1446,7 @@ def extract_subscriptions_read_evidence(
 def extract_card_statement_read_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
-    """One evidence record per canonical statement component, including history."""
+    """One evidence record per assistant-visible statement component."""
     rows: list[dict[str, Any]] = []
     _add_scalar_evidence(
         rows,
@@ -1490,6 +1460,21 @@ def extract_card_statement_read_evidence(
         group="card_statement_summary",
         entity_scope="credit_cards",
         measure="card_count",
+    )
+    _add_scalar_evidence(
+        rows,
+        label="Visible credit-card statement count",
+        value=payload["visible_statement_count"],
+        display_value=str(payload["visible_statement_count"]),
+        unit="count",
+        locator="visible_statement_count",
+        api_endpoint="tool:ledger_card_statement_read",
+        calculation_method=(
+            "Count of assistant-visible statements across returned cards"
+        ),
+        group="card_statement_summary",
+        entity_scope=payload["query_scope"]["entity_scope"],
+        measure="visible_statement_count",
     )
     measures = {
         "previous_balance": "carried_balance",
@@ -1505,6 +1490,31 @@ def extract_card_statement_read_evidence(
         "balance_correction_amount": "balance_correction_amount",
     }
     for card_index, card in enumerate(payload["cards"]):
+        _add_scalar_evidence(
+            rows,
+            label=f"{card['account_name']} visible statement count",
+            value=card["visible_statement_count"],
+            display_value=str(card["visible_statement_count"]),
+            unit="count",
+            locator=f"cards.{card_index}.visible_statement_count",
+            api_endpoint="tool:ledger_card_statement_read",
+            calculation_method="Count of assistant-visible statements for this card",
+            group="card_statement_summary",
+            entity_scope=card["account_id"],
+            measure="visible_statement_count",
+            metadata=_metadata_with_account_identity(
+                {"entity_type": "account", "source_record_key": card["account_id"]},
+                card,
+                account_id=card["account_id"],
+                account_name=card["account_name"],
+            ),
+        )
+        _append_statement_payment_status_evidence(
+            rows,
+            card,
+            locator_prefix=f"cards.{card_index}",
+            api_endpoint="tool:ledger_card_statement_read",
+        )
         for index, statement in enumerate(card["statements"]):
             metadata = _metadata_with_account_identity(
                 {
@@ -1553,8 +1563,8 @@ def extract_card_statement_read_evidence(
                 ),
                 (
                     "reminder_state",
-                    "Delivery of statement reminders: suppressed means the user "
-                    "disabled reminders (close); resolved means no remaining "
+                    "Delivery of assistant-visible statement reminders: resolved means "
+                    "no remaining "
                     "statement debt; not_eligible is an open-cycle forecast. "
                     "Reopen enables reminders, subject to settlement and cycle state.",
                 ),
