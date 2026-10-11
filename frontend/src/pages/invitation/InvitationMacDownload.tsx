@@ -3,8 +3,8 @@ import macAppIconUrl from '../../../../desktop/build/icon.png'
 
 const downloadOpensAt = Date.parse('2026-10-08T14:30:00+08:00')
 const download = {
-  url: 'https://github.com/PickleLoumal/Vestry-Releases/releases/download/v0.2.99/Vestry-0.2.99-arm64.dmg',
-  version: '0.2.99',
+  url: 'https://github.com/PickleLoumal/Vestry-Releases/releases/download/v0.3.0/Vestry-0.3.0-arm64.dmg',
+  version: '0.3.0',
 }
 
 export function InvitationMacDownload() {
