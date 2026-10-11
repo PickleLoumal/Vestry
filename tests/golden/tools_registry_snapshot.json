@@ -430,14 +430,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "62",
+        "contract_version": "63",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1b2d5a767c2647be733a20b925270f010b3b45522d1c0717740b4c909333bee9",
-        "tool_ref": "analysis_exec@62"
+        "tool_ref": "analysis_exec@63"
       },
       "display": {
         "activity_surface": "work",

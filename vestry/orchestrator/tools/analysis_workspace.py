@@ -39,9 +39,8 @@ from vestry.analysis_runtime.contracts import (
     DEFAULT_ANALYSIS_OUTPUT_TOKENS,
     DEFAULT_ANALYSIS_SHELL,
     AnalysisStructuredOutput,
-    materialize_analysis_values,
+    analysis_output_bindings,
     normalize_analysis_derivation_inputs,
-    resolve_analysis_derivation_inputs,
 )
 from vestry.attribution.anchors import BLOCK_ANCHOR_RENDER_CONTRACT, artifact_anchor
 from vestry.attribution.contracts import (
@@ -56,7 +55,6 @@ from vestry.attribution.financial_evidence import (
     format_percent,
 )
 from vestry.attribution.references import model_evidence_cell
-from vestry.attribution.scope import formula_evidence_scope_payload
 from vestry.attribution.source_locator import resolve_source_locator_context
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import (
@@ -88,7 +86,7 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "62"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "63"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "45"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -584,10 +582,6 @@ async def _prepare_analysis_exec(
         login=bool(arguments.get("login", False)),
         data_files=tuple(data_files.values()),
         input_paths={item["name"]: item["relative_path"] for item in snapshot_inputs},
-        require_source_derivations=any(
-            item.quantity is not None and item.source in {"ledger", "quant"}
-            for item in context.attribution_run.freeze().evidence
-        ),
         yield_time_ms=int(arguments.get("yield_time_ms", 10_000)),
         max_output_tokens=int(
             arguments.get("max_output_tokens", DEFAULT_ANALYSIS_OUTPUT_TOKENS)
@@ -605,7 +599,6 @@ async def _prepare_analysis_exec(
             "tty": request.tty,
             "login": request.login,
             "inputs": snapshot_inputs,
-            "require_source_derivations": request.require_source_derivations,
             "yield_time_ms": request.yield_time_ms,
             "max_output_tokens": request.max_output_tokens,
         },
@@ -667,7 +660,7 @@ def _summary_for_result(result: AnalysisExecutionResult) -> str:
     if result.error_code == "analysis_result_invalid":
         return "Command completed; result validation failed."
     if result.value_errors:
-        return "Command completed; valid results published, some values rejected."
+        return "Command completed; results published with calculation diagnostics."
     return {
         "failed": "Command failed; inspect its output and revise the command.",
         "running": "Analysis command is still running.",
@@ -758,23 +751,15 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         "execution_receipt": receipt.model_dump(mode="json"),
     }
     observations: list[EvidenceObservation] = []
-    _, local_outputs, value_errors = materialize_analysis_values(
-        [value.model_dump(mode="json") for value in output.values],
+    local_outputs, inputs_by_key = analysis_output_bindings(
+        output.values,
         data_files=receipt.data_files,
         input_paths=receipt.input_paths,
     )
-    if value_errors:
-        raise ValueError("Published analysis values failed revalidation")
     for index, value in enumerate(output.values):
         derivation = None
-        source_scope = None
         if value.derivation is not None:
-            inputs = resolve_analysis_derivation_inputs(
-                value.derivation,
-                data_files=receipt.data_files,
-                input_paths=receipt.input_paths,
-                output_resolver=local_outputs.__getitem__,
-            )
+            inputs = inputs_by_key[value.key]
             derivation = VerifiableDerivationObservation(
                 expression=value.derivation.expression,
                 inputs=tuple(
@@ -791,7 +776,6 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 precision=value.derivation.precision,
                 rounding_mode=value.derivation.rounding_mode,
             )
-            source_scope = formula_evidence_scope_payload(inputs)
         display_value = format_decimal(Decimal(value.value))
         if value.currency:
             display_value = format_currency(
@@ -851,18 +835,11 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 derivation=derivation,
                 metadata={
                     **receipt_metadata,
-                    **(
-                        {
-                            "scope_payload": {
-                                key: item
-                                for key, item in source_scope.items()
-                                if key != "scope_fingerprint"
-                            },
-                            "scope_fingerprint": source_scope["scope_fingerprint"],
-                        }
-                        if source_scope is not None
-                        else {}
-                    ),
+                    **{
+                        key: local_outputs[value.key][key]
+                        for key in ("scope_payload", "scope_fingerprint")
+                        if key in local_outputs[value.key]
+                    },
                     "analysis_value_kind": value.kind,
                     **(
                         {

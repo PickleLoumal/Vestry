@@ -4221,27 +4221,14 @@ class AnswerEvidenceBindings:
                 [cell["ref"] for cell in group] for group in choices
             ]
         return (
-            "Bind missing evidence in the fixed answer using existing evidence. "
-            "This is reference selection, not answer writing or new research. "
-            "When binding is complete, return a JSON object "
-            "mapping node IDs to arrays of vN references. "
-            'Example: {"node-id": ["v12", null, "v9"]}. No nested objects. '
-            "For quantities, give one reference per quantity in order; use null "
-            "if no existing evidence supports that quantity and its meaning. "
-            "Candidates already match the authored quantity identity; select only "
-            "those whose metric, entity, period and scenario also support the claim. "
-            "A related source with a different number is not a valid binding. "
-            "Return null for an incorrect or unsupported quantity; do not query "
-            "again, change its scope, or calculate merely to justify the draft. "
-            "Only for genuinely missing calculations (totals, signed magnitudes or "
-            "comparisons), use the advertised analysis_exec with source-bound inputs "
-            "before "
-            "returning the reference mapping. Do not register an unsupported "
-            "claim as an assumption or copy it as a constant. "
-            "For other claims, give supporting references, "
-            "or an empty list if unsupported. "
-            "Select by metric, entity, time window and scenario. "
-            "Do not generate or rewrite answer text.\n"
+            "Select existing evidence for the fixed answer nodes. Return a JSON "
+            "object mapping node IDs to arrays of vN references, for example "
+            '{"node-id": ["v12", null, "v9"]}. '
+            "Derived quantities use analysis_exec with source-bound inputs. "
+            "For quantities, give one reference per quantity in order; null means "
+            "the existing evidence does not support its value and meaning. "
+            "Select by metric, entity, period and scenario. Other claims use "
+            "supporting reference arrays, or an empty array when unsupported.\n"
             + json.dumps({"targets": targets, "evidence": catalog}, ensure_ascii=False)
         )
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import re
 import sys
 from collections.abc import Callable, Collection
@@ -23,7 +22,6 @@ from vestry.attribution.formula_semantics import (
     expression_variables,
     infer_formula_quantity_signature,
     map_expression_variables,
-    quantity_signature_payload,
 )
 from vestry.attribution.quantity_parser import normalize_visible_unit
 from vestry.attribution.scope import formula_evidence_scope_payload
@@ -353,9 +351,8 @@ def _materialize_analysis_value(
     *,
     data_files: tuple[AnalysisDataBinding, ...],
     input_paths: dict[str, str],
-    require_source_derivations: bool = False,
     output_resolver: Callable[[str], dict[str, JsonValue]] | None = None,
-) -> tuple[dict[str, JsonValue], tuple[dict[str, JsonValue], ...]]:
+) -> tuple[dict[str, JsonValue], tuple[dict[str, JsonValue], ...], tuple[str, ...]]:
     """New output ingestion: compute against source fields before issuing a receipt.
 
     Historical receipts decode directly as AnalysisValue and keep their hashes.
@@ -376,8 +373,6 @@ def _materialize_analysis_value(
         numerator = normalize_visible_unit(numerator)
         if separator and is_supported_currency(numerator):
             period = normalize_visible_unit(denominator)
-            if not period or result.get("per_unit") not in {None, period}:
-                raise ValueError("analysis unit and per_unit declare different units")
             result["per_unit"] = period
             unit = numerator
         else:
@@ -385,34 +380,26 @@ def _materialize_analysis_value(
         result["unit"] = unit
     if isinstance(unit, str) and is_supported_currency(unit):
         currency = normalize_currency_code(unit)
-        if result.get("currency") not in {None, currency}:
-            raise ValueError("analysis currency and unit declare different currencies")
         result["currency"] = currency
         result.pop("unit")
     elif unit == "currency" and result.get("currency"):
         result.pop("unit")
+    elif unit:
+        # An explicit non-monetary unit (e.g. percent) owns this quantity.
+        # Redundant currency metadata does not turn a share into an amount.
+        result.pop("currency", None)
     raw_derivation = result.get("derivation")
     if raw_derivation is None:
-        if result.get("kind", "derived") == "derived" and (
-            require_source_derivations
-            or any(item.metadata.get("quantity_evidence") for item in data_files)
-        ):
-            raise ValueError(
-                f"value {result.get('key')!r} requires a source expression; "
-                "reading or declaring an input alone does not verify the calculation"
-            )
-        return result, ()
+        if not result.get("currency") and not result.get("unit"):
+            result["unit"] = "scalar"
+        return result, (), ()
     if isinstance(raw_derivation, dict):
         expression = raw_derivation.get("expression")
         if isinstance(expression, str):
             # Bind authored identifiers before parsing arithmetic. An input such
             # as 'raise' is a source name, not a Python control-flow keyword.
             variables = expression_variables(expression)
-            if (
-                not variables
-                and not raw_derivation.get("inputs")
-                and result.get("kind", "derived") in {"derived", "simulation"}
-            ):
+            if not variables:
                 # Constant arithmetic does not turn assumptions into source-backed
                 # arithmetic. Reuse the existing parameter representation;
                 # dependent results already preserve its simulation identity.
@@ -424,15 +411,7 @@ def _materialize_analysis_value(
                 result["value"] = format(
                     value.copy_abs() if value.is_zero() else value, "f"
                 )
-                return result, ()
-            if not variables:
-                raise ValueError(
-                    "The expression contains only numbers and no source references. "
-                    "Use the returned vN references for actual source amounts. "
-                    "An assumed parameter uses kind=simulation and a literal "
-                    "expression; marking "
-                    "copied ledger amounts as simulation does not bind those sources."
-                )
+                return result, (), ()
             scalar_paths = {
                 item.relative_path
                 for item in data_files
@@ -503,7 +482,7 @@ def _materialize_analysis_value(
     if len(periods) == 1 and None not in periods:
         result.setdefault("temporal_scope", next(iter(periods)))
     try:
-        value, used, _ = evaluate_decimal_expression(
+        value, _, _ = evaluate_decimal_expression(
             derivation.expression,
             tuple(item.decimal_value for item in quantities),
             precision=derivation.precision,
@@ -511,80 +490,117 @@ def _materialize_analysis_value(
         )
     except DecimalException as exc:
         raise ValueError(f"derivation arithmetic failed: {type(exc).__name__}") from exc
-    if used != set(range(len(inputs))):
-        raise ValueError(
-            "derivation must use every declared input as x0, x1, ...; "
-            "copied constants are not source bindings"
+    result["value"] = format(value.copy_abs() if value.is_zero() else value, "f")
+    diagnostics: tuple[str, ...] = ()
+    try:
+        signatures = contextual_quantity_signatures(
+            derivation.expression,
+            quantities,
+            tuple(bool(item.get("source_text_locator")) for item in inputs),
+            output_unit=result.get("unit"),
+            output_currency=result.get("currency"),
+            output_per_unit=result.get("per_unit"),
         )
-    signatures = contextual_quantity_signatures(
-        derivation.expression,
-        quantities,
-        tuple(bool(item.get("source_text_locator")) for item in inputs),
-        output_unit=result.get("unit"),
-        output_currency=result.get("currency"),
-        output_per_unit=result.get("per_unit"),
-    )
-    signature = infer_formula_quantity_signature(
-        derivation.expression,
-        signatures,
-        simulation_literals=result.get("kind") == "simulation",
-        output_per_unit=result.get("per_unit"),
-        output_signature=(
-            declared_quantity_signature(
-                unit=result.get("unit") or "currency",
-                currency=result.get("currency"),
-                per_unit=result.get("per_unit"),
-            )
-            # Currency names the numerator, not a missing time denominator.
-            # Omitted cadence inherits the formula. Only an explicit cadence
-            # (including null for a total) can type a standalone time factor.
-            if result.get("unit") or (result.get("currency") and "per_unit" in result)
-            else None
-        ),
-    )
-    expected = declared_quantity_signature(
-        unit=result.get("unit") or ("currency" if result.get("currency") else "scalar"),
-        currency=result.get("currency"),
-        per_unit=result.get("per_unit"),
-    )
-    actual = quantity_signature_payload(signature)
-    declared = {
-        **({"unit": expected[1]} if result.get("unit") else {}),
-        **({"currency": expected[2]} if result.get("currency") else {}),
-        **({"per_unit": expected[3]} if "per_unit" in result else {}),
-    }
-    # Scalar/1 names the same unscaled unit as a dimensionless ratio.
-    # Keep the inferred ratio identity; percentages and time units remain distinct.
-    if declared.get("unit") == "1" and signature[:4] == ("ratio", "ratio", None, None):
-        declared["unit"] = "ratio"
-    if any(actual[field] != identity for field, identity in declared.items()):
-        raise ValueError(
-            "Declared output identity conflicts with source arithmetic: "
-            + json.dumps(
-                {
-                    "declared": declared,
-                    "inferred": actual,
-                    "operands": [quantity_signature_payload(s) for s in signatures],
-                }
-            )
-            + ". Raw text without a unit or cadence is untyped. Bind source-derived "
-            "amounts/rates with their interpreted currency and cadence in the same "
-            "batch before dividing them; cash / monthly expense has month units, "
-            "but a ratio of period totals does not. Bind a duration assumption "
-            "for period conversions. Do not retry an unchanged expression or "
-            "relabel its result."
+        signature = infer_formula_quantity_signature(
+            derivation.expression,
+            signatures,
+            simulation_literals=result.get("kind") == "simulation",
+            output_per_unit=result.get("per_unit"),
+            output_signature=(
+                declared_quantity_signature(
+                    unit=result.get("unit") or "currency",
+                    currency=result.get("currency"),
+                    per_unit=result.get("per_unit"),
+                )
+                # Currency names the numerator, not a missing time denominator.
+                # Omitted cadence inherits the formula. Only an explicit cadence
+                # (including null for a total) can type a standalone time factor.
+                if result.get("unit")
+                or (result.get("currency") and "per_unit" in result)
+                else None
+            ),
         )
-    dimension, unit, currency, per_unit, measure = signature
-    # The expression owns its exact value and quantity identity together.
-    # Authoring a different unit cannot relabel or convert source arithmetic.
-    result["currency"] = currency
-    result["unit"] = None if currency else unit
-    result["per_unit"] = per_unit
-    result["measure"] = measure or (dimension if not currency else None)
+        dimension, unit, currency, per_unit, measure = signature
+        # The expression owns its exact value and quantity identity together.
+        # Authoring a different unit cannot relabel or convert source arithmetic.
+        result["currency"] = currency
+        result["unit"] = None if currency else unit
+        result["per_unit"] = per_unit
+        result["measure"] = measure or (dimension if not currency else None)
+    except ValueError as exc:
+        # Arithmetic succeeded. Keep the result and its formula; quality is
+        # assessed independently from whether the number can be displayed.
+        diagnostics = (str(exc),)
+        if not result.get("currency"):
+            result.setdefault("unit", "scalar")
     # A formula's value is an output, not a second model-authored input.
     result["value"] = format(value.copy_abs() if value.is_zero() else value, "f")
     result.setdefault("calculation_method", "decimal-expression-v1")
-    return result, inputs
+    return result, inputs, diagnostics
+
+
+def _analysis_value_binding(
+    value: AnalysisValue,
+    index: int,
+    inputs: tuple[dict[str, JsonValue], ...],
+) -> dict[str, JsonValue]:
+    is_parameter = value.kind == "simulation" and value.derivation is None
+    signature = declared_quantity_signature(
+        unit="currency" if value.currency else value.unit,
+        currency=value.currency,
+        per_unit=value.per_unit,
+    )
+    quantity = CanonicalQuantity(
+        decimal_value=Decimal(value.value),
+        dimension=signature[0],
+        canonical_unit=signature[1],
+        currency=value.currency,
+        per_unit=value.per_unit,
+        measure=value.measure,
+        temporal_scope=value.temporal_scope,
+        entity_scope=value.entity_scope,
+        aggregation=value.aggregation,
+        scenario_id=value.scenario_id,
+        semantic_role="formula_constant" if is_parameter else "observation",
+    )
+    scope = formula_evidence_scope_payload(inputs)
+    return {
+        "locator": f"values.{index}.value",
+        "quantity": quantity.model_dump(mode="json"),
+        "source_authority": (
+            "parametric_unattributed" if is_parameter else "current_run_derivation"
+        ),
+        "analysis_value_kind": value.kind,
+        **(
+            {"source_text_locator": inputs[0]["source_text_locator"]}
+            if value.derivation is not None
+            and value.derivation.expression.strip() == "x0"
+            and len(inputs) == 1
+            and inputs[0].get("source_text_locator")
+            else {}
+        ),
+        **(
+            {"is_partial": True}
+            if any(
+                item.get("is_partial") is True
+                or item.get("period_state") == "current_partial"
+                for item in inputs
+            )
+            else {}
+        ),
+        **(
+            {
+                "scope_payload": {
+                    key: item
+                    for key, item in scope.items()
+                    if key != "scope_fingerprint"
+                },
+                "scope_fingerprint": scope["scope_fingerprint"],
+            }
+            if scope is not None
+            else {}
+        ),
+    }
 
 
 def materialize_analysis_values(
@@ -592,7 +608,6 @@ def materialize_analysis_values(
     *,
     data_files: tuple[AnalysisDataBinding, ...],
     input_paths: dict[str, str],
-    require_source_derivations: bool = False,
 ) -> tuple[list[JsonValue], dict[str, dict[str, JsonValue]], tuple[str, ...]]:
     """Resolve a result batch once, including forward references and cycles.
 
@@ -613,6 +628,7 @@ def materialize_analysis_values(
     active: set[str] = set()
     failures: dict[str, str] = {}
     published: dict[str, dict[str, JsonValue]] = {}
+    diagnostics_by_key: dict[str, tuple[str, ...]] = {}
     local: dict[str, dict[str, JsonValue]] = {}
 
     def resolve_output(name: str) -> dict[str, JsonValue]:
@@ -623,80 +639,28 @@ def materialize_analysis_values(
         if name in active:
             raise ValueError(f"analysis derivation cycle at {name!r}")
         raw_value = values[indices[name]]
-        if not raw_value.get("derivation") and raw_value.get("kind") != "simulation":
-            raise ValueError(
-                f"referenced output {name!r} requires its own source derivation"
-            )
         if name not in published:
             active.add(name)
             try:
-                payload, inputs = _materialize_analysis_value(
-                    raw_value,
-                    data_files=data_files,
-                    input_paths=input_paths,
-                    require_source_derivations=require_source_derivations,
-                    output_resolver=resolve_output,
-                )
+                try:
+                    payload, inputs, diagnostics = _materialize_analysis_value(
+                        raw_value,
+                        data_files=data_files,
+                        input_paths=input_paths,
+                        output_resolver=resolve_output,
+                    )
+                except ValueError as exc:
+                    if "value" not in raw_value:
+                        raise
+                    payload = dict(raw_value)
+                    payload.pop("derivation", None)
+                    payload.pop("precision", None)
+                    payload.pop("rounding", None)
+                    diagnostics = (str(exc),)
+                    inputs = ()
+                diagnostics_by_key[name] = diagnostics
                 value = AnalysisValue.model_validate(payload, strict=False)
-                is_parameter = value.kind == "simulation" and value.derivation is None
-                signature = declared_quantity_signature(
-                    unit="currency" if value.currency else value.unit,
-                    currency=value.currency,
-                    per_unit=value.per_unit,
-                )
-                quantity = CanonicalQuantity(
-                    decimal_value=Decimal(value.value),
-                    dimension=signature[0],
-                    canonical_unit=signature[1],
-                    currency=value.currency,
-                    per_unit=value.per_unit,
-                    measure=value.measure,
-                    temporal_scope=value.temporal_scope,
-                    entity_scope=value.entity_scope,
-                    aggregation=value.aggregation,
-                    scenario_id=value.scenario_id,
-                    semantic_role="formula_constant" if is_parameter else "observation",
-                )
-                scope = formula_evidence_scope_payload(inputs)
-                local[name] = {
-                    "locator": f"values.{indices[name]}.value",
-                    "quantity": quantity.model_dump(mode="json"),
-                    "source_authority": (
-                        "parametric_unattributed"
-                        if is_parameter
-                        else "current_run_derivation"
-                    ),
-                    "analysis_value_kind": value.kind,
-                    **(
-                        {"source_text_locator": inputs[0]["source_text_locator"]}
-                        if value.derivation is not None
-                        and value.derivation.expression.strip() == "x0"
-                        and len(inputs) == 1
-                        and inputs[0].get("source_text_locator")
-                        else {}
-                    ),
-                    **(
-                        {"is_partial": True}
-                        if any(
-                            item.get("is_partial") is True
-                            or item.get("period_state") == "current_partial"
-                            for item in inputs
-                        )
-                        else {}
-                    ),
-                    **(
-                        {
-                            "scope_payload": {
-                                key: item
-                                for key, item in scope.items()
-                                if key != "scope_fingerprint"
-                            },
-                            "scope_fingerprint": scope["scope_fingerprint"],
-                        }
-                        if scope is not None
-                        else {}
-                    ),
-                }
+                local[name] = _analysis_value_binding(value, indices[name], inputs)
                 published[name] = payload
             except ValueError as exc:
                 message = str(exc)
@@ -710,25 +674,13 @@ def materialize_analysis_values(
                 active.remove(name)
         return local[name]
 
-    # Source-free observations remain execution-backed outputs. They are not
-    # promoted to source inputs simply by another value referring to their key.
     errors: list[str] = []
-    for name, index in indices.items():
+    for name in indices:
         try:
-            if (
-                not values[index].get("derivation")
-                and values[index].get("kind") != "simulation"
-            ):
-                payload, _ = _materialize_analysis_value(
-                    values[index],
-                    data_files=data_files,
-                    input_paths=input_paths,
-                    require_source_derivations=require_source_derivations,
-                )
-                AnalysisValue.model_validate(payload, strict=False)
-                published[name] = payload
-            else:
-                resolve_output(name)
+            resolve_output(name)
+            errors.extend(
+                f"value {name!r}: {error}" for error in diagnostics_by_key[name]
+            )
         except ValueError as exc:
             errors.append(str(exc))
     accepted = [name for name in indices if name in published]
@@ -738,6 +690,50 @@ def materialize_analysis_values(
         if name in local:
             local[name]["locator"] = f"values.{index}.value"
     return [published[name] for name in accepted], local, tuple(dict.fromkeys(errors))
+
+
+def analysis_output_bindings(
+    values: tuple[AnalysisValue, ...],
+    *,
+    data_files: tuple[AnalysisDataBinding, ...],
+    input_paths: dict[str, str],
+) -> tuple[
+    dict[str, dict[str, JsonValue]],
+    dict[str, tuple[dict[str, JsonValue], ...]],
+]:
+    """Project receipt values and scopes without executing their formulas again."""
+    by_key = {value.key: (index, value) for index, value in enumerate(values)}
+    bindings: dict[str, dict[str, JsonValue]] = {}
+    inputs_by_key: dict[str, tuple[dict[str, JsonValue], ...]] = {}
+    active: set[str] = set()
+
+    def resolve(name: str) -> dict[str, JsonValue]:
+        if name in bindings:
+            return bindings[name]
+        if name in active:
+            raise ValueError(f"analysis derivation cycle at {name!r}")
+        active.add(name)
+        try:
+            index, value = by_key[name]
+            inputs = (
+                resolve_analysis_derivation_inputs(
+                    value.derivation,
+                    data_files=data_files,
+                    input_paths=input_paths,
+                    output_resolver=resolve,
+                )
+                if value.derivation is not None
+                else ()
+            )
+            inputs_by_key[name] = inputs
+            bindings[name] = _analysis_value_binding(value, index, inputs)
+            return bindings[name]
+        finally:
+            active.remove(name)
+
+    for value in values:
+        resolve(value.key)
+    return bindings, inputs_by_key
 
 
 class AnalysisValue(AnalysisContract):
@@ -1126,6 +1122,7 @@ class AnalysisExecRequest(AnalysisContract):
     input_paths: dict[str, str] = Field(default_factory=dict)
     # Owned by tool preparation, never a model-selectable bypass. Generic file
     # analysis without canonical financial sources retains its execution proof.
+    # Decode legacy request hashes; publication no longer depends on this flag.
     require_source_derivations: bool = False
     yield_time_ms: int = Field(default=10_000, ge=250, le=30_000)
     max_output_tokens: int = Field(

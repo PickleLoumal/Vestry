@@ -940,7 +940,6 @@ class AnalysisWorkspaceStore:
         *,
         data_files: tuple[AnalysisDataBinding, ...] = (),
         input_paths: dict[str, str] | None = None,
-        require_source_derivations: bool = False,
     ) -> tuple[AnalysisStructuredOutput, tuple[str, ...]]:
         try:
             handle = self.open_generated_file(layout.outputs_dir, "results.json")
@@ -993,13 +992,10 @@ class AnalysisWorkspaceStore:
                     payload["values"],
                     data_files=data_files,
                     input_paths=input_paths or {},
-                    require_source_derivations=require_source_derivations,
                 )
             structured = AnalysisStructuredOutput.model_validate_json(
                 json.dumps(payload, ensure_ascii=False, allow_nan=False), strict=True
             )
-            if value_errors and not structured.values and not structured.artifacts:
-                raise ValueError("\n".join(value_errors))
             return structured, value_errors
 
     def materialize_artifacts(

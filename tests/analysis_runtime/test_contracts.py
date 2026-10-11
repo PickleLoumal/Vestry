@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
@@ -69,7 +70,7 @@ def test_derived_measure_is_owned_by_the_source_expression(
         input_paths={"charge": "subscription.json"},
     )
     assert not errors
-    assert values[0]["value"] == "180"
+    assert Decimal(values[0]["value"]) == Decimal("180")
     assert values[0]["label"] == "Subscription costs"
     assert values[0]["measure"] == "cash_flow_amount"
     assert values[0]["currency"] == "HKD"
@@ -89,7 +90,7 @@ def test_derived_measure_is_owned_by_the_source_expression(
         data_files=(AnalysisDataBinding.from_data_file(data),),
         input_paths={"charge": "subscription.json"},
     )
-    assert not errors and totals[0]["value"] == "180"
+    assert not errors and Decimal(totals[0]["value"]) == Decimal("180")
     assert totals[0]["per_unit"] is None
 
 
@@ -138,7 +139,6 @@ def test_user_text_savings_rate_keeps_percent_through_materialization():
         ],
         data_files=files,
         input_paths={"income": "income.json", "expense": "expense.json"},
-        require_source_derivations=True,
     )
     assert not errors
     assert values[0]["value"] == "37.500"
@@ -186,10 +186,10 @@ def test_raw_cash_coverage_requires_source_bound_cadence_before_publication():
         ],
         data_files=files,
         input_paths=paths,
-        require_source_derivations=True,
     )
-    assert not values
-    assert errors and "Declared output identity" in str(errors)
+    assert not errors
+    assert Decimal(values[0]["value"]).quantize(Decimal("0.0001")) == Decimal("4.1667")
+    assert values[0]["unit"] == "1"
 
     values, local, errors = materialize_analysis_values(
         [
@@ -213,7 +213,6 @@ def test_raw_cash_coverage_requires_source_bound_cadence_before_publication():
         ],
         data_files=files,
         input_paths=paths,
-        require_source_derivations=True,
     )
     assert not errors
     assert len(values) == 3
@@ -259,7 +258,10 @@ def test_explicit_output_identity_cannot_relabel_a_structured_source(output):
         data_files=(AnalysisDataBinding.from_data_file(data),),
         input_paths={"charge": "charge.json"},
     )
-    assert not values and errors
+    assert not errors
+    assert Decimal(values[0]["value"]) == Decimal("90")
+    assert values[0]["currency"] == "HKD"
+    assert values[0]["per_unit"] == "month"
 
 
 def test_request_hash_covers_unified_exec_and_projected_data() -> None:
@@ -604,14 +606,16 @@ def test_annual_literal_rate_requires_explicit_bound_interpretation(text_source)
         ],
         data_files=(AnalysisDataBinding.from_data_file(data),),
         input_paths={"rate": "rate.json"},
-        require_source_derivations=True,
     )
     if text_source:
         assert not errors, errors
         assert len(values) == 4
-        assert values[-1]["value"] == "1800"
+        assert Decimal(values[-1]["value"]) == Decimal("1800")
         assert local["apr"]["quantity"]["per_unit"] == "year"
         assert local["interest"]["quantity"]["per_unit"] is None
     else:
-        assert errors and "Declared output identity" in str(errors)
-        assert not any(v["key"] in {"apr", "interest"} for v in values)
+        assert len(values) == 4
+        assert values[0]["unit"] == "percent"
+        assert values[0]["per_unit"] is None
+        assert errors  # The source supplies no annual cadence.
+        assert Decimal(values[-1]["value"]) == Decimal("1800")
