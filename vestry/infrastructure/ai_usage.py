@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -28,8 +28,9 @@ from vestry.infrastructure.credit_costs import (
     finalize_provider_usage_attempt,
     persist_credit_cost_receipt,
 )
+from vestry.infrastructure.deepseek_pricing import historical_cost_join_sql
 from vestry.infrastructure.telemetry_consent import product_analytics_enabled
-from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.db import ledger_database_role_scope, session_scope
 from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
 from vestry.logging import get_logger
@@ -344,6 +345,7 @@ def _resolve_cost(
     raw_usage: Mapping[str, Any],
     normalized: NormalizedAiUsage,
     explicit_cost_usd_ticks: int | None,
+    occurred_at: datetime | None = None,
 ) -> tuple[int | None, Literal["actual", "estimated"] | None]:
     actual_ticks = _optional_nonnegative_int(explicit_cost_usd_ticks)
     if actual_ticks is None:
@@ -358,6 +360,7 @@ def _resolve_cost(
         cached_input_tokens=normalized.cached_input_tokens,
         output_tokens=normalized.output_tokens,
         reasoning_tokens=normalized.reasoning_tokens,
+        occurred_at=occurred_at,
     )
     if estimated_ticks is not None:
         return estimated_ticks, "estimated"
@@ -542,13 +545,6 @@ async def record_ai_usage(
         raw_usage=raw_usage,
         normalized=normalized,
     )
-    resolved_cost_ticks, cost_source = _resolve_cost(
-        provider=provider_id,
-        model=model_id,
-        raw_usage=raw_usage,
-        normalized=normalized,
-        explicit_cost_usd_ticks=cost_usd_ticks,
-    )
     scenario = resolved_context.scenario or "other"
     run_id = resolved_context.run_id
     session_id = resolved_context.session_id
@@ -572,7 +568,17 @@ async def record_ai_usage(
         if provider_occurred_at is not None
         else datetime.now(UTC)
     )
-    pricing_version = provider_pricing_version(provider=provider_id, model=model_id)
+    resolved_cost_ticks, cost_source = _resolve_cost(
+        provider=provider_id,
+        model=model_id,
+        raw_usage=raw_usage,
+        normalized=normalized,
+        explicit_cost_usd_ticks=cost_usd_ticks,
+        occurred_at=occurred_at,
+    )
+    pricing_version = provider_pricing_version(
+        provider=provider_id, model=model_id, occurred_at=occurred_at
+    )
     if strict_credit_receipt:
         if provider_attempt is None:
             raise ValueError("strict Credit accounting requires provider_attempt")
@@ -607,7 +613,17 @@ async def record_ai_usage(
             or provider_attempt.session_id != session_id
         ):
             raise ValueError("provider attempt does not match run/session labels")
-        if provider_attempt.provider_pricing_version != pricing_version:
+        # DeepSeek tariffs may change after the attempt starts. The receipt
+        # records the occurrence-time tariff; attempt identity checks stay strict.
+        if (
+            provider_id != "deepseek"
+            and provider_attempt.provider_pricing_version
+            != provider_pricing_version(
+                provider=provider_id,
+                model=model_id,
+                occurred_at=provider_attempt.request_started_at,
+            )
+        ):
             raise ValueError("provider attempt does not match pricing version")
 
     usage_was_inserted = False
@@ -852,6 +868,7 @@ def compare_usage_metric(current: int, previous: int) -> dict[str, Any]:
 
 _USAGE_TOTALS_SQL = """
     SELECT
+        {dimensions}
         COUNT(usage.id)::bigint AS requests,
         COALESCE(SUM(usage.input_tokens), 0)::bigint AS input_tokens,
         COALESCE(SUM(usage.cached_input_tokens), 0)::bigint
@@ -860,6 +877,20 @@ _USAGE_TOTALS_SQL = """
         COALESCE(SUM(usage.reasoning_tokens), 0)::bigint
             AS reasoning_tokens,
         COALESCE(SUM(usage.total_tokens), 0)::bigint AS total_tokens,
+        COALESCE(SUM(effective_cost.ticks), 0)::bigint AS cost_usd_ticks,
+        COUNT(effective_cost.ticks)::bigint AS costed_requests,
+        COALESCE(SUM(effective_cost.ticks)
+            FILTER (WHERE effective_cost.source = 'actual'), 0)::bigint
+            AS actual_cost_usd_ticks,
+        COALESCE(SUM(effective_cost.ticks)
+            FILTER (WHERE effective_cost.source = 'estimated'), 0)::bigint
+            AS estimated_cost_usd_ticks,
+        COUNT(*) FILTER (WHERE effective_cost.source = 'actual')::bigint
+            AS actual_cost_requests,
+        COUNT(*) FILTER (WHERE effective_cost.source = 'estimated')::bigint
+            AS estimated_cost_requests,
+        COUNT(*) FILTER (WHERE effective_cost.ticks IS NULL)::bigint
+            AS missing_cost_requests,
         COALESCE(SUM(receipt.credit_microcredits), 0)::bigint
             AS shadow_credit_microcredits,
         COALESCE(SUM(receipt.cost_usd_ticks), 0)::bigint
@@ -874,14 +905,93 @@ _USAGE_TOTALS_SQL = """
             FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
             AS deepseek_credit_microcredits
     FROM ai_usage_events AS usage
+    {cost_join}
     LEFT JOIN credit_cost_receipts AS receipt
       ON receipt.ai_usage_event_id = usage.id
     WHERE {where}
 """
 
 
-def _usage_totals_statement(where: str) -> TextClause:
-    return text(_USAGE_TOTALS_SQL.format(where=where))
+def _usage_summary_statement(where: str) -> TextClause:
+    """Price and join each request once for totals, daily and model aggregates."""
+    day = "(usage.created_at AT TIME ZONE :timezone)::date"
+    models = "usage.provider, usage.model, usage.reasoning_effort"
+    dimensions = f"""
+        CASE WHEN GROUPING({day}) = 0 THEN 'day'
+             WHEN GROUPING(usage.provider) = 0 THEN 'model'
+             ELSE 'total' END AS grouping,
+        {day} AS date, {models},
+    """
+    return text(
+        _USAGE_TOTALS_SQL.format(
+            where=where, dimensions=dimensions, cost_join=historical_cost_join_sql()
+        )
+        + f" GROUP BY GROUPING SETS ((), ({day}), ({models}))"
+        + " ORDER BY date, total_tokens DESC, provider, model, reasoning_effort"
+    )
+
+
+def _usage_groups_sql(where: str) -> str:
+    # Include ownership/session even though the query is already owner-scoped.
+    # Missing run IDs stay singleton; timestamps never define task identity.
+    return f"""
+        SELECT md5(jsonb_build_array(
+                   usage.user_id, NULLIF(usage.run_id, ''), usage.session_id,
+                   usage.provider, usage.model, usage.reasoning_effort,
+                   usage.scenario,
+                   CASE WHEN NULLIF(usage.run_id, '') IS NULL
+                        THEN usage.id::text END
+               )::text)::uuid AS id,
+               MAX(usage.created_at) AS created_at,
+               array_agg(usage.id ORDER BY usage.created_at DESC, usage.id DESC)
+                   AS request_ids
+        FROM ai_usage_events AS usage
+        WHERE {where}
+        GROUP BY 1
+    """
+
+
+def summarize_usage_group(
+    group_id: UUID, requests: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Project a group without borrowing any single request's receipt identity."""
+    latest = requests[0]
+    costs = [row["cost_usd_ticks"] for row in requests]
+    return {
+        "id": str(group_id),
+        "created_at": latest["created_at"],
+        "first_created_at": requests[-1]["created_at"],
+        **{
+            key: latest[key]
+            for key in (
+                "scenario",
+                "provider",
+                "model",
+                "model_label",
+                "reasoning_effort",
+                "run_id",
+                "session_id",
+            )
+        },
+        **{
+            key: sum(row[key] for row in requests)
+            for key in (
+                "input_tokens",
+                "cached_input_tokens",
+                "output_tokens",
+                "reasoning_tokens",
+                "total_tokens",
+            )
+        },
+        "request_count": len(requests),
+        "cost_usd_ticks": (
+            sum(cost for cost in costs if cost is not None)
+            if any(cost is not None for cost in costs)
+            else None
+        ),
+        "missing_cost_requests": sum(cost is None for cost in costs),
+        "requests": requests,
+    }
 
 
 async def load_ai_usage_summary(
@@ -893,23 +1003,29 @@ async def load_ai_usage_summary(
     page: int = 1,
     page_size: int = AI_USAGE_DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
-    """Load totals, daily series, and a page of recent request rows."""
+    """Load totals, complete model groups, daily series and paginated requests."""
 
     start, end, legacy_range = resolve_usage_date_bounds(
         start_date=start_date,
         end_date=end_date,
         selected_range=selected_range,
     )
+    zone = resolve_ledger_timezone()
+
+    def midnight(day: date) -> datetime:
+        return datetime.combine(day, time.min, zone).astimezone(UTC)
+
     params: dict[str, Any] = {
         "user_id": user_id,
-        "start_date": start,
-        "end_date": end,
+        "timezone": str(zone),
     }
     where = "usage.user_id = :user_id"
     if start is not None:
-        where += " AND usage.created_at::date >= :start_date"
+        where += " AND usage.created_at >= :start_at"
+        params["start_at"] = midnight(start)
     if end is not None:
-        where += " AND usage.created_at::date <= :end_date"
+        where += " AND usage.created_at < :end_before"
+        params["end_before"] = midnight(end + timedelta(days=1))
     comparison_start, comparison_end = resolve_usage_comparison_bounds(start, end)
     comparison_totals_row: Mapping[str, Any] | None = None
 
@@ -918,78 +1034,84 @@ async def load_ai_usage_summary(
         ledger_database_role_scope("credit_runtime"),
     ):
         async with session_scope() as session:
-            totals_row = (
+            available_months = (
                 (
                     await session.execute(
-                        _usage_totals_statement(where),
-                        params,
+                        text("""
+                        SELECT DISTINCT to_char(
+                            created_at AT TIME ZONE :timezone, 'YYYY-MM'
+                        ) AS month
+                        FROM ai_usage_events
+                        WHERE user_id = :user_id
+                        ORDER BY month DESC
+                    """),
+                        {"user_id": user_id, "timezone": str(zone)},
                     )
                 )
-                .mappings()
-                .one()
+                .scalars()
+                .all()
             )
+            summary_rows = (
+                (await session.execute(_usage_summary_statement(where), params))
+                .mappings()
+                .all()
+            )
+            daily_rows: list[dict[str, Any]] = []
+            model_rows: list[dict[str, Any]] = []
+            for row in summary_rows:
+                values = dict(row)
+                grouping = values.pop("grouping")
+                if grouping != "day":
+                    values.pop("date")
+                if grouping != "model":
+                    for key in ("provider", "model", "reasoning_effort"):
+                        values.pop(key)
+                if grouping == "total":
+                    totals_row = values
+                elif grouping == "day":
+                    daily_rows.append(values)
+                else:
+                    model_rows.append(values)
             if comparison_start is not None and comparison_end is not None:
                 comparison_totals_row = (
                     (
                         await session.execute(
-                            _usage_totals_statement(
-                                "usage.user_id = :user_id "
-                                "AND usage.created_at::date >= :comparison_start_date "
-                                "AND usage.created_at::date <= :comparison_end_date"
-                            ),
+                            text("""
+                                SELECT COUNT(usage.id)::bigint AS requests,
+                                    COALESCE(SUM(usage.total_tokens), 0)::bigint
+                                        AS total_tokens,
+                                    COALESCE(SUM(receipt.credit_microcredits), 0)
+                                        ::bigint
+                                        AS shadow_credit_microcredits,
+                                    COALESCE(SUM(receipt.cost_usd_ticks), 0)::bigint
+                                        AS shadow_cost_usd_ticks
+                                FROM ai_usage_events AS usage
+                                LEFT JOIN credit_cost_receipts AS receipt
+                                  ON receipt.ai_usage_event_id = usage.id
+                                WHERE usage.user_id = :user_id
+                                  AND usage.created_at >= :comparison_start_at
+                                  AND usage.created_at < :comparison_end_before
+                            """),
                             {
                                 "user_id": user_id,
-                                "comparison_start_date": comparison_start,
-                                "comparison_end_date": comparison_end,
+                                "comparison_start_at": midnight(comparison_start),
+                                "comparison_end_before": midnight(
+                                    comparison_end + timedelta(days=1)
+                                ),
                             },
                         )
                     )
                     .mappings()
                     .one()
                 )
-            daily_rows = (
+            groups_sql = _usage_groups_sql(where)
+            recent_total = int(
                 (
                     await session.execute(
-                        text(
-                            f"""
-                        SELECT
-                            usage.created_at::date AS date,
-                            COUNT(usage.id)::bigint AS requests,
-                            SUM(usage.input_tokens)::bigint AS input_tokens,
-                            SUM(usage.cached_input_tokens)::bigint
-                                AS cached_input_tokens,
-                            SUM(usage.output_tokens)::bigint AS output_tokens,
-                            SUM(usage.reasoning_tokens)::bigint
-                                AS reasoning_tokens,
-                            SUM(usage.total_tokens)::bigint AS total_tokens,
-                            COALESCE(SUM(receipt.credit_microcredits), 0)::bigint
-                                AS shadow_credit_microcredits,
-                            COALESCE(SUM(receipt.cost_usd_ticks), 0)::bigint
-                                AS shadow_cost_usd_ticks,
-                            COALESCE(SUM(receipt.credit_microcredits)
-                                FILTER (WHERE receipt.provider = 'glm'), 0)::bigint
-                                AS glm_credit_microcredits,
-                            COALESCE(SUM(receipt.credit_microcredits)
-                                FILTER (WHERE receipt.provider = 'voyage'), 0)::bigint
-                                AS voyage_credit_microcredits,
-                            COALESCE(SUM(receipt.credit_microcredits)
-                                FILTER (WHERE receipt.provider = 'deepseek'), 0)::bigint
-                                AS deepseek_credit_microcredits
-                        FROM ai_usage_events AS usage
-                        LEFT JOIN credit_cost_receipts AS receipt
-                          ON receipt.ai_usage_event_id = usage.id
-                        WHERE {where}
-                        GROUP BY usage.created_at::date
-                        ORDER BY usage.created_at::date
-                        """
-                        ),
-                        params,
+                        text(f"SELECT COUNT(*) FROM ({groups_sql}) AS groups"), params
                     )
-                )
-                .mappings()
-                .all()
+                ).scalar_one()
             )
-            recent_total = int(totals_row["requests"] or 0)
             resolved_page, resolved_page_size = normalize_usage_page(
                 page=page,
                 page_size=page_size,
@@ -1000,6 +1122,23 @@ async def load_ai_usage_summary(
                 "recent_limit": resolved_page_size,
                 "recent_offset": (resolved_page - 1) * resolved_page_size,
             }
+            recent_groups = (
+                (
+                    await session.execute(
+                        text(f"""{groups_sql}
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :recent_limit OFFSET :recent_offset"""),
+                        recent_params,
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            recent_params["recent_ids"] = [
+                request_id
+                for group in recent_groups
+                for request_id in group["request_ids"]
+            ]
             recent_rows = (
                 (
                     await session.execute(
@@ -1018,8 +1157,8 @@ async def load_ai_usage_summary(
                             usage.output_tokens,
                             usage.reasoning_tokens,
                             usage.total_tokens,
-                            usage.cost_usd_ticks,
-                            usage.cost_source,
+                            effective_cost.ticks AS cost_usd_ticks,
+                            effective_cost.source AS cost_source,
                             usage.duration_ms,
                             usage.run_id,
                             usage.session_id,
@@ -1028,15 +1167,20 @@ async def load_ai_usage_summary(
                             receipt.usage_kind,
                             receipt.input_type,
                             receipt.credit_pricing_version,
-                            receipt.provider_pricing_version,
+                            CASE WHEN effective_cost.source = 'estimated'
+                                THEN COALESCE(effective_cost.pricing_version,
+                                    receipt.provider_pricing_version)
+                                ELSE receipt.provider_pricing_version END
+                                AS provider_pricing_version,
                             receipt.billing_scope
-                        FROM ai_usage_events AS usage
+                        FROM (
+                            SELECT usage.* FROM ai_usage_events AS usage
+                            WHERE {where} AND usage.id = ANY(:recent_ids)
+                        ) AS usage
+                        {historical_cost_join_sql()}
                         LEFT JOIN credit_cost_receipts AS receipt
                           ON receipt.ai_usage_event_id = usage.id
-                        WHERE {where}
-                        ORDER BY usage.created_at DESC
-                        LIMIT :recent_limit
-                        OFFSET :recent_offset
+                        ORDER BY usage.created_at DESC, usage.id DESC
                         """
                         ),
                         recent_params,
@@ -1055,6 +1199,12 @@ async def load_ai_usage_summary(
             "reasoning_tokens",
             "total_tokens",
             "cost_usd_ticks",
+            "costed_requests",
+            "actual_cost_usd_ticks",
+            "estimated_cost_usd_ticks",
+            "actual_cost_requests",
+            "estimated_cost_requests",
+            "missing_cost_requests",
             "duration_ms",
             "shadow_credit_microcredits",
             "shadow_cost_usd_ticks",
@@ -1092,6 +1242,8 @@ async def load_ai_usage_summary(
         )
         return payload
 
+    recent_by_id = {row["id"]: serialize_recent(row) for row in recent_rows}
+
     def serialize_comparison() -> dict[str, Any]:
         metric_keys = (
             "requests",
@@ -1125,11 +1277,64 @@ async def load_ai_usage_summary(
         "range": legacy_range,
         "start_date": start.isoformat() if start is not None else None,
         "end_date": end.isoformat() if end is not None else None,
+        "timezone": str(zone),
+        "available_months": list(available_months),
         "totals": serialize(totals_row),
         "comparison": serialize_comparison(),
         "daily": [serialize(row) for row in daily_rows],
-        "recent": [serialize_recent(row) for row in recent_rows],
+        "models": [serialize_recent(row) for row in model_rows],
+        "recent": [
+            summarize_usage_group(
+                group["id"],
+                [recent_by_id[request_id] for request_id in group["request_ids"]],
+            )
+            for group in recent_groups
+        ],
         "recent_total": recent_total,
         "page": resolved_page,
         "page_size": resolved_page_size,
+    }
+
+
+async def load_ai_token_activity(
+    *, user_id: str, start_date: date, end_date: date
+) -> dict[str, Any]:
+    """Heatmap reads only daily token counts, never prices, receipts or requests."""
+    start, end, _ = resolve_usage_date_bounds(start_date=start_date, end_date=end_date)
+    zone = resolve_ledger_timezone()
+    with ledger_owner_scope(user_id), ledger_database_role_scope("credit_runtime"):
+        async with session_scope() as session:
+            rows = (
+                (
+                    await session.execute(
+                        text("""
+                SELECT (created_at AT TIME ZONE :timezone)::date AS date,
+                    SUM(total_tokens)::bigint AS count
+                FROM ai_usage_events
+                WHERE user_id = :user_id AND created_at >= :start
+                    AND created_at < :end
+                GROUP BY 1 ORDER BY 1
+            """),
+                        {
+                            "user_id": user_id,
+                            "timezone": str(zone),
+                            "start": datetime.combine(start, time.min, zone).astimezone(
+                                UTC
+                            ),
+                            "end": datetime.combine(
+                                end + timedelta(days=1), time.min, zone
+                            ).astimezone(UTC),
+                        },
+                    )
+                )
+                .mappings()
+                .all()
+            )
+    return {
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "days": [
+            {"date": row["date"].isoformat(), "count": int(row["count"])}
+            for row in rows
+        ],
     }

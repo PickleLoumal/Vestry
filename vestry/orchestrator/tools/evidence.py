@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from vestry.agents.ledger.evidence import (
+    extract_account_snapshot_evidence,
     extract_accounts_read_evidence,
     extract_bookkeeping_defaults_evidence,
     extract_budget_history_evidence,
@@ -27,7 +28,6 @@ from vestry.agents.ledger.evidence import (
     extract_upcoming_payments_read_evidence,
 )
 from vestry.agents.quant.balance_evidence import (
-    extract_account_snapshot_evidence,
     extract_balance_evidence,
 )
 from vestry.agents.quant.evidence import extract_goal_evidence, extract_quant_evidence
@@ -168,7 +168,7 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     ),
     "ledger_card_statement_read": ToolEvidenceConfig(
         extractors=(extract_card_statement_read_evidence,),
-        summary="Complete credit-card statement history",
+        summary="Credit-card statements available to Chat",
         fail_on_unresolved_locator=True,
     ),
     "ledger_credit_card_payment_options_read": ToolEvidenceConfig(

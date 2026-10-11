@@ -1,6 +1,7 @@
 ---
 name: mkt-etf-premium
 display_name: ETF premium and discount
+domain: markets
 version: "3"
 priority: 50
 description: "Compare an ETF's verified market price with a dated issuer or exchange NAV observation."

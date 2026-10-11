@@ -1,6 +1,7 @@
 ---
 name: pf-financial-planning
 display_name: Financial planning
+domain: personal_finance
 version: "4"
 priority: 72
 description: "Build an evidence-backed household or owner-operated-business financial plan covering cash flow, budgets, reserves, targets, and decision scenarios."

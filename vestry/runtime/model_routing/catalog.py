@@ -142,7 +142,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
         SlotDefinition(
             slot=ModelSlot.CHAT_SUGGESTIONS,
             group="Chat",
-            title="Personalized prompts",
+            title="Suggested prompts",
             description=(
                 "Researches timely questions from your finances and conversations "
                 "in the background while Vestry is running."

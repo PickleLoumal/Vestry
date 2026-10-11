@@ -264,17 +264,31 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         "card_statement",
     ]
     assert set(upcoming_parameters["required"]) == {"as_of", "source_types"}
-    assert "Includes settled and manually closed statements" in preview_description
-    assert "Manually closed statements are excluded" in payment_read_description
+    assert "User-handled (manually closed) statements" in preview_description
+    assert "omitted before evidence generation" in preview_description
+    assert "User-handled" in payment_read_description
     assert "propose_credit_card_statement_control" in preview_description
+    assert (
+        defs_by_name["propose_credit_card_statement_control"].catalog.exposure
+        == "direct"
+    )
+    control = by_name["propose_credit_card_statement_control"]
+    assert set(control["parameters"]["properties"]["action"]["enum"]) == {
+        "close",
+        "reopen",
+        "disable_carry_forward",
+        "restore_carry_forward",
+    }
+    assert "control" not in control["parameters"]["properties"]
+    assert "reminders" not in control["description"]
     assert "disabled carry-forward" not in preview_description
-    assert "ledger_card_statement_read owns finalized bills" in accounts_description
+    assert "statement_lookup resolves individual bills" in accounts_description
     assert "payment choices, not additive cash obligations" in payment_read_description
     assert "removes that overlap" in payment_read_description
-    assert "Reminder suppression" in payment_read_description
+    assert "suppression does not erase debt" not in payment_read_description
     assert set(payment_read_parameters["required"]) == {"as_of"}
     assert defs_by_name["ledger_credit_card_payment_options_read"].tool_ref == (
-        "ledger_credit_card_payment_options_read@5"
+        "ledger_credit_card_payment_options_read@6"
     )
     assert "exact payable statement_id" in payment_write_description
     assert "creates no ledger transaction until approved" in (payment_write_description)

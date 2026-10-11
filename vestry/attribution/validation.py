@@ -1286,9 +1286,7 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
         input_signatures = contextual_quantity_signatures(
             formula.expression,
             tuple(item.quantity for item in inputs),
-            tuple(
-                bool(item.metadata.get("source_text_locator")) for item in inputs
-            ),
+            tuple(bool(item.metadata.get("source_text_locator")) for item in inputs),
             output_unit=output.quantity.canonical_unit,
             output_currency=output.quantity.currency,
             output_per_unit=output.quantity.per_unit,
@@ -1324,6 +1322,33 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 )
 
     _detect_formula_cycles(outputs, issues)
+    uncertain = {
+        item.evidence_id
+        for item in evidence.values()
+        if item.kind == "observation"
+        and item.quantity is not None
+        and item.quantity.semantic_role != "formula_constant"
+    } | {issue.evidence_id for issue in issues.issues if issue.evidence_id}
+    # A new arithmetic step preserves the quality of its source dependencies.
+    # This also covers historical receipts without adding another status schema.
+    pending = list(formulas)
+    while pending:
+        remaining = []
+        for formula in pending:
+            if formula.output_evidence_id in uncertain:
+                continue
+            if any(key in uncertain for key in formula.input_evidence_ids):
+                uncertain.add(formula.output_evidence_id)
+                issues.add(
+                    "OPAQUE_DERIVATION",
+                    "A calculation input has unresolved evidence quality.",
+                    evidence_id=formula.output_evidence_id,
+                )
+            else:
+                remaining.append(formula)
+        if len(remaining) == len(pending):
+            break
+        pending = remaining
     for item in evidence.values():
         if item.kind == "calculation" and item.evidence_id not in outputs:
             issues.add(

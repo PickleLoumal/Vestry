@@ -29,6 +29,18 @@ from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 # =============================================================================
 
 
+class BookkeepingActivityDay(BaseModel):
+    date: date_type
+    count: int = Field(ge=0)
+
+
+class BookkeepingActivityResponse(BaseModel):
+    start_date: date_type
+    end_date: date_type
+    timezone: str
+    days: list[BookkeepingActivityDay]
+
+
 class TransactionCreateRequest(BaseModel):
     """Request schema for creating a transaction."""
 

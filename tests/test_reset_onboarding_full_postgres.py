@@ -12,7 +12,7 @@ import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import unquote, urlsplit, urlunsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
@@ -30,9 +30,19 @@ from vestry.presentation.routers import onboarding
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reset_path", ["/onboarding/debug/reset", "/account/reset"])
 async def test_full_reset_with_goal_returns_to_first_onboarding_step(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, reset_path
 ) -> None:
+    import base64
+    from vestry.config import settings as test_settings
+    from vestry.runtime.provider_credentials import encrypt_secret
+
+    monkeypatch.setattr(
+        test_settings,
+        "provider_credential_encryption_key",
+        base64.urlsafe_b64encode(os.urandom(32)).decode(),
+    )
     source_dsn = os.getenv("VESTRY_TEST_LEDGER_POSTGRES_DSN", "").strip()
     pg_dump, pg_restore = shutil.which("pg_dump"), shutil.which("pg_restore")
     if not source_dsn or not pg_dump or not pg_restore:
@@ -56,7 +66,11 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
         dsn=runtime_dsn,
     )
     engine = create_async_engine(reset._sqlalchemy_dsn(ledger_dsn))
-    owner = str(reset.TARGET_AUTH_USER_ID)
+    owner = (
+        str(uuid4())
+        if reset_path == "/account/reset"
+        else str(reset.TARGET_AUTH_USER_ID)
+    )
     other_owner = str(uuid4())
     target_ledger, other_ledger = uuid4(), uuid4()
     try:
@@ -113,7 +127,7 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
                     await connection.execute(
                         """INSERT INTO ledgers
                            (id, name, reporting_currency, owner_user_id)
-                           VALUES ($1, 'Reset test', 'HKD', $2)""",
+                           VALUES ($1, 'Reset test', 'USD', $2)""",
                         ledger_id,
                         user_id,
                     )
@@ -142,12 +156,24 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
                             healthy_boundary, critical_boundary, position)
                            VALUES ($1, $2, $3, 'net_worth',
                             'net_worth:ledger:current_position:-', 'Net worth',
-                            'HKD', '{"type":"ledger"}',
+                            'USD', '{"type":"ledger"}',
                             '{"kind":"current_position"}', 'primary', 'required',
                             'at_least', 1000, 500, 0)""",
                         uuid4(),
                         revision,
                         ledger_id,
+                    )
+                    await connection.execute(
+                        """INSERT INTO provider_credentials
+                           (id, owner_user_id, provider, encrypted_secret)
+                           VALUES ($1, $2, 'deepseek', $3)""",
+                        uuid4(),
+                        user_id,
+                        encrypt_secret(
+                            owner_user_id=user_id,
+                            provider="deepseek",
+                            secret="isolated-synthetic-provider-key",
+                        ),
                     )
                     await connection.execute(
                         """INSERT INTO user_onboarding
@@ -158,7 +184,7 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
             await connection.execute(
                 """INSERT INTO user_profiles (auth_user_id, username, display_name)
                    VALUES ($1, $2, 'Completed tester')""",
-                reset.TARGET_AUTH_USER_ID,
+                UUID(owner),
                 reset.TARGET_USERNAME,
             )
             other_goal_before = await connection.fetchrow(
@@ -184,8 +210,81 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
         monkeypatch.setattr(postgres, "session_scope", async_sessionmaker(engine).begin)
         app = FastAPI()
         app.include_router(onboarding.router, prefix="/onboarding")
+        if reset_path == "/account/reset":
+            from vestry.application.admin.reset_account import AccountResetService
+            from vestry.application.services.chat_suggestions import (
+                ChatSuggestionService,
+            )
+            from vestry.memories.service import Memories
+            from vestry.memories.config import MemoryConfig
+            from vestry.presentation.routers import account, chat_suggestions
+            from vestry.presentation.dependencies.providers import (
+                get_chat_suggestion_service,
+            )
+            from vestry.ledger import db
+            from vestry.ledger.tenancy import ledger_owner_scope
+            from vestry.runtime.model_routing import (
+                ModelSlot,
+                load_user_model_preferences,
+                resolve,
+            )
+
+            monkeypatch.setattr(db, "_engine", engine)
+            monkeypatch.setattr(
+                db,
+                "_session_factory",
+                async_sessionmaker(engine, expire_on_commit=False),
+            )
+            memories = Memories(
+                root=tmp_path / "memory",
+                runtime=memory,
+                control=SimpleNamespace(),
+                providers=SimpleNamespace(),
+                config=MemoryConfig(),
+            )
+            suggestions = ChatSuggestionService(
+                memory, memories, online_user_ids=lambda: (owner,)
+            )
+            generated = []
+
+            async def generation(actor, inputs, prefs, tz):
+                generated.append(
+                    (
+                        actor,
+                        inputs,
+                        resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs).mode,
+                    )
+                )
+                draft = {"title": "Plan a trip", "prompt": "Help me plan a short trip."}
+                from vestry.application.services.chat_suggestions import fingerprint
+
+                return [{"id": fingerprint(draft), **draft}], {}
+
+            suggestions.generate = generation
+            reset_service = AccountResetService(
+                session_factory=async_sessionmaker(engine).begin,
+                runtime_dsn=runtime_dsn,
+                home=tmp_path,
+                memories=memories,
+                suggestions=suggestions,
+                sessions=SimpleNamespace(close_for_delete=AsyncMock()),
+                analysis=SimpleNamespace(delete_session_data=AsyncMock()),
+                presence=SimpleNamespace(disconnect_user=AsyncMock()),
+            )
+            app.include_router(account.router)
+            app.include_router(chat_suggestions.router)
+            app.dependency_overrides[account.get_account_reset_service] = (
+                lambda: reset_service
+            )
+            app.dependency_overrides[get_chat_suggestion_service] = lambda: suggestions
+            memories.store(owner)  # Persist a real isolated Memory DB.
+            memories.home(owner).mkdir(parents=True, exist_ok=True)
+            (memories.home(owner) / "owned.txt").write_text("owned")
+            memories.home(other_owner).mkdir(parents=True, exist_ok=True)
+            (memories.home(other_owner) / "retained.txt").write_text("retained")
+
         app.dependency_overrides[get_current_user] = lambda: CurrentUser(
-            id=reset.TARGET_AUTH_USER_ID,
+            id=UUID(owner),
             username=reset.TARGET_USERNAME,
             display_name=None,
             avatar_url=None,
@@ -197,21 +296,85 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://reset-test"
         ) as client:
+            if reset_path == "/account/reset":
+                settings = (await client.get("/chat-suggestions/settings")).json()
+                settings.update(
+                    prompt="Find travel ideas I would enjoy.",
+                    interval_hours=0,
+                    sources=["conversations"],
+                    model_mode="deepseek-v4-pro-effort-low",
+                )
+                response = await client.put(
+                    "/chat-suggestions/settings",
+                    json=settings,
+                    headers={"X-Vestry-User": "1"},
+                )
+                assert response.status_code == 200, response.text
+                assert (
+                    await client.get("/chat-suggestions/settings")
+                ).json() == settings
+                assert await suggestions.run_once() is False
+                response = await client.post(
+                    "/chat-suggestions/refresh", headers={"X-Vestry-User": "1"}
+                )
+                assert response.status_code == 202, response.text
+                import asyncio
+
+                await asyncio.gather(*suggestions._tasks.values())
+                assert len(generated) == 1
+                assert generated[0][1]["preferences"]["prompt"] == settings["prompt"]
+                assert generated[0][1]["ledger_id"] is None
+                assert generated[0][2] == settings["model_mode"]
+                projection = (await client.get("/chat-suggestions")).json()
+                assert projection["status"] == "ready" and len(projection["items"]) == 1
+                assert await suggestions.run_once() is False
+                assert (
+                    await client.post(
+                        "/account/reset",
+                        json={"confirmation": "oops"},
+                        headers={"X-Vestry-User": "1"},
+                    )
+                ).status_code == 422
+                with ledger_owner_scope(owner):
+                    assert (
+                        await load_user_model_preferences(memory, actor=owner)
+                    ).overrides
+
             assert (await client.get("/onboarding/state")).json()[
                 "status"
             ] == "completed"
-            assert (await client.post("/onboarding/debug/reset")).status_code == 204
+            assert (
+                await client.post(
+                    reset_path,
+                    json={"confirmation": "RESET"},
+                    headers={"X-Vestry-User": "1"},
+                )
+            ).status_code == 204
             state = (await client.get("/onboarding/state")).json()
             assert state["status"] == "not_started"
             assert state["current_step"] == "profile-setup"
             assert state["draft"] == {}
             assert (await reset.inspect_rag(runtime_dsn, owner)).owned_counts == {}
+            if reset_path == "/account/reset":
+                assert not memories.home(owner).exists()
+                assert (
+                    memories.home(other_owner) / "retained.txt"
+                ).read_text() == "retained"
+                assert (await client.get("/chat-suggestions/settings")).json()[
+                    "interval_hours"
+                ] == 24
             # The same requests OnboardingGate makes after a full-page reload.
             started = (await client.post("/onboarding/start")).json()
             assert started["status"] == "in_progress"
             assert started["current_step"] == "profile-setup"
             assert started["draft"] == {}
-            assert (await client.post("/onboarding/debug/reset")).status_code == 204
+            assert (
+                await client.post(
+                    reset_path,
+                    json={"confirmation": "RESET"},
+                    headers={"X-Vestry-User": "1"},
+                )
+            ).status_code == 204
 
         connection = await asyncpg.connect(ledger_dsn)
         try:
@@ -241,6 +404,34 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
                     other_owner,
                 )
                 == "completed"
+            )
+            from vestry.config import get_settings
+
+            assert (
+                await connection.fetchval(
+                    "SELECT reporting_currency FROM ledgers WHERE id=$1", target_ledger
+                )
+                == get_settings().default_reporting_currency
+            )
+            assert (
+                await connection.fetchval(
+                    "SELECT reporting_currency FROM ledgers WHERE id=$1", other_ledger
+                )
+                == "USD"
+            )
+            assert (
+                await connection.fetchval(
+                    "SELECT COUNT(*) FROM provider_credentials WHERE owner_user_id=$1",
+                    owner,
+                )
+                == 0
+            )
+            assert (
+                await connection.fetchval(
+                    "SELECT COUNT(*) FROM provider_credentials WHERE owner_user_id=$1",
+                    other_owner,
+                )
+                == 1
             )
             assert await connection.fetchval("SELECT COUNT(*) FROM ledgers") == 2
         finally:

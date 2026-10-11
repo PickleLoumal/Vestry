@@ -1,6 +1,7 @@
 ---
 name: fs-financial-plan
 display_name: Financial plan
+domain: finance
 version: "4"
 priority: 80
 description: "Build an evidence-backed household financial plan from canonical ledger, budget, goal, and market reads with transparent Python projections."

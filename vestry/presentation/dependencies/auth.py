@@ -487,6 +487,9 @@ async def get_current_user(
     request: Request = None,
 ) -> CurrentUser:
     user = await _resolve_current_user(authorization, session_cookie, request)
+    from vestry.application.services.account_lifecycle import admit_request
+
+    admit_request(request, user.actor)
     # Legacy development bearer principals use the secret itself as their id.
     # Only real account UUIDs are identities suitable for diagnostics.
     sentry_sdk.set_user(

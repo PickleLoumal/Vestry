@@ -35,14 +35,12 @@ describe('SkillsPage', () => {
           when_to_use: 'Use from the Dream automation.',
           body_markdown: '# Dream profile consolidation',
           source_files: [],
-          allowed_tools: [
-            'dream_profile_snapshot_read',
-            'dream_profile_commit',
-          ],
+          allowed_tools: ['dream_profile_snapshot_read', 'dream_profile_commit'],
         },
         {
           id: 'budget-review',
           display_name: 'Budget review',
+          domain: 'personal_finance',
           description: 'Review household cash flow.',
           when_to_use: 'Use for budget questions.',
           body_markdown: '# Budget review',

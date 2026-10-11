@@ -1,6 +1,7 @@
 ---
 name: fs-returns-analysis
 display_name: Returns analysis
+domain: finance
 version: "3"
 priority: 52
 description: "Calculate evidence-backed PE deal returns, cash-flow waterfalls, scenarios, sensitivities, and value-creation attribution in Python."

@@ -1,6 +1,7 @@
 ---
 name: tm-us-stock-analysis
 display_name: US stock analysis
+domain: investing
 version: "3"
 priority: 46
 description: "Analyze a US-listed public company using cited filings, canonical prices, transparent fundamentals, valuation, technical context, peers, and risks."

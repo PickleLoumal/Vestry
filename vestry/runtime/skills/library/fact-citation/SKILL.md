@@ -1,6 +1,7 @@
 ---
 name: fact-citation
 display_name: Claim attribution
+domain: reasoning
 version: "47"
 priority: 100
 description: "Attribute financial facts and calculations to their actual sources."

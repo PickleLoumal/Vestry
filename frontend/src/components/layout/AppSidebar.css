@@ -77,7 +77,7 @@
   display: inline-block;
   width: max-content;
 }
-:is(.sidebar-row, [data-sonner-toast]):is(:hover, :focus-within)
+:is(.sidebar-row, [data-sonner-toast], [data-sidebar-title-row]):is(:hover, :focus-within)
   .sidebar-title[data-overflowing="true"][data-marquee-enabled="true"]
   .sidebar-title-track {
   animation: sidebar-title-scroll var(--sidebar-title-duration) linear 350ms 1 forwards;

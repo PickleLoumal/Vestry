@@ -18,6 +18,7 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.transaction_query import (
+    LedgerTransactionAccountIdentity,
     LedgerTransactionQueryPage,
     select_transaction_query_page,
 )
@@ -62,6 +63,7 @@ class _TransactionRepo:
         self.rows = rows
         self.date_calls: list[dict[str, Any]] = []
         self.query_calls: list[Any] = []
+        self.account_identities = ()
 
     async def get_by_date_range(self, **kwargs):
         self.date_calls.append(kwargs)
@@ -79,6 +81,7 @@ class _TransactionRepo:
         row_by_id = {row.id: row for row in self.rows}
         return LedgerTransactionQueryPage(
             ledger_id="ledger-test",
+            account_identities=self.account_identities,
             rows=tuple(
                 row_by_id[record_key] for record_key in selection.selected_record_keys
             ),
@@ -260,6 +263,9 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
             _tx("expense-1"),
             _tx("income-1", tx_type=TransactionType.INCOME, amount="100.00"),
         ]
+    )
+    repo.account_identities = (
+        LedgerTransactionAccountIdentity("acc-card", "HSBC Signature", "visa", "1234"),
     )
     svc = LedgerReadService(
         transaction_repo=repo,
@@ -589,7 +595,7 @@ async def test_recent_spending_filters_by_category_names_for_food_samples() -> N
 
 
 @pytest.mark.asyncio
-async def test_accounts_summary_includes_credit_card_repayment_forecast() -> None:
+async def test_accounts_summary_keeps_statement_facts_in_the_statement_read() -> None:
     out = await _service(
         accounts=[
             {
@@ -614,11 +620,8 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
     ).accounts_summary()
     validate_ledger_read_tool_result("ledger_accounts_read", out)
 
-    summary = out["credit_card_repayment_summaries"][0]
-    assert summary["due_date"] == "2026-06-25"
-    assert summary["source"] == "profile_forecast"
-    assert summary["amount_kind"] == "open_cycle_forecast"
-    assert summary["recommendation_allowed"] is False
+    assert "credit_card_repayment_summaries" not in out
+    assert "repayment_summary" not in out["accounts"][0]
     account = out["accounts"][0]
     assert account["current_balance"] == -1200.0
     assert account["installment_outstanding_amount"] == 250.0
@@ -1490,7 +1493,6 @@ def test_ledger_accounts_contract_rejects_count_drift() -> None:
                 ),
                 "accounts": [],
                 "count": 1,
-                "credit_card_repayment_summaries": [],
             },
         )
 
@@ -1589,7 +1591,6 @@ def test_ledger_materialized_contract_owns_evidence_summary_and_identity() -> No
         ),
         "accounts": [],
         "count": 0,
-        "credit_card_repayment_summaries": [],
     }
     materialized = validate_ledger_read_materialized_tool_result(
         "ledger_accounts_read",
@@ -1756,6 +1757,7 @@ async def test_payment_options_preserve_known_cards_with_missing_calendar(
     ]
     known = {
         "id": "statement",
+        "manually_closed": False,
         "closing_date": "2026-05-18",
         "due_date": "2026-06-25",
         "statement_balance": "100",
@@ -1779,3 +1781,51 @@ async def test_payment_options_preserve_known_cards_with_missing_calendar(
     assert len(result["cards"][0]["payable_statements"]) == int(has_known_statement)
     if has_known_statement:
         assert result["cards"][0]["payable_statements"][0]["remaining_due"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecasts():
+    """Statement reads and payment options share this source boundary."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    rows = [
+        {
+            "id": "handled",
+            "manually_closed": True,
+            "cycle_state": "naturally_closed",
+            "remaining_due": Decimal("507.85"),
+            "planned_payment_amount": Decimal("507.85"),
+        },
+        {
+            "id": "excluded-forecast",
+            "manually_closed": False,
+            "cycle_state": "open",
+            "remaining_due": Decimal("507.85"),
+            "planned_payment_amount": Decimal("0"),
+        },
+        {
+            "id": "active",
+            "manually_closed": False,
+            "cycle_state": "naturally_closed",
+            "remaining_due": Decimal("120.88"),
+            "planned_payment_amount": Decimal("120.88"),
+        },
+        {
+            "id": "new-forecast",
+            "manually_closed": False,
+            "cycle_state": "open",
+            "remaining_due": Decimal("12"),
+            "planned_payment_amount": Decimal("12"),
+        },
+    ]
+    service = object.__new__(LedgerReadService)
+    service._statement_repo = SimpleNamespace(
+        list_statements=AsyncMock(return_value=rows)
+    )
+    visible = await service._assistant_card_statements("card", as_of=date(2026, 10, 10))
+    assert [row["id"] for row in visible] == ["active", "new-forecast"]
+    assert rows[0]["remaining_due"] == Decimal("507.85")
+    rows[0]["manually_closed"] = False
+    visible = await service._assistant_card_statements("card", as_of=date(2026, 10, 10))
+    assert visible[0]["id"] == "handled"

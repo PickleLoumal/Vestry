@@ -348,6 +348,9 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         redoc_url="/redoc",
     )
+    from vestry.application.services.account_lifecycle import AccountLifecycleMiddleware
+
+    app.add_middleware(AccountLifecycleMiddleware)
     app.state.startup_complete = False
     app.state.runtime_schema_ok = False
 
@@ -362,6 +365,9 @@ def create_app() -> FastAPI:
     app.middleware("http")(_user_session_middleware)
 
     # Include routers
+    from vestry.presentation.routers import account
+
+    app.include_router(account.router)
     app.include_router(health.router, tags=["Health"])
     if settings.is_public_site_runtime:
         app.include_router(landing.router, tags=["Landing"])

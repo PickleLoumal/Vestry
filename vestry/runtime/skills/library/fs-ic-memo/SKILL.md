@@ -1,6 +1,7 @@
 ---
 name: fs-ic-memo
 display_name: Investment committee memo
+domain: finance
 version: "4"
 priority: 52
 description: "Draft a balanced, evidence-backed private-equity investment committee memo with traceable deal economics, returns, risks, and decision conditions."

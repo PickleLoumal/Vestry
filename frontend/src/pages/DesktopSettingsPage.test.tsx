@@ -13,7 +13,7 @@ vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
 }))
 vi.mock('sonner', () => ({ toast }))
 
-import { DesktopSettingsPage } from './DesktopSettingsPage'
+import { MenuBarSetting } from '@/components/settings/MenuBarSetting'
 
 describe('DesktopSettingsPage', () => {
   beforeEach(() => {
@@ -31,7 +31,7 @@ describe('DesktopSettingsPage', () => {
     getMenuBarPreferences.mockResolvedValueOnce({ supported: true, enabled: true })
     setMenuBarPreferences.mockResolvedValueOnce({ supported: true, enabled: false })
 
-    render(<DesktopSettingsPage />)
+    render(<MenuBarSetting />)
 
     const menuBarSwitch = await screen.findByRole('switch', { name: 'Show in menu bar' })
     expect(menuBarSwitch).toBeChecked()
@@ -42,14 +42,16 @@ describe('DesktopSettingsPage', () => {
       expect(setMenuBarPreferences).toHaveBeenCalledWith({ enabled: false })
     })
     expect(menuBarSwitch).not.toBeChecked()
-    expect(toast.success).toHaveBeenCalledWith('Vestry removed from the menu bar', { icon: toastIcons.delete })
+    expect(toast.success).toHaveBeenCalledWith('Vestry removed from the menu bar', {
+      icon: toastIcons.delete,
+    })
   })
 
   it('keeps the current value when Electron cannot save the preference', async () => {
     getMenuBarPreferences.mockResolvedValueOnce({ supported: true, enabled: true })
     setMenuBarPreferences.mockRejectedValueOnce(new Error('IPC unavailable'))
 
-    render(<DesktopSettingsPage />)
+    render(<MenuBarSetting />)
 
     const menuBarSwitch = await screen.findByRole('switch', { name: 'Show in menu bar' })
     await userEvent.click(menuBarSwitch)

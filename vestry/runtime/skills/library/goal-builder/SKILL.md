@@ -1,6 +1,7 @@
 ---
 name: goal-builder
 display_name: Goal builder
+domain: personal_finance
 version: "11"
 priority: 96
 description: "Builds and changes factor-only, funding-only, or combined factor-and-funding Vestry Goals from plain language using the canonical Goal contract, real ledger observations, and approval-gated proposals."

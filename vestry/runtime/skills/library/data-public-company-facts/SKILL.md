@@ -1,6 +1,7 @@
 ---
 name: data-public-company-facts
 display_name: Public company facts
+domain: markets
 version: "4"
 priority: 44
 description: "Research public-company fundamentals, earnings, dividends, options context, and analyst claims from citable sources."

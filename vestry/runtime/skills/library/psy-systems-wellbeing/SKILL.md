@@ -1,6 +1,7 @@
 ---
 name: psy-systems-wellbeing
 display_name: "Systems wellbeing impact mapper"
+domain: psychology
 version: "1"
 priority: 65
 description: "Systemic wellbeing mapper using ecological and social-determinants lenses so wellbeing concerns are not reduced to individual weakness."

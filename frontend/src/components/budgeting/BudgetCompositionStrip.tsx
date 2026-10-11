@@ -1,4 +1,6 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import type { ReactNode } from 'react'
 
 export type BudgetCompositionSegment = {
   key: string
@@ -56,6 +58,8 @@ export function BudgetCompositionStrip({
   onHighlightedKeyChange,
   ariaLabel,
   className,
+  sortByAmount = true,
+  renderTooltip,
 }: {
   segments: BudgetCompositionSegment[]
   bufferAmount?: number | null
@@ -65,6 +69,8 @@ export function BudgetCompositionStrip({
   onHighlightedKeyChange?: (key: string | null) => void
   ariaLabel: string
   className?: string
+  sortByAmount?: boolean
+  renderTooltip?: (segment: BudgetCompositionSegment) => ReactNode
 }) {
   const positionedSegments = [
     ...segments
@@ -83,7 +89,8 @@ export function BudgetCompositionStrip({
           },
         ]
       : []),
-  ].sort((a, b) => b.amount - a.amount)
+  ]
+  if (sortByAmount) positionedSegments.sort((a, b) => b.amount - a.amount)
 
   const total = positionedSegments.reduce((sum, segment) => sum + segment.amount, 0)
   if (total <= 0) return null
@@ -102,8 +109,10 @@ export function BudgetCompositionStrip({
       aria-label={ariaLabel}
     >
       {positioned.map((segment) => {
-        const leftGap = segment.index > 0 ? 1 : 0
-        const rightGap = segment.index < positioned.length - 1 ? 1 : 0
+        // Tiny segments must stay inside their share instead of overlapping the next one.
+        const gap = `min(1px, ${segment.widthPercent / 4}%)`
+        const leftGap = segment.index > 0 ? gap : '0px'
+        const rightGap = segment.index < positioned.length - 1 ? gap : '0px'
         const active = highlightedKey === segment.key
         const muted = highlightedKey !== null && highlightedKey !== undefined && !active
         return (
@@ -112,20 +121,34 @@ export function BudgetCompositionStrip({
             className="absolute top-0 h-full rounded-full transition-[filter,opacity,transform] duration-150"
             onMouseEnter={() => onHighlightedKeyChange?.(segment.key)}
             onMouseLeave={() => onHighlightedKeyChange?.(null)}
-            title={segment.label}
+            onFocus={() => onHighlightedKeyChange?.(segment.key)}
+            onBlur={() => onHighlightedKeyChange?.(null)}
+            title={renderTooltip ? undefined : segment.label}
             style={{
-              left:
-                leftGap > 0
-                  ? `calc(${segment.startPercent}% + ${leftGap}px)`
-                  : `${segment.startPercent}%`,
-              width: `max(2px, calc(${segment.widthPercent}% - ${leftGap + rightGap}px))`,
+              left: `calc(${segment.startPercent}% + ${leftGap})`,
+              width: `calc(${segment.widthPercent}% - ${leftGap} - ${rightGap})`,
               backgroundColor: segment.color,
               filter: active ? 'saturate(1.1) brightness(0.94)' : undefined,
               opacity: muted ? 0.42 : 1,
               transform: active ? 'scaleY(1.7)' : undefined,
               zIndex: active ? 1 : undefined,
             }}
-          />
+          >
+            {renderTooltip && (
+              <Tooltip className="h-full w-full align-top">
+                <TooltipTrigger asChild>
+                  <span
+                    role="img"
+                    aria-label={segment.label}
+                    // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus access to each chart segment's tooltip.
+                    tabIndex={0}
+                    className="block h-full w-full rounded-full outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                </TooltipTrigger>
+                <TooltipContent>{renderTooltip(segment)}</TooltipContent>
+              </Tooltip>
+            )}
+          </span>
         )
       })}
     </div>

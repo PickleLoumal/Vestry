@@ -8,7 +8,7 @@
 import type { LedgerAccountReadItemCardNetwork } from './ledgerAccountReadItemCardNetwork'
 import type { LedgerAccountReadItemDebtClass } from './ledgerAccountReadItemDebtClass'
 import type { LedgerAccountReadItemLiquidityClass } from './ledgerAccountReadItemLiquidityClass'
-import type { LedgerAccountRepaymentSummary } from './ledgerAccountRepaymentSummary'
+import type { LedgerAccountReadItemStatementPaymentStatus } from './ledgerAccountReadItemStatementPaymentStatus'
 
 export interface LedgerAccountReadItem {
   id: string
@@ -16,6 +16,7 @@ export interface LedgerAccountReadItem {
   type: string
   currency_code: string
   current_balance: number
+  statement_payment_status?: LedgerAccountReadItemStatementPaymentStatus
   /** Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities. */
   installment_outstanding_amount?: number | null
   opening_balance_as_of?: string | null
@@ -29,5 +30,4 @@ export interface LedgerAccountReadItem {
   card_network?: LedgerAccountReadItemCardNetwork
   card_last4?: string | null
   last_activity_date?: string | null
-  repayment_summary?: LedgerAccountRepaymentSummary | null
 }

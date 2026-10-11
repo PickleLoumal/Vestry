@@ -1,6 +1,7 @@
 ---
 name: inv-portfolio-review
 display_name: Portfolio review
+domain: investing
 version: "3"
 priority: 58
 description: "Review an investment portfolio's performance, allocation, concentration, diversification, and rebalancing choices from explicit holdings and market evidence."

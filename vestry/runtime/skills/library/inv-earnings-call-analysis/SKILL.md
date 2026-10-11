@@ -1,6 +1,7 @@
 ---
 name: inv-earnings-call-analysis
 display_name: Earnings call analysis
+domain: investing
 version: "4"
 priority: 58
 description: "Analyze an earnings call from cited transcripts, filings, prepared remarks, and Q&A, with reproducible comparisons and investment implications."

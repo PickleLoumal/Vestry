@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
+
+from vestry.infrastructure.deepseek_pricing import MODELS, resolve_tariff
 
 USD_TICKS_PER_DOLLAR = 10_000_000_000
 _USD_TICKS_PER_TOKEN_AT_ONE_DOLLAR_PER_MILLION = Decimal("10000")
 GLM_PRICING_VERSION = "zai-on-demand-2026-07-18"
 VOYAGE_PRICING_VERSION = "voyage-finance-2-2026-07-23"
-DEEPSEEK_PRICING_VERSION = "deepseek-v4-usd-2026-07-25"
-DEEPSEEK_V41_PRICING_VERSION = "deepseek-v4.1-peak-estimate-2026-09-10"
 VOYAGE_FINANCE_2_PER_MILLION_USD = Decimal("0.12")
 
 
@@ -57,12 +58,6 @@ def _usd(value: str) -> Decimal:
 _GLM_52 = AiPricingTier(_usd("1.4"), _usd("0.26"), _usd("4.4"))
 _GLM_47_FLASH = AiPricingTier(_usd("0"), _usd("0"), _usd("0"))
 _GLM_47_FLASHX = AiPricingTier(_usd("0.07"), _usd("0.01"), _usd("0.4"))
-_DEEPSEEK_V4_FLASH = AiPricingTier(_usd("0.14"), _usd("0.0028"), _usd("0.28"))
-_DEEPSEEK_V4_PRO = AiPricingTier(_usd("0.435"), _usd("0.003625"), _usd("0.87"))
-# Published peak tariff; usage records label this as an estimate. Actual provider
-# costs (including off-peak discounts) take precedence in ai_usage._resolve_cost.
-# https://api-docs.deepseek.com/quick_start/pricing/ (verified 2026-10-03)
-_DEEPSEEK_V41_FLASH = AiPricingTier(_usd("0.30"), _usd("0.006"), _usd("1.20"))
 _GEMINI_35_FLASH = AiPricingTier(
     _usd("1.5"),
     _usd("0.15"),
@@ -101,9 +96,6 @@ _PRICING_BY_MODEL: dict[tuple[str, str], AiPricingTier] = {
     ("glm", "glm-5.1"): _GLM_52,
     ("glm", "glm-4.7-flash"): _GLM_47_FLASH,
     ("glm", "glm-4.7-flashx"): _GLM_47_FLASHX,
-    ("deepseek", "deepseek-v4-flash-vision-exp"): _DEEPSEEK_V4_FLASH,
-    ("deepseek", "deepseek-flash"): _DEEPSEEK_V41_FLASH,
-    ("deepseek", "deepseek-v4-pro"): _DEEPSEEK_V4_PRO,
     ("gemini", "gemini-3.5-flash"): _GEMINI_35_FLASH,
     ("gemini", "gemini-3-flash-preview"): _GEMINI_3_FLASH,
     ("xai", "grok-4.3"): _GROK_43,
@@ -116,7 +108,11 @@ _PRICING_BY_MODEL: dict[tuple[str, str], AiPricingTier] = {
 }
 
 _TELEMETRY_MODEL_DIMENSIONS = frozenset(
-    (*_PRICING_BY_MODEL.keys(), ("voyage", "voyage-finance-2"))
+    (
+        *_PRICING_BY_MODEL.keys(),
+        *(("deepseek", model) for model in MODELS),
+        ("voyage", "voyage-finance-2"),
+    )
 )
 
 
@@ -135,10 +131,14 @@ def estimate_ai_cost_usd_ticks(
     cached_input_tokens: int,
     output_tokens: int,
     reasoning_tokens: int,
+    occurred_at: datetime | None = None,
 ) -> int | None:
     """Estimate request cost from the pinned provider rate card."""
 
     tier = _PRICING_BY_MODEL.get((provider.strip().lower(), model.strip().lower()))
+    if provider.strip().lower() == "deepseek":
+        resolved = resolve_tariff(model, occurred_at or datetime.now(UTC))
+        tier = AiPricingTier(*resolved[1]) if resolved else None
     if tier is None:
         return None
 
@@ -175,22 +175,16 @@ def estimate_voyage_embedding_cost_usd_ticks(
     return int(ticks.to_integral_value(rounding=ROUND_HALF_UP))
 
 
-def provider_pricing_version(*, provider: str, model: str) -> str | None:
+def provider_pricing_version(
+    *, provider: str, model: str, occurred_at: datetime | None = None
+) -> str | None:
     provider_id = provider.strip().lower()
     model_id = model.strip().lower()
-    if provider_id == "deepseek" and model_id == "deepseek-flash":
-        return DEEPSEEK_V41_PRICING_VERSION
+    if provider_id == "deepseek":
+        resolved = resolve_tariff(model_id, occurred_at or datetime.now(UTC))
+        return resolved[0].version if resolved else None
     if provider_id == "glm" and (provider_id, model_id) in _PRICING_BY_MODEL:
         return GLM_PRICING_VERSION
-    if (
-        provider_id == "deepseek"
-        and (
-            provider_id,
-            model_id,
-        )
-        in _PRICING_BY_MODEL
-    ):
-        return DEEPSEEK_PRICING_VERSION
     if provider_id == "voyage" and model_id == "voyage-finance-2":
         return VOYAGE_PRICING_VERSION
     return None

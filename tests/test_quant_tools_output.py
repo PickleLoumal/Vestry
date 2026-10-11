@@ -279,3 +279,93 @@ def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
     payload["report"]["meta"]["query_type"] = "deep_scan"
     payload["health"]["status"] = "unavailable"
     assert extract_quant_evidence(payload) == []
+
+
+def test_card_overpayment_remains_in_balance_and_deep_scan_evidence():
+    """Positive card positions are real assets and must remain explainable."""
+    from copy import deepcopy
+
+    balance = {
+        "net_worth": "5300",
+        "total_assets": "5300",
+        "total_liabilities": "0",
+        "currency": "CNY",
+        "assets_breakdown": [
+            {"name": "Pluse", "account_type": "credit_card", "value": "300"},
+            {"name": "Cash", "account_type": "asset", "value": "5000"},
+        ],
+    }
+    original = deepcopy(balance)
+    direct = extract_balance_evidence({"balance": balance})
+    scan = extract_quant_evidence(
+        {
+            "report": {
+                "metrics": {"net_worth": balance},
+                "meta": {"query_type": "deep_scan"},
+            }
+        }
+    )
+    for observations in (direct, scan):
+        by_label = {item.label: item for item in observations}
+        assert by_label["Pluse asset position"].numeric_value == Decimal("300")
+        assert by_label["Cash asset position"].numeric_value == Decimal("5000")
+        assert by_label["Total Liabilities"].numeric_value == Decimal("0")
+        assert by_label["Net Worth"].numeric_value == Decimal("5300")
+    assert balance == original
+
+
+@pytest.mark.parametrize("account_type", ["asset", "liability", "credit_card"])
+def test_account_and_quant_share_the_same_evidence_and_model_amount_scope(account_type):
+    from copy import deepcopy
+
+    from vestry.agents.ledger.evidence import (
+        extract_account_snapshot_evidence,
+        extract_accounts_read_evidence,
+    )
+    from vestry.orchestrator.tools.model_projection import (
+        project_account_snapshot_for_model,
+        project_accounts_read_for_model,
+    )
+
+    account = {
+        "id": "account-1",
+        "name": "Pluse",
+        "type": account_type,
+        "currency_code": "CNY",
+        "current_balance": -1981.30,
+        "installment_outstanding_amount": 300,
+    }
+    original = deepcopy(account)
+    inventory = extract_accounts_read_evidence({"accounts": [account]})
+    snapshot = extract_account_snapshot_evidence({"account": account})
+    assert [(item.label, item.numeric_value) for item in inventory] == [
+        (item.label, item.numeric_value) for item in snapshot
+    ]
+    views = (
+        project_accounts_read_for_model({"accounts": [account]})["accounts"][0],
+        project_account_snapshot_for_model({"account": account})["account"],
+    )
+    if account_type == "credit_card":
+        for view in views:
+            assert "current_balance" in view
+            assert "unposted_installment_commitments" in view
+            assert view["statement_lookup"] == {
+                "tool": "ledger_card_statement_read",
+                "arguments": {"account_id": "account-1"},
+            }
+    assert inventory[0].numeric_value == Decimal("-1981.30")
+    if account_type == "credit_card":
+        from vestry.attribution.references import model_evidence_cell
+        from vestry.orchestrator.tools.evidence import _attach_evidence
+
+        materialized = _attach_evidence("quant_account_snapshot", {"account": account})
+        balance_fact = next(
+            e
+            for e in materialized["evidence"]
+            if e["locator"] == "account.current_balance"
+        )
+        cell = model_evidence_cell("v1", balance_fact)
+        assert "positive is overpayment" in cell["definition"]
+        assert "negative is accounting liability" in cell["definition"]
+    assert all("current_balance" in view for view in views)
+    assert account == original

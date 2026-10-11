@@ -48,6 +48,7 @@ from vestry.presentation.schemas.ledger_reads import (
 )
 from vestry.presentation.schemas.transactions import (
     AllAccountsResponse,
+    BookkeepingActivityResponse,
     BusinessTagCountItem,
     BusinessTagsResponse,
     TransactionCategoryBreakdownItem,
@@ -284,6 +285,20 @@ async def recent_spending_read(
         if isinstance(exc, MissingFxRatesError):
             raise missing_fx_http_exception(exc) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get(
+    "/activity",
+    response_model=BookkeepingActivityResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def bookkeeping_activity(
+    days: int = Query(365, ge=1, le=366),
+) -> BookkeepingActivityResponse:
+    """Owner-scoped daily booking counts in the authenticated profile timezone."""
+    return BookkeepingActivityResponse(
+        **await _get_repo().bookkeeping_activity(days=days)
+    )
 
 
 @router.get("/list", dependencies=[Depends(get_current_user)])

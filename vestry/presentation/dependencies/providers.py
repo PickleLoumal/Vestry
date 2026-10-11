@@ -175,7 +175,8 @@ def get_chat_suggestion_service():
     memory = get_runtime_store()
     memories = get_memories()
     return ChatSuggestionService(
-        memory, memories,
+        memory,
+        memories,
         online_user_ids=get_automation_update_bus().online_user_ids,
         foreground_active=memories.control.has_active_turns,
     )
@@ -222,12 +223,23 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
     """Return the process-owned persistent code analysis workspace."""
 
     from vestry.config import get_settings
-    from vestry.orchestrator.runtime_context import get_runtime_user_id
+    from vestry.orchestrator.runtime_context import (
+        get_runtime_user_id,
+        get_suggestion_sources,
+    )
 
     def read_roots():
         user_id = get_runtime_user_id()
         if not user_id:
             return ()
+        sources = get_suggestion_sources()
+        if sources is not None:
+            if "memory" not in sources:
+                return ()
+            # Research sees only selected knowledge, not raw chat exports,
+            # maintenance SQLite or historical Git objects through Python.
+            root = get_memories().files(user_id).root / "knowledge"
+            return (root,) if root.exists() else ()
         home = get_memories().home(user_id)
         return (home,) if home.exists() else ()
 

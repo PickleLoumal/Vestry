@@ -427,31 +427,17 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_transactions_query",
         description=(
-            "The sole read-only tool for transaction-level ledger lookup. Use it to "
-            "search descriptions (including people or merchants), filter exact ledger "
-            "fields, sort rows, and paginate across categories. Do not pre-filter by "
-            "category when the user asks about a person or free-text description. "
-            "When pagination.has_more is true, call this same tool again with the exact "
-            "pagination.next_cursor and unchanged filters; tool_result_fetch does not "
-            "accept evidence refs and is not a transaction pagination mechanism. "
-            "For cross-currency queries, keep sort_by='transaction_date'; amount "
-            "sorting or filtering requires exactly one currencies_any value. "
-            "This tool returns source transactions and match counts only; use "
-            "its evidence-backed period_totals/date_totals for monthly/daily sums and counts when the "
-            "match set is complete, quant_get_expenses for category aggregation, "
-            "and analysis_exec for any remaining arithmetic. It also returns an evidence-backed "
-            "count of distinct calendar dates containing matches. Those are transaction "
-            "activity dates—not verified meetings—and must not be reported as a meeting "
-            "count unless the user explicitly supplies that assumption. "
-            "subscription_id identifies a ledger-linked subscription charge. "
-            "A null link means unlinked, not a one-off purchase or proof of cancellation. "
-            "Foreign-currency records include reporting_amount using the same "
-            "transaction-date FX valuation as Quant; use it to reconcile historical "
-            "totals with the same inclusion policy: set exclude_from_ei=false for "
-            "Quant income/expense totals, or exclude_from_budget=false for budget "
-            "totals. Omit each filter to read all records, including excluded ones. "
-            "Each item retains its original exclusion flags. amount remains the "
-            "original currency amount."
+            "Search ledger transactions by date, description, account, category, tags, "
+            "currency or amount. matched_count covers every match; items is one sorted "
+            "page. Summaries are the default; include_items=true adds records. period_totals/date_totals "
+            "describe that page, with completeness explicitly reported. next_cursor "
+            "continues the same query when more records are needed. Amount filters "
+            "and amount sorting use one original currency. include_reporting_amount "
+            "adds transaction-date FX values in the ledger reporting currency. "
+            "exclude_from_ei=false selects records included in income/expense reports; "
+            "exclude_from_budget=false selects records included in budgets. Omitted "
+            "exclusion filters include all records. Subscription links, installment "
+            "identity and exclusion flags remain attached to each record."
         ),
         parameters={
             "type": "object",
@@ -497,8 +483,8 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                     "enum": ["exact", "contains", "fuzzy"],
                     "default": "contains",
                     "description": (
-                        "Description matching semantics. Prefer contains for names and "
-                        "exact tokens; use fuzzy only for uncertain wording."
+                        "Description matching: normalized equality, substring, or "
+                        "fuzzy similarity."
                     ),
                 },
                 "account_ids_any": {
@@ -559,6 +545,16 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                         'non-HKD records, set ["HKD"] and omit currencies_any; '
                         "do not enumerate other currencies."
                     ),
+                },
+                "include_reporting_amount": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Include transaction-date valuation in the ledger reporting currency.",
+                },
+                "include_items": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Include transaction rows in the model result. False returns summaries and pagination; source rows remain available to calculations.",
                 },
                 "amount_min": {
                     "type": "number",
@@ -685,21 +681,14 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_accounts_read",
         description=(
-            "Read-only account inventory and balance reconciliation. "
-            "A card's signed_balance_including_unposted_installments is its signed "
-            "posted balance minus unposted_installment_commitments; those commitments "
-            "are already included in this balance, but not in pending_statement. "
-            "Positive card balances are ledger credit positions, negative balances are debt; "
-            "neither is a credit limit. "
-            "liquidity_class is the stored asset classification; unclassified "
-            "does not establish accessible cash. A goal binding does not by itself "
-            "restrict the whole account balance. "
-            "Net-worth asset breakdowns use posted balances and carry installments "
-            "separately as liabilities; these are different balance bases. "
+            "Read-only account inventory, current balances and statement payment status. "
+            "Credit-card current_balance includes unposted installment commitments; "
+            "statement_lookup resolves individual bills and payment choices. "
+            "liquidity_class is the stored asset "
+            "classification; unclassified does not establish accessible cash. A goal "
+            "binding does not by itself restrict the whole account balance. "
             "For obligations due within a date window, use ledger_upcoming_payments_read "
-            "with horizon_days and source_types: total installment commitments are not "
-            "that window's payments. ledger_card_statement_read owns finalized bills, "
-            "payments and unbilled forecasts."
+            "with horizon_days and source_types."
         ),
         parameters={"type": "object", "properties": {}, "additionalProperties": False},
     ),
@@ -755,8 +744,8 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_card_statement_read",
         description=(
-            "Read complete credit-card statement history and the open cycle as of today. "
-            "Includes settled and manually closed statements, cash_paid_amount, settlement paid_amount, "
+            "Read credit-card statements available to Chat as of today. "
+            "User-handled (manually closed) statements and fully excluded open-cycle plans are omitted before evidence generation. Includes cash_paid_amount, settlement paid_amount, "
             "remaining_due, cycle boundaries, reminder state and per-statement carry_forward_disabled. "
             "All amounts come from the canonical statement projection. An open cycle is a forecast. "
             "is_confirmed=false means ledger-derived, not a bank-confirmed bill. "
@@ -764,7 +753,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "starts after that boundary. Do not sum overlapping carried balances. "
             "Carry-forward controls change later payment plans only, not statement balances, "
             "remaining_due, paid or card balance. Restore carry forward reverses the plan exclusion; "
-            "Reopen statement removes manual-close reminder suppression. Neither records a payment. Use propose_credit_card_statement_control to prepare either control for approval."
+            "Manual close acknowledges a statement as handled; reopen makes it available to Chat again. Full closed history is available in the account page. Use propose_credit_card_statement_control for explicit user-requested controls."
         ),
         parameters={
             "type": "object",
@@ -783,7 +772,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "Select a recorded statement and asset funding account for "
             "propose_credit_card_payment. Omit account_id for all cards. "
             "These are payment choices, not additive cash obligations: both old "
-            "naturally closed bills and the open cycle may contain carried balances. Manually closed statements are excluded; read their history with ledger_card_statement_read and reopen through propose_credit_card_statement_control before proposing payment. "
+            "naturally closed bills and the open cycle may contain carried balances. User-handled statements and fully excluded forecasts are omitted. "
             "remaining_due deducts applied payments but does not remove carry "
             "overlap between statements. For payment-window totals, use "
             "ledger_upcoming_payments_read, which removes that overlap. "
@@ -791,7 +780,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "cash_paid_amount is post-closing cash paid in card currency and "
             "is the amount that counts toward minimum_payment_due. "
             "is_confirmed distinguishes issuer confirmation from derived ledger "
-            "bills. Reminder suppression does not erase debt."
+            "bills."
         ),
         parameters={
             "type": "object",
@@ -1296,7 +1285,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_account_snapshot",
         description=(
-            "Single-account balance and metadata snapshot: current balance, account "
+            "Single-account balance, metadata and statement payment status. "
+            "Credit-card current_balance includes unposted installment commitments. "
+            "Individual bills are read through ledger_card_statement_read. Returns account "
             "type/currency, and last activity date. Use this when the user asks about a "
             "specific @mentioned account's balance/assets/holdings. For that account's "
             "transaction history, call ledger_transactions_query with account_ids_any. "
@@ -1595,13 +1586,14 @@ def _custom_tool_def(
                 "goal_portfolio_read": "4",
                 "goal_definition_read": "4",
                 "goal_health_series_read": "4",
-                "quant_get_balance": "4",
-                "quant_get_cashflow": "7",
-                "quant_get_expenses": "8",
-                "quant_get_income": "7",
-                "quant_deep_scan": "8",
-                "budget_get_plan": "7",
-                "budget_analyze_execution": "3",
+                "quant_get_balance": "6",
+                "quant_get_cashflow": "8",
+                "quant_get_expenses": "9",
+                "quant_get_income": "8",
+                "quant_deep_scan": "10",
+                "quant_account_snapshot": "4",
+                "budget_get_plan": "8",
+                "budget_analyze_execution": "4",
             }.get(name, "2" if group in {"budget", "quant"} else "1"),
             open_input_schema_paths=(),
         ),
@@ -1804,16 +1796,18 @@ def _ledger_read_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version=(
-                "7"
+                "9"
                 if name == "ledger_transactions_query"
                 else "7"
                 if name == "ledger_upcoming_payments_read"
-                else "5"
+                else "6"
                 if name == "ledger_credit_card_payment_options_read"
                 else "4"
                 if name == "ledger_installments_read"
-                else "4"
+                else "7"
                 if name == "ledger_card_statement_read"
+                else "5"
+                if name == "ledger_accounts_read"
                 else "2"
                 if name
                 in {
@@ -1915,6 +1909,7 @@ def _proposal_tool_def(
                 "propose_account_change": "2",
                 "propose_category_change": "3",
                 "propose_credit_card_payment": "4",
+                "propose_credit_card_statement_control": "2",
                 "propose_goal_definition_change": "2",
                 "propose_goal_lifecycle_transition": "2",
                 "propose_goal_funding_binding_change": "3",

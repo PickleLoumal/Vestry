@@ -3648,9 +3648,9 @@ def create_ledger_proposal_tools(
             description=(
                 "Prepare a statement close/reopen or carry-forward disable/restore for user approval. "
                 "Read ledger_card_statement_read first and use the exact account_id and statement_id. "
-                "control=reminders with enabled=false closes reminders; enabled=true reopens them. "
-                "control=carry_forward with enabled=false excludes older unpaid debt from later payment plans; "
-                "enabled=true restores it. Neither control pays, waives or changes ledger debt. "
+                "action=close records the user confirmation that the statement is already settled/handled, removing it from Chat reads and payment choices. action=reopen makes it available again on explicit user request. "
+                "action=disable_carry_forward excludes old balances from later payment plans; "
+                "action=restore_carry_forward restores that plan. Account-page history and posted transactions are preserved. "
                 "Only approval changes the control; changed calendar/control revisions require a new proposal."
             ),
             parameters=StatementControlArguments.model_json_schema(),

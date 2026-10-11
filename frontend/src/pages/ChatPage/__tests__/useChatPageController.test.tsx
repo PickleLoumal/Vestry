@@ -35,6 +35,11 @@ const authMocks = vi.hoisted(() => ({
   },
 }))
 
+const chatPreferenceMocks = vi.hoisted(() => ({ defaultModeId: 'glm-5.2-effort-high' }))
+vi.mock('../useChatModelPreferences', () => ({
+  useChatModelPreferences: () => ({ preferences: chatPreferenceMocks, providers: [] }),
+}))
+
 class TestBroadcastChannel {
   private static readonly channels = new Map<string, Set<TestBroadcastChannel>>()
   onmessage: ((event: MessageEvent) => void) | null = null
@@ -297,6 +302,7 @@ const client = () => wsMocks.FakeChatWsClient.latest
 
 describe('useChatPageController (event-sourced subscriber)', () => {
   beforeEach(() => {
+    chatPreferenceMocks.defaultModeId = 'glm-5.2-effort-high'
     TestBroadcastChannel.reset()
     vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
     Object.defineProperty(navigator, 'locks', {
@@ -365,6 +371,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('accepts a stored GLM 5.1 model preference', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'existing-chat'
     storage[MODEL_STORAGE_KEY] = 'glm-5.1-thinking'
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
@@ -372,6 +379,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
   })
 
   it('accepts a stored canonical GLM max-effort model preference', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'existing-chat'
     storage[MODEL_STORAGE_KEY] = 'glm-5.2-effort-max'
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
@@ -386,6 +394,19 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       expect(result.current.isEmptySession).toBe(true)
     })
     expect(result.current.chatHistory).toEqual([])
+  })
+
+  it('uses the configured default for new chats while keeping an active per-chat override', async () => {
+    chatPreferenceMocks.defaultModeId = 'glm-5.2-effort-max'
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result, rerender } = renderHook(() => useChatPageController(), { wrapper })
+    expect(result.current.modelPreference).toBe('glm-5.2-effort-max')
+    act(() => result.current.setModelPreference('glm-5.1-thinking'))
+    chatPreferenceMocks.defaultModeId = 'glm-5.2-effort-high'
+    rerender()
+    expect(result.current.modelPreference).toBe('glm-5.1-thinking')
+    act(() => result.current.handleNewSession())
+    expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
   })
 
   it('allocates a brand-new session id when deep-linked with ?new=1 (history New session)', async () => {

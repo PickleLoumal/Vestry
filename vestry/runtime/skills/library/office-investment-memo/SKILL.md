@@ -1,6 +1,7 @@
 ---
 name: office-investment-memo
 display_name: Investment memo
+domain: finance
 version: "4"
 priority: 56
 description: "Draft a professional, evidence-backed VC, PE, public-equity, or credit investment memo with traceable analysis and a balanced decision record."

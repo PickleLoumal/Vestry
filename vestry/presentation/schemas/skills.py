@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from vestry.presentation.schemas.base import STRICT_CONFIG
+from vestry.runtime.skills.models import SkillDomain
 
 
 class SkillCatalogItem(BaseModel):
@@ -12,6 +13,7 @@ class SkillCatalogItem(BaseModel):
 
     id: str = Field(..., min_length=1)
     display_name: str
+    domain: SkillDomain = "general"
     description: str = ""
     when_to_use: str = ""
     body_markdown: str = ""

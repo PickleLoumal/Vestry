@@ -1,4 +1,7 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
+import { SettingsPage } from '@/components/settings/SettingsPage'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { Button } from '@/components/ui/Button'
 import {
   AlertDialog,
@@ -94,14 +97,14 @@ function CsvImportHistory({
   onRetry,
 }: CsvImportHistoryProps) {
   return (
-    <section aria-labelledby="csv-history-heading" className="mt-8">
+    <section
+      id={fields.imports.id}
+      tabIndex={-1}
+      aria-labelledby="csv-history-heading"
+      className="settings-target space-y-3"
+    >
       <div className="flex min-h-8 items-center justify-between gap-4">
-        <h2
-          id="csv-history-heading"
-          className="text-base font-medium tracking-[-0.02em] text-foreground"
-        >
-          Import history
-        </h2>
+        <SettingsSectionTitle id="csv-history-heading">{fields.imports.text}</SettingsSectionTitle>
         {loading ? <output className="text-xs text-subtle">Loading history…</output> : null}
       </div>
 
@@ -128,7 +131,7 @@ function CsvImportHistory({
                 className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8"
               >
                 <div className="min-w-0">
-                  <h3 className="truncate text-base font-medium tracking-[-0.02em] text-foreground">
+                  <h3 className="truncate text-base font-medium text-foreground">
                     {session.filename}
                   </h3>
                   <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
@@ -274,34 +277,36 @@ export function CsvImportPage() {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col bg-background">
-      <AccountsWorkspaceHeader
-        breadcrumbs={
-          activeSession
-            ? [
-                {
-                  label: 'CSV imports',
-                  onClick: () => {
-                    setWorkspaceSetupOpen(false)
-                    setActiveSession(null)
+      {activeSession && (
+        <AccountsWorkspaceHeader
+          breadcrumbs={
+            activeSession
+              ? [
+                  {
+                    label: 'CSV imports',
+                    onClick: () => {
+                      setWorkspaceSetupOpen(false)
+                      setActiveSession(null)
+                    },
                   },
-                },
-                {
-                  label: activeSession.filename,
-                  onClick: workspaceSetupOpen ? () => setWorkspaceSetupOpen(false) : undefined,
-                },
-                ...(workspaceSetupOpen ? [{ label: 'Mapping' }] : []),
-              ]
-            : [{ label: 'CSV imports' }]
-        }
-        actions={
-          activeSession ? (
-            <div
-              ref={setWorkspaceHeaderActionsContainer}
-              className="electron-no-drag flex items-center gap-2"
-            />
-          ) : undefined
-        }
-      />
+                  {
+                    label: activeSession.filename,
+                    onClick: workspaceSetupOpen ? () => setWorkspaceSetupOpen(false) : undefined,
+                  },
+                  ...(workspaceSetupOpen ? [{ label: 'Mapping' }] : []),
+                ]
+              : [{ label: 'CSV imports' }]
+          }
+          actions={
+            activeSession ? (
+              <div
+                ref={setWorkspaceHeaderActionsContainer}
+                className="electron-no-drag flex items-center gap-2"
+              />
+            ) : undefined
+          }
+        />
+      )}
       {activeSession ? (
         <main className="flex min-h-0 flex-1 overflow-hidden">
           <CsvImportReviewWorkspace
@@ -313,20 +318,11 @@ export function CsvImportPage() {
           />
         </main>
       ) : (
-        <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
-          <div className="mx-auto w-full max-w-4xl">
-            <header className="mb-8">
-              <h1 className="text-2xl font-medium tracking-[-0.03em] text-foreground">CSV imports</h1>
-            </header>
-
-            <section aria-labelledby="csv-upload-heading" className={GROUPED_FORM_SURFACE_CLASS}>
-              <div className="p-4 sm:p-5">
-                <h2
-                  id="csv-upload-heading"
-                  className="mb-4 text-base font-medium tracking-[-0.02em] text-foreground"
-                >
-                  Statement file
-                </h2>
+        <SettingsPage title={SETTINGS_PAGES.imports.text}>
+          <section id={fields.upload.id} tabIndex={-1} className="settings-target space-y-3">
+            <SettingsSectionTitle>{fields.upload.text}</SettingsSectionTitle>
+            <div className={GROUPED_FORM_SURFACE_CLASS}>
+              <div className="p-4">
                 <CsvFileDropzone
                   file={file}
                   disabled={pending}
@@ -342,39 +338,39 @@ export function CsvImportPage() {
                   Upload and analyze
                 </Button>
               </div>
-            </section>
+            </div>
+          </section>
 
-            {uploadError ? (
-              <p role="alert" className="mt-3 text-xs text-red-ink">
-                {uploadError}
-              </p>
-            ) : null}
+          {uploadError ? (
+            <p role="alert" className="mt-3 text-xs text-red-ink">
+              {uploadError}
+            </p>
+          ) : null}
 
-            {deleteError ? (
-              <p role="alert" className="mt-3 text-xs text-red-ink">
-                {deleteError}
-              </p>
-            ) : null}
+          {deleteError ? (
+            <p role="alert" className="mt-3 text-xs text-red-ink">
+              {deleteError}
+            </p>
+          ) : null}
 
-            <CsvImportHistory
-              timezone={profileTimezone}
-              sessions={sessions}
-              loading={historyLoading}
-              error={historyError}
-              actionPending={pending || deletingSessionId !== null}
-              deletingSessionId={deletingSessionId}
-              onOpenSession={(session) => {
-                setWorkspaceSetupOpen(false)
-                setActiveSession(session)
-              }}
-              onDeleteSession={(session) => {
-                setDeleteError(null)
-                setSessionPendingDelete(session)
-              }}
-              onRetry={() => void loadHistory()}
-            />
-          </div>
-        </main>
+          <CsvImportHistory
+            timezone={profileTimezone}
+            sessions={sessions}
+            loading={historyLoading}
+            error={historyError}
+            actionPending={pending || deletingSessionId !== null}
+            deletingSessionId={deletingSessionId}
+            onOpenSession={(session) => {
+              setWorkspaceSetupOpen(false)
+              setActiveSession(session)
+            }}
+            onDeleteSession={(session) => {
+              setDeleteError(null)
+              setSessionPendingDelete(session)
+            }}
+            onRetry={() => void loadHistory()}
+          />
+        </SettingsPage>
       )}
 
       <AlertDialog
@@ -387,7 +383,7 @@ export function CsvImportPage() {
       >
         <AlertDialogContent className="max-w-md border-0 shadow-xl sm:max-w-md">
           <div className="flex flex-col gap-3">
-            <h2 className="text-xl font-semibold tracking-tight">Delete import from history?</h2>
+            <h2 className="text-xl font-semibold">Delete import from history?</h2>
             <AlertDialogDescription>
               <span className="font-medium text-foreground">
                 {sessionPendingDelete?.filename ?? 'This import'}

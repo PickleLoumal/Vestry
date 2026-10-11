@@ -21,6 +21,75 @@ from vestry.attribution.tool_evidence import (
 
 
 @pytest.mark.parametrize(
+    "expression,allowed", [("round(x0 / x1, 2)", True), ("x0", False)]
+)
+def test_per_transaction_qualifier_requires_a_source_count_divisor(expression, allowed):
+    run = AttributionRun.open(run_id="count-average", session_id="count-average")
+    amount = Decimal("33.33") if allowed else Decimal("100")
+    handles = run.ingest_tool_result(
+        call_id="source-average",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Total",
+                display_value="100.00 HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="source",
+                locator="total",
+            ),
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Count",
+                display_value="3",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("3"),
+                    dimension="count",
+                    canonical_unit="count",
+                ),
+                source_revision="source",
+                locator="count",
+            ),
+            EvidenceDraft(
+                source="calc",
+                kind="calculation",
+                label="Average",
+                display_value=f"{amount:.2f} HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=amount,
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="source",
+                locator="average",
+                derivation=EvidenceDerivationDraft(
+                    expression=expression,
+                    inputs=tuple(
+                        EvidenceDerivationInput(locator=p)
+                        for p in (("total", "count") if allowed else ("total",))
+                    ),
+                ),
+            ),
+        ],
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"平均 [{amount:.2f} HKD](value:{handles[-1].alias})/笔。",
+        evidence=run.freeze(),
+    )
+    report = GuardianAgent().validate(answer)
+    assert ("VALUE_LABEL_MISMATCH" not in {i.code for i in report.issues}) is allowed
+    assert report.checked_mention_count == int(allowed)
+
+
+@pytest.mark.parametrize(
     ("label", "bound"),
     [
         ("-26251.830 HKD", True),

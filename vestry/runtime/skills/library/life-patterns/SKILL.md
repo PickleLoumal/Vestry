@@ -1,6 +1,7 @@
 ---
 name: life-patterns
 display_name: Life patterns
+domain: personal_finance
 version: "5"
 priority: 75
 description: Explore everyday activities, experiences and social rhythms from explicit personal context and transaction records.

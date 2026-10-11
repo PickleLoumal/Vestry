@@ -1,6 +1,7 @@
 ---
 name: mkt-estimate-analysis
 display_name: Estimate analysis
+domain: markets
 version: "3"
 priority: 50
 description: "Analyze attributed analyst or management estimates, ranges, and revisions without direct provider access."

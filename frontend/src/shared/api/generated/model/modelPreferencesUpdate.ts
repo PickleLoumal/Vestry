@@ -9,4 +9,5 @@ import type { ModelSlotUpdateSchema } from './modelSlotUpdateSchema'
 
 export interface ModelPreferencesUpdate {
   slots?: ModelSlotUpdateSchema[]
+  scope?: string[] | null
 }

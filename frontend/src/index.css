@@ -730,6 +730,18 @@ input[type="number"] {
   letter-spacing: 0;
 }
 
+@layer components {
+  .vestry-tooltip-content {
+    @apply pointer-events-none z-[100] w-max max-w-[min(24rem,calc(100vw-1rem))] whitespace-nowrap rounded-md border border-border bg-popover px-3 py-2 text-[13px] leading-snug text-popover-foreground shadow-md;
+  }
+
+  .vestry-tooltip-content--compact,
+  .react-activity-calendar__tooltip {
+    @apply pointer-events-none z-[100] w-max max-w-[min(24rem,calc(100vw-1rem))] whitespace-nowrap rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground;
+    box-shadow: 0 6px 18px -10px rgb(0 0 0 / calc(0.24 * var(--shadow-strength))), 0 1px 5px -3px rgb(0 0 0 / calc(0.16 * var(--shadow-strength)));
+  }
+}
+
 /* Dense user-facing data results. This is the single table surface shared by
    Settings usage history and expandable tool results. */
 .vestry-data-table-shell {
@@ -761,7 +773,7 @@ input[type="number"] {
   line-height: inherit;
 }
 
-.vestry-data-table tbody {
+.vestry-data-table thead + tbody {
   border-top: 1px solid var(--border-soft);
 }
 
@@ -819,8 +831,66 @@ input[type="number"] {
   border-top: 0;
 }
 
-.vestry-answer-table tbody tr + tr > :is(th, td) {
-  border-top: 1px solid var(--border-soft);
+/* Settings groups keep their existing border space while insetting the rule. */
+.vestry-settings-page .vestry-grouped-form-dividers > :not(:last-child) {
+  position: relative;
+  border-bottom-color: transparent;
+}
+
+.vestry-settings-page .vestry-grouped-form-dividers > :not(:last-child)::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 16px;
+  right: 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+  pointer-events: none;
+}
+
+.vestry-settings-page .vestry-data-table-shell.vestry-grouped-form-dividers > :not(:last-child)::after {
+  border-bottom-color: var(--border-soft);
+}
+
+.vestry-settings-page table.vestry-data-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.vestry-settings-page .vestry-data-table thead th {
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.vestry-settings-page .vestry-data-table tbody tr {
+  border-block: 0;
+}
+
+/* Each row owns its bottom rule, matching the hover background boundary.
+   Keep it inside the cells so overflow-hidden text cannot clip the line. */
+.vestry-answer-table tbody tr > :is(th, td),
+.vestry-settings-page .vestry-data-table tbody tr > :is(th, td) {
+  position: relative;
+  border-block: 0;
+}
+
+.vestry-answer-table tbody tr:not(:last-child) > :is(th, td)::after,
+.vestry-settings-page .vestry-data-table tbody tr:not(:last-child) > :is(th, td)::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--border-soft);
+  pointer-events: none;
+}
+
+.vestry-answer-table tbody tr:not(:last-child) > :first-child::after,
+.vestry-settings-page .vestry-data-table tbody tr:not(:last-child) > :first-child::after {
+  left: 16px;
+}
+
+.vestry-answer-table tbody tr:not(:last-child) > :last-child::after,
+.vestry-settings-page .vestry-data-table tbody tr:not(:last-child) > :last-child::after {
+  right: 16px;
 }
 
 /* Quant's grey text is supporting information, never the default UI voice. */
@@ -844,7 +914,7 @@ input[type="number"] {
 
 .vestry-type-title {
   font-size: var(--vestry-type-normal-size);
-  font-weight: var(--vestry-type-normal-weight);
+  font-weight: var(--vestry-type-title-weight, var(--vestry-type-normal-weight));
   line-height: var(--vestry-type-normal-line-height);
   letter-spacing: var(--vestry-type-title-tracking);
 }
@@ -1511,4 +1581,17 @@ h3.vestry-markdown-heading { font-size: 16px; }
 
 .vestry-text-disabled {
   color: var(--vestry-text-disabled);
+}
+
+/* Settings search identifies the actual control, including asynchronously loaded panes. */
+[data-settings-highlight] {
+  animation: settings-target-highlight 2.2s ease-out;
+  border-radius: 10px;
+}
+@keyframes settings-target-highlight {
+  0%, 35% { background-color: var(--surface-pressed); }
+  100% { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-settings-highlight] { animation: none; outline: 1px solid var(--border-strong); }
 }

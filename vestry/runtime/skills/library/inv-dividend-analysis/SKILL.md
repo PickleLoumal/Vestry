@@ -1,6 +1,7 @@
 ---
 name: inv-dividend-analysis
 display_name: Dividend analysis
+domain: investing
 version: "3"
 priority: 58
 description: "Evaluate dividend safety, growth, yield, stress resilience, and portfolio income from cited company and market evidence."

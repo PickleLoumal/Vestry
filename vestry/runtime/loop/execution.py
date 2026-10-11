@@ -702,6 +702,26 @@ def compile_tool_snapshot_for_turn(
 
     base_ctx = request_ctx or registry.request
     disabled_tool_names = set(base_ctx.disabled_tool_names)
+    sources = request_metadata.get("suggestion_sources")
+    if base_ctx.mode == "chat_suggestions" and isinstance(sources, (list, tuple)):
+        for tool in registry.registry.tool_defs:
+            if (
+                "ledger" not in sources
+                and (
+                    tool.catalog.namespace in {"ledger", "proposal"}
+                    or tool.display.group
+                    in {
+                        "ledger",
+                        "quant",
+                        "budget",
+                        "goals",
+                        "goal",
+                        "proposal",
+                        "proposal_lookup",
+                    }
+                )
+            ) or ("memory" not in sources and tool.catalog.namespace == "memories"):
+                disabled_tool_names.add(tool.name)
     automation_web_search_enabled = base_ctx.automation_id is not None and bool(
         base_ctx.enabled_tool_names.intersection(_MODEL_OPEN_WORLD_TOOL_NAMES)
     )
@@ -2617,11 +2637,19 @@ class AgentTurnExecutor:
         """Load independent agent-context inputs concurrently and exactly once."""
 
         async def _bookkeeping_schema() -> list[str] | None:
-            if self._bookkeeping_schema_provider is None:
+            if self._bookkeeping_schema_provider is None or (
+                turn_context.surface == "chat_suggestions"
+                and "ledger"
+                not in turn_context.extra_metadata.get("suggestion_sources", ())
+            ):
                 return None
             return await self._bookkeeping_schema_provider()
 
         async def _transcript() -> CompactionTranscriptStore | None:
+            if turn_context.surface == "chat_suggestions":
+                # Each research run starts from today's selected inputs, not a
+                # prior run's context which may contain now-excluded sources.
+                return CanonicalChatTranscriptStore()
             return await _build_transcript_store(
                 turn_control=self._chat_turn_control,
                 session_id=turn_context.session_id,
@@ -2638,6 +2666,8 @@ class AgentTurnExecutor:
             )
 
         async def _proposals() -> list[dict[str, object]]:
+            if turn_context.surface == "chat_suggestions":
+                return []
             actor = turn_context.user_id or turn_context.actor
             if (
                 self._proposal_service is None
@@ -2680,6 +2710,7 @@ class AgentTurnExecutor:
             if self._memories is not None
             and turn_context.user_id
             and not turn_context.extra_metadata.get("ephemeral")
+            and turn_context.surface != "chat_suggestions"
             else ()
         )
         context_data = turn_context.extra_metadata.get("context_data")
@@ -4221,27 +4252,14 @@ class AnswerEvidenceBindings:
                 [cell["ref"] for cell in group] for group in choices
             ]
         return (
-            "Bind missing evidence in the fixed answer using existing evidence. "
-            "This is reference selection, not answer writing or new research. "
-            "When binding is complete, return a JSON object "
-            "mapping node IDs to arrays of vN references. "
-            'Example: {"node-id": ["v12", null, "v9"]}. No nested objects. '
-            "For quantities, give one reference per quantity in order; use null "
-            "if no existing evidence supports that quantity and its meaning. "
-            "Candidates already match the authored quantity identity; select only "
-            "those whose metric, entity, period and scenario also support the claim. "
-            "A related source with a different number is not a valid binding. "
-            "Return null for an incorrect or unsupported quantity; do not query "
-            "again, change its scope, or calculate merely to justify the draft. "
-            "Only for genuinely missing calculations (totals, signed magnitudes or "
-            "comparisons), use the advertised analysis_exec with source-bound inputs "
-            "before "
-            "returning the reference mapping. Do not register an unsupported "
-            "claim as an assumption or copy it as a constant. "
-            "For other claims, give supporting references, "
-            "or an empty list if unsupported. "
-            "Select by metric, entity, time window and scenario. "
-            "Do not generate or rewrite answer text.\n"
+            "Select existing evidence for the fixed answer nodes. Return a JSON "
+            "object mapping node IDs to arrays of vN references, for example "
+            '{"node-id": ["v12", null, "v9"]}. '
+            "Derived quantities use analysis_exec with source-bound inputs. "
+            "For quantities, give one reference per quantity in order; null means "
+            "the existing evidence does not support its value and meaning. "
+            "Select by metric, entity, period and scenario. Other claims use "
+            "supporting reference arrays, or an empty array when unsupported.\n"
             + json.dumps({"targets": targets, "evidence": catalog}, ensure_ascii=False)
         )
 

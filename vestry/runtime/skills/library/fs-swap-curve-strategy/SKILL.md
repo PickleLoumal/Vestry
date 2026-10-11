@@ -1,6 +1,7 @@
 ---
 name: fs-swap-curve-strategy
 display_name: Swap-curve strategy
+domain: finance
 version: "4"
 priority: 52
 description: "Analyze public swap, government, and inflation-curve observations with explicit conventions and traceable Python calculations."

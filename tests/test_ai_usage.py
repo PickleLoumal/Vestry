@@ -23,6 +23,7 @@ from vestry.infrastructure.ai_usage import (
     resolve_reasoning_effort,
     resolve_usage_comparison_bounds,
     resolve_usage_date_bounds,
+    summarize_usage_group,
 )
 from vestry.infrastructure.credit_costs import (
     CreditCostReceiptDraft,
@@ -123,8 +124,9 @@ def test_normalize_ai_usage_and_cost_read_deepseek_v4_cache_details() -> None:
             cached_input_tokens=usage.cached_input_tokens,
             output_tokens=usage.output_tokens,
             reasoning_tokens=usage.reasoning_tokens,
+            occurred_at=datetime(2026, 10, 11, tzinfo=timezone.utc),
         )
-        == 114_240
+        == 212_400
     )
 
 
@@ -543,73 +545,79 @@ def test_normalize_usage_page_clamps_and_defaults() -> None:
 def test_ai_usage_response_accepts_native_database_uuid() -> None:
     event_id = uuid4()
 
-    response = AiUsageResponse.model_validate(
-        {
-            "range": None,
-            "start_date": "2026-06-19",
-            "end_date": "2026-07-18",
-            "totals": {
-                "requests": 1,
+    payload = {
+        "range": None,
+        "start_date": "2026-06-19",
+        "end_date": "2026-07-18",
+        "timezone": "Asia/Hong_Kong",
+        "available_months": ["2026-07"],
+        "models": [],
+        "totals": {
+            "requests": 1,
+            "input_tokens": 120,
+            "cached_input_tokens": 80,
+            "output_tokens": 30,
+            "reasoning_tokens": 5,
+            "total_tokens": 150,
+            "cost_usd_ticks": 2_088_000,
+            "costed_requests": 1,
+            "shadow_credit_microcredits": 83_520,
+            "shadow_cost_usd_ticks": 2_088_000,
+            "glm_credit_microcredits": 83_520,
+            "voyage_credit_microcredits": 0,
+            "deepseek_credit_microcredits": 0,
+        },
+        "comparison": {
+            "start_date": "2026-05-20",
+            "end_date": "2026-06-18",
+            "requests": {"percent": 12.5, "direction": "up"},
+            "total_tokens": {"percent": 8.0, "direction": "down"},
+            "shadow_credit_microcredits": {"percent": 0.0, "direction": "flat"},
+            "shadow_cost_usd_ticks": {"percent": None, "direction": None},
+        },
+        "daily": [],
+        "recent": [
+            {
+                "id": event_id,
+                "created_at": "2026-07-18T04:17:00+00:00",
+                "scenario": "chat",
+                "provider": "glm",
+                "provider_request_id": "glm-provider-request-1",
+                "model": "glm-5.2",
+                "model_label": "glm-5.2-max",
+                "reasoning_effort": "max",
                 "input_tokens": 120,
                 "cached_input_tokens": 80,
                 "output_tokens": 30,
                 "reasoning_tokens": 5,
                 "total_tokens": 150,
-                "shadow_credit_microcredits": 83_520,
-                "shadow_cost_usd_ticks": 2_088_000,
-                "glm_credit_microcredits": 83_520,
-                "voyage_credit_microcredits": 0,
-                "deepseek_credit_microcredits": 0,
-            },
-            "comparison": {
-                "start_date": "2026-05-20",
-                "end_date": "2026-06-18",
-                "requests": {"percent": 12.5, "direction": "up"},
-                "total_tokens": {"percent": 8.0, "direction": "down"},
-                "shadow_credit_microcredits": {"percent": 0.0, "direction": "flat"},
-                "shadow_cost_usd_ticks": {"percent": None, "direction": None},
-            },
-            "daily": [],
-            "recent": [
-                {
-                    "id": event_id,
-                    "created_at": "2026-07-18T04:17:00+00:00",
-                    "scenario": "chat",
-                    "provider": "glm",
-                    "provider_request_id": "glm-provider-request-1",
-                    "model": "glm-5.2",
-                    "model_label": "glm-5.2-max",
-                    "reasoning_effort": "max",
-                    "input_tokens": 120,
-                    "cached_input_tokens": 80,
-                    "output_tokens": 30,
-                    "reasoning_tokens": 5,
-                    "total_tokens": 150,
-                    "cost_usd_ticks": 2_088_000,
-                    "cost_source": "estimated",
-                    "duration_ms": 250,
-                    "run_id": "run-1",
-                    "session_id": "session-1",
-                    "credit_receipt_id": uuid4(),
-                    "credit_microcredits": 83_520,
-                    "usage_kind": "inference",
-                    "input_type": None,
-                    "credit_pricing_version": "vestry-credit-usd-0.0025-v1",
-                    "provider_pricing_version": "zai-on-demand-2026-07-18",
-                    "billing_scope": "user",
-                }
-            ],
-            "recent_total": 1,
-            "page": 1,
-            "page_size": 100,
-        }
-    )
+                "cost_usd_ticks": 2_088_000,
+                "cost_source": "estimated",
+                "duration_ms": 250,
+                "run_id": "run-1",
+                "session_id": "session-1",
+                "credit_receipt_id": uuid4(),
+                "credit_microcredits": 83_520,
+                "usage_kind": "inference",
+                "input_type": None,
+                "credit_pricing_version": "vestry-credit-usd-0.0025-v1",
+                "provider_pricing_version": "zai-on-demand-2026-07-18",
+                "billing_scope": "user",
+            }
+        ],
+        "recent_total": 1,
+        "page": 1,
+        "page_size": 100,
+    }
+    raw = payload["recent"][0]
+    payload["recent"] = [summarize_usage_group(event_id, [raw])]
+    response = AiUsageResponse.model_validate(payload)
 
     assert response.recent[0].id == event_id
     assert response.recent[0].model_label == "glm-5.2-max"
     assert response.page_size == 100
     assert response.model_dump(mode="json")["recent"][0]["id"] == str(event_id)
-    assert response.recent[0].cost_source == "estimated"
+    assert response.recent[0].requests[0].cost_source == "estimated"
     assert response.recent[0].cost_usd_ticks == 2_088_000
     assert response.totals.deepseek_credit_microcredits == 0
     assert response.comparison.requests.direction == "up"

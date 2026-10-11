@@ -1,6 +1,7 @@
 ---
 name: fs-bond-relative-value
 display_name: Bond relative value
+domain: finance
 version: "4"
 priority: 52
 description: "Compare bonds on an evidenced, like-for-like basis using public terms, prices, curves, peers, and traceable Python calculations."

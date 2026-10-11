@@ -1,6 +1,7 @@
 ---
 name: fs-equity-research
 display_name: Equity research
+domain: finance
 version: "3"
 priority: 64
 description: "Build a sourced public-equity research snapshot from filings, issuer materials, canonical prices, and transparent analysis."

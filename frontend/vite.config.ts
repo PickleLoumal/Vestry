@@ -4,6 +4,7 @@ import path from 'node:path'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import react from '@vitejs/plugin-react'
 import { type ProxyOptions, defineConfig } from 'vite'
+import { getChangelogFeed } from './src/pages/ChangelogPage/feed'
 import openApiContract from './src/shared/api/openapi.json'
 import {
   collectDevProxyPrefixes,
@@ -81,7 +82,30 @@ const sentryPlugin =
     : null
 
 export default defineConfig({
-  plugins: [react(), ...(sentryPlugin ? [sentryPlugin] : [])],
+  plugins: [
+    react(),
+    {
+      name: 'changelog-bootstrap',
+      resolveId(id) {
+        if (id === 'virtual:changelog-bootstrap') return '\0virtual:changelog-bootstrap'
+      },
+      load(id) {
+        if (id !== '\0virtual:changelog-bootstrap') return
+        // Embed only three summaries from the canonical history, not its full text.
+        // fetchedAt=0 keeps this offline seed stale until a real fetch succeeds.
+        const releases = getChangelogFeed()
+          .items.slice(0, 3)
+          .map((item) => ({
+            id: item.id,
+            title: item.title,
+            date_published: item.date_published,
+            url: item.url,
+          }))
+        return `export default ${JSON.stringify({ fetchedAt: 0, releases })}`
+      },
+    },
+    ...(sentryPlugin ? [sentryPlugin] : []),
+  ],
   // The long-lived Electron renderer must not share optimizer files with
   // short-lived web, Vitest, or Storybook Vite processes in this worktree.
   cacheDir:

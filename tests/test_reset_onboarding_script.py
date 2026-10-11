@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 
 from scripts import reset_onboarding
+from vestry.application.admin import reset_account
 
 OWNER = "c119c043-2f16-45a2-886c-4d8d6cf48f6d"
 PROFILE_ID = UUID("10a81ac7-f75e-4a3c-99c0-696678d7b1be")
@@ -157,13 +158,13 @@ async def test_reset_rag_deletes_every_owned_session_through_canonical_service(
         assert owner_user_id == OWNER
         return {}
 
-    monkeypatch.setattr(reset_onboarding, "RuntimeStore", Memory)
-    monkeypatch.setattr(reset_onboarding.asyncpg, "connect", connect)
+    monkeypatch.setattr(reset_account, "RuntimeStore", Memory)
+    monkeypatch.setattr(reset_account.asyncpg, "connect", connect)
     monkeypatch.setattr(
-        reset_onboarding, "_delete_session_projection_rows", delete_projection
+        reset_account, "_delete_session_projection_rows", delete_projection
     )
-    monkeypatch.setattr(reset_onboarding, "_delete_owned", delete_owned)
-    monkeypatch.setattr(reset_onboarding, "_runtime_owned_counts", no_remaining)
+    monkeypatch.setattr(reset_account, "_delete_owned", delete_owned)
+    monkeypatch.setattr(reset_account, "_runtime_owned_counts", no_remaining)
 
     result = await reset_onboarding.reset_rag("rag", OWNER, inventory)
 

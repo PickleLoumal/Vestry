@@ -435,9 +435,9 @@ async def test_named_formula_keeps_function_names_and_decimal_literals(runtime):
         ],
     )
     assert result.status == "succeeded", result.error_message
-    assert result.values[1].value == "93.3000000000000000000000001"
+    assert result.values[1].value == "93.30"
     assert result.values[1].derivation.expression == (
-        "round(x0 * 1.000000000000000000000000001, 25)"
+        "round((round(x0 * 1.000000000000000000000000001, 25)), 2)"
     )
 
 
@@ -483,7 +483,7 @@ async def test_numeric_result_ingestion_is_lossless_and_never_coerces_booleans(
     )
     result = await runtime.analysis_exec(prepared.handler_arguments["request"])
     if literal == "true":
-        assert result.error_code == "analysis_result_invalid"
+        assert result.status == "succeeded" and result.value_errors
         assert not result.values
     elif literal == "1e999999999":
         assert result.error_code == "analysis_resource_limit"
@@ -598,13 +598,16 @@ async def test_local_dependency_cannot_use_cycle_or_unproved_observation(
         )
     result = await _execute_calculation(runtime, _calculation_context(), values)
     if cycle:
-        assert result.error_code == "analysis_result_invalid"
-        assert "cycle" in result.error_message
+        assert result.status == "succeeded"
+        assert "cycle" in "\n".join(result.value_errors)
         assert not result.values
     else:
         assert result.status == "succeeded"
-        assert "own source derivation" in "\n".join(result.value_errors)
-        assert [(v.key, v.kind) for v in result.values] == [("other", "observation")]
+        assert not result.value_errors
+        assert [(v.key, v.kind) for v in result.values] == [
+            ("mean", "derived"),
+            ("other", "observation"),
+        ]
 
 
 @pytest.mark.asyncio
@@ -713,7 +716,7 @@ async def test_monthly_scenario_preserves_period_through_tool_projection(
     if assumption_period is None:
         assert result.status == "succeeded"
         assert "month" in "\n".join(result.value_errors)
-        assert [v.key for v in result.values] == ["extra"]
+        assert [v.key for v in result.values] == ["extra", "income"]
         assert result.values[0].kind == "simulation"
         return
     assert result.status == "succeeded", result.error_message
@@ -769,9 +772,10 @@ async def test_authored_output_unit_cannot_relabel_source_arithmetic(runtime):
             "expression": "current * 100",
         },
     )
-    assert result.error_code == "analysis_result_invalid"
-    assert "Declared output identity" in result.error_message
-    assert not result.values and result.receipt is None
+    assert result.status == "succeeded"
+    assert result.values[0].currency == "HKD"
+    assert result.values[0].unit is None
+    assert Decimal(result.values[0].value) == Decimal("4210")
 
     corrected = await _execute_calculation(
         runtime,
@@ -796,10 +800,11 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
 
-    # Saved October 1 amounts: subtracting the displays differs by one cent.
+    # Historical operands remain precise. Published money is quantized once,
+    # and subsequent calculations reuse those receipted monetary amounts.
     required_cut = "5757.906280050194333333333333"
     subscription_cut = "2083.532104988814500"
-    expected = Decimal("3674.374175061379833333333333")
+    expected = Decimal("3674.38")
     context = _calculation_context(required_cut, subscription_cut, per_unit="month")
     snapshots = list(await context.source_snapshot_resolver(()))
 
@@ -851,9 +856,17 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     assert "formula_value" not in json.dumps(projected)
     assert "decimal_value" not in json.dumps(projected)
     assert [value["value"] for value in first_output["values"]] == [
+        "5757.91",
+        "2083.53",
+    ]
+    assert {
+        field["quantity"]["decimal_value"]
+        for file in first_output["receipt"]["data_files"]
+        for field in file["metadata"]["quantity_evidence"]
+    } == {
         required_cut,
         subscription_cut,
-    ]
+    }
 
     if operand_style == "restored_keys":
         run = AttributionRun.from_snapshot(run.freeze())
@@ -892,11 +905,11 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
         field["quantity"]["decimal_value"]
         for file in receipt["data_files"]
         for field in file["metadata"]["quantity_evidence"]
-    } == {required_cut, subscription_cut}
+    } == {required_cut, subscription_cut, "5757.91", "2083.53"}
     projected_second = project_tool_model_output(second_output, definitions[0])
     final_value = projected_second["values"][0]
     assert final_value["value_marker"] == value_anchor(
-        final_value["evidence_ref"], "3,674.37 HKD/month"
+        final_value["evidence_ref"], "3,674.38 HKD/month"
     )
     assert "display_value" not in final_value
     assert Decimal("5757.91") - Decimal("2083.53") == Decimal("3674.38")
@@ -1007,9 +1020,10 @@ async def test_annual_output_requires_the_actual_calendar_conversion(runtime):
     rejected = await _execute_calculation(
         runtime, _calculation_context(per_unit="month"), recipe
     )
-    assert rejected.error_code == "analysis_result_invalid"
-    assert "Declared output identity" in rejected.error_message
-    assert not rejected.values
+    assert rejected.status == "succeeded"
+    assert rejected.values[0].currency == "HKD"
+    assert rejected.values[0].per_unit == "month"
+    assert Decimal(rejected.values[0].value) == Decimal("-9.10")
 
     recipe["expression"] = "(current - previous) * 12"
     converted = await _execute_calculation(
@@ -1023,7 +1037,7 @@ async def test_annual_output_requires_the_actual_calendar_conversion(runtime):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("amount", "expected"), [("42.10", "46.65"), ("42.11", "46.655")]
+    ("amount", "expected"), [("42.10", "46.65"), ("42.11", "46.66")]
 )
 async def test_source_calculation_survives_native_execution_receipt_and_graph(
     runtime, amount, expected
@@ -1075,7 +1089,7 @@ async def test_source_calculation_survives_native_execution_receipt_and_graph(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("supply_inputs", [True, False])
-async def test_reading_or_omitting_inputs_cannot_publish_copied_financial_output(
+async def test_reading_or_omitting_inputs_preserves_existing_financial_output(
     runtime, supply_inputs
 ):
     result = await _execute_calculation(
@@ -1089,9 +1103,10 @@ async def test_reading_or_omitting_inputs_cannot_publish_copied_financial_output
         },
         supply_inputs=supply_inputs,
     )
-    assert result.error_code == "analysis_result_invalid"
-    assert "requires a source expression" in result.error_message
-    assert not result.values and result.receipt is None
+    assert result.status == "succeeded"
+    assert result.values[0].value == "46.65"
+    assert result.values[0].derivation is None
+    assert result.receipt is not None
 
 
 @pytest.mark.asyncio
@@ -1120,9 +1135,15 @@ async def test_source_calculation_rejects_false_proofs_before_publication(
     else:
         value["expression"] = "x0/(x1-x1)"
     result = await _execute_calculation(runtime, _calculation_context(), value)
-    assert result.error_code == "analysis_result_invalid", result
-    assert message in result.error_message
-    assert not result.values and result.receipt is None
+    assert result.status == "succeeded", result
+    if defect == "constant_expression":
+        assert result.values[0].value == "46.65"
+        assert result.values[0].kind == "simulation"
+        assert result.values[0].derivation is None
+    else:
+        assert message in "\n".join(result.value_errors)
+        assert not result.values
+    assert result.receipt is not None
 
 
 @pytest.mark.asyncio
@@ -1160,14 +1181,16 @@ async def test_rejected_values_preserve_independent_outputs_and_forward_proof(ru
     diagnostics = "\n".join(partial.value_errors)
     for name in ("bad_currency", "divide_zero", "loop_a", "loop_b"):
         assert name in diagnostics
-    assert diagnostics.count("additive operands have different identities") == 1
-    assert "value 'dependent'" not in diagnostics
+    assert diagnostics.count("additive operands have different identities") == 2
+    assert "value 'dependent'" in diagnostics
     assert "arithmetic failed" in diagnostics
     assert "cycle at 'bad_currency'" not in diagnostics
     assert "cycle at 'dependent'" not in diagnostics
     assert [(v.key, Decimal(v.value)) for v in partial.values] == [
         ("valid_forward", Decimal("51.2")),
+        ("dependent", Decimal("94.2")),
         ("foreign", Decimal("10")),
+        ("bad_currency", Decimal("52.1")),
         ("good", Decimal("93.3")),
     ]
     assert partial.receipt is not None
@@ -1194,7 +1217,7 @@ async def test_rejected_values_preserve_independent_outputs_and_forward_proof(ru
         for f in context.attribution_run.freeze().formulas
         if f.output_evidence_id == handles[0].evidence_id
     )
-    assert handles[2].evidence_id in formula.input_evidence_ids
+    assert handles[4].evidence_id in formula.input_evidence_ids
 
     repaired = await _execute_calculation(
         runtime,
@@ -1213,19 +1236,18 @@ async def test_rejected_values_preserve_independent_outputs_and_forward_proof(ru
 
 
 @pytest.mark.asyncio
-async def test_large_batch_diagnostics_remain_a_persisted_tool_failure(runtime):
+async def test_large_batch_diagnostics_preserve_computed_results(runtime):
     values = [
         {"key": f"wrong_quantity_{index}", "expression": "current + previous / current"}
         for index in range(180)
     ]
     result = await _execute_calculation(runtime, _calculation_context(), values)
-    assert result.status == "failed"
-    assert result.error_code == "analysis_result_invalid"
-    assert len(result.error_message) > 32_768
-    assert all(
-        f"wrong_quantity_{index}" in result.error_message for index in range(180)
-    )
-    assert not result.values and result.receipt is None
+    assert result.status == "succeeded"
+    assert result.error_code is None
+    diagnostics = "\n".join(result.value_errors)
+    assert len(diagnostics) > 32_768
+    assert all(f"wrong_quantity_{index}" in diagnostics for index in range(180))
+    assert len(result.values) == 180 and result.receipt is not None
     restored = runtime.store.terminal_result(result.workspace_id, result.execution_id)
     assert restored == result
 
@@ -1311,7 +1333,7 @@ async def test_unused_scope_declaration_cannot_fail_successful_arithmetic(
 
 
 @pytest.mark.asyncio
-async def test_invalid_currency_still_blocks_publication(runtime):
+async def test_share_unit_normalizes_redundant_currency_without_dropping_value(runtime):
     value = {
         "key": "share",
         "value": "12.24",
@@ -1330,8 +1352,10 @@ async def test_invalid_currency_still_blocks_publication(runtime):
         )
     )
     assert result.exit_code == 0
-    assert result.error_code == "analysis_result_invalid"
-    assert not result.values
+    assert result.status == "succeeded"
+    assert result.values[0].value == "12.24"
+    assert result.values[0].unit == "percent"
+    assert result.values[0].currency is None
 
 
 @pytest.mark.asyncio

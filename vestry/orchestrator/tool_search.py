@@ -41,7 +41,6 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
         # registry and execution snapshot, but their schemas are discovered
         # only for the task that needs them.
         "propose_credit_card_payment",
-        "propose_credit_card_statement_control",
         "propose_account_reconciliation",
         "propose_account_change",
         "bookkeeping_suggest_defaults",

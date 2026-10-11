@@ -1,6 +1,7 @@
 ---
 name: pf-tax-strategist
 display_name: Tax strategist
+domain: personal_finance
 version: "3"
 priority: 80
 description: "Compare tax-efficient entity, compensation, deduction, investment, and timing strategies using current official rules and reproducible scenarios."

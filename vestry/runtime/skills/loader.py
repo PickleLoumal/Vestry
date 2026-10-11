@@ -13,7 +13,7 @@ import yaml
 
 from vestry.logging import get_logger
 from vestry.runtime.skills.constants import MAX_SKILL_BODY_BYTES, MAX_SKILL_BODY_CHARS
-from vestry.runtime.skills.models import SkillManifest
+from vestry.runtime.skills.models import SKILL_DOMAINS, SkillManifest
 
 logger = get_logger(__name__)
 
@@ -35,6 +35,7 @@ _ALLOWED_FIELDS = frozenset(
         "priority",
         "allowed_tools",
         "aliases",
+        "domain",
     }
 )
 
@@ -146,6 +147,10 @@ def _parse_skill_md(skill_dir: Path) -> SkillManifest:
             f"Invalid runtime skill {md_path}: priority must be an integer"
         )
 
+    domain = data.get("domain", "general")
+    if not isinstance(domain, str) or domain not in SKILL_DOMAINS:
+        raise ValueError(f"Invalid runtime skill {md_path}: invalid domain {domain!r}")
+
     return SkillManifest(
         id=sid,
         display_name=data["display_name"].strip(),
@@ -155,6 +160,7 @@ def _parse_skill_md(skill_dir: Path) -> SkillManifest:
         allowed_tools=_string_tuple_field(data, field="allowed_tools", path=md_path),
         version=data["version"].strip(),
         aliases=_string_tuple_field(data, field="aliases", path=md_path),
+        domain=domain,
     )
 
 

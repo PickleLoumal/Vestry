@@ -12,10 +12,10 @@ from vestry.analysis_runtime import (
     AnalysisDataFile,
     AnalysisExecRequest,
     AnalysisExecutionPolicy,
-    ProcessError,
     AnalysisWorkspaceScope,
     AnalysisWorkspaceService,
     AnalysisWriteRequest,
+    ProcessError,
     ResolvedNativeSandbox,
     analysis_session_scope_id,
     resolve_native_analysis_sandbox,
@@ -498,10 +498,9 @@ async def test_invalid_structured_output_returns_validation_diagnostic(
             )
         )
 
-        assert result.status == "failed"
-        assert result.error_code == "analysis_result_invalid"
-        assert result.error_message is not None
-        assert "canonical decimal string" in result.error_message
+        assert result.status == "succeeded"
+        assert not result.values
+        assert "canonical decimal string" in "\n".join(result.value_errors)
     finally:
         await service.aclose()
 

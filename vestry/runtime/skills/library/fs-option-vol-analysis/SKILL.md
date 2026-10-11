@@ -1,6 +1,7 @@
 ---
 name: fs-option-vol-analysis
 display_name: Option volatility analysis
+domain: finance
 version: "3"
 priority: 52
 description: "Analyze an evidence-backed option volatility surface, realized volatility, skew, term structure, and scenario Greeks in Python."

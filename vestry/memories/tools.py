@@ -3,7 +3,10 @@
 import asyncio
 import json
 
-from vestry.orchestrator.runtime_context import get_runtime_user_id
+from vestry.orchestrator.runtime_context import (
+    get_runtime_user_id,
+    get_suggestion_sources,
+)
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
     ResourceClaim,
@@ -121,6 +124,15 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     "memory tool requires the active authenticated actor"
                 )
             parsed = schema.model_validate(arguments)
+            sources = get_suggestion_sources()
+            if sources is not None and "conversations" not in sources:
+                if operation in {"list", "search"} and parsed.path is None:
+                    parsed = parsed.model_copy(update={"path": "knowledge/"})
+                path = getattr(parsed, "path", None)
+                if path and path.startswith(("sessions/", "notes/sessions/")):
+                    raise ToolInputRepairError(
+                        "Conversation sources are excluded from suggested prompts"
+                    )
             if (
                 operation in {"read", "search"}
                 and not preferences(service.files(user_id).root).use_in_answers

@@ -11,6 +11,7 @@ import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import (
+    AccountModel,
     CurrentTransactionModel,
     InstallmentModel,
     LedgerModel,
@@ -71,7 +72,7 @@ async def test_installment_identity_survives_description_prefix_ablation(kind, l
     )
     session = _SourceSession({(InstallmentModel, plan_id): plan})
 
-    mapped = await repo._map_one(session, row)
+    mapped = (await repo._map_many(session, [row]))[0]
 
     assert mapped.description == "Kyoto/2026"
     assert mapped.installment_kind == kind
@@ -85,13 +86,13 @@ async def test_installment_identity_survives_description_prefix_ablation(kind, l
 
     # Ablating source identity removes the business inference, even with matching text.
     row.source_type = "manual"
-    without_source = await repo._map_one(session, row)
+    without_source = (await repo._map_many(session, [row]))[0]
     assert without_source.installment_kind is None
     assert without_source.installment_payment_number is None
     assert without_source.description == description
     row.source_type = source_type
     row.external_ref = None
-    without_occurrence = await repo._map_one(session, row)
+    without_occurrence = (await repo._map_many(session, [row]))[0]
     assert without_occurrence.installment_kind is None
     assert without_occurrence.installment_payment_number is None
     assert without_occurrence.description == description
@@ -115,6 +116,9 @@ class _DummySession:
     async def execute(self, _stmt):
         return _Result(self._rows)
 
+    async def scalars(self, _stmt):
+        return []
+
     async def get(self, _model, _key):
         return None
 
@@ -126,8 +130,12 @@ class _SourceSession:
     def __init__(self, rows):
         self._rows = rows
 
-    async def get(self, model, key):
-        return self._rows.get((model, key))
+    async def scalars(self, stmt):
+        model = stmt.column_descriptions[0]["entity"]
+        return [row for (kind, _), row in self._rows.items() if kind is model]
+
+    async def get(self, _model, _key):
+        raise AssertionError("transaction hydration must batch related records")
 
     async def scalar(self, _stmt):
         return None
@@ -327,7 +335,7 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
         }
     )
 
-    mapped = await repo._map_one(session, row)
+    mapped = (await repo._map_many(session, [row]))[0]
 
     assert mapped.entry_kind == "subscription_charge"
     assert mapped.subscription_id == str(subscription_id)
@@ -501,3 +509,57 @@ async def test_imported_source_links_are_batched_without_inventing_a_payment_num
     assert linked.installment_payment_number is None
     assert unrelated.installment_source_plan_ids == []
     assert rows[0].description == "Same merchant"
+
+
+@pytest.mark.asyncio
+async def test_transaction_page_batches_accounts_and_skips_unused_fx_context():
+    from vestry.ledger.models import FxExecutionContextModel
+
+    ledger_id, account_id = uuid4(), uuid4()
+    account = AccountModel(
+        id=account_id, ledger_id=ledger_id, name="Card", type="credit_card"
+    )
+    rows = [
+        CurrentTransactionModel(
+            id=uuid4(),
+            ledger_id=ledger_id,
+            account_id=account_id,
+            journal_entry_id=uuid4(),
+            amount=Decimal("42.50"),
+            currency="HKD",
+            type="expense",
+            date=date(2026, 9, 1),
+            description="Imported",
+            tags=[],
+            entry_kind="expense",
+            source_type="cookie_csv",
+            source_id="csv-row",
+            exclude_from_ei=False,
+            exclude_from_budget=False,
+        )
+        for _ in range(3)
+    ]
+
+    class Session(_SourceSession):
+        def __init__(self):
+            super().__init__({(AccountModel, account_id): account})
+            self.read_models = []
+
+        async def scalars(self, statement):
+            model = statement.column_descriptions[0]["entity"]
+            self.read_models.append(model)
+            if model is AccountModel:
+                assert {account_id} == set(statement.compile().params["id_1"])
+            return await super().scalars(statement)
+
+    session = Session()
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    mapped = await repo._map_many(session, rows, include_fx=False)
+    assert len(mapped) == 3
+    assert {row.source_account for row in mapped} == {"Card"}
+    assert session.read_models == [AccountModel]
+    session.read_models.clear()
+    await repo._map_many(session, rows)
+    assert session.read_models == [AccountModel, FxExecutionContextModel]

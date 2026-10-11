@@ -1,6 +1,7 @@
 ---
 name: mkt-stock-liquidity
 display_name: Stock liquidity analysis
+domain: markets
 version: "3"
 priority: 50
 description: "Assess stock liquidity from cited spread, volume, turnover, and market-depth observations when available."

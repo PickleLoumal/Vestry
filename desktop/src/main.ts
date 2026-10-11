@@ -896,7 +896,7 @@ function buildMenuBarMenu(): Menu {
     {
       label: 'Settings…',
       accelerator: 'CommandOrControl+,',
-      click: () => focusOrCreateMainWindow('/settings/desktop'),
+      click: () => focusOrCreateMainWindow('/settings/profile'),
     },
     { type: 'separator' },
     {

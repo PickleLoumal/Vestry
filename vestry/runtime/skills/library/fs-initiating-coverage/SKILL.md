@@ -1,6 +1,7 @@
 ---
 name: fs-initiating-coverage
 display_name: Initiating coverage
+domain: finance
 version: "4"
 priority: 52
 description: "Develop a sourced equity-research initiation from company research, an integrated forecast, valuation, risks, and decision-relevant charts."

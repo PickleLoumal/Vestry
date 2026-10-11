@@ -1,6 +1,7 @@
 ---
 name: fs-portfolio-monitoring
 display_name: Portfolio monitoring
+domain: finance
 version: "4"
 priority: 80
 description: "Monitor portfolio-company performance against an evidenced plan, prior periods, covenants, and underwriting case with traceable variance analysis."

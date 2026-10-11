@@ -9,15 +9,18 @@ export function HoldingsTable({
   label,
   children,
   className,
+  stickyHeaders = false,
 }: {
   label: string
   children: ReactNode
   className?: string
+  stickyHeaders?: boolean
 }) {
   return (
     <MetricCard
       className={cn(
         'vestry-holdings vestry-data-table',
+        stickyHeaders && 'vestry-holdings-sticky',
         OVERVIEW_OUTER_CARD_SHADOW_CLASS,
         className
       )}

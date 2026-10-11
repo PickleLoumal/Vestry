@@ -1,6 +1,7 @@
 ---
 name: fs-comps-analysis
 display_name: Comparable companies analysis
+domain: finance
 version: "3"
 priority: 80
 description: "Build a sourced comparable-company valuation using reconciled operating metrics, canonical prices, and transparent peer selection."

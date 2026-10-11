@@ -1,6 +1,7 @@
 ---
 name: fs-portfolio-rebalance
 display_name: Portfolio rebalance
+domain: finance
 version: "4"
 priority: 80
 description: "Analyze evidenced portfolio drift and produce a tax- and constraint-aware illustrative rebalance without executing trades."

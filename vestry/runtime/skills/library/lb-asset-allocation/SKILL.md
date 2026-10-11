@@ -1,6 +1,7 @@
 ---
 name: lb-asset-allocation
 display_name: Asset allocation
+domain: investing
 version: "4"
 priority: 46
 description: "Compare portfolio allocations and risk frameworks from user-authorized holdings and verified market observations."

@@ -69,6 +69,13 @@ class CreditCardPaymentSnapshotConflictError(ValueError):
     """The statement changed after the user approved a payment revision."""
 
 
+def is_credit_card_statement_assistant_visible(row: dict[str, Any]) -> bool:
+    """User-handled bills and fully excluded forecasts are outside Chat's scope."""
+    return not row["manually_closed"] and (
+        row["cycle_state"] != "open" or Decimal(str(row["planned_payment_amount"])) > 0
+    )
+
+
 def is_credit_card_statement_payment_eligible(row: dict[str, Any]) -> bool:
     """Select positive obligations for agent payment options.
 
@@ -80,10 +87,30 @@ def is_credit_card_statement_payment_eligible(row: dict[str, Any]) -> bool:
     return (
         row.get("cycle_state") in {"open", "naturally_closed"}
         and row.get("obligation_state") in {"forecast", "unpaid", "partially_paid"}
-        and not row.get("manually_closed", False)
+        and is_credit_card_statement_assistant_visible(row)
         and row.get("reminder_state") != "suppressed"
         and Decimal(str(row.get("remaining_due") or 0)) > 0
     )
+
+
+async def read_credit_card_assistant_state(
+    repository: CreditCardStatementRepository, account_id: str, *, as_of: date
+) -> dict[str, Any]:
+    """Canonical statement visibility and payment state for all assistant reads."""
+    rows = [
+        row
+        for row in await repository.list_statements(account_id, as_of=as_of)
+        if is_credit_card_statement_assistant_visible(row)
+    ]
+    payable = [row for row in rows if is_credit_card_statement_payment_eligible(row)]
+    status = (
+        "payment_required"
+        if any(row["cycle_state"] != "open" for row in payable)
+        else "forecast_only"
+        if payable
+        else "no_payment_required"
+    )
+    return {"statements": rows, "statement_payment_status": status}
 
 
 def credit_card_payment_snapshot_fingerprint(

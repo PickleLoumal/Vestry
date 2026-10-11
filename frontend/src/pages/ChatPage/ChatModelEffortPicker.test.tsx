@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
+import { CHAT_MODEL_PROVIDERS } from './chatModelSelection'
 
 const credentialStatus = vi.hoisted(() => ({
   data: {
@@ -22,6 +23,23 @@ vi.mock('@/shared/api/generated/endpoints/provider-credentials/provider-credenti
 }))
 
 describe('ChatModelEffortPicker', () => {
+  it('keeps a hidden active model labeled correctly while excluding it from future choices', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <ChatModelEffortPicker
+          model="deepseek-v4-pro-effort-max"
+          providers={[CHAT_MODEL_PROVIDERS[0]]}
+          onModelChange={vi.fn()}
+        />
+      </MemoryRouter>
+    )
+    expect(screen.getByRole('button', { name: 'Select model' })).toHaveTextContent('DeepSeek V4 Pro')
+    await user.click(screen.getByRole('button', { name: 'Select model' }))
+    await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4 Pro' }))
+    expect(screen.queryByRole('button', { name: 'DeepSeek V4 Pro' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'DeepSeek V4.1 Flash' })).toBeInTheDocument()
+  })
   it('disables models without provider credentials without rendering status text', async () => {
     const onModelChange = vi.fn()
     const user = userEvent.setup()

@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { releaseAnchor } from '@/lib/changelogFeed'
+import { useCallback, useEffect, useState } from 'react'
 import { CHANGELOG_DATA, type ChangeGroup, type ChangeType } from './data'
 
 const TAG_COLORS = new Map<string, string>([
@@ -123,7 +124,7 @@ function Release({ entry }: ReleaseProps) {
   )
 
   return (
-    <article className="release">
+    <article className="release" id={releaseAnchor(entry.version)}>
       {/* Sticky Sidebar */}
       <aside className="release-header">
         <time className="release-date">{entry.date}</time>
@@ -174,6 +175,15 @@ function Release({ entry }: ReleaseProps) {
 // Main Component
 // ============================================
 export const ChangelogPage = () => {
+  useEffect(() => {
+    // The document hash is resolved before this client-rendered page mounts.
+    const scrollToRelease = () => {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'start' })
+    }
+    scrollToRelease()
+    window.addEventListener('hashchange', scrollToRelease)
+    return () => window.removeEventListener('hashchange', scrollToRelease)
+  }, [])
   return (
     <div className="changelog-wrapper">
       <main className="changelog">

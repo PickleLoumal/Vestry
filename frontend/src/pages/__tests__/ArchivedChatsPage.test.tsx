@@ -55,7 +55,7 @@ describe('ArchivedChatsPage', () => {
     render(<ArchivedChatsPage />)
 
     expect(await screen.findByText('Archived retirement plan')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Restore Archived retirement plan' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive Archived retirement plan' }))
 
     await waitFor(() => {
       expect(apiMocks.customFetch).toHaveBeenCalledWith(
@@ -116,7 +116,7 @@ describe('ArchivedChatsPage', () => {
       })
     })
     render(<ArchivedChatsPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Restore Saved chat' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Unarchive Saved chat' }))
     await waitFor(() => expect(apiMocks.toastSuccess).toHaveBeenCalled())
     const options = apiMocks.toastSuccess.mock.calls[0][1]
     expect(options.action.props.children).toBe('View')

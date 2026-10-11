@@ -1,6 +1,7 @@
 ---
 name: fs-unit-economics
 display_name: Unit economics
+domain: finance
 version: "4"
 priority: 52
 description: "Analyze evidenced customer, cohort, retention, acquisition-cost, revenue-quality, and margin data with reproducible Python calculations."

@@ -1,6 +1,7 @@
 ---
 name: subscription-editor
 display_name: Subscription editor
+domain: personal_finance
 version: "5"
 priority: 94
 description: "Contract for creating, updating, pausing, resuming, and deleting recurring subscription plans: subscription_search matching before edits, unique-candidate proposal preparation, ask_user_question for ambiguity and missing fields, explicit no-defaulting create fields, and propose_subscription_change as the only write path."

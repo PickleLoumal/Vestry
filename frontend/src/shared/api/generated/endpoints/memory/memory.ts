@@ -42,6 +42,7 @@ import type {
   WikiCatalog,
   WikiDeletion,
   WikiOrganization,
+  WikiOrganizationHistory,
   WikiPage,
   WikiPreferences,
   WikiRestoreInput,
@@ -2120,6 +2121,151 @@ export function useGetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluat
       evaluationId,
       options
     )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getMemoryOrganizationHistoryMemoryOrganizationHistoryGetUrl = () => {
+  return `/memory/organization-history`
+}
+
+/**
+ * @summary Memory Organization History
+ */
+export const memoryOrganizationHistoryMemoryOrganizationHistoryGet = async (
+  options?: RequestInit
+): Promise<WikiOrganizationHistory[]> => {
+  return customFetch<WikiOrganizationHistory[]>(
+    getMemoryOrganizationHistoryMemoryOrganizationHistoryGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getMemoryOrganizationHistoryMemoryOrganizationHistoryGetQueryKey = () => {
+  return [`/memory/organization-history`] as const
+}
+
+export const getMemoryOrganizationHistoryMemoryOrganizationHistoryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getMemoryOrganizationHistoryMemoryOrganizationHistoryGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>
+  > = () => memoryOrganizationHistoryMemoryOrganizationHistoryGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MemoryOrganizationHistoryMemoryOrganizationHistoryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>
+>
+export type MemoryOrganizationHistoryMemoryOrganizationHistoryGetQueryError = HTTPValidationError
+
+export function useMemoryOrganizationHistoryMemoryOrganizationHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryOrganizationHistoryMemoryOrganizationHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryOrganizationHistoryMemoryOrganizationHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Memory Organization History
+ */
+
+export function useMemoryOrganizationHistoryMemoryOrganizationHistoryGet<
+  TData = Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof memoryOrganizationHistoryMemoryOrganizationHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getMemoryOrganizationHistoryMemoryOrganizationHistoryGetQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>

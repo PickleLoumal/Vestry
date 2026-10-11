@@ -30,9 +30,16 @@ client submit
   -> tool/verification/final completion
 ```
 
-Record median and tail behavior across warm and cold runs. One slow run does
-not establish a provider floor; one fast run does not prove production
-resilience.
+Record median and tail behavior across comparable warm/cold runs. Measure
+provider reasoning, tool execution, queue/approval, database/protocol writes,
+and UI paint separately; overlapping tool durations do not sum to wall time.
+Include input/output/cached tokens, calls, retries, fallback providers, and
+actual total cost per completed user task. Cheap individual calls do not prove
+cheap imports or analyses. Review speed/cost alongside answer completeness,
+financial quality, and evidence coverage under
+[real model experiments](research-evidence.md#real-model-experiments).
+One slow run does not establish a provider floor; one fast run does not prove
+production resilience.
 
 ### Controlled provider benchmark matrix
 
@@ -46,10 +53,9 @@ Vary one factor at a time:
 - warm versus cold application process;
 - direct provider call versus full Vestry runtime.
 
-Use the Electron-configured provider/account only when authorized and never
-print the key. Prefer official provider documentation and primary SDK/source
-for request/caching semantics. Community reports are supporting evidence, not
-the contract.
+Use the authorized Electron provider/account without exposing credentials.
+Research request/cache semantics under
+[engineering research](engineering-method.md#evidence-ownership-and-mature-solutions).
 
 ## Do Not Default To Prompt Size
 
@@ -58,8 +64,6 @@ default explanation. Demonstrate its effect with controlled measurements.
 
 - Separate schema serialization time from provider prefill/TTFT.
 - Compare the same request with and without the suspect context.
-- Keep answer quality and required tool/citation contracts intact while
-  testing; a faster but semantically crippled request is not a valid win.
 - Optimize duplicated or stale context when proven, not merely because the
   number looks large.
 
@@ -135,22 +139,17 @@ enrichment updates later or falls back.
 
 ## Performance Changes Must Preserve Behavior
 
-Before replacing an animation, stream cadence, or renderer:
-
-1. Profile render count, state churn, layout/paint, and main-thread work.
-2. Identify the owner of the excess work.
-3. Isolate/memoize or reduce event churn first.
-4. Preserve the requested path, timing, easing, repetitions, and visual result.
-5. Treat a visual rewrite as a product-design change requiring explicit user
-   approval.
+Profile render count, state churn, layout/paint, and main-thread work; fix the
+excess work at its owner through isolation, stable inputs, or reduced event
+churn. Preserve UI, UX, motion, and interaction under
+[frontend validation](frontend-validation.md#implementation-workflow). Preserve
+stream ordering and all required history, evidence, approval, and answer data;
+truncation or dropped behavior is not a performance improvement.
 
 For Chat run timelines, batch high-frequency upserts at the timeline owner,
 collapse only consecutive Thinking items, and feed memoized rows stable
 transcript snapshots. Preserve causal ordering, terminal transitions, active
 group lifecycle, and explicit user expand/collapse state.
-
-The July 21 citation-animation CSS rewrite was rolled back. Do not cite it as
-the current baseline or reapply it automatically.
 
 ## Validation Checklist
 

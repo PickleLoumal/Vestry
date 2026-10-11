@@ -169,7 +169,12 @@ def mark_sources(
 
 
 def publish(
-    repository: Path, staged: Path, base: str, *, paths: set[str] | None = None
+    repository: Path,
+    staged: Path,
+    base: str,
+    *,
+    paths: set[str] | None = None,
+    organization_id: str | None = None,
 ) -> str:
     """Merge disjoint changes, validate the merged graph, then CAS its ref.
 
@@ -281,7 +286,14 @@ def publish(
                     merged_tree,
                     "-p",
                     current,
-                    input=b"Publish reviewed memory changes\n",
+                    input=(
+                        "Publish reviewed memory changes\n"
+                        + (
+                            f"\nMemory-Organization: {organization_id}\n"
+                            if organization_id
+                            else ""
+                        )
+                    ).encode(),
                 )
                 .decode()
                 .strip()
@@ -338,3 +350,126 @@ def topic_documents(root: Path):
                 _git(root, "cat-file", "blob", tracked[name]).decode(),
                 int(stamp),
             )
+
+
+def organization_changes(repository: Path, organization_id: str) -> list[dict]:
+    """Read only commits published by this organization, including partial success."""
+    if not (repository / ".git").exists():
+        return []
+    commits = (
+        _git(
+            repository,
+            "log",
+            "--reverse",
+            "--format=%H",
+            "--fixed-strings",
+            f"--grep=Memory-Organization: {organization_id}",
+            "HEAD",
+        )
+        .decode()
+        .splitlines()
+    )
+    return _topic_changes(repository, commits)
+
+
+def published_revision_history(repository: Path, limit: int = 30) -> list[dict]:
+    """Expose ungrouped published revisions without inventing past run metadata."""
+    if not (repository / ".git").exists():
+        return []
+    fields = (
+        _git(
+            repository,
+            "log",
+            "--format=%H%x00%ct%x00%B%x00",
+            "--fixed-strings",
+            "--grep=Publish reviewed memory changes",
+            "HEAD",
+            "--",
+            "knowledge/",
+        )
+        .decode()
+        .split("\0")
+    )
+    result = []
+    for offset in range(0, len(fields) - 2, 3):
+        commit, timestamp, message = fields[offset : offset + 3]
+        if any(
+            line.startswith("Memory-Organization: ") for line in message.splitlines()
+        ):
+            continue
+        changes = _topic_changes(repository, [commit.strip()])
+        if not changes:
+            continue
+        result.append(
+            {
+                "id": f"revision:{commit.strip()}",
+                "origin": "published_revision",
+                "stage": "completed",
+                "started_at": int(timestamp),
+                "updated_at": int(timestamp),
+                "changes": changes,
+            }
+        )
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _topic_changes(repository: Path, commits: list[str]) -> list[dict]:
+    from .wiki import decode_page
+
+    changes = []
+    for commit in commits:
+        before_tree = entries(repository, commit + "^")
+        after_tree = entries(repository, commit)
+        for path in sorted(before_tree.keys() | after_tree.keys()):
+            if not path.startswith("knowledge/") or not path.endswith(".md"):
+                continue
+            if before_tree.get(path) == after_tree.get(path):
+                continue
+
+            def read(tree, path=path):
+                if path not in tree:
+                    return None
+                return decode_page(
+                    _git(repository, "cat-file", "blob", tree[path]).decode()
+                )[0]
+
+            before, after = read(before_tree), read(after_tree)
+            meta = after or before
+            old_sources = (
+                {s.model_dump_json() for s in before.sources} if before else set()
+            )
+            new_sources = (
+                {s.model_dump_json() for s in after.sources} if after else set()
+            )
+            patch = _git(
+                repository,
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--no-renames",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                "--unified=3",
+                commit + "^",
+                commit,
+                "--",
+                path,
+            ).decode()
+            changes.append(
+                {
+                    "id": meta.id,
+                    "title": meta.title,
+                    "kind": "added"
+                    if before is None
+                    else "deleted"
+                    if after is None
+                    else "updated",
+                    "diff": patch,
+                    "sources_added": len(new_sources - old_sources),
+                    "sources_removed": len(old_sources - new_sources),
+                }
+            )
+    return changes

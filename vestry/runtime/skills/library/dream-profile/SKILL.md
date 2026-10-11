@@ -1,6 +1,7 @@
 ---
 name: dream-profile
 display_name: Dream profile consolidation
+domain: general
 version: "9"
 priority: 90
 description: Maintain the authenticated user's Dream financial profile from current authoritative context without replacing the whole document.

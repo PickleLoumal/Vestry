@@ -1,6 +1,7 @@
 ---
 name: inv-stock-valuation
 display_name: Stock valuation
+domain: investing
 version: "3"
 priority: 58
 description: "Value a public company with the methods appropriate to its economics, reconcile the resulting ranges, and expose assumption sensitivity."

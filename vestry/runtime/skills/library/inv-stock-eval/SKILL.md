@@ -1,6 +1,7 @@
 ---
 name: inv-stock-eval
 display_name: Stock evaluation
+domain: investing
 version: "3"
 priority: 80
 description: "Evaluate a public company across business quality, financial strength, valuation, management, catalysts, and risks using cited evidence and reproducible analysis."

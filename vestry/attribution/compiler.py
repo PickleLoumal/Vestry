@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import re
 from collections import defaultdict
@@ -61,6 +62,10 @@ from vestry.attribution.contracts import (
     ThematicBreakBlock,
     contextual_claim_text,
     table_claim_contexts,
+)
+from vestry.attribution.formula_semantics import (
+    infer_formula_quantity_signature,
+    quantity_signature,
 )
 from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
@@ -633,6 +638,33 @@ class _MarkdownAttributionCompiler:
         self._bind_adjacent_units(result)
         return result
 
+    def _has_count_denominator(self, evidence_id: str) -> bool:
+        formula = self.state.formula_by_output.get(evidence_id)
+        if formula is None:
+            return False
+        expression = ast.parse(formula.expression, mode="eval").body
+        while (
+            isinstance(expression, ast.Call)
+            and isinstance(expression.func, ast.Name)
+            and expression.func.id == "round"
+        ):
+            expression = expression.args[0]
+        if not isinstance(expression, ast.BinOp) or not isinstance(
+            expression.op, ast.Div
+        ):
+            return False
+        signatures = tuple(
+            quantity_signature(self.state.evidence_by_id[ref].quantity)
+            for ref in formula.input_evidence_ids
+        )
+        try:
+            denominator = infer_formula_quantity_signature(
+                ast.unparse(expression.right), signatures
+            )
+        except ValueError:
+            return False
+        return denominator[0] == "count"
+
     def _bind_adjacent_units(self, raw: list[_RawInline]) -> None:
         for index, item in enumerate(raw):
             if item.type != "evidence":
@@ -686,6 +718,16 @@ class _MarkdownAttributionCompiler:
             # currency does not replace its already explicit percent unit.
             if quantity.dimension == "percentage" and is_supported_currency(unit):
                 continue
+            if (
+                per_unit == "count"
+                and quantity.dimension == "currency"
+                and quantity.per_unit is None
+                and self._has_count_denominator(evidence.evidence_id)
+            ):
+                # A source-backed per-record average is money divided by a
+                # dimensionless count. Its prose qualifier does not change
+                # the canonical currency unit.
+                per_unit = None
             if (
                 unit is not None
                 and unit != normalize_visible_unit(quantity.canonical_unit)

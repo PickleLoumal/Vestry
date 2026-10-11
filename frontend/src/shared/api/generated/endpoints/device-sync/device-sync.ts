@@ -26,7 +26,8 @@ import type {
   TransactionSnapshotSyncTransactionsGetParams,
 } from '../../model'
 
-import { customFetch, customFetchBinary } from '../../../fetcher'
+import { customFetch } from '../../../fetcher'
+import { customFetchBinary } from '../../../fetcher'
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K }
@@ -41,160 +42,6 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
     })
   }
   return result
-}
-
-export const getReferenceSnapshotSyncReferenceGetUrl = (
-  params?: ReferenceSnapshotSyncReferenceGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0 ? `/sync/reference?${stringifiedParams}` : `/sync/reference`
-}
-
-/**
- * @summary Reference Snapshot
- */
-export const referenceSnapshotSyncReferenceGet = async (
-  params?: ReferenceSnapshotSyncReferenceGetParams,
-  options?: RequestInit
-): Promise<ReferenceSnapshotSyncReferenceGet200> => {
-  return customFetch<ReferenceSnapshotSyncReferenceGet200>(
-    getReferenceSnapshotSyncReferenceGetUrl(params),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getReferenceSnapshotSyncReferenceGetQueryKey = (
-  params?: ReferenceSnapshotSyncReferenceGetParams
-) => {
-  return [`/sync/reference`, ...(params ? [params] : [])] as const
-}
-
-export const getReferenceSnapshotSyncReferenceGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ReferenceSnapshotSyncReferenceGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey = queryOptions?.queryKey ?? getReferenceSnapshotSyncReferenceGetQueryKey(params)
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
-  > = () => referenceSnapshotSyncReferenceGet(params)
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type ReferenceSnapshotSyncReferenceGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
->
-export type ReferenceSnapshotSyncReferenceGetQueryError = HTTPValidationError
-
-export function useReferenceSnapshotSyncReferenceGet<
-  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-  TError = HTTPValidationError,
->(
-  params: undefined | ReferenceSnapshotSyncReferenceGetParams,
-  options: {
-    query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-          TError,
-          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-}
-export function useReferenceSnapshotSyncReferenceGet<
-  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ReferenceSnapshotSyncReferenceGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-          TError,
-          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-}
-export function useReferenceSnapshotSyncReferenceGet<
-  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ReferenceSnapshotSyncReferenceGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-}
-/**
- * @summary Reference Snapshot
- */
-
-export function useReferenceSnapshotSyncReferenceGet<
-  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
-  TError = HTTPValidationError,
->(
-  params?: ReferenceSnapshotSyncReferenceGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-} {
-  const queryOptions = getReferenceSnapshotSyncReferenceGetQueryOptions(params, options)
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>
-  }
-
-  return withQueryKey(query, queryOptions.queryKey)
 }
 
 export const getTransactionSnapshotSyncTransactionsGetUrl = (
@@ -296,9 +143,7 @@ export function useTransactionSnapshotSyncTransactionsGet<
       >
   },
   queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-}
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useTransactionSnapshotSyncTransactionsGet<
   TData = Awaited<ReturnType<typeof transactionSnapshotSyncTransactionsGet>>,
   TError = HTTPValidationError,
@@ -322,9 +167,7 @@ export function useTransactionSnapshotSyncTransactionsGet<
       >
   },
   queryClient?: QueryClient
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-}
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useTransactionSnapshotSyncTransactionsGet<
   TData = Awaited<ReturnType<typeof transactionSnapshotSyncTransactionsGet>>,
   TError = HTTPValidationError,
@@ -340,9 +183,7 @@ export function useTransactionSnapshotSyncTransactionsGet<
     >
   },
   queryClient?: QueryClient
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-}
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Transaction Snapshot
  */
@@ -362,10 +203,154 @@ export function useTransactionSnapshotSyncTransactionsGet<
     >
   },
   queryClient?: QueryClient
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>
-} {
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getTransactionSnapshotSyncTransactionsGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getReferenceSnapshotSyncReferenceGetUrl = (
+  params?: ReferenceSnapshotSyncReferenceGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/sync/reference?${stringifiedParams}` : `/sync/reference`
+}
+
+/**
+ * @summary Reference Snapshot
+ */
+export const referenceSnapshotSyncReferenceGet = async (
+  params?: ReferenceSnapshotSyncReferenceGetParams,
+  options?: RequestInit
+): Promise<ReferenceSnapshotSyncReferenceGet200> => {
+  return customFetch<ReferenceSnapshotSyncReferenceGet200>(
+    getReferenceSnapshotSyncReferenceGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReferenceSnapshotSyncReferenceGetQueryKey = (
+  params?: ReferenceSnapshotSyncReferenceGetParams
+) => {
+  return [`/sync/reference`, ...(params ? [params] : [])] as const
+}
+
+export const getReferenceSnapshotSyncReferenceGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReferenceSnapshotSyncReferenceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getReferenceSnapshotSyncReferenceGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
+  > = () => referenceSnapshotSyncReferenceGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ReferenceSnapshotSyncReferenceGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
+>
+export type ReferenceSnapshotSyncReferenceGetQueryError = HTTPValidationError
+
+export function useReferenceSnapshotSyncReferenceGet<
+  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | ReferenceSnapshotSyncReferenceGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+          TError,
+          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReferenceSnapshotSyncReferenceGet<
+  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReferenceSnapshotSyncReferenceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+          TError,
+          Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReferenceSnapshotSyncReferenceGet<
+  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReferenceSnapshotSyncReferenceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Reference Snapshot
+ */
+
+export function useReferenceSnapshotSyncReferenceGet<
+  TData = Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: ReferenceSnapshotSyncReferenceGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof referenceSnapshotSyncReferenceGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getReferenceSnapshotSyncReferenceGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>
@@ -396,7 +381,9 @@ export const getProfileAvatarSyncAvatarGetQueryOptions = <
   TData = Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
   TError = HTTPValidationError,
 >(options?: {
-  query?: UseQueryOptions<Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>, TError, TData>
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>, TError, TData>
+  >
 }) => {
   const { query: queryOptions } = options ?? {}
 
@@ -409,7 +396,7 @@ export const getProfileAvatarSyncAvatarGetQueryOptions = <
     Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
     TError,
     TData
-  > & { queryKey: QueryKey }
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ProfileAvatarSyncAvatarGetQueryResult = NonNullable<
@@ -417,6 +404,55 @@ export type ProfileAvatarSyncAvatarGetQueryResult = NonNullable<
 >
 export type ProfileAvatarSyncAvatarGetQueryError = HTTPValidationError
 
+export function useProfileAvatarSyncAvatarGet<
+  TData = Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
+          TError,
+          Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useProfileAvatarSyncAvatarGet<
+  TData = Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
+          TError,
+          Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useProfileAvatarSyncAvatarGet<
+  TData = Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * @summary Profile Avatar
  */
@@ -424,13 +460,18 @@ export type ProfileAvatarSyncAvatarGetQueryError = HTTPValidationError
 export function useProfileAvatarSyncAvatarGet<
   TData = Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>,
   TError = HTTPValidationError,
->(options?: {
-  query?: UseQueryOptions<Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>, TError, TData>
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof profileAvatarSyncAvatarGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getProfileAvatarSyncAvatarGetQueryOptions(options)
 
-  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
-    queryKey: QueryKey
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
   }
 
   return withQueryKey(query, queryOptions.queryKey)

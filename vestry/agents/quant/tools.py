@@ -16,6 +16,9 @@ from vestry.agents.quant.models import (
     FinancialStructure,
     validate_deep_scan_window,
 )
+from vestry.application.services.credit_card_payment import (
+    read_credit_card_assistant_state,
+)
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import (
@@ -24,6 +27,9 @@ from vestry.ledger.cashflow_windows import (
     CashFlowWindowMode,
 )
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.credit_card_statement import (
+    CreditCardStatementRepository,
+)
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.runtime_context import get_runtime_user_id
 
@@ -682,6 +688,20 @@ async def quant_account_snapshot_impl(
         "card_network": str(account.get("card_network") or "generic"),
         "last_activity_date": account.get("last_activity_date"),
     }
+    if account["type"] == "credit_card":
+        profile = account.get("credit_card")
+        if isinstance(profile, dict):
+            account_snapshot["installment_outstanding_amount"] = profile[
+                "installment_outstanding_amount"
+            ]
+        state = await read_credit_card_assistant_state(
+            CreditCardStatementRepository(
+                ledger_id=ledger_id, owner_user_id=owner_user_id
+            ),
+            normalized_account_id,
+            as_of=ledger_business_date(),
+        )
+        account_snapshot["statement_payment_status"] = state["statement_payment_status"]
     return to_jsonable_python(
         {
             "account": account_snapshot,

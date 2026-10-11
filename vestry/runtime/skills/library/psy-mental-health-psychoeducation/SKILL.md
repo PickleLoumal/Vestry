@@ -1,6 +1,7 @@
 ---
 name: psy-mental-health-psychoeducation
 display_name: "Mental health psychoeducation"
+domain: psychology
 version: "1"
 priority: 74
 description: "Educational psychology and mental health reference for conditions, therapy modalities, coping strategies, psychiatric medication concepts, and help-seeking thresholds. Not diagnosis, therapy, or medical advice."

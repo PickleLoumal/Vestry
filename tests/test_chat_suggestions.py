@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from vestry.application.services.chat_suggestions import (
     DecisionPromptBatch,
+    SuggestionPreferences,
     fingerprint,
     next_local_day,
 )
@@ -32,6 +33,9 @@ from vestry.orchestrator.tool_contract import (
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_pool import ToolPoolRequest, is_tool_admitted
+
+PREFERENCES = SuggestionPreferences().model_dump()
+INPUTS = {"preferences": PREFERENCES}
 
 NOW = datetime(2026, 9, 28, 12, tzinfo=UTC)
 DRAFT = {
@@ -447,7 +451,7 @@ async def test_background_selects_only_authenticated_online_owners():
     service = ChatSuggestionService(
         None, SimpleNamespace(), online_user_ids=lambda: tuple(online)
     )
-    service.observe = AsyncMock(return_value=("v1", {}, None, "UTC"))
+    service.observe = AsyncMock(return_value=("v1", INPUTS, None, "UTC"))
     service.generate = AsyncMock(return_value=([ITEM], {}))
     service.store = SimpleNamespace(
         claim=AsyncMock(return_value=uuid4()),
@@ -489,7 +493,7 @@ async def test_account_switch_cancels_old_research_releases_lease_and_runs_new_o
         publish=AsyncMock(),
         get=AsyncMock(),
     )
-    service.observe = AsyncMock(return_value=("v1", {}, None, "UTC"))
+    service.observe = AsyncMock(return_value=("v1", INPUTS, None, "UTC"))
     started = asyncio.Event()
 
     async def blocked_research(*_args):
@@ -532,7 +536,7 @@ async def test_owner_disconnect_and_shutdown_release_real_postgres_lease(
 
     async def observe(actor):
         await store.observe(actor, "v1", enabled=True, now=utc_now())
-        return "v1", {}, None, "UTC"
+        return "v1", INPUTS, None, "UTC"
 
     async def generate(*_args):
         started.set()
@@ -588,7 +592,7 @@ async def test_worker_skips_paid_work_or_releases_lease_on_all_exit_paths(condit
         get=AsyncMock(return_value={"attempts": 2}),
     )
     service.observe = AsyncMock(
-        side_effect=[("v1", {}, None, "UTC"), ("v2", {}, None, "UTC")]
+        side_effect=[("v1", INPUTS, None, "UTC"), ("v2", {}, None, "UTC")]
     )
     service.generate = AsyncMock(return_value=([ITEM], {}))
     if condition == "cancelled":
@@ -635,6 +639,8 @@ async def test_projection_preserves_last_successful_batch_while_refreshing(
     service = ChatSuggestionService(None, SimpleNamespace())
     now = utc_now()
     row = {
+        "manual_requested": False,
+        "lease_id": None,
         "items": [] if state == "empty" else [ITEM],
         "expires_at": now + timedelta(hours=-1 if state == "expired" else 1),
         "generated_at": now - timedelta(hours=2),
@@ -824,7 +830,12 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
             "recently_sent_prompts": [],
         }
     )
-    inputs = {"date": "2026-09-28", "timezone": "Asia/Hong_Kong", "ledger_id": None}
+    inputs = {
+        "date": "2026-09-28",
+        "timezone": "Asia/Hong_Kong",
+        "ledger_id": None,
+        **INPUTS,
+    }
     _facts, proof = await service._research_path(
         "alice",
         inputs,
@@ -937,11 +948,11 @@ async def test_parallel_research_joins_before_shared_selection_and_authorship(
         }
 
     service._compose_decisions = AsyncMock(side_effect=compose)
-    items, research = await service.generate("alice", {}, None, "UTC")
+    items, research = await service.generate("alice", INPUTS, None, "UTC")
     assert len(items) == 1
     assert set(research) == {"life", "professional", "decisions"}
     service._compose_decisions.assert_awaited_once()
-    service._personal_context.assert_awaited_once_with("alice")
+    service._personal_context.assert_awaited_once_with("alice", PREFERENCES["sources"])
 
 
 @pytest.mark.asyncio
@@ -970,7 +981,7 @@ async def test_failed_path_cancels_and_settles_sibling_before_return(monkeypatch
 
     service._research_path = path_result
     with pytest.raises(ExceptionGroup):
-        await service.generate("alice", {}, None, "UTC")
+        await service.generate("alice", INPUTS, None, "UTC")
     assert settled.is_set()
 
 
@@ -1127,7 +1138,7 @@ async def test_foreground_chat_defers_paid_background_admission():
         online_user_ids=lambda: ("alice",),
         foreground_active=foreground,
     )
-    service.observe = AsyncMock(return_value=("v1", {}, None, "UTC"))
+    service.observe = AsyncMock(return_value=("v1", INPUTS, None, "UTC"))
     service.store = SimpleNamespace(claim=AsyncMock(), release=AsyncMock())
     service.generate = AsyncMock()
     assert await service.run_once() is False
@@ -1135,3 +1146,111 @@ async def test_foreground_chat_defers_paid_background_admission():
     service.observe.assert_awaited_once_with("alice")
     service.store.claim.assert_not_awaited()
     service.generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_selected_interval_manual_refresh_and_restart_obey_one_queue(prompt_db):
+    memory, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.save_preferences(
+            "alice", {**PREFERENCES, "interval_hours": 1}, now=NOW
+        )
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        assert await store.request_refresh("alice", now=NOW)
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        first = await store.claim("alice", now=NOW)
+        assert first
+        await store.publish(
+            "alice",
+            first,
+            "v1",
+            items=[ITEM],
+            research={},
+            now=NOW,
+            expires_at=NOW + timedelta(hours=1),
+        )
+        assert await store.claim("alice", now=NOW + timedelta(minutes=59)) is None
+        restarted = ChatSuggestionStore(memory)
+        assert await restarted.claim("alice", now=NOW + timedelta(hours=1))
+        await store.save_preferences(
+            "alice", {**PREFERENCES, "interval_hours": 0}, now=NOW
+        )
+        await store.observe("alice", "v2", enabled=True, now=NOW)
+        assert await store.claim("alice", now=NOW + timedelta(days=30)) is None
+        assert await store.request_refresh("alice", now=NOW)
+        await store.observe("alice", "v2", enabled=True, now=NOW)
+        manual = await store.claim("alice", now=NOW)
+        assert manual
+        assert not await store.request_refresh("alice", now=NOW)
+        assert await store.claim("alice", now=NOW) is None
+        await store.release("alice", manual, now=NOW, error="provider unavailable")
+        assert await store.claim("alice", now=NOW + timedelta(days=30)) is None
+        assert await store.request_refresh("alice", now=NOW)
+        assert await store.claim("alice", now=NOW)
+
+
+@pytest.mark.asyncio
+async def test_excluded_personal_sources_are_not_read():
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+
+    class Connection:
+        async def fetch(self, _sql, actor):
+            assert actor == ""
+            return []
+
+    class Memory:
+        @asynccontextmanager
+        async def _connection(self):
+            yield Connection()
+
+    memories = SimpleNamespace(
+        context=lambda _actor: pytest.fail("excluded Memory read")
+    )
+    service = ChatSuggestionService(Memory(), memories)
+    service.store.get = AsyncMock(return_value=None)
+    personal = await service._personal_context("alice", ["web"])
+    assert personal["recent_conversations"] == []
+    assert personal["memories"] == []
+
+
+@pytest.mark.asyncio
+async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
+    from tests.support.analysis_runtime import (
+        CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+        construction_only_proposal_service,
+    )
+    from vestry.orchestrator.tools.registry import create_tool_registry
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
+
+    registry = create_tool_registry(
+        quant_agent=SimpleNamespace(),
+        proposal_service=construction_only_proposal_service(),
+        dream_consolidation_service=SimpleNamespace(),
+        analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+    )
+    snapshot = compile_tool_snapshot_for_turn(
+        compile_tool_execution_snapshot(registry),
+        request_metadata={
+            "suggestion_sources": ["conversations"],
+            "web_search_enabled": False,
+        },
+        request_ctx=ToolPoolRequest(mode="chat_suggestions"),
+    )
+    tools = {tool.name: tool for tool in registry.tool_defs}
+    for name in [
+        "ledger_transactions_query",
+        "ledger_accounts_read",
+        "quant_get_balance",
+        "budget_get_plan",
+        "goal_portfolio_read",
+    ]:
+        assert not is_tool_admitted(
+            tools[name], snapshot.request, ignore_enabled_name_allowlist=True
+        )
+    assert is_tool_admitted(tools["Skill"], snapshot.request)
+    assert is_tool_admitted(tools["analysis_exec"], snapshot.request)

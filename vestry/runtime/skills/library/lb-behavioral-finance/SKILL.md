@@ -1,6 +1,7 @@
 ---
 name: lb-behavioral-finance
 display_name: Behavioral finance
+domain: investing
 version: "4"
 priority: 46
 description: "Assess behavioral-finance hypotheses against verified price history and cited events."

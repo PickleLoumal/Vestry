@@ -1,6 +1,7 @@
 ---
 name: fs-earnings-analysis
 display_name: Earnings analysis
+domain: finance
 version: "4"
 priority: 52
 description: "Analyze a completed public-company earnings event against cited guidance and expectations, then update the thesis, forecasts, valuation, and risks."

@@ -1,6 +1,7 @@
 ---
 name: inv-sector-analysis
 display_name: Sector analysis
+domain: investing
 version: "3"
 priority: 58
 description: "Compare market sectors on performance, breadth, fundamentals, valuation, macro sensitivity, and catalysts using aligned evidence."

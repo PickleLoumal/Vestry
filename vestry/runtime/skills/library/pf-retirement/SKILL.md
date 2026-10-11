@@ -1,6 +1,7 @@
 ---
 name: pf-retirement
 display_name: Retirement planning
+domain: personal_finance
 version: "3"
 priority: 72
 description: "Model evidence-backed retirement saving, spending, withdrawal, tax, and portfolio scenarios without mutating the user's source records."

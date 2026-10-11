@@ -6223,5 +6223,28 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ],
   ),
+  release(
+    '0.3.1',
+    'October 12, 2026',
+    ['Settings', 'Memory', 'AI usage'],
+    'Settings, Memory history, and clearer usage',
+    'Personalize chat models and suggestions, inspect Memory organization history, and review AI usage by conversation run. This update also brings consistent tables and more reliable financial figures.',
+    [
+      group('Added', [
+        item('Chat preferences', 'Choose your default model, control which models appear in chat, and adjust or manually refresh suggested prompts.'),
+        item('Memory history', 'Inspect file changes from each organization run. History stays visible while the model reports its current progress.'),
+        item("What’s new", 'Read the latest three releases from the Help menu. Saved updates remain available offline and refresh when connectivity returns.'),
+      ]),
+      group('Changed', [
+        item('Settings and appearance', 'Search settings, review your bookkeeping activity, and adjust theme hue, saturation, and brightness independently. Open settings with the keyboard shortcut.'),
+        item('AI usage', 'Related requests are grouped by run with expandable details. Date filters, local-day totals, historical pricing, and reporting currency follow the same rules.'),
+        item('Consistent tables', 'Cash-flow tables use sticky section headers; tables and settings share inset separators. Dark-mode dialogs use neutral shadows.'),
+      ]),
+      group('Fixed', [
+        item('Financial figures', 'Currency rounding, date ranges, and average counts stay consistent across calculations, streamed answers, and restored conversations.'),
+        item('Handled credit-card statements', 'Statements already marked as handled retain their accounting status across payment controls and confirmations.'),
+      ]),
+    ],
+  ),
 
 ]

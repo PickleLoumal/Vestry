@@ -228,18 +228,9 @@ class LedgerMerchantSpendingSummaryResponse(BaseModel):
         return self
 
 
-class LedgerAccountRepaymentSummary(LedgerAccountIdentitySnapshot):
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    statement_id: str | None = None
-    currency: str
-    due_date: str | None = None
-    amount_due: float | None = None
-    minimum_payment_due: float | None = None
-    status: str
-    source: str
-    amount_kind: Literal["open_cycle_forecast", "settlement_remaining_due"]
-    recommendation_allowed: bool
+StatementPaymentStatus = Literal[
+    "payment_required", "forecast_only", "no_payment_required"
+]
 
 
 class LedgerAccountReadItem(BaseModel):
@@ -250,6 +241,7 @@ class LedgerAccountReadItem(BaseModel):
     type: str
     currency_code: str
     current_balance: float
+    statement_payment_status: StatementPaymentStatus | None = None
     installment_outstanding_amount: float | None = Field(
         default=None,
         description=(
@@ -270,7 +262,6 @@ class LedgerAccountReadItem(BaseModel):
     card_network: CardNetwork = "generic"
     card_last4: str | None = None
     last_activity_date: str | None = None
-    repayment_summary: LedgerAccountRepaymentSummary | None = None
 
     @field_validator("card_last4")
     @classmethod
@@ -297,7 +288,6 @@ class LedgerAccountsReadResponse(BaseModel):
 
     accounts: list[LedgerAccountReadItem]
     count: int
-    credit_card_repayment_summaries: list[LedgerAccountRepaymentSummary]
     query_scope: dict[str, Any]
 
     @model_validator(mode="after")
@@ -486,22 +476,25 @@ class LedgerStatementHistoryItem(BaseModel):
     cycle_state: str
     obligation_state: str
     reminder_state: str
-    manually_closed: bool
+    manually_closed: Literal[False]
     carry_forward_disabled: bool
     is_confirmed: bool
     payment_attribution_basis: str
 
 
 class LedgerCardStatementHistoryItem(LedgerAccountIdentitySnapshot):
+    statement_payment_status: StatementPaymentStatus
     currency: str
     statements: list[LedgerStatementHistoryItem]
+    visible_statement_count: int = Field(ge=0)
 
 
 class LedgerCardStatementHistoryReadResponse(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     cards: list[LedgerCardStatementHistoryItem]
-    count: int
+    count: int = Field(ge=0)
+    visible_statement_count: int = Field(ge=0)
     query_scope: dict[str, Any]
 
     @model_validator(mode="after")

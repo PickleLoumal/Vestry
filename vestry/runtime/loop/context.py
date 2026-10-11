@@ -747,6 +747,11 @@ class TurnContextSnapshot:
                     self.extra_metadata.get("model_profile_id")
                 ),
                 current_route=self.current_route,
+                suggestion_sources=(
+                    frozenset(self.extra_metadata["suggestion_sources"])
+                    if "suggestion_sources" in self.extra_metadata
+                    else None
+                ),
             ),
             skill_invocation_scope(
                 actor=self.actor or "anonymous",

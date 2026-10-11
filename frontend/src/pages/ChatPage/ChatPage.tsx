@@ -204,6 +204,7 @@ export default function ChatPage({
     mentions,
     setMentions,
     modelPreference,
+    chatModelProviders,
     setModelPreference,
     sessionId,
     sessionRefreshTrigger,
@@ -937,6 +938,7 @@ export default function ChatPage({
             onCancelEdit={handleCancelMessageEdit}
             focusKey={composerFocusKey}
             model={modelPreference}
+            modelProviders={chatModelProviders}
             onModelChange={setModelPreference}
             missionArmed={missionsEnabled && missionArmed}
             onMissionArmedChange={

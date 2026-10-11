@@ -342,7 +342,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> Decimal:
         normalized_currency = (currency or base_currency).upper()
         if normalized_currency == base_currency:
-            return amount
+            return quantize_currency_amount(amount, base_currency)
         # Future obligations are projections, not historical settlements. Use
         # the latest available quote instead of requesting a close that cannot
         # exist yet for the projected billing date.
@@ -362,7 +362,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
             )
             rate_cache[cache_key] = rate
-        return amount * rate
+        return quantize_currency_amount(amount * rate, base_currency)
 
     async def _conversion_rates(
         self, currencies_and_dates, *, base_currency, session, ledger_id
@@ -401,6 +401,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         *,
         session=None,
         ledger_id=None,
+        reporting_currency: str | None = None,
     ) -> list[Decimal]:
         """Convert posted/projection money through the summaries FX path."""
         if not projections:
@@ -410,12 +411,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 resolved_ledger_id = ledger_id or await self._analytics_ledger_id(
                     read_session
                 )
-                base_currency = await self._reporting_currency(
+                base_currency = reporting_currency or await self._reporting_currency(
                     read_session, resolved_ledger_id
                 )
         else:
             resolved_ledger_id = ledger_id or await self._analytics_ledger_id(session)
-            base_currency = await self._reporting_currency(session, resolved_ledger_id)
+            base_currency = reporting_currency or await self._reporting_currency(
+                session, resolved_ledger_id
+            )
         rate_cache = await self._conversion_rates(
             [(currency, day) for _, currency, day in projections],
             base_currency=base_currency,

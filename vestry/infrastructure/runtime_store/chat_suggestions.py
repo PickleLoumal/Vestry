@@ -35,6 +35,10 @@ CREATE TABLE IF NOT EXISTS memory.chat_suggestions (
 );
 ALTER TABLE memory.chat_suggestions
     ADD COLUMN IF NOT EXISTS last_started_at TIMESTAMPTZ;
+ALTER TABLE memory.chat_suggestions ADD COLUMN IF NOT EXISTS preferences
+    JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE memory.chat_suggestions ADD COLUMN IF NOT EXISTS manual_requested
+    BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE memory.chat_suggestions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.chat_suggestions FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
@@ -89,13 +93,68 @@ class ChatSuggestionStore:
         if row is None:
             return None
         result = dict(row)
-        for key in ("items", "used_prompts", "research"):
+        for key in ("items", "used_prompts", "research", "preferences"):
             if isinstance(result[key], str):
                 result[key] = json.loads(result[key])
         return result
 
-    # Coalesce changing sources until quiet. Admit at most one paid generation
-    # every 24 hours, including retries, consumption and process restarts.
+    async def save_preferences(
+        self,
+        actor: str,
+        preferences: dict,
+        *,
+        now: datetime,
+        model_override: dict | None = None,
+    ) -> None:
+        async with self.memory._connection() as conn, conn.transaction():
+            if model_override is not None:
+                await conn.execute(
+                    """INSERT INTO rag_user_model_preferences
+                       (actor, payload, updated_at)
+                       VALUES ($1, jsonb_build_object('version', 1, 'slots',
+                         jsonb_build_object('chat_suggestions', $2::jsonb)), $3)
+                       ON CONFLICT (actor) DO UPDATE SET
+                         payload = jsonb_set(rag_user_model_preferences.payload,
+                           '{slots}',
+                           COALESCE(rag_user_model_preferences.payload->'slots',
+                             '{}'::jsonb) ||
+                             jsonb_build_object('chat_suggestions', $2::jsonb)),
+                         updated_at = $3""",
+                    actor,
+                    json.dumps(model_override),
+                    now,
+                )
+            await conn.execute(
+                """INSERT INTO memory.chat_suggestions (user_id, preferences)
+                   VALUES ($1, $2::jsonb)
+                   ON CONFLICT (user_id) DO UPDATE SET preferences = $2::jsonb,
+                     desired_fingerprint = '', lease_id = NULL, lease_expires_at = NULL,
+                     due_at = COALESCE(chat_suggestions.last_started_at, $3)
+                       + make_interval(hours =>
+                         COALESCE(($2::jsonb->>'interval_hours')::int, 24)),
+                     last_error = NULL, updated_at = $3""",
+                actor,
+                json.dumps(preferences),
+                now,
+            )
+
+    async def request_refresh(self, actor: str, *, now: datetime) -> bool:
+        async with self.memory._connection() as conn:
+            return (
+                await conn.fetchval(
+                    """UPDATE memory.chat_suggestions SET manual_requested = TRUE,
+                     due_at = $2, desired_fingerprint = '', last_error = NULL
+                   WHERE user_id = $1 AND enabled
+                     AND (lease_id IS NULL OR lease_expires_at <= $2)
+                   RETURNING TRUE""",
+                    actor,
+                    now,
+                )
+                is True
+            )
+
+    # Automatic generation obeys the saved interval; explicit refresh bypasses
+    # its cooldown while retaining the same lease and publication fencing.
     async def observe(
         self, actor: str, fingerprint: str, *, enabled: bool, now: datetime
     ) -> None:
@@ -109,12 +168,16 @@ class ChatSuggestionStore:
                      enabled = EXCLUDED.enabled,
                      attempts = CASE WHEN chat_suggestions.desired_fingerprint <> $2
                                      THEN 0 ELSE chat_suggestions.attempts END,
-                     due_at = CASE WHEN chat_suggestions.desired_fingerprint <> $2
+                     due_at = CASE WHEN chat_suggestions.manual_requested THEN $4
+                       WHEN chat_suggestions.desired_fingerprint <> $2
                        OR chat_suggestions.enabled IS DISTINCT FROM $3
                        THEN GREATEST(
                          $4 + interval '45 seconds',
                          COALESCE(chat_suggestions.last_started_at,
-                                  chat_suggestions.generated_at) + interval '24 hours',
+                                  chat_suggestions.generated_at)
+                           + make_interval(hours =>
+                           COALESCE((chat_suggestions.preferences
+                                     ->>'interval_hours')::int, 24)),
                          CASE WHEN chat_suggestions.last_error IS NOT NULL
                               THEN chat_suggestions.due_at ELSE $4 END)
                        ELSE chat_suggestions.due_at END,
@@ -133,13 +196,19 @@ class ChatSuggestionStore:
             claimed = await conn.fetchval(
                 """UPDATE memory.chat_suggestions SET lease_id = $2,
                      lease_expires_at = $3 + interval '10 minutes',
-                     attempts = attempts + 1, last_started_at = $3
+                     attempts = attempts + 1, last_started_at = $3,
+                     manual_requested = FALSE
                    WHERE user_id = $1 AND enabled AND due_at <= $3
-                     AND (COALESCE(last_started_at, generated_at) IS NULL
+                     AND (manual_requested
+                          OR COALESCE((preferences->>'interval_hours')::int, 24) > 0)
+                     AND (manual_requested
+                          OR COALESCE(last_started_at, generated_at) IS NULL
                           OR COALESCE(last_started_at, generated_at)
-                             <= $3 - interval '24 hours')
+                             <= $3 - make_interval(hours =>
+                           COALESCE((preferences->>'interval_hours')::int, 24)))
                      AND (lease_id IS NULL OR lease_expires_at <= $3)
-                     AND (desired_fingerprint <> published_fingerprint
+                     AND (manual_requested
+                          OR desired_fingerprint <> published_fingerprint
                           OR expires_at <= $3 OR generated_at IS NULL)
                    RETURNING lease_id""",
                 actor,
@@ -197,7 +266,8 @@ class ChatSuggestionStore:
                 """UPDATE memory.chat_suggestions SET lease_id = NULL,
                      lease_expires_at = NULL,
                      due_at = GREATEST($3, COALESCE(last_started_at, generated_at)
-                                      + interval '24 hours'),
+                                      + make_interval(hours =>
+                           COALESCE((preferences->>'interval_hours')::int, 24))),
                      last_error = $4
                    WHERE user_id = $1 AND lease_id = $2 RETURNING user_id""",
                 actor,
@@ -230,7 +300,8 @@ class ChatSuggestionStore:
                 """UPDATE memory.chat_suggestions SET used_prompts = $2::jsonb,
                      items = $3::jsonb, desired_fingerprint = '',
                      due_at = GREATEST($4, COALESCE(last_started_at, generated_at)
-                                      + interval '24 hours')
+                                      + make_interval(hours =>
+                           COALESCE((preferences->>'interval_hours')::int, 24)))
                    WHERE user_id = $1""",
                 actor,
                 json.dumps(used[-40:], ensure_ascii=False),

@@ -1,6 +1,7 @@
 ---
 name: fs-catalyst-calendar
 display_name: Catalyst calendar
+domain: finance
 version: "3"
 priority: 52
 description: "Build a sourced, time-zone-aware calendar of company, industry, regulatory, and macro catalysts for a defined coverage universe."

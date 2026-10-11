@@ -1,8 +1,14 @@
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
+import { DEMO_PLANS } from '@/components/settings/demoPlans'
+import { usePlanUsage } from '@/components/settings/usePlanUsage'
+import { useLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigrationAnnouncement'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
 import { SidebarDisclosure } from '@/components/layout/SidebarDisclosure'
+import { HelpWhatsNew } from '@/components/layout/HelpWhatsNew'
 import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
@@ -33,11 +39,9 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import { hasSeenFirstEntryWelcome, markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import {
   AddMoneyCircleIcon,
-  Book03Icon,
   BookOpen02Icon,
   BubbleChatIcon,
   HelpCircleIcon,
-  Flag02Icon,
   SecurityCheckIcon,
   Calendar03Icon,
   CreditCardChangeIcon,
@@ -68,6 +72,7 @@ import { handleSidebarNavigationKey } from '@/components/layout/sidebarKeyboardN
 import { useSidebarPreferences } from '@/components/layout/useSidebarPreferences'
 import '@/components/layout/AppSidebar.css'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
+import { APP_LAYOUT_SURFACE_CLASS } from '@/components/layout/appLayoutSurface'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'
 import { WorkspaceTabStrip } from '@/components/layout/WorkspaceTabStrip'
@@ -259,10 +264,8 @@ function ChatListControlsPopover({
           size="icon-xs"
           aria-label="Chat list group and filter"
           className={cn(
-            'size-6 shrink-0 bg-transparent text-muted-foreground transition-[color,opacity] hover:bg-transparent hover:text-foreground',
-            hasActiveFilter
-              ? 'text-foreground'
-              : 'opacity-0 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100 data-[state=open]:opacity-100'
+            'size-6 shrink-0 bg-transparent text-muted-foreground opacity-0 transition-[color,opacity] hover:bg-transparent hover:text-foreground group-hover/chat-list:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+            hasActiveFilter && 'text-foreground'
           )}
         >
           <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.7} />
@@ -355,7 +358,7 @@ function buildSidebarSections({
         {
           text: 'Memory',
           href: '/memory',
-          icon: Book03Icon,
+          icon: BookOpen02Icon,
         },
       ],
     },
@@ -373,6 +376,22 @@ function buildSidebarSections({
       ],
     },
   ]
+}
+
+function AccountUsageRemaining() {
+  const timezone = useProfileTimezone()
+  const today = useLocalDateKey(timezone)
+  const query = usePlanUsage(today.slice(0, 7), today, timezone)
+  const used = query.data?.response.totals.total_tokens
+  const remaining =
+    used == null
+      ? null
+      : Math.max(0, Math.min(100, (1 - used / DEMO_PLANS[2].tokenLimit) * 100))
+  return (
+    <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+      {remaining === null ? (query.isError ? '—' : '…') : `${Math.round(remaining)}% left`}
+    </span>
+  )
 }
 
 function SidebarAccountMenu({
@@ -434,16 +453,35 @@ function SidebarAccountMenu({
   }
 
   const accountMenuItemClass =
-    '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-foreground transition-colors hover:bg-muted/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
+    '-mx-2 flex h-[26px] w-[calc(100%+1rem)] items-center gap-1.5 rounded-[10px] px-2 text-left text-xs font-normal tracking-[-0.01em] text-foreground transition-colors hover:bg-muted/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
   const accountMenuBody = (
     <div className="relative flex flex-col">
+      <Link
+        to={SETTINGS_PAGES.plan.href}
+        className={accountMenuItemClass}
+        onMouseEnter={() => setAccountSubmenu(null)}
+        onClick={() => {
+          handleAccountMenuOpenChange(false)
+          onNavigate()
+        }}
+      >
+        <HugeiconsIcon icon={DashboardSpeed01Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <span>
+          Usage
+          <sup className="ml-1 text-[9px] font-medium tracking-wide text-muted-foreground">
+            BETA
+          </sup>
+        </span>
+        <AccountUsageRemaining />
+      </Link>
       <AppearanceSettings
         open={accountSubmenu === 'appearance'}
         onOpenChange={(open) => setAccountSubmenu(open ? 'appearance' : null)}
       />
       <Link
-        to="/settings/profile"
+        to={SETTINGS_PAGES.profile.href}
+        aria-keyshortcuts="Meta+, Control+,"
         className={accountMenuItemClass}
         onMouseEnter={() => setAccountSubmenu(null)}
         onClick={() => {
@@ -454,11 +492,16 @@ function SidebarAccountMenu({
       >
         <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Settings
+        <kbd className="ml-auto font-sans text-[11px] text-muted-foreground" aria-hidden>
+          ⌘,
+        </kbd>
       </Link>
+      <VestrySelectionMenuSeparator className="my-1.5" />
       <VestrySelectionMenuNavRow
         ref={helpTrigger}
         label="Help"
         value=""
+        className="h-[26px] gap-1.5 text-xs"
         icon={<HugeiconsIcon icon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
         active={accountSubmenu === 'help'}
         onHover={() => setAccountSubmenu('help')}
@@ -468,7 +511,7 @@ function SidebarAccountMenu({
         <VestrySelectionMenuCascade
           anchorElement={helpTrigger.current}
           aria-label="Help options"
-          className="pt-1"
+          className="w-[360px] max-w-[calc(100vw-24px)] pt-1"
           onKeyDown={(event) => {
             if (event.key === 'ArrowLeft' || event.key === 'Escape') {
               event.preventDefault()
@@ -479,13 +522,13 @@ function SidebarAccountMenu({
           }}
         >
           {[
-            { label: 'Changelog', icon: Flag02Icon, action: () => { navigate('/changelog'); onNavigate() } },
             { label: 'Docs', icon: BookOpen02Icon, action: () => window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer') },
             { label: 'Contact us', icon: BubbleChatIcon, action: () => requestBetaFeedback('help_menu') },
             { label: 'Privacy policy', icon: SecurityCheckIcon, action: () => window.open('https://vestry-docs.vercel.app/docs/privacy/privacy-policy', '_blank', 'noopener,noreferrer') },
           ].map(({ label, icon, action }) => (
             <VestrySelectionMenuOption
               key={label}
+              className="h-[26px] gap-1.5 text-xs"
               label={label}
               icon={<HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} aria-hidden />}
               selected={false}
@@ -496,6 +539,8 @@ function SidebarAccountMenu({
               }}
             />
           ))}
+          <VestrySelectionMenuSeparator className="mb-0 mt-1.5" />
+          <HelpWhatsNew onSelect={() => handleAccountMenuOpenChange(false)} />
         </VestrySelectionMenuCascade>
       )}
       <button
@@ -1729,12 +1774,15 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               style={toolbarRowStyle}
               className={cn(
                 'flex w-full min-w-0 flex-row items-center',
-                isDesktopShell ? 'mb-1' : 'mb-3.5'
+                isDesktopShell ? 'h-9 mb-1' : 'mb-3.5'
               )}
             >
               <button
                 type="button"
-                className="electron-no-drag pointer-events-auto ml-2 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border/50 bg-background/80 text-secondary-text shadow-[0_1px_2px_rgba(0,0,0,calc(0.025*var(--shadow-strength))),0_3px_8px_-5px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] backdrop-blur-md transition-colors hover:text-foreground md:hidden"
+                className={cn(
+                  'electron-no-drag pointer-events-auto ml-2 flex h-[34px] w-9 shrink-0 items-center justify-center text-secondary-text transition-colors hover:text-foreground md:hidden',
+                  APP_LAYOUT_SURFACE_CLASS
+                )}
                 onClick={toggleMobileMenu}
                 aria-label="Open navigation menu"
               >
@@ -1750,10 +1798,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               />
               <div
                 aria-hidden
-                className="electron-drag-region pointer-events-auto hidden h-9 w-2 shrink-0 md:block"
+                className="electron-drag-region pointer-events-auto hidden h-[34px] w-2 shrink-0 md:block"
                 data-electron-toolbar-drag-gap
               />
-              <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden h-9 w-fit max-w-full min-w-0 flex-none md:flex" />
+              <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden w-fit max-w-full min-w-0 flex-none md:flex" />
             </motion.div>
           </div>
 
@@ -1767,7 +1815,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               id="workspace-tab-panel"
               role="tabpanel"
               aria-labelledby={`workspace-tab-${workspaceTabs.activeTabId}`}
-              className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-background shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.035),0_2px_8px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]"
+              className={cn(
+                'relative flex min-h-0 flex-1 overflow-hidden',
+                APP_LAYOUT_SURFACE_CLASS
+              )}
             >
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />

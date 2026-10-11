@@ -127,11 +127,13 @@ function TooltipContent({
   className,
   side = 'top',
   align = 'center',
+  variant = 'default',
   children,
 }: {
   className?: string
   side?: TooltipSide
   align?: TooltipAlign
+  variant?: 'default' | 'compact'
   children: React.ReactNode
 }) {
   const context = React.useContext(TooltipContext)
@@ -186,7 +188,8 @@ function TooltipContent({
           : { position: 'fixed', top: 0, left: 0, visibility: 'hidden' }
       }
       className={cn(
-        'pointer-events-none z-[100] w-max max-w-[min(24rem,calc(100vw-1rem))] whitespace-nowrap rounded-md border border-border bg-popover px-3 py-2 text-[13px] leading-snug text-popover-foreground shadow-md',
+        'vestry-tooltip-content',
+        variant === 'compact' && 'vestry-tooltip-content--compact',
         className
       )}
     >

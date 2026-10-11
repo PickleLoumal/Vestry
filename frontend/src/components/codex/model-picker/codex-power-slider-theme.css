@@ -1,0 +1,26 @@
+/* Host token boundary for the archive's verbatim component stylesheet. */
+.codex-power-slider-theme {
+  --color-token-charts-blue: #339cff;
+  /* Archive token name retained; highest effort now uses the green palette. */
+  --color-token-charts-purple: #4ff792;
+  --color-token-foreground: var(--foreground);
+  --color-token-description-foreground: var(--muted-foreground);
+  --color-token-border: color-mix(in srgb, var(--foreground) 7.8%, transparent);
+  --color-token-border-heavy: color-mix(in srgb, var(--foreground) 11.7%, transparent);
+  --color-token-focus-border: #339cff;
+  --cursor-interaction: pointer;
+}
+
+/* Requested settings variant: track matches the resting 28px white thumb. */
+.codex-power-slider-theme ._Track_3jngk_212 {
+  height: 28px;
+  border-radius: 14px;
+}
+
+.codex-power-slider-theme ._Range_3jngk_226 {
+  border-radius: 14px 0 0 14px;
+}
+
+.codex-power-slider-theme ._Container_3jngk_1[data-keyboard-focused=true] ._Thumb_3jngk_12 {
+  outline: none;
+}

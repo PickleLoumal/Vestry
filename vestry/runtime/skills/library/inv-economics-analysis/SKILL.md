@@ -1,6 +1,7 @@
 ---
 name: inv-economics-analysis
 display_name: Economics analysis
+domain: investing
 version: "3"
 priority: 58
 description: "Analyze economic conditions, policy, financial conditions, and cross-asset implications from dated primary evidence and reproducible calculations."

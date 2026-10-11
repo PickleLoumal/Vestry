@@ -1,6 +1,7 @@
 ---
 name: mkt-options-payoff
 display_name: Options payoff analysis
+domain: markets
 version: "3"
 priority: 50
 description: "Calculate options strategy payoff and theoretical sensitivity from explicit, evidenced contract inputs."

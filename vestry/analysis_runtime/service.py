@@ -731,7 +731,6 @@ class AnalysisWorkspaceService:
                 execution.layout,
                 data_files=execution.data_files,
                 input_paths=execution.request.input_paths,
-                require_source_derivations=execution.request.require_source_derivations,
             )
             artifacts = await asyncio.to_thread(
                 self.store.materialize_artifacts,

@@ -1,6 +1,7 @@
 ---
 name: ar-daily-stock-analysis
 display_name: Daily stock analysis
+domain: investing
 version: "4"
 priority: 44
 description: "Build a sourced daily review of named A-share, Hong Kong, or US stocks from verified prices and public news."

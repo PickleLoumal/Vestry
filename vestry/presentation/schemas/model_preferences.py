@@ -55,3 +55,5 @@ class ModelPreferencesUpdate(BaseModel):
     model_config = ConfigDict(strict=True)
 
     slots: list[ModelSlotUpdateSchema] = Field(default_factory=list)
+    scope: list[str] | None = None
+    """Replace only these slots; omitted scope retains whole-document PUT semantics."""

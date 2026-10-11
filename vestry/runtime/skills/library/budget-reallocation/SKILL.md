@@ -1,6 +1,7 @@
 ---
 name: budget-reallocation
 display_name: Budget reallocation
+domain: personal_finance
 version: "6"
 priority: 82
 description: "Analyze and propose personal budget allocations using current plans, spending and the user's objective."

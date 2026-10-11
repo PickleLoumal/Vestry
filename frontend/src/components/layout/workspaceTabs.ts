@@ -1,5 +1,5 @@
 import {
-  Book03Icon,
+  BookOpen02Icon,
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
@@ -74,7 +74,7 @@ const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
   },
   {
     label: 'Memory',
-    icon: Book03Icon,
+    icon: BookOpen02Icon,
     matches: (path) => path === '/memory',
   },
 ]

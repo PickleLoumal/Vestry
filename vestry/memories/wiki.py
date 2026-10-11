@@ -83,6 +83,22 @@ class WikiOrganization(BaseModel):
     failed_topics: dict[str, str] = Field(default_factory=dict)
 
 
+class WikiTopicChange(BaseModel):
+    id: str
+    title: str
+    kind: Literal["added", "updated", "deleted"]
+    diff: str
+    sources_added: int = 0
+    sources_removed: int = 0
+
+
+class WikiOrganizationHistory(WikiOrganization):
+    origin: Literal["organization", "published_revision"] = "organization"
+    started_at: float
+    updated_at: float
+    changes: list[WikiTopicChange] = Field(default_factory=list)
+
+
 class WikiCatalog(BaseModel):
     pages: list[WikiPage]
     state: Literal[

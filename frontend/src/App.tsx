@@ -18,6 +18,7 @@ import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
+import { SettingsShortcut } from './components/layout/SettingsShortcut'
 import { useMarketData } from './hooks'
 
 const LandingPage = lazy(() =>
@@ -70,9 +71,6 @@ const GoalDetailPage = lazy(() =>
   import('./pages/GoalsPage').then((module) => ({ default: module.GoalDetailPage }))
 )
 const ChatPage = lazy(() => import('./pages/ChatPage'))
-const ChangelogPage = lazy(() =>
-  import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage }))
-)
 const AccountsPage = lazy(() =>
   import('./pages/AccountsPage').then((module) => ({ default: module.AccountsPage }))
 )
@@ -104,6 +102,11 @@ const MemoryManagerPage = lazy(() =>
     default: module.MemoryManagerPage,
   }))
 )
+const SuggestedPromptsSettingsPage = lazy(() =>
+  import('./pages/SuggestedPromptsSettingsPage').then((module) => ({
+    default: module.SuggestedPromptsSettingsPage,
+  }))
+)
 const MemorySettingsPage = lazy(() =>
   import('./pages/MemorySettingsPage').then((module) => ({ default: module.MemorySettingsPage }))
 )
@@ -125,6 +128,9 @@ const AiProviderKeysPage = lazy(() =>
 )
 const AiUsagePage = lazy(() =>
   import('./pages/AiUsagePage').then((module) => ({ default: module.AiUsagePage }))
+)
+const PlanUsagePage = lazy(() =>
+  import('./pages/PlanUsagePage').then((module) => ({ default: module.PlanUsagePage }))
 )
 const AiModelsPage = lazy(() =>
   import('./pages/AiModelsPage').then((module) => ({ default: module.AiModelsPage }))
@@ -172,6 +178,7 @@ function DesktopAuthenticatedBridge() {
   return (
     <>
       <DesktopMenuBarBridge />
+      <SettingsShortcut />
       <Outlet />
     </>
   )
@@ -217,7 +224,6 @@ function AppContent() {
                 <Route path="/automations/new" element={<AutomationFormPage />} />
                 <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
                 <Route path="/automations/:id" element={<AutomationDetailPage />} />
-                <Route path="/changelog" element={<ChangelogPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/accounts/:id" element={<AccountDetailPage />} />
                 <Route path="/budgeting" element={<BudgetingPage />} />
@@ -227,17 +233,22 @@ function AppContent() {
                 <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
               </Route>
               <Route path="/settings" element={<SettingsLayout />}>
-                <Route index element={<Navigate to="profile" replace />} />
+                <Route index element={<Navigate to="general" replace />} />
                 <Route path="profile" element={<ProfilePage />} />
-                <Route path="desktop" element={<DesktopSettingsPage />} />
-                <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
+                <Route path="general" element={<DesktopSettingsPage />} />
+                <Route path="desktop" element={<Navigate to="/settings/general" replace />} />
+                <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
+                <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />
                 <Route path="ai-models" element={<AiModelsPage />} />
                 <Route path="ai-providers" element={<AiProviderKeysPage />} />
                 <Route path="ai-usage" element={<AiUsagePage />} />
+                <Route path="plan-usage" element={<PlanUsagePage />} />
                 <Route path="categories" element={<Navigate to="/categories" replace />} />
                 <Route path="imports/csv" element={<CsvImportPage />} />
                 <Route path="skills" element={<SkillsPage />} />
                 <Route path="memory" element={<MemorySettingsPage />} />
+                <Route path="suggested-prompts" element={<SuggestedPromptsSettingsPage />} />
+                <Route path="danger-zone" element={<Navigate to="/settings/data-controls#settings-reset-data" replace />} />
                 <Route path="memory/dream" element={<DreamMemoryPage />} />
                 <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
                 <Route path="archived-chats" element={<ArchivedChatsPage />} />

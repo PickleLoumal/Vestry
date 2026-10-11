@@ -1,6 +1,7 @@
 ---
 name: psy-self-efficacy-builder
 display_name: "Self-efficacy builder sequence"
+domain: psychology
 version: "1"
 priority: 66
 description: "Evidence-informed sequence for building confidence through mastery experiences, modeling, feedback, and reflection when learners avoid skills they believe they cannot do."

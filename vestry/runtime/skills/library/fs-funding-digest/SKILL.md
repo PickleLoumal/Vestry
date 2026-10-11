@@ -1,6 +1,7 @@
 ---
 name: fs-funding-digest
 display_name: Funding digest
+domain: finance
 version: "3"
 priority: 52
 description: "Produce a sourced digest of recent funding and capital-markets events for user-named companies or sectors."

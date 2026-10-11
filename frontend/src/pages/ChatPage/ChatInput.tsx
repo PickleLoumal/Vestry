@@ -29,6 +29,7 @@ import {
 import { AgentActivityPill, type AgentActivityState } from './AgentActivityPill'
 import { ChatInputQueue } from './ChatInputQueue'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
+import type { ChatModelProvider } from './chatModelSelection'
 import { ContextWindowIndicator } from './ContextWindowIndicator'
 import { FinancialMissionPlanChip } from './FinancialMissionPlanChip'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
@@ -252,6 +253,7 @@ interface ChatInputProps {
   onCancelEdit?: () => void
   focusKey?: number
   model: string
+  modelProviders?: ChatModelProvider[]
   onModelChange: (model: string) => void
   dropUp?: boolean
   containerClassName?: string
@@ -293,6 +295,7 @@ export const ChatInput = memo(function ChatInput({
   onCancelEdit,
   focusKey = 0,
   model,
+  modelProviders,
   onModelChange,
   dropUp = false,
   containerClassName,
@@ -788,6 +791,7 @@ export const ChatInput = memo(function ChatInput({
               <div>
                 <ChatModelEffortPicker
                   model={model}
+                  providers={modelProviders}
                   onModelChange={onModelChange}
                   dropUp={dropUp}
                   pillSize="compact"

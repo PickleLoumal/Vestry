@@ -1,6 +1,7 @@
 ---
 name: psy-skill-router
 display_name: "Psychology skill router"
+domain: psychology
 version: "1"
 priority: 82
 description: "Routes psychology-related requests to the right Vestry runtime skill and enforces safety boundaries for mental health, educational psychology, trauma-informed practice, motivation, emotional literacy, wellbeing systems, and metacognition."

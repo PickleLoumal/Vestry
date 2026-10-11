@@ -5,10 +5,17 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 
 ## Implementation Workflow
 
-Locate the actual component/state owner, preserve the user-named identity, and
-check the changed relationship in the relevant states. Follow SKILL.md for
-proportional checks and existing browser/desktop authorization. Static checks
-cannot establish unobserved visual acceptance.
+Locate the actual component/state owner and preserve the user-named identity.
+For performance, theme, or logic upgrades, retain accepted typography, geometry,
+gradients, shadows, hover, motion, and interactions. Migrate semantic tokens at
+the shared owner; blanket color replacement or deleting decoration cannot
+substitute for adaptation. Check affected light/dark/system states without
+repainting intentional artwork or fixed control colors. An intended visual
+redesign follows the user's scope.
+
+Follow SKILL.md for proportional checks and browser/desktop authorization.
+Check the changed relationship in relevant states; static checks cannot
+establish unobserved visual acceptance.
 
 ### Screenshot-driven refinement loop
 
@@ -30,10 +37,9 @@ invariant rather than as requests for accumulating pixel overrides.
 5. Recheck the immediately adjacent states after every geometry change. Making
    a connector taller must not change its horizontal endpoint; shrinking a pill
    must not shrink its hit area; expanding transfer must not compress Description.
-6. Convert repeated visual feedback into a regression assertion when the DOM
-   exposes a stable invariant, such as one shared menu primitive, no native
-   range background class, endpoint-only solid highlights, or a connector that
-   overlaps cell seams.
+6. Add behavior coverage when repeated feedback exposes a reproducible
+   interaction/state defect; do not generate tests that merely restate classes
+   or markup.
 7. Stop tuning once the relationship is correct. Avoid drive-by polish on
    neighboring nodes that the screenshot did not identify.
 

@@ -348,8 +348,6 @@ const ThinkingSection = memo(function ThinkingSection({
         startTime={startTime}
         isComplete={workComplete}
         completedDurationMs={msg.durationMs ?? null}
-        usage={msg.usage}
-        pricingModelId={msg.providerModel}
         renderRunItem={renderRunItem}
         collapseOnComplete={workComplete && !hasPendingInteraction && hasVisibleCompletion}
       />
@@ -363,8 +361,6 @@ const ThinkingSection = memo(function ThinkingSection({
         startTime={startTime}
         isComplete={false}
         reasoningText={msg.reasoningText}
-        usage={msg.usage}
-        pricingModelId={msg.providerModel}
       />
     )
   }
@@ -377,8 +373,6 @@ const ThinkingSection = memo(function ThinkingSection({
         startTime={startTime}
         isComplete={workComplete}
         completedDurationMs={msg.durationMs ?? null}
-        usage={msg.usage}
-        pricingModelId={msg.providerModel}
         collapseOnComplete={workComplete && (hasCanonicalAnswer || msg.content.trim().length > 0)}
       />
     )
@@ -391,8 +385,6 @@ const ThinkingSection = memo(function ThinkingSection({
       isComplete={workComplete}
       reasoningText={msg.reasoningText}
       completedDurationMs={msg.durationMs ?? null}
-      usage={msg.usage}
-      pricingModelId={msg.providerModel}
     />
   )
 })
@@ -691,7 +683,8 @@ function MessageFooterIconTooltip({
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent
         side="top"
-        className="mb-0.5 rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
+        variant="compact"
+        className="mb-0.5"
       >
         {label}
       </TooltipContent>

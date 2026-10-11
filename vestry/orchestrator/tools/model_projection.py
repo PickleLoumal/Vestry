@@ -1363,9 +1363,32 @@ def project_transactions_query_for_model(output: Any) -> Any:
     materialized_evidence = _materialized_evidence(output)
     locators = _locator_index(materialized_evidence)
     records, record_key_by_position = _authoring_record_index(materialized_evidence)
+
+    # Keep full provenance in the captured result. These fields repeat the
+    # row identity, flags and schema meaning already present in this view.
+    def compact_cell(cell):
+        return {
+            key: value
+            for key, value in cell.items()
+            if key
+            not in {
+                "ledger_id",
+                "entity_scope",
+                "semantic_role",
+                "exclude_from_ei",
+                "exclude_from_budget",
+                "definition",
+            }
+        }
+
+    locators = {key: compact_cell(cell) for key, cell in locators.items()}
+    records = {
+        key: {**record, "fields": [compact_cell(cell) for cell in record["fields"]]}
+        for key, record in records.items()
+    }
     query_scope = output.get("query_scope")
     query_scope = query_scope if isinstance(query_scope, dict) else {}
-    return {
+    projected = {
         "tool_name": output.get("tool_name"),
         "summary_text": output.get("summary_text")
         or "Ledger transactions were queried.",
@@ -1417,7 +1440,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                             f"returned_period_totals.{position}.reporting_amount.amount"
                         )
                     }
-                    if total["currency"] != total["reporting_amount"]["currency"]
+                    if total.get("reporting_amount") is not None
+                    and total["currency"] != total["reporting_amount"]["currency"]
                     else {}
                 ),
                 "count": locators.get(f"returned_period_totals.{position}.count"),
@@ -1439,7 +1463,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                             f"returned_date_totals.{position}.reporting_amount.amount"
                         )
                     }
-                    if total["currency"] != total["reporting_amount"]["currency"]
+                    if total.get("reporting_amount") is not None
+                    and total["currency"] != total["reporting_amount"]["currency"]
                     else {}
                 ),
                 "count": locators.get(f"returned_date_totals.{position}.count"),
@@ -1482,7 +1507,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                             f"items.{position}.reporting_amount.amount"
                         )
                     }
-                    if item["currency"] != item["reporting_amount"]["currency"]
+                    if item.get("reporting_amount") is not None
+                    and item["currency"] != item["reporting_amount"]["currency"]
                     else {}
                 ),
                 "category": item.get("category"),
@@ -1507,6 +1533,9 @@ def project_transactions_query_for_model(output: Any) -> Any:
             if isinstance(item, dict)
         ],
     }
+    if not output.get("include_items", True):
+        projected.pop("items")
+    return projected
 
 
 def project_merchant_spending_summary_for_model(output: Any) -> Any:
@@ -1576,6 +1605,31 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
     }
 
 
+def _account_financial_view(
+    account: dict[str, Any], locators: dict[str, Any], *, prefix: str
+) -> dict[str, Any]:
+    """Preserve account balances alongside the separate statement payment state."""
+    view = {
+        "current_balance": locators.get(f"{prefix}.current_balance"),
+        "unposted_installment_commitments": locators.get(
+            f"{prefix}.installment_outstanding_amount"
+        ),
+    }
+    if account.get("type") == "credit_card":
+        view.update(
+            {
+                "statement_payment_status": locators.get(
+                    f"{prefix}.statement_payment_status"
+                ),
+                "statement_lookup": {
+                    "tool": "ledger_card_statement_read",
+                    "arguments": {"account_id": account.get("id")},
+                },
+            }
+        )
+    return view
+
+
 def project_account_snapshot_for_model(output: Any) -> Any:
     """Keep account identity beside the existing balance evidence ref."""
 
@@ -1598,7 +1652,7 @@ def project_account_snapshot_for_model(output: Any) -> Any:
             "include_net_worth": account.get("include_net_worth"),
             "card_network": account.get("card_network"),
             "last_activity_date": account.get("last_activity_date"),
-            "current_balance": locators.get("account.current_balance"),
+            **_account_financial_view(account, locators, prefix="account"),
         },
         "activity_lookup": {
             "tool": "ledger_transactions_query",
@@ -1637,13 +1691,8 @@ def project_accounts_read_for_model(output: Any) -> Any:
                 "card_network": account.get("card_network"),
                 "card_last4": account.get("card_last4"),
                 "last_activity_date": account.get("last_activity_date"),
-                (
-                    "signed_balance_including_unposted_installments"
-                    if account.get("type") == "credit_card"
-                    else "current_balance"
-                ): locators.get(f"accounts.{position}.current_balance"),
-                "unposted_installment_commitments": locators.get(
-                    f"accounts.{position}.installment_outstanding_amount"
+                **_account_financial_view(
+                    account, locators, prefix=f"accounts.{position}"
                 ),
             }
         )
@@ -1656,7 +1705,7 @@ def project_accounts_read_for_model(output: Any) -> Any:
 
 
 def project_card_statement_for_model(output: Any) -> Any:
-    """All cycle records share the canonical statement identity and evidence."""
+    """Only assistant-visible cycle records reach the evidence projection."""
     if not isinstance(output, dict):
         return output
     locators = _locator_index(_materialized_evidence(output))
@@ -1676,11 +1725,27 @@ def project_card_statement_for_model(output: Any) -> Any:
     return {
         "tool_name": output.get("tool_name"),
         "summary_text": output.get("summary_text")
-        or "Complete credit-card statement history retrieved.",
-        "count": locators.get("count"),
+        or "Credit-card statements available to Chat retrieved.",
+        "card_count": locators.get("count"),
+        "visible_statement_count": locators.get("visible_statement_count"),
         "cards": [
             {
-                **{key: value for key, value in card.items() if key != "statements"},
+                **{
+                    key: value
+                    for key, value in card.items()
+                    if key
+                    not in {
+                        "statements",
+                        "statement_payment_status",
+                        "visible_statement_count",
+                    }
+                },
+                "visible_statement_count": locators.get(
+                    f"cards.{i}.visible_statement_count"
+                ),
+                "statement_payment_status": locators.get(
+                    f"cards.{i}.statement_payment_status"
+                ),
                 "statements": [
                     {
                         key: (
@@ -1692,7 +1757,6 @@ def project_card_statement_for_model(output: Any) -> Any:
                         for key, value in statement.items()
                         if key != "manually_closed"
                     }
-                    | {"reminders_enabled": not statement["manually_closed"]}
                     for j, statement in enumerate(card["statements"])
                 ],
             }

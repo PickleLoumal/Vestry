@@ -12,7 +12,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -62,6 +62,7 @@ class ChatSuggestionsResponse(BaseModel):
     status: str
     generated_at: datetime | None = None
     expires_at: datetime | None = None
+    updating: bool = False
 
 
 def utc_now() -> datetime:
@@ -152,6 +153,21 @@ Output JSON: {"items": [{"decision_id": "group ID", "title": "...", "prompt": ".
 """
 
 
+class SuggestionPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(default=_RESEARCH_INSTRUCTION, min_length=1, max_length=12000)
+    interval_hours: Literal[0, 1, 6, 12, 24, 72, 168] = 24
+    sources: list[Literal["ledger", "conversations", "memory", "web"]] = Field(
+        default_factory=lambda: ["ledger", "conversations", "memory", "web"],
+        min_length=1,
+    )
+
+
+class SuggestionSettings(SuggestionPreferences):
+    model_mode: str
+    enabled: bool = True
+
+
 class DecisionPromptDraft(PromptDraft):
     decision_id: str
 
@@ -201,6 +217,73 @@ class ChatSuggestionService:
     def wake(self) -> None:
         self._wake.set()
 
+    async def settings(self, actor: str) -> SuggestionSettings:
+        from vestry.runtime.model_routing import (
+            ModelSlot,
+            load_user_model_preferences,
+            resolve,
+        )
+
+        with ledger_owner_scope(actor):
+            row = await self.store.get(actor)
+            binding = resolve(
+                ModelSlot.CHAT_SUGGESTIONS,
+                prefs=await load_user_model_preferences(self.memory, actor=actor),
+            )
+        return SuggestionSettings(
+            **SuggestionPreferences.model_validate(
+                (row or {}).get("preferences", {})
+            ).model_dump(),
+            model_mode=binding.mode,
+            enabled=binding.enabled,
+        )
+
+    async def save_settings(
+        self, actor: str, settings: SuggestionSettings
+    ) -> SuggestionSettings:
+        from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode_strict
+        from vestry.runtime.model_routing import ModelSlot
+        from vestry.runtime.model_routing.catalog import get_slot_definition, option_key
+
+        profile = resolve_chat_model_mode_strict(settings.model_mode)
+        if (
+            option_key(profile.provider.value, profile.provider_model)
+            not in get_slot_definition(ModelSlot.CHAT_SUGGESTIONS).allowed_keys
+        ):
+            raise ValueError("Model is not available for suggested prompts")
+        await self.set_online(actor, False)
+        with ledger_owner_scope(actor):
+            await self.store.save_preferences(
+                actor,
+                settings.model_dump(exclude={"model_mode", "enabled"}),
+                now=utc_now(),
+                model_override={
+                    "provider": profile.provider.value,
+                    "model": profile.provider_model,
+                    "mode": profile.id,
+                    "enabled": settings.enabled,
+                },
+            )
+        self.wake()
+        return await self.settings(actor)
+
+    async def refresh(self, actor: str) -> ChatSuggestionsResponse:
+        with ledger_owner_scope(actor):
+            await self.observe(actor)
+            await self.store.request_refresh(actor, now=utc_now())
+        if actor not in self._tasks:
+            task = asyncio.create_task(
+                self._refresh(actor), name=f"chat-suggestions:{actor}"
+            )
+            self._tasks[actor] = task
+            task.add_done_callback(
+                lambda done: self._tasks.pop(actor, None)
+                if self._tasks.get(actor) is done
+                else None
+            )
+        self.wake()
+        return await self.projection(actor)
+
     async def projection(self, actor: str) -> ChatSuggestionsResponse:
         from vestry.runtime.model_routing import (
             ModelSlot,
@@ -217,7 +300,9 @@ class ChatSuggestionService:
             return ChatSuggestionsResponse(status="pending")
         now = utc_now()
         valid = (
-            row["expires_at"] is not None
+            not row["manual_requested"]
+            and row["lease_id"] is None
+            and row["expires_at"] is not None
             and row["expires_at"] > now
             and row["desired_fingerprint"] == row["published_fingerprint"]
         )
@@ -230,6 +315,7 @@ class ChatSuggestionService:
             ),
             generated_at=row["generated_at"],
             expires_at=row["expires_at"],
+            updating=bool(row["manual_requested"] or row["lease_id"]),
         )
 
     async def observe(self, actor: str) -> tuple[str, dict, Any, str]:
@@ -242,12 +328,21 @@ class ChatSuggestionService:
             resolve,
         )
 
+        row = await self.store.get(actor)
+        settings = SuggestionPreferences.model_validate(
+            (row or {}).get("preferences", {})
+        )
+        sources = settings.sources
         tz = await ProfileService().get_timezone(actor)
         prefs = await load_user_model_preferences(self.memory, actor=actor)
         binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
-        ledger = await LedgerRepository(
-            owner_user_id=actor
-        ).find_existing_reporting_context()
+        ledger = (
+            await LedgerRepository(
+                owner_user_id=actor
+            ).find_existing_reporting_context()
+            if "ledger" in sources
+            else None
+        )
         revision = (
             await LedgerRevisionService().current(ledger_id=ledger.ledger_id)
             if ledger
@@ -261,10 +356,11 @@ class ChatSuggestionService:
                   (SELECT count(*) FROM rag_conversations WHERE user_id = $1) AS chats,
                   (SELECT max(created_at) FROM rag_conversations
                    WHERE user_id = $1) AS chat_at""",
-                    actor,
+                    actor if "conversations" in sources else "",
                 )
             )
         inputs = {
+            "preferences": settings.model_dump(exclude={"model_mode", "enabled"}),
             "date": utc_now().astimezone(ZoneInfo(tz)).date().isoformat(),
             "timezone": tz,
             "ledger_id": str(ledger.ledger_id) if ledger else None,
@@ -272,9 +368,11 @@ class ChatSuggestionService:
             "ledger_revision": revision,
             "versions": {
                 **versions,
-                "memory": fingerprint(self.memories.context(actor)),
+                "memory": fingerprint(self.memories.context(actor))
+                if "memory" in sources
+                else None,
             },
-            "used_prompts": (await self.store.get(actor) or {}).get("used_prompts", []),
+            "used_prompts": (row or {}).get("used_prompts", []),
             "model": (binding.provider, binding.model, binding.mode, binding.enabled),
             "fact_model": resolve(ModelSlot.SUGGESTION_FACTS, prefs=prefs).model,
             "protocol": fingerprint(
@@ -291,7 +389,10 @@ class ChatSuggestionService:
         await self.store.observe(actor, digest, enabled=binding.enabled, now=utc_now())
         return digest, inputs, prefs, tz
 
-    async def _personal_context(self, actor: str) -> dict:
+    async def _personal_context(
+        self, actor: str, sources: list[str] | None = None
+    ) -> dict:
+        sources = sources if sources is not None else ["conversations", "memory"]
         # Exact owner filters complement the RLS connection scope. No search
         # across another person's history, and no assistant feedback writes.
         # User requests establish intent. Old assistant reports are not source
@@ -301,7 +402,7 @@ class ChatSuggestionService:
                 """SELECT id, session_id, query, created_at
                    FROM rag_conversations WHERE user_id = $1
                    ORDER BY created_at DESC, id DESC LIMIT 12""",
-                actor,
+                actor if "conversations" in sources else "",
             )
         state = await self.store.get(actor)
         return {
@@ -312,7 +413,7 @@ class ChatSuggestionService:
                 }
                 for row in chats
             ],
-            "memories": self.memories.context(actor),
+            "memories": self.memories.context(actor) if "memory" in sources else [],
             "recently_sent_prompts": state["used_prompts"] if state else [],
         }
 
@@ -327,7 +428,7 @@ class ChatSuggestionService:
         await get_analysis_workspace_service().delete_session_data(
             owner_id=actor, session_id=f"chat-suggestions:{actor}"
         )
-        personal = await self._personal_context(actor)
+        personal = await self._personal_context(actor, inputs["preferences"]["sources"])
         # Each path owns research context and scratch space. Selection and
         # authorship see both paths together, before any prompt exists.
         # TaskGroup settles cancellation before a lease is released or pruned.
@@ -409,7 +510,7 @@ class ChatSuggestionService:
                         run_id=run_id,
                         session_id=session_id,
                         query=(
-                            _RESEARCH_INSTRUCTION
+                            inputs["preferences"]["prompt"]
                             + "\nPath: "
                             + path
                             + "\n"
@@ -424,7 +525,11 @@ class ChatSuggestionService:
                             "surface": "chat_suggestions",
                             "context_data": context,
                             "turn_execution_kind": "chat",
-                            "web_search_enabled": True,
+                            "web_search_enabled": "web"
+                            in inputs["preferences"]["sources"],
+                            "suggestion_sources": inputs["preferences"]["sources"],
+                            "ephemeral": "memory"
+                            not in inputs["preferences"]["sources"],
                             "active_ledger_id": inputs["ledger_id"],
                             "provider_options": provider_options_for_binding(binding),
                             "model_profile_id": binding.mode,
@@ -558,7 +663,10 @@ class ChatSuggestionService:
                     {
                         "role": "user",
                         "content": json.dumps(
-                            authoring_context(selected, personal, inputs),
+                            {
+                                **authoring_context(selected, personal, inputs),
+                                "request": inputs["preferences"]["prompt"],
+                            },
                             ensure_ascii=False,
                             default=str,
                         ),
@@ -623,6 +731,8 @@ class ChatSuggestionService:
         for actor in owners[start:] + owners[:start]:
             if actor not in self._online_user_ids():
                 continue
+            if actor in self._tasks:
+                continue
             task = asyncio.create_task(
                 self._refresh(actor), name=f"chat-suggestions:{actor}"
             )
@@ -680,7 +790,10 @@ class ChatSuggestionService:
                         items=items,
                         research=research,
                         now=utc_now(),
-                        expires_at=next_local_day(utc_now(), tz),
+                        expires_at=utc_now()
+                        + timedelta(
+                            hours=inputs["preferences"]["interval_hours"] or 168
+                        ),
                     )
                 stage = "release"
                 await self.store.release(actor, token, now=utc_now())

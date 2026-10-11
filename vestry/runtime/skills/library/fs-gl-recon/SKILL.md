@@ -1,6 +1,7 @@
 ---
 name: fs-gl-recon
 display_name: GL reconciliation
+domain: finance
 version: "4"
 priority: 52
 description: "Reconcile evidenced general-ledger and subledger populations, classify breaks, and produce a traceable exception report."

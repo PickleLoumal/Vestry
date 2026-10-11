@@ -1,6 +1,7 @@
 ---
 name: fs-model-update
 display_name: Financial model update
+domain: finance
 version: "4"
 priority: 52
 description: "Update an evidenced financial-model analysis for new actuals, guidance, macro data, or assumptions while preserving prior-versus-current lineage."

@@ -661,7 +661,6 @@ export function VestrySelectionMenuCascade({
     resolvedStackIndex + 1,
     Math.max(1, Math.floor(reserveColumns ?? resolvedStackIndex + 1))
   )
-  const flipReachPx = cascadeStackInsetPx(flipColumns - 1) + CASCADE_PANEL_WIDTH_PX
   const [resolvedSide, setResolvedSide] = useState<'left' | 'right'>(side)
 
   // top / maxHeight are applied imperatively inside reposition() — never via
@@ -685,6 +684,7 @@ export function VestrySelectionMenuCascade({
       el.style.top = `${preferredTop}px`
       const panelRect = el.getBoundingClientRect()
       const height = panelRect.height
+      const flipReachPx = cascadeStackInsetPx(flipColumns - 1) + panelRect.width
 
       let nextSide = side
       if (side === 'right') {
@@ -722,7 +722,7 @@ export function VestrySelectionMenuCascade({
     }
     // Prefer ResizeObserver over `children` so parent re-renders (new element
     // identities) do not rebind listeners or force side-state updates.
-  }, [anchorElement, flipReachPx, preferredTop, side, viewportMargin])
+  }, [anchorElement, flipColumns, preferredTop, side, viewportMargin])
 
   const { top: StyleTop, maxHeight: StyleMaxHeight, ...restStyle } = style ?? {}
   void StyleTop

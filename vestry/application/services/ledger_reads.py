@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from vestry.application.services.credit_card_payment import (
     credit_card_payment_snapshot_fingerprint,
     is_credit_card_statement_payment_eligible,
+    read_credit_card_assistant_state,
 )
 from vestry.application.services.installment_policy import (
     persisted_installment_schedule,
@@ -550,6 +551,8 @@ class LedgerReadService:
         limit: int = 50,
         exclude_from_ei: bool | None = None,
         exclude_from_budget: bool | None = None,
+        include_reporting_amount: bool = False,
+        include_items: bool = True,
     ) -> dict[str, Any]:
         """Execute the sole Chat-facing transaction detail query contract."""
 
@@ -683,18 +686,20 @@ class LedgerReadService:
                 limit=safe_limit,
                 exclude_from_ei=exclude_from_ei,
                 exclude_from_budget=exclude_from_budget,
+                include_reporting_amount=include_reporting_amount,
             )
         )
         if page.ledger_id != ledger_id:
             raise ValueError("transaction query producer changed ledger identity")
-        accounts = (
-            {
-                str(account.get("id") or ""): account
-                for account in await self._all_accounts()
+        accounts = {
+            account.id: {
+                "id": account.id,
+                "name": account.name,
+                "card_network": account.card_network,
+                "card_last4": account.card_last4,
             }
-            if page.rows
-            else {}
-        )
+            for account in page.account_identities
+        }
         query_scope = make_ledger_transaction_query_scope(
             ledger_id=ledger_id,
             as_of=as_of,
@@ -728,17 +733,17 @@ class LedgerReadService:
             else None
         )
         items = [
-            {
-                **self._transaction_query_payload(tx, account_by_id=accounts),
-                "reporting_amount": {
+            self._transaction_query_payload(tx, account_by_id=accounts)
+            for tx in page.rows
+        ]
+        if include_reporting_amount:
+            for item, reporting_amount in zip(
+                items, page.reporting_amounts, strict=True
+            ):
+                item["reporting_amount"] = {
                     "amount": format(reporting_amount, "f"),
                     "currency": page.reporting_currency,
-                },
-            }
-            for tx, reporting_amount in zip(
-                page.rows, page.reporting_amounts, strict=True
-            )
-        ]
+                }
 
         def totals_for(field: str, date_width: int) -> list[dict[str, Any]]:
             totals: dict[tuple[str, str], tuple[Decimal, Decimal, int]] = {}
@@ -747,7 +752,9 @@ class LedgerReadService:
                 amount, reporting, count = totals.get(key, (Decimal(0), Decimal(0), 0))
                 totals[key] = (
                     amount + Decimal(item["amount"]),
-                    reporting + Decimal(item["reporting_amount"]["amount"]),
+                    reporting + Decimal(item["reporting_amount"]["amount"])
+                    if include_reporting_amount
+                    else reporting,
                     count + 1,
                 )
             return [
@@ -755,10 +762,16 @@ class LedgerReadService:
                     field: period,
                     "currency": currency,
                     "amount": format(amount, "f"),
-                    "reporting_amount": {
-                        "amount": format(reporting, "f"),
-                        "currency": page.reporting_currency,
-                    },
+                    **(
+                        {
+                            "reporting_amount": {
+                                "amount": format(reporting, "f"),
+                                "currency": page.reporting_currency,
+                            }
+                        }
+                        if include_reporting_amount
+                        else {}
+                    ),
                     "count": count,
                 }
                 for (period, currency), (amount, reporting, count) in sorted(
@@ -786,6 +799,7 @@ class LedgerReadService:
                 "record_dates": list(page.record_dates),
             },
             "items": items,
+            "include_items": include_items,
             "returned_period_totals": totals_for("period", 7),
             "returned_date_totals": totals_for("transaction_date", 10),
             "matched_count": len(page.record_keys),
@@ -887,7 +901,14 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         """Project one exact transaction row into the typed query contract."""
 
-        payload = cls._transaction_payload(tx, account_by_id=account_by_id)
+        account_id = str(
+            tx.source_account_id or tx.destination_account_id or ""
+        ).strip()
+        identity = cls._account_identity(
+            account_by_id.get(account_id),
+            account_id=account_id,
+            account_name=str(tx.source_account or tx.destination_account or "").strip(),
+        )
         return {
             "transaction_id": str(tx.id),
             "journal_entry_id": tx.journal_entry_id,
@@ -901,10 +922,7 @@ class LedgerReadService:
             "source_account": tx.source_account,
             "destination_account_id": tx.destination_account_id,
             "destination_account": tx.destination_account,
-            "account_id": payload["account_id"],
-            "account_name": payload["account_name"],
-            "card_network": payload["card_network"],
-            "card_last4": payload["card_last4"],
+            **identity,
             "category_id": tx.category_id,
             "category": tx.category_path or tx.category_name or tx.category,
             "tags": normalize_tags_for_api(tx.tags),
@@ -922,34 +940,16 @@ class LedgerReadService:
     async def accounts_summary(self) -> dict[str, Any]:
         ledger_id = await self._account_repo.resolved_ledger_id()
         accounts = await self._all_accounts()
-        card_accounts = [
-            account for account in accounts if account.get("type") == "credit_card"
-        ]
-        pending_by_account = await self._pending_card_statement_by_account(
-            [str(account.get("id") or "") for account in card_accounts],
-            currencies_by_account={
-                str(account.get("id") or ""): self._required_currency(
-                    account.get("currency_code"), source="account"
+        items = [self._json_safe_account(account) for account in accounts]
+        for item in items:
+            if item["type"] == "credit_card":
+                state = await read_credit_card_assistant_state(
+                    self._statement_repo, str(item["id"]), as_of=self._today()
                 )
-                for account in card_accounts
-            },
-        )
-        items = []
-        credit_cards = []
-        for account in accounts:
-            payload = self._json_safe_account(account)
-            repayment = self._repayment_summary(
-                account,
-                pending_by_account.get(str(account.get("id") or "")),
-            )
-            if repayment is not None:
-                payload["repayment_summary"] = repayment
-                credit_cards.append(repayment)
-            items.append(payload)
+                item["statement_payment_status"] = state["statement_payment_status"]
         return {
             "accounts": items,
             "count": len(items),
-            "credit_card_repayment_summaries": credit_cards,
             "query_scope": scope_payload_with_fingerprint(
                 {
                     "ledger_id": ledger_id,
@@ -1059,8 +1059,23 @@ class LedgerReadService:
             for (active, frequency, currency), amount in sorted(totals.items())
         ]
 
+    async def _assistant_card_statements(
+        self, account_id: str, *, as_of: date
+    ) -> list[dict[str, Any]]:
+        """Only statements still available for assistant follow-up.
+
+        Manual close is the user's acknowledgement that a bill is handled. Its
+        audit record stays in the account page, outside the assistant's facts.
+        A fully excluded open-cycle payment plan must not reintroduce those bills
+        through the next cycle's carried accounting balance.
+        """
+        state = await read_credit_card_assistant_state(
+            self._statement_repo, account_id, as_of=as_of
+        )
+        return state["statements"]
+
     async def card_statements(self, *, account_id: str | None = None) -> dict[str, Any]:
-        """Read every canonical cycle, including settled and suppressed history."""
+        """Read assistant-visible cycles; account-page audit history stays separate."""
         as_of = self._today()
         ledger_id = await self._account_repo.resolved_ledger_id()
         cards = []
@@ -1070,13 +1085,18 @@ class LedgerReadService:
                 account_id is not None and card_id != account_id
             ):
                 continue
-            rows = await self._statement_repo.list_statements(card_id, as_of=as_of)
+            state = await read_credit_card_assistant_state(
+                self._statement_repo, card_id, as_of=as_of
+            )
+            rows = state["statements"]
             cards.append(
                 {
                     **self._account_identity(account),
+                    "statement_payment_status": state["statement_payment_status"],
                     "currency": self._required_currency(
                         account.get("currency_code"), source="account"
                     ),
+                    "visible_statement_count": len(rows),
                     "statements": [
                         {
                             field: row[field]
@@ -1089,6 +1109,9 @@ class LedgerReadService:
         return {
             "cards": cards,
             "count": len(cards),
+            "visible_statement_count": sum(
+                card["visible_statement_count"] for card in cards
+            ),
             "query_scope": scope_payload_with_fingerprint(
                 {
                     "ledger_id": ledger_id,
@@ -1158,7 +1181,7 @@ class LedgerReadService:
         remainder is positive, whether the cycle is finalized or still open —
         an open-cycle payment is a mid-cycle prepayment against the accruing
         forecast, the same transfer the account detail page performs.
-        Reminder suppression is exposed independently and never erases the obligation.
+        User-handled statements and fully excluded forecasts are not payment choices.
         """
 
         effective_as_of = as_of or self._today()
@@ -1205,9 +1228,8 @@ class LedgerReadService:
             currency = self._required_currency(
                 account.get("currency_code"), source="card account"
             )
-            statements = await self._statement_repo.list_statements(
-                card_id,
-                as_of=effective_as_of,
+            statements = await self._assistant_card_statements(
+                card_id, as_of=effective_as_of
             )
             payable = []
             for row in statements:
@@ -1909,47 +1931,6 @@ class LedgerReadService:
     @staticmethod
     def _open_status(*, occurrence_date: date, today: date) -> str:
         return "overdue" if occurrence_date < today else "due"
-
-    def _repayment_summary(
-        self,
-        account: dict[str, Any],
-        pending_statement: dict[str, Any] | None,
-    ) -> dict[str, Any] | None:
-        if account.get("type") != "credit_card":
-            return None
-        credit_card = account.get("credit_card")
-        if not isinstance(credit_card, dict):
-            return None
-        if pending_statement is not None:
-            return {
-                "statement_id": str(pending_statement.get("id") or ""),
-                **self._account_identity(account),
-                "currency": self._required_currency(
-                    account.get("currency_code"), source="account"
-                ),
-                "due_date": pending_statement.get("due_date"),
-                "amount_due": pending_statement.get("remaining_due"),
-                "minimum_payment_due": pending_statement.get("minimum_payment_due"),
-                "status": pending_statement.get("status"),
-                "source": "pending_statement",
-                "amount_kind": "settlement_remaining_due",
-                "recommendation_allowed": True,
-            }
-        due_date = self._forecast_due_date(credit_card)
-        return {
-            "statement_id": None,
-            **self._account_identity(account),
-            "currency": self._required_currency(
-                account.get("currency_code"), source="account"
-            ),
-            "due_date": due_date,
-            "amount_due": credit_card.get("next_statement_amount"),
-            "minimum_payment_due": None,
-            "status": "forecast",
-            "source": "profile_forecast",
-            "amount_kind": "open_cycle_forecast",
-            "recommendation_allowed": False,
-        }
 
     def _card_statement_preview_payload(
         self,

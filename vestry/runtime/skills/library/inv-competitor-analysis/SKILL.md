@@ -1,6 +1,7 @@
 ---
 name: inv-competitor-analysis
 display_name: Competitor analysis
+domain: investing
 version: "4"
 priority: 58
 description: "Assess competitive position, moat durability, industry structure, pricing power, and peer economics from cited public evidence."

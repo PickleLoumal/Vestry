@@ -1,6 +1,7 @@
 ---
 name: mkt-earnings-preview
 display_name: Earnings preview
+domain: markets
 version: "3"
 priority: 50
 description: "Prepare a sourced pre-earnings briefing from issuer disclosures, filings, market history, and clearly attributed expectations."

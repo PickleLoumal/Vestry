@@ -1,9 +1,14 @@
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import {
   ArrowDown01Icon,
   ArrowDown02Icon,
   ArrowUp02Icon,
 } from '@/components/common/sharpArrowIcons'
+import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
+import { AiCostSummary, AiCurrencyProvider, AiMoney } from '@/components/settings/AiCost'
+import { SettingsPage } from '@/components/settings/SettingsPage'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
+import { TokenActivity } from '@/components/settings/TokenActivity'
+import { useAiReportingCurrency } from '@/components/settings/useAiReportingCurrency'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
 import { getPeriodDates } from '@/components/transactions/periodRange'
@@ -12,94 +17,33 @@ import {
   OverviewKpiCard,
   OverviewKpiValueRow,
 } from '@/components/ui/OverviewKpiCard'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
-import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import {
   VestrySelectionMenuContent,
   VestrySelectionMenuLabel,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { customFetch } from '@/shared/api'
-import {
-  AiBrain01Icon,
-  Analytics01Icon,
-  ApiIcon,
-  Coins01Icon,
-  RefreshIcon,
-} from '@hugeicons/core-free-icons'
+import type {
+  AiUsageTotals as TokenTotals,
+  AiUsageDailyPoint as UsageDailyPoint,
+  AiUsageMetricComparison as UsageMetricComparison,
+  AiUsageRecentRow as UsageRecentRow,
+  AiUsageRecentGroup as UsageRecentGroup,
+  AiUsageResponse as UsageResponse,
+} from '@/shared/api/generated/model'
+import { AiBrain01Icon, Analytics01Icon, ApiIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { useEffect, useMemo, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 type UsagePageSize = 25 | 50 | 100 | 200
-
-type TokenTotals = {
-  requests: number
-  input_tokens: number
-  cached_input_tokens: number
-  output_tokens: number
-  reasoning_tokens: number
-  total_tokens: number
-  shadow_credit_microcredits: number
-  shadow_cost_usd_ticks: number
-  glm_credit_microcredits: number
-  voyage_credit_microcredits: number
-  deepseek_credit_microcredits: number
-}
-
-type UsageDailyPoint = TokenTotals & { date: string }
-
-type UsageMetricComparison = {
-  percent: number | null
-  direction: 'up' | 'down' | 'flat' | null
-}
-
-type UsageComparison = {
-  start_date: string | null
-  end_date: string | null
-  requests: UsageMetricComparison
-  total_tokens: UsageMetricComparison
-  shadow_credit_microcredits: UsageMetricComparison
-  shadow_cost_usd_ticks: UsageMetricComparison
-}
-
-type UsageRecentRow = Omit<TokenTotals, 'requests'> & {
-  id: string
-  created_at: string
-  scenario: string
-  provider: string
-  provider_request_id: string | null
-  model: string
-  model_label: string
-  reasoning_effort: string | null
-  cost_usd_ticks: number | null
-  cost_source: 'actual' | 'estimated' | null
-  duration_ms: number | null
-  run_id: string | null
-  session_id: string | null
-  credit_receipt_id: string | null
-  credit_microcredits: number | null
-  usage_kind: 'inference' | 'embedding' | null
-  input_type: 'query' | 'document' | null
-  credit_pricing_version: string | null
-  provider_pricing_version: string | null
-  billing_scope: 'user' | 'platform' | null
-}
-
-type UsageResponse = {
-  range: string | null
-  start_date: string | null
-  end_date: string | null
-  totals: TokenTotals
-  comparison: UsageComparison
-  daily: UsageDailyPoint[]
-  recent: UsageRecentRow[]
-  recent_total: number
-  page: number
-  page_size: UsagePageSize
-}
 
 const PAGE_SIZES: UsagePageSize[] = [25, 50, 100, 200]
 const DEFAULT_PAGE_SIZE: UsagePageSize = 100
@@ -110,6 +54,13 @@ function isUsagePageSize(value: unknown): value is UsagePageSize {
 
 const EMPTY_TOTALS: TokenTotals = {
   requests: 0,
+  cost_usd_ticks: 0,
+  costed_requests: 0,
+  actual_cost_usd_ticks: 0,
+  estimated_cost_usd_ticks: 0,
+  actual_cost_requests: 0,
+  estimated_cost_requests: 0,
+  missing_cost_requests: 0,
   input_tokens: 0,
   cached_input_tokens: 0,
   output_tokens: 0,
@@ -122,32 +73,19 @@ const EMPTY_TOTALS: TokenTotals = {
   deepseek_credit_microcredits: 0,
 }
 
-function compactNumber(value: number): string {
+function compactNumber(value = 0): string {
   return new Intl.NumberFormat('en-US', {
-    notation: value >= 10_000 ? 'compact' : 'standard',
-    maximumFractionDigits: value >= 10_000 ? 1 : 0,
+    notation: 'compact',
+    maximumFractionDigits: 1,
   }).format(value)
 }
 
-function fullNumber(value: number): string {
+function fullNumber(value = 0): string {
   return new Intl.NumberFormat('en-US').format(value)
 }
 
-function totalTokens(totals: Omit<TokenTotals, 'requests'>): number {
+function totalTokens(totals: Pick<TokenTotals, 'total_tokens'>): number {
   return totals.total_tokens
-}
-
-export function formatUsageCost(
-  costUsdTicks: number | null,
-  source: UsageRecentRow['cost_source']
-): string {
-  if (costUsdTicks == null || !Number.isFinite(costUsdTicks)) return '—'
-  if (costUsdTicks === 0) return 'Free'
-  const usd = costUsdTicks / 10_000_000_000
-  const prefix = source === 'estimated' ? '~' : ''
-  if (usd < 0.0001) return `${prefix}$${usd.toFixed(6)}`
-  if (usd < 0.01) return `${prefix}$${usd.toFixed(4)}`
-  return `${prefix}$${usd.toFixed(2)}`
 }
 
 export function formatShadowCredits(microcredits: number | null): string {
@@ -158,20 +96,6 @@ export function formatShadowCredits(microcredits: number | null): string {
   if (credits < 10) return credits.toFixed(3)
   if (credits < 100) return credits.toFixed(2)
   return credits.toFixed(1)
-}
-
-export function formatUsageTableValue(value: string): string {
-  return value === '—' ? 'Free' : value
-}
-
-function formatShadowCost(costUsdTicks: number): string {
-  return formatUsageCost(costUsdTicks, 'actual')
-}
-
-function usageCostTitle(request: UsageRecentRow): string {
-  if (request.cost_usd_ticks == null) return 'No usage cost charged'
-  if (request.cost_source === 'actual') return 'Exact provider-reported cost'
-  return 'Estimated from published on-demand token rates'
 }
 
 function utcDateKey(date: Date): string {
@@ -204,7 +128,9 @@ export function fillUsageDays(
   const filled: UsageDailyPoint[] = []
   while (cursor <= end) {
     const date = utcDateKey(cursor)
-    filled.push(byDate.get(date) ?? { date, ...EMPTY_TOTALS })
+    filled.push(
+      byDate.get(date) ?? { date, ...EMPTY_TOTALS, cost_usd_ticks: 0, costed_requests: 0 }
+    )
     cursor.setUTCDate(cursor.getUTCDate() + 1)
   }
   return filled
@@ -251,21 +177,14 @@ export function usageShowingRange(
   return { from, to }
 }
 
-/** Prefer explicit page total; fall back to aggregate request count. */
+/** Pagination counts groups; summary totals still count provider requests. */
 export function resolveUsageRecentTotal(
-  data: Pick<UsageResponse, 'recent_total' | 'totals' | 'recent'> | null | undefined
+  data: Pick<UsageResponse, 'recent_total' | 'recent'> | null | undefined
 ): number {
   if (!data) return 0
-  const fromRecent =
-    typeof data.recent_total === 'number' && Number.isFinite(data.recent_total)
-      ? data.recent_total
-      : 0
-  const fromTotals =
-    typeof data.totals?.requests === 'number' && Number.isFinite(data.totals.requests)
-      ? data.totals.requests
-      : 0
-  // Visible page length is a last-resort floor when the server omits totals.
-  return Math.max(fromRecent, fromTotals, data.recent?.length ?? 0)
+  return typeof data.recent_total === 'number' && Number.isFinite(data.recent_total)
+    ? Math.max(0, data.recent_total)
+    : (data.recent?.length ?? 0)
 }
 
 type UsageTooltipEntry = {
@@ -273,6 +192,7 @@ type UsageTooltipEntry = {
   color?: string
   name?: string | number
   value?: string | number
+  payload?: Partial<UsageDailyPoint>
 }
 
 type UsageTooltipProps = {
@@ -281,8 +201,9 @@ type UsageTooltipProps = {
   label?: unknown
 }
 
-function UsageTooltip({ active, payload, label }: UsageTooltipProps) {
+export function UsageTooltip({ active, payload, label }: UsageTooltipProps) {
   if (!active || !payload?.length) return null
+  const day = payload.find((entry) => entry.payload)?.payload
   return (
     <div className="min-w-44 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
       <p className="mb-2 text-xs font-medium text-strong">{shortDate(String(label))}</p>
@@ -300,20 +221,30 @@ function UsageTooltip({ active, payload, label }: UsageTooltipProps) {
               {entry.name}
             </span>
             <span className="font-medium tabular-nums text-strong">
-              {fullNumber(Number(entry.value ?? 0))}
+              {compactNumber(Number(entry.value ?? 0))}
             </span>
           </div>
         ))}
+        <div className="flex items-center justify-between gap-5 border-t border-border pt-1.5 text-xs">
+          <span className="text-muted-foreground">Cost</span>
+          <span className="font-medium tabular-nums text-strong">
+            <AiCostSummary totals={day} />
+          </span>
+        </div>
       </div>
     </div>
   )
 }
 
 function UsageChart({ points }: { points: UsageDailyPoint[] }) {
-  const data = points.map((point) => ({
-    ...point,
-    uncached_input_tokens: Math.max(0, point.input_tokens - point.cached_input_tokens),
-  }))
+  const data = useMemo(
+    () =>
+      points.map((point) => ({
+        ...point,
+        uncached_input_tokens: Math.max(0, point.input_tokens - point.cached_input_tokens),
+      })),
+    [points]
+  )
   if (data.length === 0) {
     return (
       <div className="flex h-[300px] items-center justify-center border-y border-border-soft text-sm text-subtle">
@@ -388,7 +319,7 @@ function Stat({
 }: {
   label: string
   icon: IconSvgElement
-  value: string
+  value: ReactNode
   comparison: UsageMetricComparison | undefined
 }) {
   const change =
@@ -414,333 +345,352 @@ function Stat({
   )
 }
 
+function UsageRequestRow({
+  request,
+  timezone,
+  modelContent,
+  detail = false,
+  missingCosts = 0,
+}: {
+  request: UsageRecentRow | UsageRecentGroup
+  timezone: string
+  modelContent?: ReactNode
+  detail?: boolean
+  missingCosts?: number
+}) {
+  const modelLabel = formatUsageModelLabel(request)
+  return (
+    <tr>
+      <td
+        className="whitespace-nowrap text-subtle"
+        title={new Date(request.created_at).toLocaleString('en-US', { timeZone: timezone })}
+      >
+        <span className={detail ? 'pl-5' : undefined}>
+          {requestTime(request.created_at, timezone)}
+        </span>
+      </td>
+      <td title={`${request.provider} · ${modelLabel}`}>
+        <div className={detail ? 'pl-5' : undefined}>
+          {modelContent ?? <span className="block truncate">{modelLabel}</span>}
+        </div>
+      </td>
+      <td
+        className="whitespace-nowrap text-right tabular-nums"
+        title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
+      >
+        {compactNumber(request.total_tokens)}
+      </td>
+      <td className="whitespace-nowrap text-right tabular-nums">
+        <span title={missingCosts ? `Partial total: ${missingCosts} unpriced` : undefined}>
+          <AiMoney
+            usd={request.cost_usd_ticks == null ? null : request.cost_usd_ticks / 10_000_000_000}
+          />
+          {missingCosts > 0 && request.cost_usd_ticks != null ? (
+            <span aria-label={`${missingCosts} unpriced requests`}>*</span>
+          ) : null}
+        </span>
+      </td>
+    </tr>
+  )
+}
+
+function UsageRequestGroup({ group, timezone }: { group: UsageRecentGroup; timezone: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const modelLabel = formatUsageModelLabel(group)
+  return (
+    <>
+      <UsageRequestRow
+        request={group}
+        timezone={timezone}
+        missingCosts={group.missing_cost_requests}
+        modelContent={
+          group.request_count > 1 ? (
+            <button
+              type="button"
+              className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${group.request_count} requests for ${modelLabel}`}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <span className="truncate">{modelLabel}</span>
+              <span className="shrink-0 text-muted-foreground">×{group.request_count}</span>
+            </button>
+          ) : undefined
+        }
+      />
+      {expanded
+        ? group.requests.map((request) => (
+            <UsageRequestRow key={request.id} request={request} timezone={timezone} detail />
+          ))
+        : null}
+    </>
+  )
+}
+
 export function AiUsagePage() {
+  const conversion = useAiReportingCurrency()
+  const { me } = useUserAuth()
   const timezone = useProfileTimezone()
-  const [period, setPeriod] = useState<Period>('30d')
-  const [customStartDate, setCustomStartDate] = useState('')
-  const [customEndDate, setCustomEndDate] = useState('')
+  const [searchParams] = useSearchParams()
+  const linkedStart = searchParams.get('start_date') ?? ''
+  const linkedEnd = searchParams.get('end_date') ?? ''
+  const [period, setPeriod] = useState<Period>(linkedStart && linkedEnd ? 'custom' : '30d')
+  const [customStartDate, setCustomStartDate] = useState(linkedStart)
+  const [customEndDate, setCustomEndDate] = useState(linkedEnd)
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<UsagePageSize>(DEFAULT_PAGE_SIZE)
   const [rowsMenuOpen, setRowsMenuOpen] = useState(false)
-  const [data, setData] = useState<UsageResponse | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    setPeriod(linkedStart && linkedEnd ? 'custom' : '30d')
+    setCustomStartDate(linkedStart)
+    setCustomEndDate(linkedEnd)
+    setPage(1)
+  }, [linkedStart, linkedEnd])
 
   const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
   const dateRangeReady = Boolean(startDate && endDate)
 
+  const query = useQuery({
+    queryKey: ['ai-usage', 'analytics', me?.id, timezone, startDate, endDate, page, pageSize],
+    enabled: Boolean(me?.id && dateRangeReady),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({
+        start_date: startDate!,
+        end_date: endDate!,
+        page: String(page),
+        page_size: String(pageSize),
+      })
+      return customFetch<UsageResponse>(`/ai/usage?${params}`, {}, signal)
+    },
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === me?.id ? keepPreviousData(previous) : undefined,
+    staleTime: 60_000,
+  })
+  const data = query.data ?? null
+  const isLoading = query.isPending
+  const error = query.isError ? 'Analytics could not be loaded.' : null
   useEffect(() => {
-    if (!dateRangeReady || !startDate || !endDate) return
-    const controller = new AbortController()
-    // Keep prior KPIs/chart/table mounted while refetching (stale-while-revalidate)
-    // so PeriodSelector changes do not flash the whole page to skeletons.
-    setIsLoading(true)
-    const params = new URLSearchParams({
-      start_date: startDate,
-      end_date: endDate,
-      page: String(page),
-      page_size: String(pageSize),
-    })
-    void customFetch<UsageResponse>(`/ai/usage?${params.toString()}`, {}, controller.signal)
-      .then((response) => {
-        setData(response)
-        setError(null)
-        if (typeof response.page === 'number' && response.page !== page) {
-          setPage(response.page)
-        }
-        if (isUsagePageSize(response.page_size) && response.page_size !== pageSize) {
-          setPageSize(response.page_size)
-        }
-      })
-      .catch((loadError) => {
-        if (controller.signal.aborted) return
-        console.error('Failed to load AI usage:', loadError)
-        setError('AI usage could not be loaded.')
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false)
-      })
-    return () => controller.abort()
-  }, [startDate, endDate, dateRangeReady, page, pageSize, reloadKey])
+    if (!data || query.isPlaceholderData) return
+    if (data.page != null && data.page !== page) setPage(data.page)
+    if (isUsagePageSize(data.page_size) && data.page_size !== pageSize) setPageSize(data.page_size)
+  }, [data, page, pageSize, query.isPlaceholderData])
 
   const totals = data?.totals ?? EMPTY_TOTALS
   const tokenTotal = totalTokens(totals)
   // Chart bounds follow the loaded response, not the in-flight picker range,
   // so the x-axis does not collapse/expand before the matching series arrives.
+  const chartStartDate = data?.start_date ?? startDate ?? null
+  const chartEndDate = data?.end_date ?? endDate ?? null
   const dailyPoints = useMemo(
-    () =>
-      fillUsageDays(
-        data?.daily ?? [],
-        data?.start_date ?? startDate ?? null,
-        data?.end_date ?? endDate ?? null
-      ),
-    [data?.daily, data?.start_date, data?.end_date, startDate, endDate]
+    () => fillUsageDays(data?.daily ?? [], chartStartDate, chartEndDate),
+    [data?.daily, chartStartDate, chartEndDate]
   )
   const recentTotal = resolveUsageRecentTotal(data)
   const showing = usageShowingRange(page, pageSize, recentTotal)
   const totalPages = Math.max(1, Math.ceil(recentTotal / pageSize) || 1)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI usage', icon: Analytics01Icon }]} />
+    <AiCurrencyProvider value={conversion}>
+      <SettingsPage title={SETTINGS_PAGES.usage.text}>
+        <TokenActivity />
+        <PeriodSelector
+          value={period}
+          onChange={(next) => {
+            setPage(1)
+            setPeriod(next)
+          }}
+          onCustomRequest={() => setCustomPickerOpen(true)}
+          startDate={startDate}
+          endDate={endDate}
+          timezone={timezone}
+          aria-label="Analytics date range"
+        />
 
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
-        <div className="mx-auto w-full max-w-4xl">
-          <header className="mb-8">
-            <h1 className="text-2xl font-medium tracking-[-0.03em]">AI usage</h1>
-            <div className="mt-5">
-              <PeriodSelector
-                value={period}
-                onChange={(next) => {
-                  setPage(1)
-                  setPeriod(next)
-                }}
-                onCustomRequest={() => setCustomPickerOpen(true)}
-                startDate={startDate}
-                endDate={endDate}
-                timezone={timezone}
-                aria-label="AI usage date range"
+        <TransactionDateRangeDialog
+          open={customPickerOpen}
+          onOpenChange={setCustomPickerOpen}
+          startDate={customStartDate || startDate || ''}
+          endDate={customEndDate || endDate || ''}
+          onApply={(nextStart, nextEnd) => {
+            setCustomStartDate(nextStart)
+            setCustomEndDate(nextEnd)
+            setPeriod('custom')
+            setPage(1)
+            setCustomPickerOpen(false)
+          }}
+        />
+
+        {error ? (
+          <div className="mb-6 flex items-center justify-between border-y border-red-edge py-3 text-sm text-red-ink">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void query.refetch()}
+              className="flex items-center gap-1.5 font-medium text-red-ink"
+            >
+              <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={1.6} />
+              Retry
+            </button>
+          </div>
+        ) : null}
+
+        {isLoading && data === null ? (
+          <div className="space-y-8">
+            <div className={OVERVIEW_KPI_GRID_CLASS_NAME}>
+              {[0, 1, 2, 3].map((index) => (
+                <OverviewKpiCard key={index} label={<Skeleton className="h-3 w-20" />}>
+                  <Skeleton className="h-7 w-24" />
+                  <div className="min-h-4" aria-hidden />
+                </OverviewKpiCard>
+              ))}
+            </div>
+            <Skeleton className="h-[320px] w-full rounded-xl" />
+          </div>
+        ) : (
+          <>
+            <section aria-label="Analytics summary" className="grid gap-4 sm:grid-cols-3">
+              <Stat
+                label="Requests"
+                icon={ApiIcon}
+                value={compactNumber(totals.requests)}
+                comparison={data?.comparison.requests}
               />
-            </div>
-          </header>
+              <Stat
+                label="Total tokens"
+                icon={AiBrain01Icon}
+                value={compactNumber(tokenTotal)}
+                comparison={data?.comparison.total_tokens}
+              />
+              <Stat
+                label="Provider cost"
+                icon={Analytics01Icon}
+                value={<AiCostSummary totals={data?.totals} />}
+                comparison={undefined}
+              />
+            </section>
 
-          <TransactionDateRangeDialog
-            open={customPickerOpen}
-            onOpenChange={setCustomPickerOpen}
-            startDate={customStartDate || startDate || ''}
-            endDate={customEndDate || endDate || ''}
-            onApply={(nextStart, nextEnd) => {
-              setCustomStartDate(nextStart)
-              setCustomEndDate(nextEnd)
-              setPeriod('custom')
-              setPage(1)
-              setCustomPickerOpen(false)
-            }}
-          />
-
-          {error ? (
-            <div className="mb-6 flex items-center justify-between border-y border-red-edge py-3 text-sm text-red-ink">
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => setReloadKey((value) => value + 1)}
-                className="flex items-center gap-1.5 font-medium text-red-ink"
-              >
-                <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={1.6} />
-                Retry
-              </button>
-            </div>
-          ) : null}
-
-          {isLoading && data === null ? (
-            <div className="space-y-8">
-              <div className={OVERVIEW_KPI_GRID_CLASS_NAME}>
-                {[0, 1, 2, 3].map((index) => (
-                  <OverviewKpiCard key={index} label={<Skeleton className="h-3 w-20" />}>
-                    <Skeleton className="h-7 w-24" />
-                    <div className="min-h-4" aria-hidden />
-                  </OverviewKpiCard>
-                ))}
-              </div>
-              <Skeleton className="h-[320px] w-full rounded-xl" />
-            </div>
-          ) : (
-            <>
-              <section aria-label="AI usage summary" className={OVERVIEW_KPI_GRID_CLASS_NAME}>
-                <Stat
-                  label="Requests"
-                  icon={ApiIcon}
-                  value={fullNumber(totals.requests)}
-                  comparison={data?.comparison.requests}
-                />
-                <Stat
-                  label="Total tokens"
-                  icon={AiBrain01Icon}
-                  value={compactNumber(tokenTotal)}
-                  comparison={data?.comparison.total_tokens}
-                />
-                <Stat
-                  label="Shadow credits"
-                  icon={Coins01Icon}
-                  value={formatShadowCredits(totals.shadow_credit_microcredits)}
-                  comparison={data?.comparison.shadow_credit_microcredits}
-                />
-                <Stat
-                  label="Provider cost"
-                  icon={Analytics01Icon}
-                  value={formatShadowCost(totals.shadow_cost_usd_ticks)}
-                  comparison={data?.comparison.shadow_cost_usd_ticks}
-                />
-              </section>
-
-              <section className="mt-10">
-                <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-medium tracking-[-0.02em]">Token activity</h2>
-                    <p className="mt-1 text-xs leading-5 text-subtle">
-                      Input includes cached input; the stacked chart separates cache hits.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-subtle">
-                    {[
-                      ['var(--strong)', 'Input'],
-                      ['var(--muted-foreground)', 'Cached'],
-                      ['var(--border-strong)', 'Output'],
-                      ['var(--border)', 'Reasoning'],
-                    ].map(([color, label]) => (
-                      <span key={label} className="flex items-center gap-1.5">
-                        <span className="size-2 rounded-sm" style={{ backgroundColor: color }} />
-                        {label}
-                      </span>
-                    ))}
-                  </div>
+            <section id={fields.activity.id} tabIndex={-1} className="settings-target space-y-3">
+              <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
+                <SettingsSectionTitle>{fields.activity.text}</SettingsSectionTitle>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-subtle">
+                  {[
+                    ['var(--strong)', 'Input'],
+                    ['var(--muted-foreground)', 'Cached'],
+                    ['var(--border-strong)', 'Output'],
+                    ['var(--border)', 'Reasoning'],
+                  ].map(([color, label]) => (
+                    <span key={label} className="flex items-center gap-1.5">
+                      <span className="size-2 rounded-sm" style={{ backgroundColor: color }} />
+                      {label}
+                    </span>
+                  ))}
                 </div>
-                <UsageChart points={dailyPoints} />
-              </section>
+              </div>
+              <UsageChart points={dailyPoints} />
+            </section>
 
-              <section className="mt-12">
-                <h2 className="text-base font-medium tracking-[-0.02em]">Recent requests</h2>
-                {(data?.recent.length ?? 0) === 0 ? (
-                  <div className="mt-5 flex min-h-32 items-center justify-center rounded-2xl border border-border/80 px-6 text-center text-sm text-subtle">
-                    No requests in this range. Usage is collected from this release onward.
-                  </div>
-                ) : (
-                  <>
-                    <VestryDataTable shellClassName="mt-5" className="min-w-[760px]">
-                      <thead className="text-xs font-normal text-subtle">
-                        <tr>
-                          <th className="w-40 px-4 py-2.5 font-normal">Date</th>
-                          <th className="px-4 py-2.5 font-normal">Model</th>
-                          <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
-                          <th className="w-28 px-4 py-2.5 text-right font-normal">Credits</th>
-                          <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border-soft border-t border-border-soft font-normal">
-                        {data?.recent.map((request) => {
-                          const modelLabel = formatUsageModelLabel(request)
-                          return (
-                            <tr key={request.id} className="hover:bg-surface-soft/70">
-                              <td className="whitespace-nowrap px-4 py-2.5 font-normal text-subtle">
-                                {requestTime(request.created_at, timezone)}
-                              </td>
-                              <td
-                                className="truncate px-4 py-2.5 font-normal tabular-nums text-secondary-text"
-                                title={`${request.provider} · ${modelLabel}`}
-                              >
-                                {modelLabel}
-                              </td>
-                              <td
-                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
-                                title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
-                              >
-                                {compactNumber(request.total_tokens)}
-                              </td>
-                              <td
-                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
-                                title={
-                                  request.credit_receipt_id
-                                    ? `Usage estimate receipt ${request.credit_receipt_id}`
-                                    : 'No Credits charged'
-                                }
-                              >
-                                {formatUsageTableValue(
-                                  formatShadowCredits(request.credit_microcredits)
-                                )}
-                              </td>
-                              <td
-                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
-                                title={usageCostTitle(request)}
-                              >
-                                {formatUsageTableValue(
-                                  formatUsageCost(request.cost_usd_ticks, request.cost_source)
-                                )}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </VestryDataTable>
-                    {recentTotal > 0 ? (
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <Popover open={rowsMenuOpen} onOpenChange={setRowsMenuOpen}>
-                            <PopoverTrigger asChild>
-                              <button
-                                type="button"
-                                aria-label={`Rows per page: ${pageSize}`}
-                                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
-                              >
-                                <span className="tabular-nums">Rows: {pageSize}</span>
-                                <HugeiconsIcon
-                                  icon={ArrowDown01Icon}
-                                  size={13}
-                                  strokeWidth={1.7}
-                                  className="shrink-0 text-subtle"
-                                  aria-hidden
-                                />
-                              </button>
-                            </PopoverTrigger>
-                            <VestrySelectionMenuContent align="start" className="w-[120px]">
-                              <VestrySelectionMenuLabel>Rows</VestrySelectionMenuLabel>
-                              {PAGE_SIZES.map((size) => (
-                                <VestrySelectionMenuOption
-                                  key={size}
-                                  label={String(size)}
-                                  selected={size === pageSize}
-                                  onSelect={() => {
-                                    setPage(1)
-                                    setPageSize(size)
-                                    setRowsMenuOpen(false)
-                                  }}
-                                />
-                              ))}
-                            </VestrySelectionMenuContent>
-                          </Popover>
-                          <p className="text-xs tabular-nums text-muted-foreground">
-                            Showing {fullNumber(showing.from)}-{fullNumber(showing.to)} of{' '}
-                            {fullNumber(recentTotal)}
-                          </p>
-                        </div>
-                        <div className="ml-auto flex items-center gap-1.5">
-                          <p
-                            className="mr-1 whitespace-nowrap text-[12px] font-medium tabular-nums text-strong"
-                            aria-live="polite"
-                          >
-                            Page {page} of {totalPages}
-                          </p>
-                          <button
-                            type="button"
-                            aria-label="Previous page"
-                            disabled={page <= 1}
-                            onClick={() => setPage((current) => Math.max(1, current - 1))}
-                            className="inline-flex h-7 items-center rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium text-strong transition-colors hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Previous
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Next page"
-                            disabled={page >= totalPages}
-                            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                            className="inline-flex h-7 items-center rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium text-strong transition-colors hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Next
-                          </button>
-                        </div>
+            <section id={fields.requests.id} tabIndex={-1} className="settings-target space-y-3">
+              <SettingsSectionTitle>{fields.requests.text}</SettingsSectionTitle>
+              {(data?.recent.length ?? 0) === 0 ? (
+                <div className="mt-5 flex min-h-32 items-center justify-center rounded-2xl border border-border/80 px-6 text-center text-sm text-subtle">
+                  No requests in this range.
+                </div>
+              ) : (
+                <>
+                  <VestryDataTable shellClassName="mt-5" className="min-w-[760px]">
+                    <thead className="bg-muted text-xs font-normal text-subtle">
+                      <tr>
+                        <th className="w-40 px-4 py-2.5 font-normal">Date</th>
+                        <th className="px-4 py-2.5 font-normal">Model</th>
+                        <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
+                        <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-soft border-t border-border-soft font-normal">
+                      {data?.recent.map((group) => (
+                        <UsageRequestGroup key={group.id} group={group} timezone={timezone} />
+                      ))}
+                    </tbody>
+                  </VestryDataTable>
+                  {recentTotal > 0 ? (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Popover open={rowsMenuOpen} onOpenChange={setRowsMenuOpen}>
+                          <PopoverTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Rows per page: ${pageSize}`}
+                              className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium text-strong transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+                            >
+                              <span className="tabular-nums">Rows: {pageSize}</span>
+                              <HugeiconsIcon
+                                icon={ArrowDown01Icon}
+                                size={13}
+                                strokeWidth={1.7}
+                                className="shrink-0 text-subtle"
+                                aria-hidden
+                              />
+                            </button>
+                          </PopoverTrigger>
+                          <VestrySelectionMenuContent align="start" className="w-[120px]">
+                            <VestrySelectionMenuLabel>Rows</VestrySelectionMenuLabel>
+                            {PAGE_SIZES.map((size) => (
+                              <VestrySelectionMenuOption
+                                key={size}
+                                label={String(size)}
+                                selected={size === pageSize}
+                                onSelect={() => {
+                                  setPage(1)
+                                  setPageSize(size)
+                                  setRowsMenuOpen(false)
+                                }}
+                              />
+                            ))}
+                          </VestrySelectionMenuContent>
+                        </Popover>
+                        <p className="text-xs tabular-nums text-muted-foreground">
+                          Showing {fullNumber(showing.from)}-{fullNumber(showing.to)} of{' '}
+                          {fullNumber(recentTotal)} groups
+                        </p>
                       </div>
-                    ) : null}
-                  </>
-                )}
-              </section>
-            </>
-          )}
-        </div>
-      </main>
-    </div>
+                      <div className="ml-auto flex items-center gap-1.5">
+                        <p
+                          className="mr-1 whitespace-nowrap text-[12px] font-medium tabular-nums text-strong"
+                          aria-live="polite"
+                        >
+                          Page {page} of {totalPages}
+                        </p>
+                        <button
+                          type="button"
+                          aria-label="Previous page"
+                          disabled={page <= 1}
+                          onClick={() => setPage((current) => Math.max(1, current - 1))}
+                          className="inline-flex h-7 items-center rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium text-strong transition-colors hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Next page"
+                          disabled={page >= totalPages}
+                          onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                          className="inline-flex h-7 items-center rounded-[8px] border border-border bg-background px-2.5 text-[12px] font-medium text-strong transition-colors hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </section>
+          </>
+        )}
+      </SettingsPage>
+    </AiCurrencyProvider>
   )
 }

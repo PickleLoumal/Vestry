@@ -1,6 +1,7 @@
 ---
 name: pf-net-worth
 display_name: Net worth
+domain: personal_finance
 version: "4"
 priority: 80
 description: "Produce an evidence-backed point-in-time net-worth statement and comparable change analysis from canonical balances and explicit external assets or liabilities."

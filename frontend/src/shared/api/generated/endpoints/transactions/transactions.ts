@@ -23,6 +23,8 @@ import type {
 
 import type {
   AllAccountsResponse,
+  BookkeepingActivityResponse,
+  BookkeepingActivityTransactionsActivityGetParams,
   BusinessTagsResponse,
   DeleteTransactionTransactionsTransactionIdDeleteParams,
   HTTPValidationError,
@@ -463,6 +465,176 @@ export function useRecentSpendingReadTransactionsRecentSpendingGet<
     params,
     options
   )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getBookkeepingActivityTransactionsActivityGetUrl = (
+  params?: BookkeepingActivityTransactionsActivityGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/activity?${stringifiedParams}`
+    : `/transactions/activity`
+}
+
+/**
+ * Owner-scoped daily booking counts in the authenticated profile timezone.
+ * @summary Bookkeeping Activity
+ */
+export const bookkeepingActivityTransactionsActivityGet = async (
+  params?: BookkeepingActivityTransactionsActivityGetParams,
+  options?: RequestInit
+): Promise<BookkeepingActivityResponse> => {
+  return customFetch<BookkeepingActivityResponse>(
+    getBookkeepingActivityTransactionsActivityGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getBookkeepingActivityTransactionsActivityGetQueryKey = (
+  params?: BookkeepingActivityTransactionsActivityGetParams
+) => {
+  return [`/transactions/activity`, ...(params ? [params] : [])] as const
+}
+
+export const getBookkeepingActivityTransactionsActivityGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: BookkeepingActivityTransactionsActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getBookkeepingActivityTransactionsActivityGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>
+  > = () => bookkeepingActivityTransactionsActivityGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type BookkeepingActivityTransactionsActivityGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>
+>
+export type BookkeepingActivityTransactionsActivityGetQueryError = HTTPValidationError
+
+export function useBookkeepingActivityTransactionsActivityGet<
+  TData = Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | BookkeepingActivityTransactionsActivityGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+          TError,
+          Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useBookkeepingActivityTransactionsActivityGet<
+  TData = Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: BookkeepingActivityTransactionsActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+          TError,
+          Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useBookkeepingActivityTransactionsActivityGet<
+  TData = Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: BookkeepingActivityTransactionsActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Bookkeeping Activity
+ */
+
+export function useBookkeepingActivityTransactionsActivityGet<
+  TData = Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: BookkeepingActivityTransactionsActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof bookkeepingActivityTransactionsActivityGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getBookkeepingActivityTransactionsActivityGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>

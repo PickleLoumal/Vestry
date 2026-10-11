@@ -1,6 +1,7 @@
 ---
 name: fs-morning-note
 display_name: Morning note
+domain: finance
 version: "4"
 priority: 52
 description: "Produce a concise, timestamped public-markets morning note from cited overnight events, canonical market reads, and traceable calculations."

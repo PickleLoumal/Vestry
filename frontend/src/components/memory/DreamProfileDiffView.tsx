@@ -1,6 +1,7 @@
-import { toastIcons } from '@/components/ui/toast-icons'
+import { MEMORY_DIFF_STYLE, countDiffLines } from '@/components/memory/memoryDiffPresentation'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   VestrySelectionMenuContent,
@@ -30,9 +31,9 @@ import { MultiFileDiff, WorkerPoolContextProvider, useWorkerPool } from '@pierre
 import type { WorkerInitializationRenderOptions, WorkerPoolOptions } from '@pierre/diffs/worker'
 import DiffWorker from '@pierre/diffs/worker/worker.js?worker'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { type CSSProperties, type ReactNode, memo, useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { useTheme } from 'next-themes'
+import { type ReactNode, memo, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 
 interface DreamProfileDiffViewProps {
   comparison: DreamProfileComparisonResponse
@@ -42,18 +43,7 @@ interface DreamProfileDiffViewProps {
   onRefresh?: () => void
 }
 
-type DiffsStyle = CSSProperties & Record<`--diffs-${string}`, string>
 type DiffStyle = 'split' | 'unified'
-
-const DIFF_STYLE: DiffsStyle = {
-  '--diffs-font-size': '12px',
-  '--diffs-line-height': '24px',
-  '--diffs-font-family': '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
-  '--diffs-light-bg': '#ffffff',
-  '--diffs-light': '#27272a',
-  '--diffs-light-addition-color': '#01A240',
-  '--diffs-light-deletion-color': '#E02E2A',
-}
 
 const TOOLBAR_TOOLTIP_CLASS_NAME =
   'mb-0.5 rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]'
@@ -87,13 +77,7 @@ function updatedLabel(value?: string | null): string | null {
 
 function countChangedLines(oldFile: FileContents, newFile: FileContents) {
   const fileDiff = parseDiffFromFile(oldFile, newFile)
-  return fileDiff.hunks.reduce(
-    (total, hunk) => ({
-      additions: total.additions + hunk.additionLines,
-      deletions: total.deletions + hunk.deletionLines,
-    }),
-    { additions: 0, deletions: 0 }
-  )
+  return countDiffLines(fileDiff)
 }
 
 function useResponsiveDiffStyle(): [DiffStyle, (value: DiffStyle) => void] {
@@ -279,7 +263,7 @@ function DreamDiffRenderer({
         parseDiffOptions: { ignoreWhitespace },
         stickyHeader: false,
       }}
-      style={DIFF_STYLE}
+      style={MEMORY_DIFF_STYLE}
     />
   )
 }

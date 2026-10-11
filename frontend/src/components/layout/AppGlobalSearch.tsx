@@ -27,7 +27,7 @@ import type {
 } from '@/shared/api/generated/model'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import {
-  Book03Icon,
+  BookOpen02Icon,
   Calendar03Icon,
   CreditCardChangeIcon,
   PencilEdit02Icon,
@@ -70,7 +70,7 @@ const ENTITY_PRESENTATION = new Map<
   ['goal', { label: 'Goals', icon: Target02Icon }],
   ['subscription', { label: 'Subscriptions', icon: Calendar03Icon }],
   ['installment', { label: 'Installments', icon: CreditCardChangeIcon }],
-  ['memory', { label: 'Memory', icon: Book03Icon }],
+  ['memory', { label: 'Memory', icon: BookOpen02Icon }],
   ['setting', { label: 'Settings', icon: Settings02Icon }],
 ])
 

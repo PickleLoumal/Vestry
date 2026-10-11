@@ -20,7 +20,11 @@ export function buildDesktopCsp(
   appConfig: Pick<AppConfig, 'supabaseUrl' | 'sentry'> = {},
   options: DesktopCspOptions = {}
 ): string {
-  const connectSources = ["'self'", ...REMOTE_ICON_CONNECT_SOURCES]
+  const connectSources = [
+    "'self'",
+    ...REMOTE_ICON_CONNECT_SOURCES,
+    'https://vestry-changelog.vercel.app',
+  ]
   for (const candidate of options.localConnectOrigins ?? []) {
     try {
       const origin = new URL(candidate).origin

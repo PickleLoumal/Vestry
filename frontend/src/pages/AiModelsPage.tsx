@@ -1,39 +1,29 @@
-import { toastIcons } from '@/components/ui/toast-icons'
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
+import { ChatModelSettings } from '@/components/settings/ChatModelSettings'
+import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
+import {
+  MODEL_PREFERENCES_QUERY_KEY,
+  type ModelPreferencesResponse,
+  type ModelSlotApi,
+  fetchModelPreferences,
+  isModelSettingsSlot,
+} from '@/components/settings/modelPreferences'
 import { Button } from '@/components/ui/Button'
 import {
   GROUPED_FORM_DIVIDER_CLASS,
   GROUPED_FORM_SURFACE_CLASS,
 } from '@/components/ui/grouped-form-surface'
 import { Switch } from '@/components/ui/switch'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { cn } from '@/lib/utils'
 import { ChatModelEffortPicker } from '@/pages/ChatPage/ChatModelEffortPicker'
 import { SETTINGS_MODEL_PROVIDERS, getModelById } from '@/pages/ChatPage/chatModelSelection'
 import { customFetch } from '@/shared/api'
-import { AiBrowserIcon } from '@hugeicons/core-free-icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-
-type ModelSlotApi = {
-  slot: string
-  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | 'typesafe'
-  model: string
-  enabled: boolean
-  has_enable_flag: boolean
-  title: string
-  description: string
-  group: string
-  allowed_keys: string[]
-  source: 'override' | 'settings' | 'catalog'
-  mode?: string | null
-}
-
-type ModelPreferencesResponse = {
-  version: number
-  slots: ModelSlotApi[]
-}
 
 type DraftSlot = {
   slot: string
@@ -47,7 +37,7 @@ type DraftSlot = {
   group: string
 }
 
-const QUERY_KEY = ['agents', 'model-preferences'] as const
+const QUERY_KEY = MODEL_PREFERENCES_QUERY_KEY
 
 /** Map a stored provider/model (+ optional mode) onto a ChatInput mode id. */
 export function modeIdForSlot(slot: Pick<ModelSlotApi, 'provider' | 'model' | 'mode'>): string {
@@ -65,14 +55,11 @@ export function modeIdForSlot(slot: Pick<ModelSlotApi, 'provider' | 'model' | 'm
   throw new Error(`Model slot ${slot.provider}:${slot.model} is missing a matching runtime mode`)
 }
 
-async function fetchModelPreferences(): Promise<ModelPreferencesResponse> {
-  return customFetch<ModelPreferencesResponse>('/agents/model-preferences')
-}
-
 async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreferencesResponse> {
   return customFetch<ModelPreferencesResponse>('/agents/model-preferences', {
     method: 'PUT',
     body: {
+      scope: slots.map((slot) => slot.slot),
       slots: slots.map((slot) => ({
         slot: slot.slot,
         provider: slot.provider,
@@ -85,10 +72,10 @@ async function saveModelPreferences(slots: DraftSlot[]): Promise<ModelPreference
 }
 
 /** Clear actor overrides so slots fall through to product catalog defaults. */
-export async function resetModelPreferences(): Promise<ModelPreferencesResponse> {
+export async function resetModelPreferences(scope: string[]): Promise<ModelPreferencesResponse> {
   return customFetch<ModelPreferencesResponse>('/agents/model-preferences', {
     method: 'PUT',
-    body: { slots: [] },
+    body: { slots: [], scope },
   })
 }
 
@@ -97,36 +84,34 @@ export function hasPersistedOverrides(slots: Pick<ModelSlotApi, 'source'>[] | un
 }
 
 function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
-  // Chat turns are selected in the chat composer, not on this settings page.
-  return slots
-    .filter((slot) => slot.slot !== 'chat_default' && slot.slot !== 'genui')
-    .map((slot) => {
-      if (slot.provider === 'typesafe')
-        return {
-          slot: slot.slot,
-          provider: slot.provider,
-          model: slot.model,
-          modeId: null,
-          enabled: slot.enabled,
-          hasEnableFlag: slot.has_enable_flag,
-          title: slot.title,
-          description: slot.description,
-          group: slot.group,
-        }
-      const modeId = modeIdForSlot(slot)
-      const selection = getModelById(modeId)
+  // Background-task slots are saved separately from the new-chat preferences.
+  return slots.filter(isModelSettingsSlot).map((slot) => {
+    if (slot.provider === 'typesafe')
       return {
         slot: slot.slot,
-        provider: selection.provider,
-        model: selection.providerModel,
-        modeId: selection.id,
+        provider: slot.provider,
+        model: slot.model,
+        modeId: null,
         enabled: slot.enabled,
         hasEnableFlag: slot.has_enable_flag,
         title: slot.title,
         description: slot.description,
         group: slot.group,
       }
-    })
+    const modeId = modeIdForSlot(slot)
+    const selection = getModelById(modeId)
+    return {
+      slot: slot.slot,
+      provider: selection.provider,
+      model: selection.providerModel,
+      modeId: selection.id,
+      enabled: slot.enabled,
+      hasEnableFlag: slot.has_enable_flag,
+      title: slot.title,
+      description: slot.description,
+      group: slot.group,
+    }
+  })
 }
 
 function draftKey(slots: DraftSlot[]): string {
@@ -172,7 +157,9 @@ export function AiModelsPage() {
 
   const changed = draftKey(draft) !== savedKey
   const canReset =
-    Boolean(query.data) && (changed || hasPersistedOverrides(query.data?.slots)) && !query.isLoading
+    Boolean(query.data) &&
+    (changed || hasPersistedOverrides(query.data?.slots.filter(isModelSettingsSlot))) &&
+    !query.isLoading
 
   const applyResponse = (data: ModelPreferencesResponse) => {
     const next = toDraft(data.slots)
@@ -195,7 +182,7 @@ export function AiModelsPage() {
   })
 
   const resetMutation = useMutation({
-    mutationFn: resetModelPreferences,
+    mutationFn: () => resetModelPreferences(draft.map((slot) => slot.slot)),
     onSuccess: (data) => {
       applyResponse(data)
       toast.success('Reset to default AI models', { icon: toastIcons.reset })
@@ -210,115 +197,106 @@ export function AiModelsPage() {
   const busy = mutation.isPending || resetMutation.isPending || query.isLoading
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'AI models', icon: AiBrowserIcon }]} />
-
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-          <header className="mb-2">
-            <h1 className="text-2xl font-medium tracking-[-0.03em]">AI models</h1>
-          </header>
-
-          {query.isLoading ? (
-            <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-muted-foreground')}>
-              Loading model preferences…
-            </div>
-          ) : null}
-
-          {query.isError ? (
-            <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-secondary-text')}>
-              Could not load model preferences. Confirm the API is running and try again.
-            </div>
-          ) : null}
-
-          {groups.map(({ group, slots }) => (
-            <section key={group} className="space-y-3">
-              <h2 className="text-sm font-medium text-muted-foreground">{group}</h2>
-              <div className={cn(GROUPED_FORM_SURFACE_CLASS, GROUPED_FORM_DIVIDER_CLASS)}>
-                {slots.map((slot) => {
-                  const disabled = slot.hasEnableFlag && !slot.enabled
-                  return (
-                    <div
-                      key={slot.slot}
-                      className="grid min-h-20 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8"
-                    >
-                      <div>
-                        <SettingsRowTitle as="h3" description={slot.description}>
-                          {slot.title}
-                        </SettingsRowTitle>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-end gap-3">
-                        {slot.hasEnableFlag ? (
-                          <Switch
-                            checked={slot.enabled}
-                            onCheckedChange={(enabled) =>
-                              setDraft((current) =>
-                                current.map((row) =>
-                                  row.slot === slot.slot ? { ...row, enabled } : row
-                                )
-                              )
-                            }
-                            aria-label={`Enable ${slot.title}`}
-                            className="h-[18px] w-8 focus-visible:ring-0 focus-visible:ring-offset-0 [&>span]:size-3.5 [&>span]:data-[state=checked]:translate-x-3.5"
-                          />
-                        ) : null}
-                        <div className={cn(disabled && 'pointer-events-none opacity-40')}>
-                          {slot.provider === 'typesafe' ? (
-                            <span className="text-sm text-secondary-text">TypeSafe Jev 1.13</span>
-                          ) : (
-                            <ChatModelEffortPicker
-                              model={slot.modeId!}
-                              providers={SETTINGS_MODEL_PROVIDERS}
-                              ariaLabel={`Model for ${slot.title}`}
-                              disabled={disabled}
-                              className="max-w-[280px]"
-                              onModelChange={(modeId) => {
-                                const selection = getModelById(modeId)
-                                setDraft((current) =>
-                                  current.map((row) =>
-                                    row.slot === slot.slot
-                                      ? {
-                                          ...row,
-                                          modeId: selection.id,
-                                          provider: selection.provider,
-                                          model: selection.providerModel,
-                                        }
-                                      : row
-                                  )
-                                )
-                              }}
-                            />
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-          ))}
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!canReset || busy}
-              onClick={() => resetMutation.mutate()}
-            >
-              Reset to default
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!changed || busy}
-              onClick={() => mutation.mutate()}
-            >
-              Save changes
-            </Button>
-          </div>
+    <SettingsPage title={SETTINGS_PAGES.models.text}>
+      <ChatModelSettings />
+      {query.isLoading ? (
+        <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-muted-foreground')}>
+          Loading model preferences…
         </div>
-      </main>
-    </div>
+      ) : null}
+
+      {query.isError ? (
+        <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-secondary-text')}>
+          Could not load model preferences.
+          <Button variant="ghost" size="sm" onClick={() => void query.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      {groups.map(({ group, slots }) => (
+        <section key={group} className="space-y-3">
+          <SettingsSectionTitle>{group}</SettingsSectionTitle>
+          <div className={cn(GROUPED_FORM_SURFACE_CLASS, GROUPED_FORM_DIVIDER_CLASS)}>
+            {slots.map((slot) => {
+              const disabled = slot.hasEnableFlag && !slot.enabled
+              return (
+                <SettingsRow key={slot.slot} id={`settings-model-${slot.slot}`}>
+                  <div>
+                    <SettingsRowTitle as="h3" description={slot.description}>
+                      {slot.title}
+                    </SettingsRowTitle>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-3">
+                    {slot.hasEnableFlag ? (
+                      <Switch
+                        checked={slot.enabled}
+                        onCheckedChange={(enabled) =>
+                          setDraft((current) =>
+                            current.map((row) =>
+                              row.slot === slot.slot ? { ...row, enabled } : row
+                            )
+                          )
+                        }
+                        aria-label={`Enable ${slot.title}`}
+                        disabled={busy}
+                      />
+                    ) : null}
+                    <div className={cn(disabled && 'pointer-events-none opacity-40')}>
+                      {slot.provider === 'typesafe' ? (
+                        <span className="text-sm text-secondary-text">TypeSafe Jev 1.13</span>
+                      ) : (
+                        <ChatModelEffortPicker
+                          model={slot.modeId!}
+                          providers={SETTINGS_MODEL_PROVIDERS}
+                          ariaLabel={`Model for ${slot.title}`}
+                          disabled={disabled}
+                          className="max-w-[280px]"
+                          onModelChange={(modeId) => {
+                            const selection = getModelById(modeId)
+                            setDraft((current) =>
+                              current.map((row) =>
+                                row.slot === slot.slot
+                                  ? {
+                                      ...row,
+                                      modeId: selection.id,
+                                      provider: selection.provider,
+                                      model: selection.providerModel,
+                                    }
+                                  : row
+                              )
+                            )
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </SettingsRow>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!canReset || busy}
+          onClick={() => resetMutation.mutate()}
+        >
+          Reset to default
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!changed || busy}
+          onClick={() => mutation.mutate()}
+        >
+          Save changes
+        </Button>
+      </div>
+    </SettingsPage>
   )
 }
