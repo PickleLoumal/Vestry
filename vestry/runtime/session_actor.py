@@ -3416,7 +3416,13 @@ class SessionManager:
         *,
         owner_user_id: str,
     ) -> SessionActor:
+        from vestry.application.services.account_lifecycle import account_is_resetting
+
         async with self._lock:
+            if account_is_resetting(owner_user_id):
+                raise ChatTurnControlError(
+                    "ACCOUNT_RESETTING", "Account reset is in progress"
+                )
             key = (owner_user_id, session_id)
             actor = self._actors.get(key)
             if actor is None or actor.closed:

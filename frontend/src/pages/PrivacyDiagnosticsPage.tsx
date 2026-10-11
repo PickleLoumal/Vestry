@@ -1,6 +1,7 @@
-import { toastIcons } from '@/components/ui/toast-icons'
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
+import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import {
@@ -16,25 +17,25 @@ import {
   GROUPED_FORM_SURFACE_CLASS,
 } from '@/components/ui/grouped-form-surface'
 import { Switch } from '@/components/ui/switch'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { listQueuedFeedback, requestBetaFeedback } from '@/lib/betaFeedback'
+import { listQueuedFeedback } from '@/lib/betaFeedback'
 import {
   type TelemetryPreferences,
   getTelemetryPreferences,
   resetInstallationId,
   setTelemetryPreferences,
 } from '@/lib/telemetry'
-import { SecurityCheckIcon } from '@hugeicons/core-free-icons'
 import { type FormEvent, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { ResetDataSetting } from './DangerZonePage'
 
 type BackupMode = 'export' | 'restore'
 
 export function PrivacyDiagnosticsPage() {
   const { me } = useUserAuth()
   const [preferences, setPreferences] = useState<TelemetryPreferences>(getTelemetryPreferences)
-  const [savedPreferences, setSavedPreferences] =
-    useState<TelemetryPreferences>(getTelemetryPreferences)
+  const [queueError, setQueueError] = useState<string | null>(null)
   const [queueSummary, setQueueSummary] = useState({ pending: 0, failed: 0 })
   const [saving, setSaving] = useState(false)
   const [backupMode, setBackupMode] = useState<BackupMode | null>(null)
@@ -42,26 +43,28 @@ export function PrivacyDiagnosticsPage() {
   const [backupPassphraseConfirmation, setBackupPassphraseConfirmation] = useState('')
   const [backupBusy, setBackupBusy] = useState(false)
 
-  useEffect(() => {
+  async function refreshQueue() {
     if (!me?.id) return
-    void listQueuedFeedback(me.id)
-      .then((items) =>
-        setQueueSummary({
-          pending: items.filter((item) => item.state === 'pending').length,
-          failed: items.filter((item) => item.state === 'failed').length,
-        })
-      )
-      .catch(() => setQueueSummary({ pending: 0, failed: 0 }))
+    try {
+      const items = await listQueuedFeedback(me.id)
+      setQueueSummary({
+        pending: items.filter((item) => item.state === 'pending').length,
+        failed: items.filter((item) => item.state === 'failed').length,
+      })
+      setQueueError(null)
+    } catch {
+      setQueueError('Could not load feedback status')
+    }
+  }
+  useEffect(() => {
+    void refreshQueue()
   }, [me?.id])
 
-  const changed = JSON.stringify(preferences) !== JSON.stringify(savedPreferences)
-
-  async function save() {
+  async function save(next: TelemetryPreferences) {
     setSaving(true)
     try {
-      await setTelemetryPreferences(preferences)
-      setSavedPreferences(preferences)
-      toast.success('Privacy preferences saved', { icon: toastIcons.save })
+      await setTelemetryPreferences(next)
+      setPreferences(next)
     } catch (error) {
       toast.error('Could not save privacy preferences', {
         description: error instanceof Error ? error.message : 'Please try again.',
@@ -117,102 +120,81 @@ export function PrivacyDiagnosticsPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background font-sans text-foreground">
-      <AccountsWorkspaceHeader
-        breadcrumbs={[{ label: 'Privacy and diagnostics', icon: SecurityCheckIcon }]}
-      />
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-          <header className="mb-2">
-            <h1 className="text-2xl font-medium tracking-[-0.03em]">Privacy and diagnostics</h1>
-          </header>
-
-          <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
-            <SettingRow
-              title="Share product analytics"
-              description="Share pseudonymous information about which Vestry features you use and whether they work as expected. Vestry never records your screen or what you type."
-              checked={preferences.productAnalytics}
-              onCheckedChange={(productAnalytics) =>
-                setPreferences((current) => ({ ...current, productAnalytics }))
-              }
-            />
-            <SettingRow
-              title="Send crash reports"
-              description="Share detailed errors, runtime execution traces, and structured diagnostic logs linked to your account. Includes tool names, call IDs, model usage, timings, file paths, and stack traces. Credentials, request bodies, local variables, screenshots, and minidumps are excluded."
-              checked={preferences.crashReports}
-              onCheckedChange={(crashReports) =>
-                setPreferences((current) => ({ ...current, crashReports }))
-              }
-            />
-            <SettingRow
-              title="Include diagnostics by default"
-              description="Preselect diagnostics in the feedback form. You can still review and remove them before sending."
-              checked={preferences.includeDiagnosticsByDefault}
-              onCheckedChange={(includeDiagnosticsByDefault) =>
-                setPreferences((current) => ({ ...current, includeDiagnosticsByDefault }))
-              }
-            />
-          </section>
-
-          {window.vestryDesktop ? (
-            <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
-              <ActionRow
-                title="Export local data"
-                description="Create a password-encrypted backup containing your local databases, uploaded files, automations, and encrypted provider credentials."
-                action="Export backup"
-                onClick={() => openBackupDialog('export')}
-              />
-              <ActionRow
-                title="Restore local data"
-                description="Import an encrypted Vestry backup. A verified safety snapshot is created before your current data is replaced."
-                action="Restore backup"
-                onClick={() => openBackupDialog('restore')}
-              />
-            </section>
-          ) : null}
-
-          <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
-            <ActionRow
-              title="Report a problem"
-              description="Send a bug, question, or product idea to the Vestry beta inbox."
-              action="Send feedback"
-              onClick={() => requestBetaFeedback('settings')}
-            />
-            <ActionRow
-              title="Pseudonymous installation ID"
-              description="Reset this device’s random identifier. Signed-in crash reports remain linked to your account."
-              action="Reset ID"
-              onClick={() => {
-                resetInstallationId()
-                toast.success('Pseudonymous installation ID reset', { icon: toastIcons.reset })
-              }}
-            />
-            <ActionRow
-              title="Queued feedback"
-              description="Local feedback is deleted after at most seven days."
-              status={`${queueSummary.pending} waiting to retry · ${queueSummary.failed} permanently rejected`}
-              action="Refresh"
-              onClick={() =>
-                me?.id &&
-                void listQueuedFeedback(me.id).then((items) =>
-                  setQueueSummary({
-                    pending: items.filter((item) => item.state === 'pending').length,
-                    failed: items.filter((item) => item.state === 'failed').length,
-                  })
-                )
-              }
-            />
-          </section>
+    <SettingsPage title={SETTINGS_PAGES.data.text}>
+      <section className="space-y-3">
+        <SettingsSectionTitle>Data sharing</SettingsSectionTitle>
+        <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
+          <SettingRow
+            field={fields.analytics}
+            description="Share pseudonymous feature usage. Screen contents and typing are excluded."
+            checked={preferences.productAnalytics}
+            disabled={saving}
+            onCheckedChange={(productAnalytics) => void save({ ...preferences, productAnalytics })}
+          />
+          <SettingRow
+            field={fields.crashes}
+            description="Share account-linked errors and runtime diagnostics."
+            checked={preferences.crashReports}
+            disabled={saving}
+            onCheckedChange={(crashReports) => void save({ ...preferences, crashReports })}
+          />
         </div>
-      </main>
-      <footer className="shrink-0 border-t border-border bg-background px-8 py-3 lg:px-16">
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
-          <Button type="button" size="sm" disabled={!changed || saving} onClick={() => void save()}>
-            Save changes
-          </Button>
+      </section>
+      <section className="space-y-3">
+        <SettingsSectionTitle>Feedback</SettingsSectionTitle>
+        <div className={GROUPED_FORM_SURFACE_CLASS}>
+          <SettingRow
+            field={fields.diagnostics}
+            description="Preselect diagnostics when you send feedback. You can remove them before sending."
+            checked={preferences.includeDiagnosticsByDefault}
+            disabled={saving}
+            onCheckedChange={(includeDiagnosticsByDefault) =>
+              void save({ ...preferences, includeDiagnosticsByDefault })
+            }
+          />
         </div>
-      </footer>
-
+      </section>
+      {window.vestryDesktop && (
+        <section className="space-y-3">
+          <SettingsSectionTitle>Backup and restore</SettingsSectionTitle>
+          <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
+            <ActionRow
+              field={fields.export}
+              description="Save an encrypted backup of your databases, uploads, automations and provider credentials."
+              action="Export backup"
+              onClick={() => openBackupDialog('export')}
+            />
+            <ActionRow
+              field={fields.restore}
+              description="Replace local data from an encrypted backup. A safety snapshot is created first."
+              action="Restore backup"
+              onClick={() => openBackupDialog('restore')}
+            />
+          </div>
+        </section>
+      )}
+      <section className="space-y-3">
+        <SettingsSectionTitle>Diagnostics</SettingsSectionTitle>
+        <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
+          <ActionRow
+            field={fields.installation}
+            description="Reset this device's random identifier. Signed-in crash reports remain linked to your account."
+            action="Reset ID"
+            onClick={() => {
+              resetInstallationId()
+              toast.success('Installation ID reset', { icon: toastIcons.reset })
+            }}
+          />
+          <ActionRow
+            field={fields.feedback}
+            description="Local feedback expires after seven days."
+            status={queueError ?? `${queueSummary.pending} pending · ${queueSummary.failed} failed`}
+            action="Refresh status"
+            onClick={() => void refreshQueue()}
+          />
+        </div>
+      </section>
+      <ResetDataSetting />
       <Dialog
         open={backupMode !== null}
         onOpenChange={(open) => {
@@ -227,7 +209,7 @@ export function PrivacyDiagnosticsPage() {
           <form onSubmit={(event) => void submitBackup(event)}>
             <div className="p-6">
               <DialogHeader>
-                <DialogTitle className="text-xl font-medium tracking-[-0.025em]">
+                <DialogTitle className="text-xl font-medium">
                   {backupMode === 'export' ? 'Export encrypted backup' : 'Restore encrypted backup'}
                 </DialogTitle>
                 <DialogDescription id="desktop-backup-description" className="mt-2 leading-6">
@@ -285,58 +267,61 @@ export function PrivacyDiagnosticsPage() {
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </SettingsPage>
   )
 }
 
 function SettingRow({
-  title,
+  field,
   description,
   checked,
+  disabled,
   onCheckedChange,
 }: {
-  title: string
+  field: { id: string; text: string }
   description: string
+  disabled: boolean
   checked: boolean
   onCheckedChange: (checked: boolean) => void
 }) {
   return (
-    <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
+    <SettingsRow id={field.id}>
       <div>
-        <SettingsRowTitle description={description}>{title}</SettingsRowTitle>
+        <SettingsRowTitle description={description}>{field.text}</SettingsRowTitle>
       </div>
       <Switch
         checked={checked}
         onCheckedChange={onCheckedChange}
-        aria-label={title}
+        aria-label={field.text}
+        disabled={disabled}
         className="focus-visible:ring-0 focus-visible:ring-offset-0"
       />
-    </div>
+    </SettingsRow>
   )
 }
 
 function ActionRow({
-  title,
+  field,
   description,
   status,
   action,
   onClick,
 }: {
-  title: string
+  field: { id: string; text: string }
   description: string
   status?: string
   action: string
   onClick: () => void
 }) {
   return (
-    <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
+    <SettingsRow id={field.id}>
       <div>
-        <SettingsRowTitle description={description}>{title}</SettingsRowTitle>
+        <SettingsRowTitle description={description}>{field.text}</SettingsRowTitle>
         {status ? <p className="mt-1 text-xs text-muted-foreground">{status}</p> : null}
       </div>
-      <Button type="button" variant="outline" size="sm" className="w-28" onClick={onClick}>
+      <Button type="button" variant="outline" size="sm" onClick={onClick}>
         {action}
       </Button>
-    </div>
+    </SettingsRow>
   )
 }

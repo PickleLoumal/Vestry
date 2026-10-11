@@ -236,6 +236,7 @@ function AppContent() {
                 <Route path="imports/csv" element={<CsvImportPage />} />
                 <Route path="skills" element={<SkillsPage />} />
                 <Route path="memory" element={<MemorySettingsPage />} />
+                <Route path="danger-zone" element={<Navigate to="/settings/data-controls#settings-reset-data" replace />} />
                 <Route path="memory/dream" element={<DreamMemoryPage />} />
                 <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
                 <Route path="archived-chats" element={<ArchivedChatsPage />} />

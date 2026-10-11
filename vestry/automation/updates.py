@@ -151,6 +151,15 @@ class AutomationUpdateBus:
             if before != after and self._presence_listener is not None:
                 await self._presence_listener(user_id, after)
 
+    async def disconnect_user(self, user_id: str) -> None:
+        """Retire this owner's App presence before account data is reset."""
+        async with self._presence_lock:
+            for queue in self._subscribers.get(user_id, ()):
+                self._online_subscriptions.discard(queue)
+                self._disconnect(queue)
+            if self._presence_listener is not None:
+                await self._presence_listener(user_id, False)
+
     @staticmethod
     def _disconnect(
         queue: asyncio.Queue[AutomationProjectionChanged | _ListenerDisconnected],
