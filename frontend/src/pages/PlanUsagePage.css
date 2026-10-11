@@ -1,0 +1,15 @@
+.plan-usage-card {
+  --usage-blue: #7892b2;
+  --usage-green: #7c9c87;
+  --usage-amber: #b29a73;
+  --usage-violet: #9a89b0;
+  --usage-neutral: #92939b;
+}
+
+.dark .plan-usage-card {
+  --usage-blue: var(--blue-ink);
+  --usage-green: var(--green-ink);
+  --usage-amber: var(--amber-ink);
+  --usage-violet: var(--violet-ink);
+  --usage-neutral: var(--muted-foreground);
+}

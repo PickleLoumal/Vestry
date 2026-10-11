@@ -128,6 +128,9 @@ const AiProviderKeysPage = lazy(() =>
 const AiUsagePage = lazy(() =>
   import('./pages/AiUsagePage').then((module) => ({ default: module.AiUsagePage }))
 )
+const PlanUsagePage = lazy(() =>
+  import('./pages/PlanUsagePage').then((module) => ({ default: module.PlanUsagePage }))
+)
 const AiModelsPage = lazy(() =>
   import('./pages/AiModelsPage').then((module) => ({ default: module.AiModelsPage }))
 )
@@ -237,6 +240,7 @@ function AppContent() {
                 <Route path="ai-models" element={<AiModelsPage />} />
                 <Route path="ai-providers" element={<AiProviderKeysPage />} />
                 <Route path="ai-usage" element={<AiUsagePage />} />
+                <Route path="plan-usage" element={<PlanUsagePage />} />
                 <Route path="categories" element={<Navigate to="/categories" replace />} />
                 <Route path="imports/csv" element={<CsvImportPage />} />
                 <Route path="skills" element={<SkillsPage />} />

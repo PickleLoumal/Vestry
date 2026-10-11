@@ -82,6 +82,10 @@ describe('AppLayout desktop sidebar peek', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
+    queryClient.setQueryData(['ai-usage', 'plan', 'demo-user', '2026-07-01', '2026-07-12', 'Asia/Hong_Kong'], {
+      month: '2026-07',
+      response: { totals: { total_tokens: 300_000_000 } },
+    })
     const { container } = render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={['/quant']}>
@@ -89,6 +93,7 @@ describe('AppLayout desktop sidebar peek', () => {
             <Route element={<AppLayout />}>
               <Route path="/quant" element={<div>Overview route</div>} />
               <Route path="/settings/profile" element={<div>Profile route</div>} />
+              <Route path="/settings/plan-usage" element={<div>Usage route</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -113,6 +118,15 @@ describe('AppLayout desktop sidebar peek', () => {
     expect(newChat.compareDocumentPosition(automations)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 
     fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
+    expect(screen.getByRole('link', { name: 'Profile (Vestry Demo)' })).toHaveAttribute(
+      'href',
+      '/settings/profile'
+    )
+    expect(screen.getByRole('link', { name: /^Usage/ })).toHaveTextContent('85% left')
+    expect(screen.getByRole('link', { name: /^Usage/ })).toHaveAttribute(
+      'href',
+      '/settings/plan-usage'
+    )
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
       '/settings/profile'
@@ -148,6 +162,14 @@ describe('AppLayout desktop sidebar peek', () => {
     )
     expect(screen.queryByLabelText('Help options')).not.toBeInTheDocument()
     open.mockRestore()
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Profile (Vestry Demo)' }))
+    expect(screen.getByText('Profile route')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Usage/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
+    fireEvent.click(screen.getByRole('link', { name: /^Usage/ }))
+    expect(screen.getByText('Usage route')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Profile (Vestry Demo)' })).not.toBeInTheDocument()
   })
 
   it('keeps the collapsed sidebar closed when Cmd+K opens global search', async () => {

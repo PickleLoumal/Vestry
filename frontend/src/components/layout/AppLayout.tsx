@@ -1,4 +1,9 @@
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
+import { DEMO_PLANS } from '@/components/settings/demoPlans'
+import { usePlanUsage } from '@/components/settings/usePlanUsage'
+import { useLocalDateKey } from '@/hooks/useLocalDateKey'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigrationAnnouncement'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
@@ -372,6 +377,22 @@ function buildSidebarSections({
   ]
 }
 
+function AccountUsageRemaining() {
+  const timezone = useProfileTimezone()
+  const today = useLocalDateKey(timezone)
+  const query = usePlanUsage(today.slice(0, 7), today, timezone)
+  const used = query.data?.response.totals.total_tokens
+  const remaining =
+    used == null
+      ? null
+      : Math.max(0, Math.min(100, (1 - used / DEMO_PLANS[2].tokenLimit) * 100))
+  return (
+    <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+      {remaining === null ? (query.isError ? '—' : '…') : `${Math.round(remaining)}% left`}
+    </span>
+  )
+}
+
 function SidebarAccountMenu({
   collapsed,
   onNavigate,
@@ -435,6 +456,36 @@ function SidebarAccountMenu({
 
   const accountMenuBody = (
     <div className="relative flex flex-col">
+      <Link
+        to={SETTINGS_PAGES.profile.href}
+        aria-label={`Profile (${primary})`}
+        className={cn(accountMenuItemClass, 'h-11 py-1')}
+        onMouseEnter={() => setAccountSubmenu(null)}
+        onClick={() => {
+          handleAccountMenuOpenChange(false)
+          onNavigate()
+        }}
+      >
+        <span className={cn(avatarFrameClass, 'size-[18px]')}>{avatarBody}</span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[13px] leading-[18px]">{primary}</span>
+          <span className="text-xs leading-4 text-muted-foreground">{DEMO_PLANS[2].name}</span>
+        </span>
+      </Link>
+      <VestrySelectionMenuSeparator className="mt-1 mb-1.5" />
+      <Link
+        to={SETTINGS_PAGES.plan.href}
+        className={accountMenuItemClass}
+        onMouseEnter={() => setAccountSubmenu(null)}
+        onClick={() => {
+          handleAccountMenuOpenChange(false)
+          onNavigate()
+        }}
+      >
+        <HugeiconsIcon icon={DashboardSpeed01Icon} size={15} strokeWidth={1.6} aria-hidden />
+        Usage
+        <AccountUsageRemaining />
+      </Link>
       <AppearanceSettings
         open={accountSubmenu === 'appearance'}
         onOpenChange={(open) => setAccountSubmenu(open ? 'appearance' : null)}
