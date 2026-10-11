@@ -1,6 +1,7 @@
 ---
 name: lb-tax-harvesting
 display_name: Tax-loss harvesting analysis
+domain: investing
 version: "3"
 priority: 46
 description: "Analyze user-authorized unrealized losses, replacement exposure, and wash-sale timing without placing trades."

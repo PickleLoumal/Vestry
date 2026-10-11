@@ -1,6 +1,7 @@
 ---
 name: psy-motivation-diagnostic
 display_name: "Motivation diagnostic and task redesign"
+domain: psychology
 version: "1"
 priority: 68
 description: "Educational psychology workflow for diagnosing disengagement using Self-Determination Theory and redesigning tasks for autonomy, competence, and relatedness."

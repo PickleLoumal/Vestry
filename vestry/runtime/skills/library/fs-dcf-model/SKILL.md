@@ -1,6 +1,7 @@
 ---
 name: fs-dcf-model
 display_name: DCF model
+domain: finance
 version: "3"
 priority: 80
 description: "Build an evidence-backed discounted-cash-flow valuation and optional spreadsheet artifact from cited company inputs."

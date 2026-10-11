@@ -1,6 +1,7 @@
 ---
 name: pf-personal-finance-coach
 display_name: Personal finance coach
+domain: personal_finance
 version: "6"
 priority: 80
 description: "Translate verified household finances and explicit goals into educational, evidence-backed planning options."

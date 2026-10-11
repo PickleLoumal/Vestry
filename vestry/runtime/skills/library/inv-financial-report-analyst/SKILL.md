@@ -1,6 +1,7 @@
 ---
 name: inv-financial-report-analyst
 display_name: Financial report analyst
+domain: investing
 version: "4"
 priority: 58
 description: "Extract cited financial, accounting, risk, governance, and investment insights from company filings and issuer reports."

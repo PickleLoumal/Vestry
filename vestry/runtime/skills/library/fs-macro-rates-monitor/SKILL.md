@@ -1,6 +1,7 @@
 ---
 name: fs-macro-rates-monitor
 display_name: Macro and rates monitor
+domain: finance
 version: "4"
 priority: 52
 description: "Build a dated macro and rates assessment from canonical macro context, public primary sources, market histories, and traceable Python calculations."

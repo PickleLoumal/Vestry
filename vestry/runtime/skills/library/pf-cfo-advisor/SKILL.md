@@ -1,6 +1,7 @@
 ---
 name: pf-cfo-advisor
 display_name: CFO advisor
+domain: personal_finance
 version: "3"
 priority: 80
 description: "Support startup cash, runway, unit-economics, planning, fundraising, and board-finance decisions from verified inputs."

@@ -1,6 +1,7 @@
 ---
 name: fs-thesis-tracker
 display_name: Investment thesis tracker
+domain: finance
 version: "4"
 priority: 52
 description: "Create or update a falsifiable investment thesis from cited developments, canonical market observations, and explicit scorecard rules."

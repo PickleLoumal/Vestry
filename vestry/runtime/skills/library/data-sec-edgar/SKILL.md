@@ -1,6 +1,7 @@
 ---
 name: data-sec-edgar
 display_name: SEC filing research
+domain: markets
 version: "4"
 priority: 44
 description: "Research SEC filings and issuer financial disclosures through cited public sources."

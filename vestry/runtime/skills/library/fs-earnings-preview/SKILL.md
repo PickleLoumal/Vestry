@@ -1,6 +1,7 @@
 ---
 name: fs-earnings-preview
 display_name: Earnings preview
+domain: finance
 version: "4"
 priority: 52
 description: "Prepare a cited pre-earnings framework with dated expectations, operating drivers, scenarios, valuation effects, and market-implied context."

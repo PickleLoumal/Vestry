@@ -1,6 +1,7 @@
 ---
 name: inv-dcf-valuation
 display_name: DCF valuation
+domain: investing
 version: "3"
 priority: 58
 description: "Build an evidence-backed discounted-cash-flow valuation with explicit assumptions, scenarios, sensitivities, and enterprise-to-equity reconciliation."

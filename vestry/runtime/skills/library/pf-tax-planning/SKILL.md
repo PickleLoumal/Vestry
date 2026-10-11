@@ -1,6 +1,7 @@
 ---
 name: pf-tax-planning
 display_name: Tax planning
+domain: personal_finance
 version: "3"
 priority: 72
 description: "Build an educational, jurisdiction-specific tax planning model from current official rules and explicit income, expense, entity, and timing evidence."

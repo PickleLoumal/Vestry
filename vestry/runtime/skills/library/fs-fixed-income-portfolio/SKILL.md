@@ -1,6 +1,7 @@
 ---
 name: fs-fixed-income-portfolio
 display_name: Fixed-income portfolio
+domain: finance
 version: "4"
 priority: 52
 description: "Review a fixed-income portfolio from evidenced holdings, public bond facts, canonical market reads, and traceable Python calculations."

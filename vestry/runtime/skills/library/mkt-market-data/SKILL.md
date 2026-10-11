@@ -1,6 +1,7 @@
 ---
 name: mkt-market-data
 display_name: Market data
+domain: markets
 version: "8"
 priority: 50
 description: "Retrieve current and historical market prices through Vestry's canonical market-data reads and derive temporary analytics in Python."

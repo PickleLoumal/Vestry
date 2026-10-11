@@ -1,6 +1,7 @@
 ---
 name: psy-metacognitive-prompts
 display_name: "Metacognitive prompt library"
+domain: psychology
 version: "1"
 priority: 64
 description: "Self-regulated learning prompt library for planning, monitoring, evaluating, and improving thinking-about-thinking during independent work."

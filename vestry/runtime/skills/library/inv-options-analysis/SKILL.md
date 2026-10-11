@@ -1,6 +1,7 @@
 ---
 name: inv-options-analysis
 display_name: Options analysis
+domain: investing
 version: "3"
 priority: 58
 description: "Analyze options payoff, Greeks, volatility, structures, and risk from explicit contract observations and reproducible Python calculations."

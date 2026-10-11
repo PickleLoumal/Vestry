@@ -1,6 +1,7 @@
 ---
 name: fs-earnings-preview-single
 display_name: Earnings preview
+domain: finance
 version: "3"
 priority: 64
 description: "Prepare a sourced pre-earnings briefing for one public company using filings, investor materials, consensus evidence, and canonical price history."

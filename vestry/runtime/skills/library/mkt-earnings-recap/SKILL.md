@@ -1,6 +1,7 @@
 ---
 name: mkt-earnings-recap
 display_name: Earnings recap
+domain: markets
 version: "3"
 priority: 50
 description: "Explain a completed earnings event from the issuer release, filed results, cited expectations, and verified price reaction."

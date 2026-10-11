@@ -1,6 +1,7 @@
 ---
 name: fs-sector-overview
 display_name: Sector overview
+domain: finance
 version: "4"
 priority: 52
 description: "Create a dated, cited sector landscape with explicit universe, market structure, company comparisons, valuation context, and investment debates."

@@ -1,6 +1,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+SkillDomain = Literal[
+    "psychology",
+    "personal_finance",
+    "finance",
+    "investing",
+    "markets",
+    "travel",
+    "reasoning",
+    "general",
+]
+SKILL_DOMAINS = frozenset(SkillDomain.__args__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +28,7 @@ class SkillManifest:
     allowed_tools: tuple[str, ...] = ()
     version: str = "1"
     aliases: tuple[str, ...] = ()
+    domain: SkillDomain = "general"
 
     def listing_line(self, *, max_chars: int) -> str:
         # Discovery needs the trigger, not two descriptions whose concatenation

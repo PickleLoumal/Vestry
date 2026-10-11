@@ -1,6 +1,7 @@
 ---
 name: mkt-stock-correlation
 display_name: Stock correlation
+domain: markets
 version: "3"
 priority: 50
 description: "Measure relationships among named securities from one verified, aligned price-history window."

@@ -1,6 +1,7 @@
 ---
 name: mkt-sepa-strategy
 display_name: SEPA framework analysis
+domain: markets
 version: "3"
 priority: 50
 description: "Apply a transparent SEPA trend framework to verified prices and cited company facts."

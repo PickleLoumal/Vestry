@@ -1,6 +1,7 @@
 ---
 name: psy-emotional-literacy-ruler
 display_name: "RULER emotional literacy sequence"
+domain: psychology
 version: "1"
 priority: 67
 description: "RULER-based emotional literacy sequence for recognizing, understanding, labeling, expressing, and regulating emotions."

@@ -1,6 +1,7 @@
 ---
 name: office-dcf-valuation
 display_name: DCF valuation
+domain: finance
 version: "3"
 priority: 56
 description: "Build an evidence-backed discounted-cash-flow valuation with reproducible projections, enterprise-to-equity bridge, sensitivities, and optional spreadsheet artifact."

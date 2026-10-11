@@ -1,6 +1,7 @@
 ---
 name: chain-of-thought
 display_name: Structured reasoning checklist
+domain: reasoning
 version: "3"
 priority: 30
 description: "Optional scaffold: data inventory, relevance, calculation, sanity check, conclusion."

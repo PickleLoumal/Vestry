@@ -1,6 +1,7 @@
 ---
 name: installment-plans
 display_name: Installment plans
+domain: personal_finance
 version: "2"
 priority: 95
 description: "Intake and proposal contract for credit-card and merchant installment plans: manual plan creation vs statement-level conversion, required commercial fields, strict no-defaulting policy, bank-preset tenors, and ask_user_question-gated field collection ending in exactly one propose_installment call."

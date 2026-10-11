@@ -1,6 +1,7 @@
 ---
 name: lb-graham
 display_name: Graham value analysis
+domain: investing
 version: "3"
 priority: 46
 description: "Evaluate balance-sheet value, earnings stability, leverage, and margin of safety using cited filings and market prices."

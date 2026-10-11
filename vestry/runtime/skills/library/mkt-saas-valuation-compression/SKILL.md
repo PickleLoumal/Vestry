@@ -1,6 +1,7 @@
 ---
 name: mkt-saas-valuation-compression
 display_name: SaaS valuation compression
+domain: markets
 version: "3"
 priority: 50
 description: "Analyze changes in SaaS valuation multiples across dated financing or market observations using cited inputs."

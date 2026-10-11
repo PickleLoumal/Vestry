@@ -1,6 +1,7 @@
 ---
 name: fs-fx-carry-trade
 display_name: FX carry trade
+domain: finance
 version: "4"
 priority: 52
 description: "Evaluate FX carry from evidenced spot, forward, rate, volatility, and historical observations with traceable Python calculations."

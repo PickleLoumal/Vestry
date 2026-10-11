@@ -2521,6 +2521,7 @@ async def get_skills_catalog(
             SkillCatalogItem(
                 id=manifest.id,
                 display_name=manifest.display_name,
+                domain=manifest.domain,
                 description=manifest.description,
                 when_to_use=manifest.when_to_use,
                 body_markdown=registry.load_body(manifest.id) or "",

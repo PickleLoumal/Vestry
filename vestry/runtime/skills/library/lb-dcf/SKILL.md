@@ -1,6 +1,7 @@
 ---
 name: lb-dcf
 display_name: DCF analysis
+domain: investing
 version: "3"
 priority: 46
 description: "Build an evidence-backed discounted cash-flow analysis from public filings and explicit assumptions."

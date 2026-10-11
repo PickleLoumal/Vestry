@@ -1,6 +1,7 @@
 ---
 name: mkt-company-valuation
 display_name: Company valuation
+domain: markets
 version: "3"
 priority: 80
 description: "Triangulate public-company value with DCF, comparable multiples, and optional sum-of-parts analysis from cited inputs."

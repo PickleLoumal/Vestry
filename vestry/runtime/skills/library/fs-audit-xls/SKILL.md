@@ -1,6 +1,7 @@
 ---
 name: fs-audit-xls
 display_name: Spreadsheet audit
+domain: finance
 version: "4"
 priority: 52
 description: "Audit evidenced spreadsheet formulas, data, and financial-model integrity without mutating the source workbook."

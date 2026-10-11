@@ -1,6 +1,7 @@
 ---
 name: fs-variance-commentary
 display_name: Variance commentary
+domain: finance
 version: "3"
 priority: 52
 description: "Explain actual-versus-plan or period-over-period financial variances from evidence-backed inputs without inventing operational drivers."

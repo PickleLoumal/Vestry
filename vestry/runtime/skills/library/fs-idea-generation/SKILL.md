@@ -1,6 +1,7 @@
 ---
 name: fs-idea-generation
 display_name: Investment idea generation
+domain: finance
 version: "4"
 priority: 52
 description: "Source and rank long, short, thematic, or event-driven public-market research candidates from a cited universe and reproducible screens."

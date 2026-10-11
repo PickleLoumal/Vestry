@@ -1,8 +1,9 @@
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { Button } from '@/components/ui/Button'
+import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
+import { SettingsPage } from '@/components/settings/SettingsPage'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { Card } from '@/components/ui/Card'
-import { Input } from '@/components/ui/Input'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
+import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { SOFT_CARD_SURFACE_CLASS } from '@/components/ui/cardSurface'
 import {
   Dialog,
@@ -14,7 +15,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
-import { File01Icon, Folder01Icon, Search01Icon } from '@hugeicons/core-free-icons'
+import { File01Icon, Folder01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
@@ -29,6 +30,7 @@ type SkillCatalogItem = {
   whenToUse: string
   bodyMarkdown: string
   sourceFiles: string[]
+  domain: string
   allowedTools: string[]
 }
 
@@ -55,7 +57,6 @@ type SkillDomain = {
   id: Exclude<SkillDomainId, 'all'>
   label: string
   description: string
-  matches: (item: SkillCatalogItem, text: string) => boolean
 }
 
 type SkillWithDomain = {
@@ -75,113 +76,16 @@ const SKILL_SKELETON_KEYS = [
 const EMPTY_SOURCE_FILES: string[] = []
 const FRONTEND_HIDDEN_SKILL_IDS = new Set(['dream-profile'])
 
-const GENERAL_DOMAIN: SkillDomain = {
-  id: 'general',
-  label: 'General',
-  description: 'General-purpose skills that do not fit a specialized domain.',
-  matches: () => true,
-}
-
+const GENERAL_DOMAIN: SkillDomain = { id: 'general', label: 'General', description: '' }
 const DOMAIN_DEFINITIONS: SkillDomain[] = [
-  {
-    id: 'psychology',
-    label: 'Psychology',
-    description: 'Mental health, motivation, emotional literacy, and behavior design.',
-    matches: (item, text) =>
-      item.id.startsWith('psy-') ||
-      includesAny(text, [
-        'psychology',
-        'mental health',
-        'trauma',
-        'motivation',
-        'emotional literacy',
-        'self-efficacy',
-        'metacognitive',
-        'wellbeing',
-      ]),
-  },
-  {
-    id: 'personal_finance',
-    label: 'Personal finance',
-    description: 'Budgeting, saving, spending, tax, and household finance workflows.',
-    matches: (item, text) =>
-      item.id.startsWith('pf-') ||
-      item.id.startsWith('budget-') ||
-      includesAny(text, [
-        'budget',
-        'saving',
-        'spending',
-        'personal finance',
-        'cash flow',
-        'tax',
-        'retirement',
-        'debt',
-      ]),
-  },
-  {
-    id: 'finance',
-    label: 'Finance',
-    description: 'Models, valuation, accounting, memos, and professional finance output.',
-    matches: (item, text) =>
-      item.id.startsWith('fs-') ||
-      item.id.startsWith('office-') ||
-      includesAny(text, [
-        'dcf',
-        'valuation',
-        'wacc',
-        'financial model',
-        'financial statement',
-        'accounting',
-        'investment memo',
-      ]),
-  },
-  {
-    id: 'investing',
-    label: 'Investing',
-    description: 'Equity research, portfolio work, investor methods, and trade analysis.',
-    matches: (item, text) =>
-      item.id.startsWith('inv-') ||
-      item.id.startsWith('lb-') ||
-      includesAny(text, [
-        'invest',
-        'portfolio',
-        'equity',
-        'stock',
-        'options',
-        'dividend',
-        'graham',
-        'buffett',
-      ]),
-  },
-  {
-    id: 'markets',
-    label: 'Markets & data',
-    description: 'Market data retrieval, earnings work, liquidity, and analytical lookups.',
-    matches: (item, text) =>
-      item.id.startsWith('mkt-') ||
-      item.id.startsWith('data-') ||
-      includesAny(text, ['market', 'earnings', 'liquidity', 'estimate', 'sec filing', 'yahoo']),
-  },
-  {
-    id: 'travel',
-    label: 'Travel',
-    description: 'Trip planning, destination costs, recovery plans, and travel budgets.',
-    matches: (item, text) => item.id.startsWith('travel-') || includesAny(text, ['travel', 'trip']),
-  },
-  {
-    id: 'reasoning',
-    label: 'Reasoning',
-    description: 'Fact citation, verification, and structured reasoning helpers.',
-    matches: (item, text) =>
-      item.id.startsWith('fact-') ||
-      item.id.startsWith('chain-') ||
-      includesAny(text, ['citation', 'verification', 'reasoning', 'evidence']),
-  },
+  { id: 'psychology', label: 'Psychology', description: '' },
+  { id: 'personal_finance', label: 'Personal finance', description: '' },
+  { id: 'finance', label: 'Finance', description: '' },
+  { id: 'investing', label: 'Investing', description: '' },
+  { id: 'markets', label: 'Markets & data', description: '' },
+  { id: 'travel', label: 'Travel', description: '' },
+  { id: 'reasoning', label: 'Reasoning', description: '' },
 ]
-
-function includesAny(text: string, terms: string[]): boolean {
-  return terms.some((term) => text.includes(term))
-}
 
 function mapCatalogItem(raw: Record<string, unknown>): SkillCatalogItem {
   const tools = raw.allowed_tools
@@ -189,6 +93,7 @@ function mapCatalogItem(raw: Record<string, unknown>): SkillCatalogItem {
   return {
     id: String(raw.id ?? ''),
     displayName: String(raw.display_name ?? ''),
+    domain: String(raw.domain ?? 'general'),
     description: String(raw.description ?? ''),
     whenToUse: String(raw.when_to_use ?? ''),
     bodyMarkdown: String(raw.body_markdown ?? ''),
@@ -232,8 +137,7 @@ function getSearchText(item: SkillCatalogItem): string {
 }
 
 function getSkillDomain(item: SkillCatalogItem): SkillDomain {
-  const text = getSearchText(item)
-  return DOMAIN_DEFINITIONS.find((domain) => domain.matches(item, text)) ?? GENERAL_DOMAIN
+  return DOMAIN_DEFINITIONS.find((domain) => domain.id === item.domain) ?? GENERAL_DOMAIN
 }
 
 function groupByDomain(
@@ -293,7 +197,7 @@ function SkillPreviewMarkdown({ content }: { content: string }) {
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <h1 className="mb-4 border-b border-border-soft pb-3 text-[18px] font-semibold leading-7 tracking-[-0.01em] text-foreground first:mt-0">
+            <h1 className="mb-4 border-b border-border-soft pb-3 text-[18px] font-semibold leading-7 text-foreground first:mt-0">
               {children}
             </h1>
           ),
@@ -373,7 +277,9 @@ function SkillPreviewMarkdown({ content }: { content: string }) {
               <table className="w-full min-w-[36rem] table-fixed text-left">{children}</table>
             </div>
           ),
-          thead: ({ children }) => <thead className="bg-surface-soft text-muted-foreground">{children}</thead>,
+          thead: ({ children }) => (
+            <thead className="bg-surface-soft text-muted-foreground">{children}</thead>
+          ),
           tr: ({ children }) => (
             <tr className="border-b border-border-soft last:border-b-0">{children}</tr>
           ),
@@ -524,18 +430,14 @@ function SkillPreviewBody({
   return (
     <div className="grid gap-5">
       <section>
-        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-subtle">
-          When to use
-        </h3>
+        <h3 className="text-[12px] font-semibold uppercase text-subtle">When to use</h3>
         <p className="mt-2 text-sm leading-6 text-strong">
           {item.whenToUse || 'No trigger guidance provided.'}
         </p>
       </section>
 
       <section>
-        <h3 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-subtle">
-          Tools
-        </h3>
+        <h3 className="text-[12px] font-semibold uppercase text-subtle">Tools</h3>
         {item.allowedTools.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-2">
             {item.allowedTools.map((tool) => (
@@ -732,99 +634,74 @@ export function SkillsPage() {
   const loading = catalogQuery.isLoading
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground antialiased">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Skills' }]} />
-
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
-        <div className="mx-auto flex w-full max-w-4xl flex-col">
-          <header className="mb-8">
-            <h1 className="text-2xl font-medium tracking-[-0.03em]">Skills</h1>
-          </header>
-
-          <div className="w-full">
-            <div className="relative">
-              <HugeiconsIcon
-                icon={Search01Icon}
-                size={16}
-                strokeWidth={1.7}
-                className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search skills"
-                className="h-10 rounded-full border-border bg-background pl-9 text-[14px] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                aria-label="Search skills"
-              />
-            </div>
-          </div>
-
-          {error ? (
-            <div
-              className="mt-6 rounded-lg border border-red-edge bg-red-soft px-4 py-3 text-sm text-red-ink"
-              role="alert"
-            >
-              {error}
-            </div>
-          ) : null}
-
-          <section className="mt-6" aria-label="Skill filters">
-            <fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0" aria-label="Skill domains">
-              {domainOptions.map((domain) => {
-                const selected = activeDomain === domain.id
-                return (
-                  <VestryFilterPill
-                    key={domain.id}
-                    label={domain.label}
-                    count={domain.count}
-                    selected={selected}
-                    onClick={() => setActiveDomain(domain.id)}
-                  />
-                )
-              })}
-            </fieldset>
-          </section>
-
-          <section className="mt-8 space-y-8">
-            {loading
-              ? SKILL_SKELETON_KEYS.map((key) => (
-                  <Skeleton key={key} className="h-[132px] rounded-lg border border-border" />
-                ))
-              : groupedItems.map(({ domain, items }) => (
-                  <section key={domain.id} aria-labelledby={`skill-domain-${domain.id}`}>
-                    <div className="mb-3">
-                      <h2
-                        id={`skill-domain-${domain.id}`}
-                        className="text-[17px] font-semibold text-foreground"
-                      >
-                        {domain.label}
-                      </h2>
-                      <p className="mt-1 text-sm text-muted-foreground">{domain.description}</p>
-                    </div>
-
-                    <div className="grid gap-3">
-                      {items.map((entry) => (
-                        <SkillCard
-                          key={entry.item.id}
-                          entry={entry}
-                          onPreview={(nextEntry) => setPreviewingSkillId(nextEntry.item.id)}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                ))}
-          </section>
-
-          {!loading && filteredItems.length === 0 ? (
-            <Card className={cn(SOFT_CARD_SURFACE_CLASS, 'mt-10 p-8 text-center')}>
-              <p className="text-sm font-medium text-foreground">No skills found</p>
-              <p className="mt-1 text-sm text-muted-foreground">Try a different domain or search term.</p>
-            </Card>
-          ) : null}
+    <SettingsPage title={SETTINGS_PAGES.skills.text}>
+      <VestrySearchInput
+        label="Search skills"
+        placeholder="Search skills"
+        value={searchQuery}
+        onChange={(event) => setSearchQuery(event.target.value)}
+        onClear={() => setSearchQuery('')}
+      />
+      {error ? (
+        <div
+          className="mt-6 rounded-lg border border-red-edge bg-red-soft px-4 py-3 text-sm text-red-ink"
+          role="alert"
+        >
+          {error}
         </div>
-      </main>
+      ) : null}
+
+      <section className="mt-6" aria-label="Skill filters">
+        <fieldset className="m-0 flex flex-wrap gap-2 border-0 p-0" aria-label="Skill domains">
+          {domainOptions.map((domain) => {
+            const selected = activeDomain === domain.id
+            return (
+              <VestryFilterPill
+                key={domain.id}
+                label={domain.label}
+                count={domain.count}
+                selected={selected}
+                onClick={() => setActiveDomain(domain.id)}
+              />
+            )
+          })}
+        </fieldset>
+      </section>
+
+      <section className="mt-8 space-y-8">
+        {loading
+          ? SKILL_SKELETON_KEYS.map((key) => (
+              <Skeleton key={key} className="h-[132px] rounded-lg border border-border" />
+            ))
+          : groupedItems.map(({ domain, items }) => (
+              <section key={domain.id} aria-labelledby={`skill-domain-${domain.id}`}>
+                <div className="mb-3">
+                  <SettingsSectionTitle id={`skill-domain-${domain.id}`}>
+                    {domain.label}
+                  </SettingsSectionTitle>
+                </div>
+
+                <div className="grid gap-3">
+                  {items.map((entry) => (
+                    <SkillCard
+                      key={entry.item.id}
+                      entry={entry}
+                      onPreview={(nextEntry) => setPreviewingSkillId(nextEntry.item.id)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+      </section>
+
+      {!loading && filteredItems.length === 0 ? (
+        <Card className={cn(SOFT_CARD_SURFACE_CLASS, 'mt-10 p-8 text-center')}>
+          <p className="text-sm font-medium text-foreground">No skills found</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Try a different domain or search term.
+          </p>
+        </Card>
+      ) : null}
       <SkillPreviewDialog
         entry={previewingSkill}
         open={previewingSkill !== null}
@@ -832,6 +709,6 @@ export function SkillsPage() {
           if (!open) setPreviewingSkillId(null)
         }}
       />
-    </div>
+    </SettingsPage>
   )
 }

@@ -1,6 +1,7 @@
 ---
 name: lb-buffett-moat
 display_name: Buffett moat analysis
+domain: investing
 version: "3"
 priority: 46
 description: "Evaluate a public company's moat, financial quality, capital allocation, valuation, and long-term visibility from cited sources."

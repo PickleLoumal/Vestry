@@ -1,6 +1,7 @@
 ---
 name: pf-savings-goals
 display_name: Savings goals
+domain: personal_finance
 version: "16"
 priority: 80
 description: "Plan and stress-test evidence-backed savings goals, contribution paths, timelines, and trade-offs for the user's personal ledger."

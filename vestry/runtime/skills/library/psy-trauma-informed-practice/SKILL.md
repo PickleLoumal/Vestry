@@ -1,6 +1,7 @@
 ---
 name: psy-trauma-informed-practice
 display_name: "Trauma-informed practice designer"
+domain: psychology
 version: "1"
 priority: 70
 description: "Trauma-informed design for classroom, mentoring, coaching, or group settings that prioritizes safety, predictability, connection, and regulation."

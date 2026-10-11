@@ -1,6 +1,7 @@
 ---
 name: fs-investment-proposal
 display_name: Investment proposal
+domain: finance
 version: "4"
 priority: 52
 description: "Create a personalized, evidence-backed investment-strategy proposal with transparent allocation, costs, risks, scenarios, and suitability gaps."

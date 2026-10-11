@@ -1,6 +1,7 @@
 ---
 name: fs-dd-checklist
 display_name: Due diligence checklist
+domain: finance
 version: "4"
 priority: 52
 description: "Build an evidence-backed due diligence request list, status tracker, red-flag register, and completion analysis tailored to a deal."

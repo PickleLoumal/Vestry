@@ -112,5 +112,6 @@ async def test_catalog_api_and_source_api_share_the_loaded_protocol():
     )
     loaded = await skill_tool_handler({"skill": subscription.id})
     assert subscription.body_markdown == source.markdown
+    assert subscription.domain == "personal_finance"
     # The API's shared schema trims surrounding string whitespace.
     assert loaded["protocol_markdown"].rstrip().endswith(source.markdown)

@@ -1,6 +1,7 @@
 ---
 name: inv-fundamental-analysis
 display_name: Fundamental analysis
+domain: investing
 version: "4"
 priority: 80
 description: "Build a cited public-company fundamental assessment from filings, issuer materials, canonical prices, and reproducible financial analysis."

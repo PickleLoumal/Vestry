@@ -1,6 +1,7 @@
 ---
 name: fs-tax-loss-harvesting
 display_name: Tax-loss harvesting
+domain: finance
 version: "4"
 priority: 80
 description: "Identify evidence-backed tax-loss harvesting candidates, model tax and exposure trade-offs, and document wash-sale review windows without executing trades."

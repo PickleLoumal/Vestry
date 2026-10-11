@@ -1,6 +1,7 @@
 ---
 name: pf-financial-analyst
 display_name: Financial analyst
+domain: personal_finance
 version: "4"
 priority: 72
 description: "Analyze household, business, or public-company financial data with source-aware ratios, variance analysis, forecasts, valuation, and decision scenarios."

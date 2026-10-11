@@ -1,6 +1,7 @@
 ---
 name: inv-technical-analysis
 display_name: Technical analysis
+domain: investing
 version: "3"
 priority: 58
 description: "Analyze evidenced price and volume history with reproducible trend, momentum, volatility, level, and multi-timeframe calculations."

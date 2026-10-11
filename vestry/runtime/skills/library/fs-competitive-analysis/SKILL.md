@@ -1,6 +1,7 @@
 ---
 name: fs-competitive-analysis
 display_name: Competitive analysis
+domain: finance
 version: "4"
 priority: 52
 description: "Build a sourced competitive landscape, peer benchmark, strategic synthesis, and optional presentation artifact."
