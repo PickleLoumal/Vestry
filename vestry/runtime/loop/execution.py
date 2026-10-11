@@ -702,6 +702,26 @@ def compile_tool_snapshot_for_turn(
 
     base_ctx = request_ctx or registry.request
     disabled_tool_names = set(base_ctx.disabled_tool_names)
+    sources = request_metadata.get("suggestion_sources")
+    if base_ctx.mode == "chat_suggestions" and isinstance(sources, (list, tuple)):
+        for tool in registry.registry.tool_defs:
+            if (
+                "ledger" not in sources
+                and (
+                    tool.catalog.namespace in {"ledger", "proposal"}
+                    or tool.display.group
+                    in {
+                        "ledger",
+                        "quant",
+                        "budget",
+                        "goals",
+                        "goal",
+                        "proposal",
+                        "proposal_lookup",
+                    }
+                )
+            ) or ("memory" not in sources and tool.catalog.namespace == "memories"):
+                disabled_tool_names.add(tool.name)
     automation_web_search_enabled = base_ctx.automation_id is not None and bool(
         base_ctx.enabled_tool_names.intersection(_MODEL_OPEN_WORLD_TOOL_NAMES)
     )
@@ -2617,11 +2637,19 @@ class AgentTurnExecutor:
         """Load independent agent-context inputs concurrently and exactly once."""
 
         async def _bookkeeping_schema() -> list[str] | None:
-            if self._bookkeeping_schema_provider is None:
+            if self._bookkeeping_schema_provider is None or (
+                turn_context.surface == "chat_suggestions"
+                and "ledger"
+                not in turn_context.extra_metadata.get("suggestion_sources", ())
+            ):
                 return None
             return await self._bookkeeping_schema_provider()
 
         async def _transcript() -> CompactionTranscriptStore | None:
+            if turn_context.surface == "chat_suggestions":
+                # Each research run starts from today's selected inputs, not a
+                # prior run's context which may contain now-excluded sources.
+                return CanonicalChatTranscriptStore()
             return await _build_transcript_store(
                 turn_control=self._chat_turn_control,
                 session_id=turn_context.session_id,
@@ -2638,6 +2666,8 @@ class AgentTurnExecutor:
             )
 
         async def _proposals() -> list[dict[str, object]]:
+            if turn_context.surface == "chat_suggestions":
+                return []
             actor = turn_context.user_id or turn_context.actor
             if (
                 self._proposal_service is None
@@ -2680,6 +2710,7 @@ class AgentTurnExecutor:
             if self._memories is not None
             and turn_context.user_id
             and not turn_context.extra_metadata.get("ephemeral")
+            and turn_context.surface != "chat_suggestions"
             else ()
         )
         context_data = turn_context.extra_metadata.get("context_data")

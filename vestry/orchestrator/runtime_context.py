@@ -30,9 +30,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 
-_USER_ID_CV: ContextVar[str | None] = ContextVar(
-    "vestry_runtime_user_id", default=None
-)
+_USER_ID_CV: ContextVar[str | None] = ContextVar("vestry_runtime_user_id", default=None)
 _SESSION_ID_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_session_id", default=None
 )
@@ -61,6 +59,15 @@ _MODEL_PROFILE_ID_CV: ContextVar[str | None] = ContextVar(
 _CURRENT_ROUTE_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_current_route", default=None
 )
+
+
+_SUGGESTION_SOURCES_CV: ContextVar[frozenset[str] | None] = ContextVar(
+    "vestry_suggestion_sources", default=None
+)
+
+
+def get_suggestion_sources() -> frozenset[str] | None:
+    return _SUGGESTION_SOURCES_CV.get()
 
 
 def get_runtime_user_id() -> str | None:
@@ -128,6 +135,7 @@ def set_runtime_identity(
     provider_model: str | None = None,
     model_profile_id: str | None = None,
     current_route: str | None = None,
+    suggestion_sources: frozenset[str] | None = None,
 ) -> Iterator[None]:
     """Install identity for the duration of the ``with`` block.
 
@@ -146,18 +154,18 @@ def set_runtime_identity(
     attempt_token: Token[str | None] = _AUTOMATION_ATTEMPT_ID_CV.set(
         automation_attempt_id
     )
-    active_ledger_token: Token[str | None] = _ACTIVE_LEDGER_ID_CV.set(
-        active_ledger_id
-    )
+    active_ledger_token: Token[str | None] = _ACTIVE_LEDGER_ID_CV.set(active_ledger_id)
     provider_token: Token[str | None] = _PROVIDER_CV.set(provider)
     provider_model_token: Token[str | None] = _PROVIDER_MODEL_CV.set(provider_model)
     model_profile_id_token: Token[str | None] = _MODEL_PROFILE_ID_CV.set(
         model_profile_id
     )
     current_route_token: Token[str | None] = _CURRENT_ROUTE_CV.set(current_route)
+    sources_token = _SUGGESTION_SOURCES_CV.set(suggestion_sources)
     try:
         yield
     finally:
+        _SUGGESTION_SOURCES_CV.reset(sources_token)
         _CURRENT_ROUTE_CV.reset(current_route_token)
         _MODEL_PROFILE_ID_CV.reset(model_profile_id_token)
         _PROVIDER_MODEL_CV.reset(provider_model_token)

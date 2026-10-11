@@ -101,6 +101,11 @@ const MemoryManagerPage = lazy(() =>
     default: module.MemoryManagerPage,
   }))
 )
+const SuggestedPromptsSettingsPage = lazy(() =>
+  import('./pages/SuggestedPromptsSettingsPage').then((module) => ({
+    default: module.SuggestedPromptsSettingsPage,
+  }))
+)
 const MemorySettingsPage = lazy(() =>
   import('./pages/MemorySettingsPage').then((module) => ({ default: module.MemorySettingsPage }))
 )
@@ -236,6 +241,7 @@ function AppContent() {
                 <Route path="imports/csv" element={<CsvImportPage />} />
                 <Route path="skills" element={<SkillsPage />} />
                 <Route path="memory" element={<MemorySettingsPage />} />
+                <Route path="suggested-prompts" element={<SuggestedPromptsSettingsPage />} />
                 <Route path="danger-zone" element={<Navigate to="/settings/data-controls#settings-reset-data" replace />} />
                 <Route path="memory/dream" element={<DreamMemoryPage />} />
                 <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
