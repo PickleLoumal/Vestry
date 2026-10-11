@@ -67,11 +67,9 @@ evidence, and authorized side effects. Keep this internal unless explaining a
 decision helps the user. Inspect Git status and the relevant diff before
 mutation; inspect branch/HEAD when history or closeout matters.
 
-Fix the earliest demonstrated divergence. A complete upgrade includes all
-in-scope consumers, persistence/replay where relevant, and removal of superseded
-task-owned paths. Preserve intentional external compatibility with an explicit
-owner and removal condition. Scope follows the user journey and contract, not
-an arbitrary file-count threshold.
+Follow [engineering-method.md](engineering-method.md) for root-cause repair,
+complete upgrades, and mature solutions to known problems or their variants.
+Scope follows the user journey and contract, not file count.
 
 Read actual interfaces before depending on them. Batch independent searches or
 reads; keep dependent operations and mutations ordered. Do not repeat unchanged
@@ -92,25 +90,24 @@ Checklists are menus of relevant acceptance cases, not universal test suites.
 | Task boundary | Read |
 | --- | --- |
 | Ambiguous shorthand, iterative feedback, reader-facing copy, complex handoff | [collaboration-contract.md](collaboration-contract.md) |
-| Diagnosis, implementation, architecture, complete upgrade | [engineering-method.md](engineering-method.md) |
+| Diagnosis, architecture, mature-solution research, complete upgrade | [engineering-method.md](engineering-method.md) |
 | Layout, forms, pickers, visual acceptance | [frontend-design.md](frontend-design.md), then its surface module |
 | Chat events, WebSocket, actor, permission resume, replay, compaction | [chat-runtime.md](chat-runtime.md) |
 | Evidence, citations, quantities, final verification | [citation-provenance.md](citation-provenance.md) and the named CONTEXT contract |
 | Read/query/action tool schemas, execution snapshots, proposals | [tool-contracts.md](tool-contracts.md) |
-| Ledger, Quant, Budget, financial scope and calculations | [financial-tools.md](financial-tools.md); tool contracts if changing the tool boundary |
+| Financial methods, Ledger, Quant, Budget, scope and calculations | [financial-tools.md](financial-tools.md); tool contracts if changing the tool boundary |
 | Chat rendering, Working rows, Evidence L1/L2, motion | [chat-experience.md](chat-experience.md); frontend modules for affected primitives |
-| TTFT, caching, loading stalls, external enrichment | [performance-resilience.md](performance-resilience.md) |
+| Latency, total cost, caching, loading stalls, external enrichment | [performance-resilience.md](performance-resilience.md) |
+| Model experiments, ablation, evidence/protocol research | [research-evidence.md](research-evidence.md) |
 | Provider protocol, continuation, model routing, credentials | [provider-adapters.md](provider-adapters.md), relevant provider only |
 | Standup, Git, Linear, PR, estimates, release attribution | [release-handoff.md](release-handoff.md) |
 | Desktop shipment or recovery | [vestry-desktop-release](../vestry-desktop-release/SKILL.md) |
 
 ## Runtime and validation
 
-For local Vestry UI/API/data failures, default to the user's `just vestry`
-runtime: Electron, Vite, Python sidecar, embedded PostgreSQL. Confirm the actual
-process, actor, ledger, and data source. Docker/manual uvicorn is a different
-runtime; use it when the user identifies that environment. Launch/log details
-are in [engineering-method.md](engineering-method.md#local-runtime-evidence).
+Use the user's actual runtime and data for acceptance. For local Vestry failures,
+follow [local runtime evidence](engineering-method.md#local-runtime-evidence)
+for the default `just vestry` stack and its sidecar/database ownership.
 
 Choose the smallest check capable of exposing a failure in the changed
 contract. Copy/docs/presentational changes usually need diff or link checks;
@@ -136,10 +133,7 @@ diaries. For reviews, findings and file references come first. For fixes,
 explain the owner/root cause and why the checked seam matches the failure.
 Give a next user action only when needed.
 
-Apply corrections to the result and write from the final accepted decisions.
-Keep editing instructions and discarded alternatives out of reader-facing copy
-unless they help the reader act or understand a material limit. Use the
-[final-reader check](collaboration-contract.md#write-for-the-final-reader)
+Use the [final-reader check](collaboration-contract.md#write-for-the-final-reader)
 for replies, documents, and UI copy.
 
 Maintenance rationale and evaluation cases live in [audit.md](audit.md).

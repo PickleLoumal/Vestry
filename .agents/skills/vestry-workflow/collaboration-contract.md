@@ -21,10 +21,9 @@ not the title, screenshot, or file count. State material assumptions.
 
 ## Evidence and corrections
 
-Use current source to locate ownership, active runtime/data to establish what
-happened, and official documentation to establish external contracts. No single
-source wins every kind of question. Screenshots establish geometry and state;
-unit tests establish only their tested seam. Label inference and uncertainty.
+Use [engineering research](engineering-method.md#evidence-ownership-and-mature-solutions)
+for source/runtime/external-contract evidence. Screenshots establish geometry
+and state; unit tests establish their tested seam. Label inference and uncertainty.
 
 When feedback invalidates a task-owned assumption, replace it at its owner and
 preserve accepted decisions that still apply. Retain the exact icon, component,
@@ -51,13 +50,13 @@ Do not carry those ideas into titles, subtitles, parentheticals, reassurance,
 or repeated "not X, but Y" framing. Delete irrelevant concepts entirely;
 changing a negative sentence to a positive sentence does not make it relevant.
 
-For example, after the user removes assigned beta tasks, delete "There is no
-set list of tasks to complete." Describe the agreed everyday use, feedback,
-and meeting schedule. After "西红柿炒蛋不要有泳池", title the result
-"西红柿炒蛋". These are relevance checks, not a ban on negative sentences:
-retain exclusions, costs, risks, and limitations when they affect the reader's
-actions, expectations, or decisions. Preserve requested change explanations
-in the handoff rather than inserting them into the finished deliverable.
+Research deliverables lead with methods, economic mechanisms, insights, and
+value; product copy leads with what the user can accomplish. Preserve the
+requested voice, existing template, narrative depth, and complete content.
+Remove redundant defensive wording, transition explanations, inflated claims,
+and edit-checklist narration. Retain material limits and pending validation
+that affect the reader's decision. Use ASD-STE100 as a clarity aid when requested,
+not a mechanical quota that weakens professional reasoning or completeness.
 
 ## Handoff evidence
 

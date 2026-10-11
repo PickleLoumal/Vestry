@@ -7,20 +7,47 @@ quantity, scope, and state semantics instead of redefining the common runtime.
 
 ## Contents
 
-1. [One analysis scope](#one-analysis-scope)
-2. [Explicit metric and unit semantics](#explicit-metric-and-unit-semantics)
-3. [Typed availability and state](#typed-availability-and-state)
-4. [Handler owns the tool boundary](#handler-owns-the-tool-boundary)
-5. [Compact model view, full evidence ledger](#compact-model-view-full-evidence-ledger)
-6. [Overview period contract](#overview-period-contract)
-7. [Budget tool contract](#budget-tool-contract)
-8. [Credit-card payment contract](#credit-card-payment-contract)
-9. [Financial formula rules](#financial-formula-rules)
-10. [Foreign expense settlement](#foreign-expense-settlement)
-11. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
-12. [Category hierarchy contract](#category-hierarchy-contract)
-13. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
-14. [Review checklist](#review-checklist)
+1. [Financial method selection](#financial-method-selection)
+2. [One analysis scope](#one-analysis-scope)
+3. [Explicit metric and unit semantics](#explicit-metric-and-unit-semantics)
+4. [Typed availability and state](#typed-availability-and-state)
+5. [Handler owns the tool boundary](#handler-owns-the-tool-boundary)
+6. [Compact model view, full evidence ledger](#compact-model-view-full-evidence-ledger)
+7. [Overview period contract](#overview-period-contract)
+8. [Budget tool contract](#budget-tool-contract)
+9. [Credit-card payment contract](#credit-card-payment-contract)
+10. [Financial formula rules](#financial-formula-rules)
+11. [Foreign expense settlement](#foreign-expense-settlement)
+12. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
+13. [Category hierarchy contract](#category-hierarchy-contract)
+14. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
+15. [Review checklist](#review-checklist)
+
+## Financial Method Selection
+
+Use [engineering research](engineering-method.md#evidence-ownership-and-mature-solutions)
+to identify established methods and their variants. For personal-finance
+analysis, budgets, savings, debt, and suggested questions, prioritize public
+wealth-management frameworks from leading investment banks and private banks.
+For economic research, read institutional research and original academic
+methods. For statement/accounting behavior, also compare actual bank statements,
+authoritative business definitions, and mature ledger implementations.
+
+Read the source's actual reasoning, inputs, assumptions, and applicability;
+reuse its method faithfully rather than borrowing its terminology or inventing
+a rigid checklist. Explain material adaptation to Vestry's available data and
+product scope. A firm's reputation or a broad paper does not validate a local
+protocol; apply [research evidence](research-evidence.md#evidence-and-transfer)
+when making that claim. Use current official/primary software sources for the
+implementation contract.
+
+Keep skills/prompts to necessary financial semantics, operating contracts, and
+the adopted method. Let the model select relevant factors rather than forcing
+the same indicators into every answer. Start initial analysis from confirmed
+onboarding inputs; missing transaction history limits observed historical
+claims without invalidating that baseline. Preserve the period distinction in
+[One Analysis Scope](#one-analysis-scope). Evaluate professional reasoning,
+completeness, and actionable value alongside numerical correctness.
 
 ## One Analysis Scope
 
@@ -292,19 +319,11 @@ account currency.
 
 ## Real Runtime Analysis Protocol
 
-When asked to analyze a local account/ledger:
-
-1. Resolve the active Electron sidecar, actor, ledger, timezone, and currency.
-2. Establish the exact analysis scope before calling tools.
-3. Use normalized Quant/Ledger tools through the real runtime when possible.
-4. Cross-check key totals with a second authoritative aggregation when the
-   conclusion depends on them.
-5. Prefer typed fields such as explicit percent/ratio/state variants.
-6. Inspect every final source number for evidence ID, locator, unit, scope, and
-   revision.
-7. Report tool/runtime inconsistencies instead of silently choosing whichever
-   number supports the narrative.
-8. Review the professional quality of the answer, not only numerical validity.
+Resolve the active sidecar, actor, and ledger, then apply this module's scope,
+units, state, and evidence contracts through normalized Quant/Ledger tools.
+Cross-check authoritative totals where the conclusion depends on them; report
+incompatible results instead of choosing the number that fits the narrative.
+Real model evaluation follows [research-evidence.md](research-evidence.md#real-model-experiments).
 
 ## Review Checklist
 

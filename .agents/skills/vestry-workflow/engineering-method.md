@@ -3,19 +3,32 @@
 Read the sections relevant to the changed boundary. [SKILL.md](SKILL.md) owns
 scope, authority, validation proportionality, and communication.
 
-## Evidence and ownership
+## Evidence, ownership, and mature solutions
 
-Read the actual caller, owner, and affected consumers before designing an
-interface. Follow persistence, transport, or provider seams when the failure
-crosses them. Current tests describe existing expectations; inspect the active
-runtime to verify a reported failure. Use official provider/library sources
-for external contracts and concrete reference source when parity is requested.
+Read the actual caller, owner, and affected consumers; trace persistence,
+transport, and provider seams when the failure crosses them. Establish the
+expected invariant and earliest runtime divergence. Tests describe tested
+behavior; logs and the active account establish the reported failure. Identify
+actor, ledger, timezone, currency, and dates when material. Use a hypothesis
+comparison only while competing owners remain plausible.
 
-Identify the expected invariant and earliest observed divergence. Use a short
-hypothesis table when several plausible owners remain; a simple defect does
-not need one. Do not attribute missing data to the model when the projection
-already discarded it. Identify actor, ledger, timezone, currency, and date
-window when they affect the result, without exposing credentials.
+For nontrivial design or diagnosis, identify whether the mechanism is a known
+problem, variant, or combination before inventing a solution. Search by that
+mechanism as well as the symptom. Deeply read relevant official documentation,
+primary implementation/source, maintained libraries, papers, and issue/community
+discussions for assumptions, state transitions, version constraints, and known
+failures. Follow useful leads beyond the first result; search snippets, a skill,
+or an unopened link do not establish best practice. Community reports locate
+candidate mechanisms; verify them against primary sources and the actual code.
+
+Prefer the existing canonical owner and a mature implementation or library over
+hand-maintained generic parsing, rendering, synchronization, or calculation.
+Explain material fit and differences; if custom work is necessary, identify the
+unmet contract and keep the adaptation minimal. A request for one-to-one parity
+requires reading the reference source and state transitions. Financial method
+selection belongs in [financial-tools.md](financial-tools.md#financial-method-selection).
+Depth follows uncertainty and impact; a simple established defect does not need
+a research ceremony, source quota, or fixed comparison template.
 
 ## Local runtime evidence
 
@@ -53,51 +66,28 @@ evidence that they share a cause.
 
 ## Complete Upgrade, Consolidation, And Stability
 
-Treat “complete fix”, “complete upgrade”, “fully optimize”, and equivalent user
-instructions as acceptance requirements. They do not authorize an unbounded
-rewrite, but they do rule out a deliberately incomplete “first version” inside
-the agreed boundary.
+Complete the agreed journey through authoritative input, the canonical owner,
+all in-scope execution/persistence paths, and live/restored consumers. “Complete
+fix/upgrade/optimization” rules out a deliberately incomplete first version,
+without expanding the product boundary.
 
-Before implementation, define the bounded completion path:
-
-```text
-authoritative input / state
-  -> canonical owner and contract
-  -> every in-scope execution and persistence path
-  -> every live and restored consumer
-  -> obsolete path removal
-  -> focused regression and realistic replay
-```
-
-Preserve these completion invariants:
-
-- Upgrade the existing canonical Module or component system. Do not create a
-  parallel registry, engine, schema family, cache, projector, renderer, or
-  retry path merely because adding a new path is locally easier.
-- Migrate all in-scope consumers in the same slice. Search for the old symbol,
-  old contract shape, legacy branch, fallback, and duplicated business rule
-  before declaring completion.
-- Delete superseded adapters, wrappers, compatibility aliases, and shadow
-  implementations once their consumers move. Keep a bridge only for a named
-  external contract with an owner, removal condition, and expiry.
-- Normalize one vocabulary, state machine, schema, and failure meaning across
-  layers. A wrapper that translates between two internal meanings is technical
-  debt, not standardization.
-- Derive stability from explicit state, single ownership, idempotency, bounded
-  concurrency, and observable failures. Do not add catch-all exception paths,
-  speculative retries, permissive schema fallbacks, or impossible-state guards
-  that hide the first divergent owner.
-- Duplicate validation is justified only when distinct trust boundaries need
-  the same invariant—for example provider input validation plus a shared
-  domain-engine invariant. Both layers must express the same rule; neither may
-  silently coerce invalid input into a different meaning.
-
-When an exact reference implementation is part of the task, read its actual
-source and state transitions before editing. Reuse the repository's existing
-shared primitive where it represents the same contract. Do not approximate the
-reference with accumulated CSS/branch patches or describe a look-alike as
-one-to-one parity.
-
+- Repair the earliest demonstrated divergence. Normalize vocabulary, state,
+  schema, calculation, approval, and failure meaning at their shared owner;
+  downstream filtering or prompt patches cannot repair missing upstream facts.
+- Extend the existing module/component instead of adding a parallel engine,
+  registry, schema, cache, projector, renderer, retry path, or business rule.
+  A sample exposing a general defect calls for a general fix, not file-, bank-,
+  or account-specific rules. Keep genuine external-format adaptation at its
+  explicit parser boundary.
+- Migrate every in-scope consumer. Search for old symbols, contract shapes,
+  branches, fallbacks, and duplicated rules; delete superseded adapters,
+  wrappers, aliases, and shadow paths. Retain compatibility only for a named
+  external consumer with an owner and removal condition.
+- Stability comes from explicit state, single ownership, idempotency, bounded
+  concurrency, and observable failure. Remove redundant guards, handshakes,
+  retries, and internal compatibility that hide or contradict the contract.
+  Keep necessary authorization, accounting, and integrity invariants; validate
+  at distinct trust boundaries only when each needs the same invariant.
 
 ## JSON snapshots
 
@@ -108,18 +98,17 @@ seam changes; shallow `dict(snapshot)` does not thaw nested values.
 
 ## Verification and review
 
-Reproduce the failing boundary when possible and check the changed invariant
-where it can fail. Add a regression for a reproducible logic/state defect;
-reuse existing coverage when sufficient. Replay the same runtime/account path
-when required by acceptance and authorized. Inspect returned meaning and state,
-not only command exit status. A substantial implementation needs a final review
-of its diff for semantic drift, concurrency, persistence, obsolete paths, and
-regressions; this does not require a separate agent.
+[SKILL.md](SKILL.md#runtime-and-validation) owns proportional checks. Reproduce
+the changed boundary, inspect returned meaning and state, and reuse coverage
+or add a regression for a reproducible logic/state defect. Replay the same
+runtime/account path when required and authorized. Review substantial changes
+for semantic drift, concurrency, persistence, obsolete paths, and regressions.
 
-Do not force TDD or a realistic long analysis onto copy, docs, or isolated
-presentational work. Complete relevant checks, then stop testing unless new
-evidence warrants more. Preserve runtime/visual gaps in the final answer.
-
-For experimental changes to production attribution, verification, or model-tool
-protocols, read [research-evidence.md](research-evidence.md). Its experiment
-gates do not apply to routine skill editing or already-established bug fixes.
+At a user-defined milestone, repair confirmed failures and revalidate them
+before another E2E round or scale increase. Honor “fix then report”, paused
+experiments, and necessary-checks-only instructions. Obvious duplicate code can
+be removed directly; use controlled ablation when the mechanism is uncertain.
+Deleting an implicated old path need not be postponed merely to vary one line
+at a time. Model experiments and unproven answer-path changes use
+[research-evidence.md](research-evidence.md); its production gates do not apply
+to routine skill edits or established bug fixes.
