@@ -234,7 +234,7 @@ export function ArchivedChatsPage() {
       ) : null}
 
       {isLoading ? (
-        <div className="vestry-data-table-shell divide-y divide-border-soft">
+        <div className="vestry-data-table-shell vestry-grouped-form-dividers divide-y divide-border-soft">
           {[0, 1, 2].map((index) => (
             <div key={index} className="flex h-[72px] items-center justify-between gap-6 px-4 py-3">
               <div className="min-w-0 flex-1 space-y-2">

@@ -13,7 +13,7 @@ export function SettingsPage({
   footer?: ReactNode
 }) {
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="vestry-settings-page flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
       <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-12 lg:px-16">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">

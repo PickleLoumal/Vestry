@@ -326,7 +326,7 @@ export function AccountsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-8 p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Accounts workspace"
         >
           <h1 className="sr-only">Accounts</h1>

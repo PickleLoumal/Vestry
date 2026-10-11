@@ -3,4 +3,5 @@ export const GROUPED_FORM_BORDER_CLASS =
 
 export const GROUPED_FORM_SURFACE_CLASS = `overflow-hidden ${GROUPED_FORM_BORDER_CLASS}`
 
-export const GROUPED_FORM_DIVIDER_CLASS = 'divide-y divide-foreground/[0.06]'
+export const GROUPED_FORM_DIVIDER_CLASS =
+  'vestry-grouped-form-dividers divide-y divide-foreground/[0.06]'

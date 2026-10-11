@@ -831,8 +831,66 @@ input[type="number"] {
   border-top: 0;
 }
 
-.vestry-answer-table tbody tr + tr > :is(th, td) {
-  border-top: 1px solid var(--border-soft);
+/* Settings groups keep their existing border space while insetting the rule. */
+.vestry-settings-page .vestry-grouped-form-dividers > :not(:last-child) {
+  position: relative;
+  border-bottom-color: transparent;
+}
+
+.vestry-settings-page .vestry-grouped-form-dividers > :not(:last-child)::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 16px;
+  right: 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+  pointer-events: none;
+}
+
+.vestry-settings-page .vestry-data-table-shell.vestry-grouped-form-dividers > :not(:last-child)::after {
+  border-bottom-color: var(--border-soft);
+}
+
+.vestry-settings-page table.vestry-data-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.vestry-settings-page .vestry-data-table thead th {
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.vestry-settings-page .vestry-data-table tbody tr {
+  border-block: 0;
+}
+
+/* Each row owns its bottom rule, matching the hover background boundary.
+   Keep it inside the cells so overflow-hidden text cannot clip the line. */
+.vestry-answer-table tbody tr > :is(th, td),
+.vestry-settings-page .vestry-data-table tbody tr > :is(th, td) {
+  position: relative;
+  border-block: 0;
+}
+
+.vestry-answer-table tbody tr:not(:last-child) > :is(th, td)::after,
+.vestry-settings-page .vestry-data-table tbody tr:not(:last-child) > :is(th, td)::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--border-soft);
+  pointer-events: none;
+}
+
+.vestry-answer-table tbody tr:not(:last-child) > :first-child::after,
+.vestry-settings-page .vestry-data-table tbody tr:not(:last-child) > :first-child::after {
+  left: 16px;
+}
+
+.vestry-answer-table tbody tr:not(:last-child) > :last-child::after,
+.vestry-settings-page .vestry-data-table tbody tr:not(:last-child) > :last-child::after {
+  right: 16px;
 }
 
 /* Quant's grey text is supporting information, never the default UI voice. */

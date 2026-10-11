@@ -17,7 +17,7 @@ export interface TableSectionHeaderRowProps {
 }
 
 /**
- * Shared rounded section bar for financial tables. The first cell owns the
+ * Section header within a HoldingsTable. The first cell owns the
  * disclosure control; trailing cells keep the table's column grid intact.
  */
 export function TableSectionHeaderRow({
@@ -29,29 +29,22 @@ export function TableSectionHeaderRow({
   ariaLabel,
 }: TableSectionHeaderRowProps) {
   return (
-    <tr className="text-sm">
-      <td className="rounded-l-lg bg-muted/80 p-0 text-left">
+    <tr className="vestry-holdings-row vestry-holdings-section">
+      <th scope="row" data-align="left">
         <button
           type="button"
           onClick={onToggle}
           disabled={!hasChildren}
-          className="flex min-h-9 w-full items-center rounded-l-lg px-4 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 disabled:cursor-default disabled:hover:bg-transparent"
+          className="flex w-full items-center rounded-sm text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 disabled:cursor-default"
           aria-expanded={expanded}
           aria-label={ariaLabel}
         >
-          <span className="text-sm font-normal text-strong">{label}</span>
+          {label}
         </button>
-      </td>
-      {trailingCells.map((cell, index) => (
-        <td
-          key={cell.key}
-          className={cn(
-            'bg-muted/80 px-3 py-2 text-right text-sm font-normal tabular-nums text-secondary-text',
-            index === trailingCells.length - 1 && 'rounded-r-lg',
-            cell.className
-          )}
-        >
-          {cell.content}
+      </th>
+      {trailingCells.map((cell) => (
+        <td key={cell.key} className={cn('text-right tabular-nums', cell.className)}>
+          <span className="text-muted-foreground">{cell.content}</span>
         </td>
       ))}
     </tr>

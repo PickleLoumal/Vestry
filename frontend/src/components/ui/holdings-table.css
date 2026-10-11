@@ -63,6 +63,24 @@
   font-size: var(--vestry-type-small-size);
   border-bottom: calc(var(--holdings-unit) * 1) solid var(--holdings-line);
 }
+/* Page-scrolled matrices share the roster surface and inset row separators.
+   Clip rounds the card without intercepting the page's sticky positioning. */
+.vestry-holdings-sticky {
+  min-width: 1160px;
+  overflow: clip;
+}
+.vestry-holdings-sticky .vestry-holdings-scroll {
+  overflow: clip;
+}
+.vestry-holdings-sticky :is(thead, .vestry-holdings-section) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.vestry-holdings-sticky :is(thead th, .vestry-holdings-section > *) {
+  background: var(--muted);
+  font-size: var(--vestry-type-normal-size);
+}
 .vestry-holdings-sort {
   display: inline-flex;
   align-items: center;
