@@ -31,6 +31,9 @@ export type ChatModelProvider = {
   label: string
   icon: (size?: number) => ReactNode
   providerModel: string
+  contextWindow: number
+  maxOutputTokens: number
+  supportsVision: boolean
   /** Canonical runtime profile id for each product-visible effort. */
   effortModeIds: Partial<Record<ChatReasoningEffort, string>>
 }
@@ -43,6 +46,10 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'DeepSeek V4.1 Flash',
     icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
     providerModel: 'deepseek-flash',
+    // Official /models snapshot verified 2026-10-11; rendering never fetches metadata.
+    contextWindow: 1_048_576,
+    maxOutputTokens: 393_216,
+    supportsVision: true,
     effortModeIds: {
       low: 'deepseek-flash-effort-low',
       high: 'deepseek-flash-effort-high',
@@ -55,6 +62,9 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'DeepSeek V4 Pro',
     icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
     providerModel: 'deepseek-v4-pro',
+    contextWindow: 1_048_576,
+    maxOutputTokens: 393_216,
+    supportsVision: false,
     effortModeIds: {
       low: 'deepseek-v4-pro-effort-low',
       high: 'deepseek-v4-pro-effort-high',

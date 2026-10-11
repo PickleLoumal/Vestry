@@ -67,7 +67,8 @@ export function ChatModelEffortPicker({
     configured == null || configured[provider.provider] !== false
   const someProviderMissingKey = providers.some((provider) => !providerHasKey(provider))
 
-  const currentProvider = providerForChatModel(model, providers)
+  // Hiding a model changes future choices, not the identity of an active chat.
+  const currentProvider = providerForChatModel(model)
   const effort = chatModelReasoningEffort(model)
   const effortOptions = effortOptionsForProvider(currentProvider)
   const showEffortRow = effortOptions.length > 0

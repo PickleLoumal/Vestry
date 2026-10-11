@@ -18,6 +18,10 @@ class ModelPreferencesRepository(Protocol):
         payload: dict[str, Any],
     ) -> None: ...
 
+    async def replace_user_model_preference_slots(
+        self, actor: str, scope: list[str], payload: dict[str, Any]
+    ) -> None: ...
+
 
 async def load_user_model_preferences(
     repository: ModelPreferencesRepository,

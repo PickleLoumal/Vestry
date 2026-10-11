@@ -25,6 +25,19 @@ class StaticModelPreferencesRepository:
             raise ValueError("actor is required for model preferences")
         self._payload = dict(payload)
 
+    async def replace_user_model_preference_slots(
+        self, actor: str, scope: list[str], payload: dict[str, Any]
+    ) -> None:
+        if not actor.strip():
+            raise ValueError("actor is required for model preferences")
+        slots = {
+            key: value
+            for key, value in self._payload.get("slots", {}).items()
+            if key not in scope
+        }
+        slots.update(payload.get("slots", {}))
+        self._payload = {"version": 1, "slots": slots}
+
 
 EMPTY_MODEL_PREFERENCES_REPOSITORY = StaticModelPreferencesRepository()
 

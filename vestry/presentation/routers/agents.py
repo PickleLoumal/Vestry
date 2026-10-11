@@ -2623,6 +2623,23 @@ async def put_model_preferences(
         Depends(get_model_preferences_repository),
     ],
 ) -> ModelPreferencesResponse:
+    scope = set(body.scope) if body.scope is not None else None
+    if scope is not None:
+        for key in scope:
+            try:
+                definition = get_slot_definition(ModelSlot(key))
+            except (ValueError, KeyError) as exc:
+                raise HTTPException(
+                    status_code=400, detail=f"Unknown model slot: {key}"
+                ) from exc
+            if not definition.user_configurable:
+                raise HTTPException(
+                    status_code=400, detail=f"Model slot is not configurable: {key}"
+                )
+        if any(entry.slot not in scope for entry in body.slots):
+            raise HTTPException(
+                status_code=400, detail="Model update is outside its scope"
+            )
     overrides: dict[ModelSlot, SlotOverride] = {}
     for entry in body.slots:
         try:
@@ -2681,6 +2698,13 @@ async def put_model_preferences(
         )
 
     prefs = UserModelPreferences(overrides=overrides, version=1)
+    if scope is not None:
+        await memory_service.replace_user_model_preference_slots(
+            current_user.actor, sorted(scope), prefs.to_payload()
+        )
+        return _model_preferences_response(
+            await load_user_model_preferences(memory_service, actor=current_user.actor)
+        )
     await save_user_model_preferences(
         memory_service,
         actor=current_user.actor,

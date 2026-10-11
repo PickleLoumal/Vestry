@@ -3125,6 +3125,27 @@ class RuntimeStore:
                 json.dumps(payload),
             )
 
+    async def replace_user_model_preference_slots(
+        self, actor: str, scope: list[str], payload: dict[str, Any]
+    ) -> None:
+        """Atomically replace one settings surface's slots without rewriting others."""
+        actor_key = actor.strip()
+        if not actor_key:
+            raise ValueError("actor is required for model preferences")
+        async with self._connection() as conn:
+            await conn.execute(
+                """INSERT INTO rag_user_model_preferences (actor, payload, updated_at)
+                   VALUES ($1, $2::jsonb, NOW())
+                   ON CONFLICT (actor) DO UPDATE SET payload = jsonb_set(
+                     rag_user_model_preferences.payload, '{slots}',
+                     (COALESCE(rag_user_model_preferences.payload->'slots', '{}'::jsonb)
+                       - $3::text[]) || (EXCLUDED.payload->'slots')),
+                     updated_at = NOW()""",
+                actor_key,
+                json.dumps(payload),
+                scope,
+            )
+
     async def session_exists(
         self,
         session_id: str,

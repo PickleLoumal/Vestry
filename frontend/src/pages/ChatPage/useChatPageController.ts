@@ -36,6 +36,7 @@ import { type ChatMention, chatMentionsEqual, mentionFromPlugin } from './mentio
 import { showApprovedProposalToast } from './proposalOutcomeToast'
 import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
+import { useChatModelPreferences } from './useChatModelPreferences'
 import { useChatScroll } from './useChatScroll'
 
 const DEFAULT_MODEL = DEFAULT_CHAT_MODEL_ID
@@ -187,6 +188,10 @@ export function useChatPageController({
     setQueueingPreference,
   } = useChatStream()
   const userId = me?.id ?? null
+  const { preferences: chatModelPreferences, providers: chatModelProviders } =
+    useChatModelPreferences(userId)
+  const defaultChatModelRef = useRef(chatModelPreferences.defaultModeId)
+  defaultChatModelRef.current = chatModelPreferences.defaultModeId
   const activeSessionStorageKey = useMemo(
     () => scopedChatStorageKey(SESSION_STORAGE_KEY, userId),
     [userId]
@@ -449,6 +454,7 @@ export function useChatPageController({
   const bindSession = useCallback(
     (id: string, options: { fresh?: boolean } = {}) => {
       if (options.fresh) {
+        setModelPreference(defaultChatModelRef.current)
         store.reset(id)
       }
       connect(id)
@@ -461,6 +467,7 @@ export function useChatPageController({
       return
     }
     userIdRef.current = userId
+    setModelPreference(defaultChatModelRef.current)
     const stored = fixedSessionId ?? getStorageItem(activeSessionStorageKey)
     const nextSessionId = stored ?? crypto.randomUUID()
     setInput('')
@@ -1186,6 +1193,7 @@ export function useChatPageController({
     setMentions: setComposerMentions,
     isEditingMessage: editingMessageDraft !== null || queuedEditDraft !== null,
     composerFocusKey,
+    chatModelProviders,
     modelPreference,
     setModelPreference,
     sessionId,

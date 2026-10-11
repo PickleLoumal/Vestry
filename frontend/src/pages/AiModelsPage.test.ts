@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const customFetch = vi.hoisted(() => vi.fn())
 
 vi.mock('@/shared/api', () => ({ customFetch }))
+vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: { id: 'models-test-user' } }) }))
 
 import { hasPersistedOverrides, modeIdForSlot, resetModelPreferences } from './AiModelsPage'
 
@@ -14,11 +15,11 @@ describe('AI model preference contracts', () => {
   it('resets persisted overrides with an empty slot payload', async () => {
     customFetch.mockResolvedValue({ version: 1, slots: [] })
 
-    await resetModelPreferences()
+    await resetModelPreferences(['csv_import'])
 
     expect(customFetch).toHaveBeenCalledWith('/agents/model-preferences', {
       method: 'PUT',
-      body: { slots: [] },
+      body: { slots: [], scope: ['csv_import'] },
     })
   })
 
@@ -39,7 +40,7 @@ describe('AI model preference contracts', () => {
   })
 })
 
-it('shows Quick suggestions as Jev and saves its native binding with no chat mode', async () => {
+it('omits fixed bindings and saves only the page-owned settings', async () => {
   const { render, screen, fireEvent, waitFor } = await import('@testing-library/react')
   const { createElement } = await import('react')
   const { MemoryRouter } = await import('react-router')
@@ -82,7 +83,8 @@ it('shows Quick suggestions as Jev and saves its native binding with no chat mod
       createElement(MemoryRouter, null, createElement(AiModelsPage))
     )
   )
-  expect(await screen.findByText('TypeSafe Jev 1.13')).toBeInTheDocument()
+  expect(await screen.findByText('CSV import')).toBeInTheDocument()
+  expect(screen.queryByText('Quick suggestions')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Model for Quick suggestions')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('switch', { name: 'Enable CSV import' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -90,14 +92,8 @@ it('shows Quick suggestions as Jev and saves its native binding with no chat mod
     expect(customFetch).toHaveBeenCalledWith('/agents/model-preferences', {
       method: 'PUT',
       body: {
+        scope: ['csv_import'],
         slots: [
-          {
-            slot: 'transaction_defaults',
-            provider: 'typesafe',
-            model: 'jev-1.13.0',
-            mode: null,
-            enabled: null,
-          },
           {
             slot: 'csv_import',
             provider: 'deepseek',
