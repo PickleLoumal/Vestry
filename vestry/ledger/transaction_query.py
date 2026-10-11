@@ -52,6 +52,7 @@ class LedgerTransactionQueryRequest:
     exclude_from_ei: bool | None = None
     exclude_from_budget: bool | None = None
     currencies_exclude: tuple[str, ...] = ()
+    include_reporting_amount: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,16 +66,25 @@ class LedgerTransactionQuerySelection:
 
 
 @dataclass(frozen=True, slots=True)
+class LedgerTransactionAccountIdentity:
+    id: str
+    name: str
+    card_network: str
+    card_last4: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class LedgerTransactionQueryPage:
     ledger_id: str
     rows: tuple[Transaction, ...]
-    reporting_currency: str
+    reporting_currency: str | None
     reporting_amounts: tuple[Decimal, ...]
     record_keys: tuple[str, ...]
     record_dates: tuple[str, ...]
     source_revision: str
     start_index: int
     next_record_id: str | None
+    account_identities: tuple[LedgerTransactionAccountIdentity, ...] = ()
 
 
 def _matches_request(

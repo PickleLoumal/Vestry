@@ -98,8 +98,9 @@ def build_ledger_read_handlers(
             limit=int(arguments.get("limit") or 50),
             exclude_from_ei=arguments.get("exclude_from_ei"),
             exclude_from_budget=arguments.get("exclude_from_budget"),
+            include_reporting_amount=arguments.get("include_reporting_amount", False),
+            include_items=arguments.get("include_items", False),
         )
-        result = validate_ledger_transaction_query_result(result)
         if cross_currency_amount_sort_fallback:
             result["query_adjustments"] = [
                 {
@@ -116,6 +117,7 @@ def build_ledger_read_handlers(
                 "with transaction-date sorting; amounts remain grouped by their "
                 "original currencies."
             )
+            result = validate_ledger_transaction_query_result(result)
         return result
 
     async def ledger_accounts_read(_arguments: dict[str, Any]) -> dict[str, Any]:

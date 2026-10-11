@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy.orm import load_only
 
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
@@ -38,6 +39,7 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
 )
 from vestry.ledger.transaction_query import (
+    LedgerTransactionAccountIdentity,
     LedgerTransactionQueryPage,
     LedgerTransactionQueryRequest,
     select_transaction_query_page,
@@ -340,7 +342,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
             if row is None:
                 return None
-            return await self._map_one(session, row)
+            return (await self._map_many(session, [row]))[0]
 
     def _query_source_transaction(self, row: Any) -> Transaction:
         """Use identical raw journal fields for frontier and page validation."""
@@ -461,6 +463,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 for record_key in selection.selected_record_keys
             ]
             selected_ids = [value for value in selected_ids if value is not None]
+            account_models = {}
             if selected_ids:
                 models = (
                     (
@@ -489,24 +492,45 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     ],
                     selected_record_keys=selection.selected_record_keys,
                 )
-                mapped_rows = await self._map_many(session, ordered_models)
+                account_models = await self._load_transaction_accounts(
+                    session, ordered_models
+                )
+                mapped_rows = await self._map_many(
+                    session,
+                    ordered_models,
+                    account_models=account_models,
+                    include_fx=False,
+                )
             else:
                 mapped_rows = []
-            analytics = LedgerAnalyticsRepository(
-                ledger_id=str(ledger_id),
-                market_data_provider=self._market_data_provider,
-            )
-            reporting_currency = await load_reporting_currency(session, ledger_id)
-            reporting_amounts = await analytics.convert_projection_amounts_to_base(
-                [(tx.amount, tx.currency, tx.date) for tx in mapped_rows],
-                session=session,
-                ledger_id=ledger_id,
-            )
+            reporting_currency = None
+            reporting_amounts = []
+            if request.include_reporting_amount:
+                reporting_currency = await load_reporting_currency(session, ledger_id)
+                analytics = LedgerAnalyticsRepository(
+                    ledger_id=str(ledger_id),
+                    market_data_provider=self._market_data_provider,
+                )
+                reporting_amounts = await analytics.convert_projection_amounts_to_base(
+                    [(tx.amount, tx.currency, tx.date) for tx in mapped_rows],
+                    session=session,
+                    ledger_id=ledger_id,
+                    reporting_currency=reporting_currency,
+                )
             return LedgerTransactionQueryPage(
                 ledger_id=str(ledger_id),
                 rows=tuple(mapped_rows),
                 reporting_currency=reporting_currency,
                 reporting_amounts=tuple(reporting_amounts),
+                account_identities=tuple(
+                    LedgerTransactionAccountIdentity(
+                        id=str(account.id),
+                        name=account.name,
+                        card_network=account.card_network,
+                        card_last4=account.card_last4,
+                    )
+                    for account in account_models.values()
+                ),
                 record_keys=selection.record_keys,
                 record_dates=selection.record_dates,
                 source_revision=selection.source_revision,
@@ -751,17 +775,110 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 for c in rows
             ]
 
-    async def _map_many(
-        self, session, rows: list[CurrentTransactionModel]
-    ) -> list[Transaction]:
-        links = await self._installment_source_links(session, rows)
-        out: list[Transaction] = []
-        for row in rows:
-            mapped = await self._map_one(
-                session, row, source_plan_ids=links.get(str(row.id), [])
+    @staticmethod
+    async def _load_transaction_accounts(session, rows):
+        account_ids = {
+            account_id
+            for row in rows
+            for account_id in (row.account_id, row.counter_account_id)
+            if account_id is not None
+        }
+        if not account_ids:
+            return {}
+        accounts = await session.scalars(
+            select(AccountModel)
+            .options(
+                load_only(
+                    AccountModel.id,
+                    AccountModel.ledger_id,
+                    AccountModel.name,
+                    AccountModel.type,
+                    AccountModel.card_network,
+                    AccountModel.card_last4,
+                )
             )
-            out.append(mapped)
-        return out
+            .where(
+                AccountModel.ledger_id.in_({row.ledger_id for row in rows}),
+                AccountModel.id.in_(account_ids),
+            )
+        )
+        return {account.id: account for account in accounts}
+
+    async def _map_many(
+        self,
+        session,
+        rows: list[CurrentTransactionModel],
+        *,
+        account_models=None,
+        include_fx: bool = True,
+    ) -> list[Transaction]:
+        if not rows:
+            return []
+        if account_models is None:
+            account_models = await self._load_transaction_accounts(session, rows)
+        links = await self._installment_source_links(session, rows)
+        ledger_ids = {row.ledger_id for row in rows}
+        subscription_ids = {
+            self._subscription_source_id(transaction_row=row) for row in rows
+        }
+        subscription_ids.discard(None)
+        subscriptions = {}
+        if subscription_ids:
+            subscriptions = {
+                row.id: row
+                for row in await session.scalars(
+                    select(SubscriptionModel).where(
+                        SubscriptionModel.ledger_id.in_(ledger_ids),
+                        SubscriptionModel.id.in_(subscription_ids),
+                    )
+                )
+            }
+        plan_ids = {
+            self._coerce_uuid(row.source_id)
+            for row in rows
+            if row.source_type in {"installment", "installment_fee"} and row.source_id
+        }
+        plan_ids.discard(None)
+        plans = {}
+        if plan_ids:
+            plans = {
+                row.id: row
+                for row in await session.scalars(
+                    select(InstallmentModel).where(
+                        InstallmentModel.ledger_id.in_(ledger_ids),
+                        InstallmentModel.id.in_(plan_ids),
+                    )
+                )
+            }
+        fx_contexts = {}
+        if include_fx:
+            fx_contexts = {
+                row.journal_entry_id: row
+                for row in await session.scalars(
+                    select(FxExecutionContextModel).where(
+                        FxExecutionContextModel.ledger_id.in_(ledger_ids),
+                        FxExecutionContextModel.journal_entry_id.in_(
+                            {row.journal_entry_id for row in rows}
+                        ),
+                    )
+                )
+            }
+        return [
+            self._map_one(
+                row,
+                source=account_models.get(row.account_id),
+                destination=account_models.get(row.counter_account_id),
+                subscription_row=subscriptions.get(
+                    self._subscription_source_id(transaction_row=row)
+                ),
+                plan=plans.get(self._coerce_uuid(row.source_id))
+                if row.source_type in {"installment", "installment_fee"}
+                else None,
+                fx_row=fx_contexts.get(row.journal_entry_id),
+                source_plan_ids=links.get(str(row.id), []),
+            )
+            for row in rows
+        ]
 
     def _subscription_source_id(
         self,
@@ -812,31 +929,22 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
         return {key: sorted(values) for key, values in links.items()}
 
-    async def _map_one(
+    def _map_one(
         self,
-        session,
         row: CurrentTransactionModel,
         *,
-        source_plan_ids: list[str] | None = None,
+        source: AccountModel | None,
+        destination: AccountModel | None,
+        subscription_row: SubscriptionModel | None,
+        plan: InstallmentModel | None,
+        fx_row: FxExecutionContextModel | None,
+        source_plan_ids: list[str],
     ) -> Transaction:
-        if source_plan_ids is None:
-            source_plan_ids = (
-                await self._installment_source_links(session, [row])
-            ).get(str(row.id), [])
-        source_account_name = None
-        destination_account_name = None
+        source_account_name = source.name if source is not None else None
+        destination_account_name = destination.name if destination is not None else None
         category_name = None
         category_path = None
         category_icon_key = None
-        destination = None
-
-        source = await session.get(AccountModel, row.account_id)
-        if source is not None:
-            source_account_name = source.name
-        if row.counter_account_id is not None:
-            destination = await session.get(AccountModel, row.counter_account_id)
-            if destination is not None:
-                destination_account_name = destination.name
         if row.category_snapshot is not None:
             category_name = row.category_snapshot["name"]
             category_path = row.category_snapshot["path"]
@@ -848,20 +956,6 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             "transfer": TransactionType.TRANSFER,
             "investment": TransactionType.INVESTMENT,
         }.get(row.type, TransactionType.EXPENSE)
-        subscription_row = None
-        subscription_id = self._subscription_source_id(
-            transaction_row=row,
-        )
-        if subscription_id is not None:
-            candidate = await session.get(SubscriptionModel, subscription_id)
-            if candidate is not None and candidate.ledger_id == row.ledger_id:
-                subscription_row = candidate
-        fx_row = await session.scalar(
-            select(FxExecutionContextModel).where(
-                FxExecutionContextModel.journal_entry_id == row.journal_entry_id
-            )
-        )
-
         description = row.description
         installment_kind: Literal["charge", "fee", "adjustment"] | None = None
         payment_number = None
@@ -881,9 +975,6 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     payment_number = None
 
             if installment_kind is not None:
-                plan = await session.get(
-                    InstallmentModel, self._coerce_uuid(row.source_id)
-                )
                 if plan is not None and plan.ledger_id == row.ledger_id:
                     payments_total = plan.installments_total if payment_number else None
 

@@ -244,7 +244,7 @@ class LedgerTransactionQueryItem(BaseModel):
     transaction_type: TransactionTypeValue
     amount: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    reporting_amount: LedgerTransactionReportingAmount
+    reporting_amount: LedgerTransactionReportingAmount | None = None
     exclude_from_ei: bool
     exclude_from_budget: bool
     transaction_date: str
@@ -280,9 +280,9 @@ class LedgerTransactionQueryItem(BaseModel):
     @model_validator(mode="after")
     def validate_source_record(self) -> LedgerTransactionQueryItem:
         amount = Decimal(self.amount)
-        if (
-            not amount.is_finite()
-            or not Decimal(self.reporting_amount.amount).is_finite()
+        if not amount.is_finite() or (
+            self.reporting_amount is not None
+            and not Decimal(self.reporting_amount.amount).is_finite()
         ):
             raise ValueError("transaction query item amount must be finite")
         date.fromisoformat(self.transaction_date)
@@ -297,7 +297,7 @@ class LedgerTransactionPeriodTotal(BaseModel):
     period: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}$")
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount: str
-    reporting_amount: LedgerTransactionReportingAmount
+    reporting_amount: LedgerTransactionReportingAmount | None = None
     count: int = Field(ge=1)
 
     @model_validator(mode="after")
@@ -317,7 +317,7 @@ class LedgerTransactionDateTotal(BaseModel):
     transaction_date: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount: str
-    reporting_amount: LedgerTransactionReportingAmount
+    reporting_amount: LedgerTransactionReportingAmount | None = None
     count: int = Field(ge=1)
 
     @model_validator(mode="after")
@@ -380,6 +380,7 @@ class LedgerTransactionsQueryResponse(BaseModel):
     source_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
     match_frontier: LedgerTransactionMatchFrontier
     items: list[LedgerTransactionQueryItem]
+    include_items: bool = True
     returned_period_totals: list[LedgerTransactionPeriodTotal]
     returned_date_totals: list[LedgerTransactionDateTotal]
     matched_count: int = Field(ge=0)
@@ -412,26 +413,40 @@ class LedgerTransactionsQueryResponse(BaseModel):
             ("period", 7, self.returned_period_totals),
             ("transaction_date", 10, self.returned_date_totals),
         ):
-            expected: dict[tuple[str, str], tuple[Decimal, Decimal, str, int]] = {}
+            expected: dict[
+                tuple[str, str], tuple[Decimal, Decimal | None, str | None, int]
+            ] = {}
             for item in self.items:
                 key = (item.transaction_date[:date_width], item.currency)
-                reporting_currency = item.reporting_amount.currency
+                reporting_currency = (
+                    item.reporting_amount.currency if item.reporting_amount else None
+                )
                 amount, reporting, currency, count = expected.get(
-                    key, (Decimal(0), Decimal(0), reporting_currency, 0)
+                    key,
+                    (
+                        Decimal(0),
+                        Decimal(0) if reporting_currency else None,
+                        reporting_currency,
+                        0,
+                    ),
                 )
                 if currency != reporting_currency:
                     raise ValueError("transaction query mixes reporting currencies")
                 expected[key] = (
                     amount + Decimal(item.amount),
-                    reporting + Decimal(item.reporting_amount.amount),
+                    reporting + Decimal(item.reporting_amount.amount)
+                    if item.reporting_amount is not None and reporting is not None
+                    else None,
                     currency,
                     count + 1,
                 )
             declared = {
                 (getattr(total, field), total.currency): (
                     Decimal(total.amount),
-                    Decimal(total.reporting_amount.amount),
-                    total.reporting_amount.currency,
+                    Decimal(total.reporting_amount.amount)
+                    if total.reporting_amount
+                    else None,
+                    total.reporting_amount.currency if total.reporting_amount else None,
                     total.count,
                 )
                 for total in totals

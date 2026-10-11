@@ -1363,9 +1363,32 @@ def project_transactions_query_for_model(output: Any) -> Any:
     materialized_evidence = _materialized_evidence(output)
     locators = _locator_index(materialized_evidence)
     records, record_key_by_position = _authoring_record_index(materialized_evidence)
+
+    # Keep full provenance in the captured result. These fields repeat the
+    # row identity, flags and schema meaning already present in this view.
+    def compact_cell(cell):
+        return {
+            key: value
+            for key, value in cell.items()
+            if key
+            not in {
+                "ledger_id",
+                "entity_scope",
+                "semantic_role",
+                "exclude_from_ei",
+                "exclude_from_budget",
+                "definition",
+            }
+        }
+
+    locators = {key: compact_cell(cell) for key, cell in locators.items()}
+    records = {
+        key: {**record, "fields": [compact_cell(cell) for cell in record["fields"]]}
+        for key, record in records.items()
+    }
     query_scope = output.get("query_scope")
     query_scope = query_scope if isinstance(query_scope, dict) else {}
-    return {
+    projected = {
         "tool_name": output.get("tool_name"),
         "summary_text": output.get("summary_text")
         or "Ledger transactions were queried.",
@@ -1417,7 +1440,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                             f"returned_period_totals.{position}.reporting_amount.amount"
                         )
                     }
-                    if total["currency"] != total["reporting_amount"]["currency"]
+                    if total.get("reporting_amount") is not None
+                    and total["currency"] != total["reporting_amount"]["currency"]
                     else {}
                 ),
                 "count": locators.get(f"returned_period_totals.{position}.count"),
@@ -1439,7 +1463,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                             f"returned_date_totals.{position}.reporting_amount.amount"
                         )
                     }
-                    if total["currency"] != total["reporting_amount"]["currency"]
+                    if total.get("reporting_amount") is not None
+                    and total["currency"] != total["reporting_amount"]["currency"]
                     else {}
                 ),
                 "count": locators.get(f"returned_date_totals.{position}.count"),
@@ -1482,7 +1507,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                             f"items.{position}.reporting_amount.amount"
                         )
                     }
-                    if item["currency"] != item["reporting_amount"]["currency"]
+                    if item.get("reporting_amount") is not None
+                    and item["currency"] != item["reporting_amount"]["currency"]
                     else {}
                 ),
                 "category": item.get("category"),
@@ -1507,6 +1533,9 @@ def project_transactions_query_for_model(output: Any) -> Any:
             if isinstance(item, dict)
         ],
     }
+    if not output.get("include_items", True):
+        projected.pop("items")
+    return projected
 
 
 def project_merchant_spending_summary_for_model(output: Any) -> Any:

@@ -550,6 +550,8 @@ class LedgerReadService:
         limit: int = 50,
         exclude_from_ei: bool | None = None,
         exclude_from_budget: bool | None = None,
+        include_reporting_amount: bool = False,
+        include_items: bool = True,
     ) -> dict[str, Any]:
         """Execute the sole Chat-facing transaction detail query contract."""
 
@@ -683,18 +685,20 @@ class LedgerReadService:
                 limit=safe_limit,
                 exclude_from_ei=exclude_from_ei,
                 exclude_from_budget=exclude_from_budget,
+                include_reporting_amount=include_reporting_amount,
             )
         )
         if page.ledger_id != ledger_id:
             raise ValueError("transaction query producer changed ledger identity")
-        accounts = (
-            {
-                str(account.get("id") or ""): account
-                for account in await self._all_accounts()
+        accounts = {
+            account.id: {
+                "id": account.id,
+                "name": account.name,
+                "card_network": account.card_network,
+                "card_last4": account.card_last4,
             }
-            if page.rows
-            else {}
-        )
+            for account in page.account_identities
+        }
         query_scope = make_ledger_transaction_query_scope(
             ledger_id=ledger_id,
             as_of=as_of,
@@ -728,17 +732,17 @@ class LedgerReadService:
             else None
         )
         items = [
-            {
-                **self._transaction_query_payload(tx, account_by_id=accounts),
-                "reporting_amount": {
+            self._transaction_query_payload(tx, account_by_id=accounts)
+            for tx in page.rows
+        ]
+        if include_reporting_amount:
+            for item, reporting_amount in zip(
+                items, page.reporting_amounts, strict=True
+            ):
+                item["reporting_amount"] = {
                     "amount": format(reporting_amount, "f"),
                     "currency": page.reporting_currency,
-                },
-            }
-            for tx, reporting_amount in zip(
-                page.rows, page.reporting_amounts, strict=True
-            )
-        ]
+                }
 
         def totals_for(field: str, date_width: int) -> list[dict[str, Any]]:
             totals: dict[tuple[str, str], tuple[Decimal, Decimal, int]] = {}
@@ -747,7 +751,9 @@ class LedgerReadService:
                 amount, reporting, count = totals.get(key, (Decimal(0), Decimal(0), 0))
                 totals[key] = (
                     amount + Decimal(item["amount"]),
-                    reporting + Decimal(item["reporting_amount"]["amount"]),
+                    reporting + Decimal(item["reporting_amount"]["amount"])
+                    if include_reporting_amount
+                    else reporting,
                     count + 1,
                 )
             return [
@@ -755,10 +761,16 @@ class LedgerReadService:
                     field: period,
                     "currency": currency,
                     "amount": format(amount, "f"),
-                    "reporting_amount": {
-                        "amount": format(reporting, "f"),
-                        "currency": page.reporting_currency,
-                    },
+                    **(
+                        {
+                            "reporting_amount": {
+                                "amount": format(reporting, "f"),
+                                "currency": page.reporting_currency,
+                            }
+                        }
+                        if include_reporting_amount
+                        else {}
+                    ),
                     "count": count,
                 }
                 for (period, currency), (amount, reporting, count) in sorted(
@@ -786,6 +798,7 @@ class LedgerReadService:
                 "record_dates": list(page.record_dates),
             },
             "items": items,
+            "include_items": include_items,
             "returned_period_totals": totals_for("period", 7),
             "returned_date_totals": totals_for("transaction_date", 10),
             "matched_count": len(page.record_keys),
@@ -887,7 +900,14 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         """Project one exact transaction row into the typed query contract."""
 
-        payload = cls._transaction_payload(tx, account_by_id=account_by_id)
+        account_id = str(
+            tx.source_account_id or tx.destination_account_id or ""
+        ).strip()
+        identity = cls._account_identity(
+            account_by_id.get(account_id),
+            account_id=account_id,
+            account_name=str(tx.source_account or tx.destination_account or "").strip(),
+        )
         return {
             "transaction_id": str(tx.id),
             "journal_entry_id": tx.journal_entry_id,
@@ -901,10 +921,7 @@ class LedgerReadService:
             "source_account": tx.source_account,
             "destination_account_id": tx.destination_account_id,
             "destination_account": tx.destination_account,
-            "account_id": payload["account_id"],
-            "account_name": payload["account_name"],
-            "card_network": payload["card_network"],
-            "card_last4": payload["card_last4"],
+            **identity,
             "category_id": tx.category_id,
             "category": tx.category_path or tx.category_name or tx.category,
             "tags": normalize_tags_for_api(tx.tags),

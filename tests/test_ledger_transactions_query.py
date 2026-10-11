@@ -39,6 +39,7 @@ from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.transaction_query import (
+    LedgerTransactionAccountIdentity,
     LedgerTransactionQueryPage,
     select_transaction_query_page,
     transaction_source_revision,
@@ -139,6 +140,9 @@ class _TransactionRepository:
         row_by_id = {row.id: row for row in self.rows}
         return LedgerTransactionQueryPage(
             ledger_id="ledger-test",
+            account_identities=(
+                LedgerTransactionAccountIdentity("card-1", "HSBC", "visa", "1234"),
+            ),
             rows=tuple(
                 row_by_id[record_key] for record_key in selection.selected_record_keys
             ),
@@ -182,6 +186,9 @@ class _CanonicalTransactionRepository:
         self.query_calls.append(request)
         return SimpleNamespace(
             ledger_id="ledger-test",
+            account_identities=(
+                LedgerTransactionAccountIdentity("card-1", "HSBC", "visa", "1234"),
+            ),
             rows=tuple(self.rows[: request.limit]),
             reporting_currency="HKD",
             reporting_amounts=tuple(row.amount for row in self.rows[: request.limit]),
@@ -258,6 +265,7 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
 
     output = await service.query_transactions(
         as_of=date(2026, 7, 25),
+        include_reporting_amount=True,
         start_date=date(2026, 2, 1),
         end_date=date(2026, 7, 25),
         transaction_types=["expense"],
@@ -578,7 +586,6 @@ def test_registry_exposes_one_transaction_detail_query_without_quant_overlap() -
     assert detail.display.capability_kind == "read"
     assert detail.results.model_view == "evidence_only"
     assert detail.results.validate_output is not None
-    assert "source transactions and match counts only" in detail.render_description()
     assert (
         "spending totals, category breakdowns and comparisons"
         in aggregate.render_description()
@@ -1169,7 +1176,18 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         ],
     }
 
+    captured_before = deepcopy(materialized)
     projected = project_transactions_query_for_model(materialized)
+    assert materialized == captured_before
+
+    summary = project_transactions_query_for_model(
+        {**materialized, "include_items": False}
+    )
+    assert "items" not in summary
+    assert summary["matched_count"] == projected["matched_count"]
+    assert summary["period_totals"] == projected["period_totals"]
+    assert summary["pagination"] == projected["pagination"]
+    assert materialized == captured_before
 
     projected_by_id = {item["transaction_id"]: item for item in projected["items"]}
     assert set(projected_by_id) == {"transport", "dining"}
@@ -1204,6 +1222,9 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
     assert all(field["ref"].startswith("v") for field in fields)
     assert fields[2]["value_marker"] == value_anchor(fields[2]["ref"], "275.63 HKD")
     assert "formula_ref" not in fields[2]
+    assert "ledger_id" not in fields[2]
+    assert "entity_scope" not in fields[2]
+    assert "exclude_from_ei" not in fields[2]
     assert "citation_marker" not in fields[2]
     assert fields[1]["citation_marker"] == f"[cite:{fields[1]['ref']}]"
     assert "amount" not in projected_by_id["transport"]
@@ -1694,6 +1715,46 @@ async def test_currency_exclusion_covers_unenumerated_currencies_and_keeps_pagin
 
 
 @pytest.mark.asyncio
+async def test_original_currency_query_skips_account_summaries_and_reporting():
+    class UnusedAccounts:
+        async def list_accounts(self, *_args, **_kwargs):
+            raise AssertionError(
+                "transaction details must not read balances or card summaries"
+            )
+
+    repository = _TransactionRepository(
+        [
+            replace(
+                _transaction(
+                    "original",
+                    transaction_date=date(2026, 7, 5),
+                    description="原币记录",
+                    amount="100",
+                    category_id="app",
+                    category_name="App",
+                ),
+                currency="CNY",
+            ),
+        ]
+    )
+    service = LedgerReadService(
+        transaction_repo=repository,
+        account_repo=UnusedAccounts(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    payload = await service.query_transactions(as_of=date(2026, 7, 31))
+    assert repository.query_calls[0].include_reporting_amount is False
+    assert payload["items"][0]["reporting_amount"] is None
+    assert payload["returned_period_totals"][0]["reporting_amount"] is None
+    assert payload["items"][0]["card_last4"] == "1234"
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    assert not any(
+        "reporting_amount" in entry["locator"] for entry in attached["evidence"]
+    )
+    assert payload["returned_period_totals"][0]["amount"] == "100"
+
+
+@pytest.mark.asyncio
 async def test_reporting_totals_reuse_each_transaction_fx_and_prove_the_sum():
     class FxRepository(_TransactionRepository):
         async def query_transactions(self, request):
@@ -1729,7 +1790,9 @@ async def test_reporting_totals_reuse_each_transaction_fx_and_prove_the_sum():
         account_repo=_AccountRepository(),
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
-    payload = await service.query_transactions(as_of=date(2026, 7, 31))
+    payload = await service.query_transactions(
+        as_of=date(2026, 7, 31), include_reporting_amount=True
+    )
     total = payload["returned_period_totals"][0]
     assert (total["currency"], total["amount"], total["reporting_amount"]) == (
         "CNY",

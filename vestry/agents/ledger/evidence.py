@@ -776,8 +776,8 @@ def extract_transactions_query_evidence(
             raw_fields=item,
         )
 
-        reporting = item["reporting_amount"]
-        if reporting["currency"] != currency:
+        reporting = item.get("reporting_amount")
+        if reporting is not None and reporting["currency"] != currency:
             _add_currency_evidence(
                 rows,
                 label=f"{label} in reporting currency",
@@ -825,8 +825,8 @@ def extract_transactions_query_evidence(
                 "match_set_complete": match_set_complete,
             }
             amounts = [("amount", currency, total["amount"])]
-            reporting = total["reporting_amount"]
-            if reporting["currency"] != currency:
+            reporting = total.get("reporting_amount")
+            if reporting is not None and reporting["currency"] != currency:
                 amounts.append(
                     (
                         "reporting_amount.amount",

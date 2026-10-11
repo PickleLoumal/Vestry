@@ -18,6 +18,7 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.transaction_query import (
+    LedgerTransactionAccountIdentity,
     LedgerTransactionQueryPage,
     select_transaction_query_page,
 )
@@ -62,6 +63,7 @@ class _TransactionRepo:
         self.rows = rows
         self.date_calls: list[dict[str, Any]] = []
         self.query_calls: list[Any] = []
+        self.account_identities = ()
 
     async def get_by_date_range(self, **kwargs):
         self.date_calls.append(kwargs)
@@ -79,6 +81,7 @@ class _TransactionRepo:
         row_by_id = {row.id: row for row in self.rows}
         return LedgerTransactionQueryPage(
             ledger_id="ledger-test",
+            account_identities=self.account_identities,
             rows=tuple(
                 row_by_id[record_key] for record_key in selection.selected_record_keys
             ),
@@ -260,6 +263,9 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
             _tx("expense-1"),
             _tx("income-1", tx_type=TransactionType.INCOME, amount="100.00"),
         ]
+    )
+    repo.account_identities = (
+        LedgerTransactionAccountIdentity("acc-card", "HSBC Signature", "visa", "1234"),
     )
     svc = LedgerReadService(
         transaction_repo=repo,
