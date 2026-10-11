@@ -317,3 +317,19 @@ def test_slash_separated_prices_are_not_calendar_day_lists():
     assert parse_visible_quantities("6月账单金额13/20/21 CNY")
     assert parse_visible_quantities("6月13/20/21日元")
     assert parse_visible_quantities("6月13/20/999日")
+
+
+def test_short_statement_date_range_is_calendar_but_arithmetic_is_not():
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    for calendar in (
+        "9-6 至 10-6 期间",
+        "9-6到10-6账期",
+        "09-06 → 10-06 期間",
+        "2026\u201110\u201106",
+        "2026\u201010\u201006",
+    ):
+        parsed = parse_visible_quantities(f"这张账单在 {calendar}结转了 1981.30 CNY")
+        assert [q.surface for q in parsed] == ["1981.30 CNY"]
+    for arithmetic in ("9-6 元", "9-6 至 10-6 CNY", "13-6 至 14-6 期间"):
+        assert parse_visible_quantities(arithmetic)
