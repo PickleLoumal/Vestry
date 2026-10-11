@@ -1,4 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { ArrowReloadHorizontalIcon } from '@/components/common/sharpArrowIcons'
 import {
   MemorySourceDialog,
   MemoryTopicBody,
@@ -21,7 +22,7 @@ import type { WikiSource, WikiWrite } from '@/shared/api/generated/model'
 import {
   Add01Icon,
   ArrowUpRight01Icon,
-  Book03Icon,
+  BookOpen02Icon,
   Briefcase01Icon,
   BulbIcon,
   Delete02Icon,
@@ -101,7 +102,7 @@ export function MemoryManagerPage() {
     <div className="flex h-full w-full flex-col bg-background">
       <AccountsWorkspaceHeader
         breadcrumbs={[
-          { label: 'Memory', to: '/memory', icon: Book03Icon },
+          { label: 'Memory', to: '/memory', icon: BookOpen02Icon },
           ...(page ? [{ label: page.title }] : []),
         ]}
       />
@@ -162,7 +163,7 @@ export function MemoryManagerPage() {
                               ? BulbIcon
                               : item === 'goals'
                                 ? Target02Icon
-                                : Book03Icon
+                                : BookOpen02Icon
                     return (
                       <button
                         type="button"
@@ -334,6 +335,26 @@ export function MemoryManagerPage() {
                             />{' '}
                             New memory
                           </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-8 text-secondary-text"
+                            aria-label="Refresh memory"
+                            title="Refresh memory"
+                            disabled={!userId || wiki.isFetching}
+                            onClick={() => void wiki.refetch()}
+                          >
+                            <HugeiconsIcon
+                              icon={ArrowReloadHorizontalIcon}
+                              size={14}
+                              strokeWidth={1.5}
+                              className={
+                                wiki.isFetching ? 'animate-spin motion-reduce:animate-none' : undefined
+                              }
+                              aria-hidden
+                            />
+                          </Button>
                           <Link
                             to="/settings/memory"
                             aria-label="Memory settings"
@@ -382,7 +403,7 @@ export function MemoryManagerPage() {
                       ) : (
                         <div className="py-16 text-center">
                           <HugeiconsIcon
-                            icon={Book03Icon}
+                            icon={BookOpen02Icon}
                             size={26}
                             strokeWidth={1.6}
                             className="mx-auto mb-4 text-muted-foreground"

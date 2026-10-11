@@ -1,9 +1,11 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryManagerPage } from './MemoryManagerPage'
 import { MemorySettingsPage } from './MemorySettingsPage'
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+vi.mock('@/lib/userClient', () => ({ userClient: { get: vi.fn().mockResolvedValue([]) } }))
 
 const state = vi.hoisted(() => ({
   data: null as any,
@@ -11,6 +13,7 @@ const state = vi.hoisted(() => ({
   mutate: vi.fn(),
   refetch: vi.fn(),
   pending: false,
+  fetching: false,
   variables: undefined as { rebuild?: boolean } | undefined,
 }))
 vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: { id: 'actor' } }) }))
@@ -21,6 +24,7 @@ vi.mock('@/hooks/useMemoryFiles', () => ({
   useMemoryWiki: () => ({
     data: state.data,
     isPending: false,
+    isFetching: state.fetching,
     error: state.error,
     refetch: state.refetch,
   }),
@@ -83,6 +87,7 @@ beforeEach(() => {
   })
   state.error = null
   state.pending = false
+  state.fetching = false
   state.variables = undefined
   state.data = {
     state: 'ready',
@@ -102,6 +107,27 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 describe('Connected memory library', () => {
+  it('refreshes memory without clearing search or starting an organization job', () => {
+    const view = mount()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search memory' }), {
+      target: { value: 'Research project' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh memory' }))
+    expect(state.refetch).toHaveBeenCalledTimes(1)
+    expect(state.mutate).not.toHaveBeenCalled()
+    expect(screen.getByRole('searchbox', { name: 'Search memory' })).toHaveValue('Research project')
+    state.fetching = true
+    view.rerender(
+      <MemoryRouter><MemoryManagerPage /></MemoryRouter>
+    )
+    expect(screen.getByRole('button', { name: 'Refresh memory' })).toBeDisabled()
+    state.fetching = false
+    view.rerender(
+      <MemoryRouter><MemoryManagerPage /></MemoryRouter>
+    )
+    expect(screen.getByRole('button', { name: 'Refresh memory' })).toBeEnabled()
+  })
+
   it('activates a related topic link when that page publishes later', () => {
     state.data.pages[1].body = 'Work with [[projects/later|Related project]]. [cite:1]'
     const view = mount()
@@ -248,12 +274,15 @@ describe('Connected memory library', () => {
 })
 
 describe('Memory settings', () => {
-  const mountSettings = () =>
-    render(
+  const mountSettings = () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
       <MemoryRouter>
         <MemorySettingsPage />
-      </MemoryRouter>
+      </MemoryRouter>,
+      { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> }
     )
+  }
   it.each([
     ['waiting', 'queued', 'Waiting to update', true],
     ['failed', 'failed', 'Update failed. You can try again.', false],

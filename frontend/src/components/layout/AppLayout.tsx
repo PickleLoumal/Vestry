@@ -33,7 +33,6 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import { hasSeenFirstEntryWelcome, markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import {
   AddMoneyCircleIcon,
-  Book03Icon,
   BookOpen02Icon,
   BubbleChatIcon,
   HelpCircleIcon,
@@ -353,7 +352,7 @@ function buildSidebarSections({
         {
           text: 'Memory',
           href: '/memory',
-          icon: Book03Icon,
+          icon: BookOpen02Icon,
         },
       ],
     },
