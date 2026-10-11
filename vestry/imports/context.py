@@ -41,10 +41,7 @@ async def load_csv_import_analysis_context(
                 ).where(LedgerModel.id == ledger_id)
             )
         ).one_or_none()
-        if ledger is None or (
-            ledger.owner_user_id is not None
-            and str(ledger.owner_user_id) != owner_user_id
-        ):
+        if ledger is None or ledger.owner_user_id != owner_user_id:
             raise KeyError(ledger_id)
 
         account_rows = (
