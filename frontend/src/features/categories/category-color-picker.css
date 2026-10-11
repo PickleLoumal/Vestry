@@ -14,9 +14,10 @@
 }
 
 .category-color-field {
+  /* HSV axes use absolute black/white, independent of the application theme. */
   background-image:
-    linear-gradient(to top, var(--foreground), transparent),
-    linear-gradient(to right, var(--background), transparent);
+    linear-gradient(to top, #000, transparent),
+    linear-gradient(to right, #fff, transparent);
 }
 
 .category-color-field:focus-visible .category-color-cursor {
