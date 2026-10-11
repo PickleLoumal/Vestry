@@ -432,6 +432,30 @@ async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
 
 
 @pytest.mark.asyncio
+async def test_projection_money_is_rounded_before_aggregation():
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    day = date(2026, 9, 20)
+    rate = Decimal("1.169204600000")
+    repo._fx_service.ensure_historical_rates = AsyncMock(
+        return_value={("CNY", "HKD", day): rate}
+    )
+    source = [(Decimal(v), "CNY", day) for v in ("20.78", "19.41", "68", "19.72")]
+    values = await repo.convert_projection_amounts_to_base(
+        source, session=object(), ledger_id=uuid4(), reporting_currency="HKD"
+    )
+    assert values == [
+        Decimal("24.30"),
+        Decimal("22.69"),
+        Decimal("79.51"),
+        Decimal("23.06"),
+    ]
+    assert sum(values) == Decimal("149.56")
+    assert all(v.as_tuple().exponent == -2 for v in values)
+
+
+@pytest.mark.asyncio
 async def test_connect_initializes_engine():
     """Test connect() calls initialize_ledger_engine."""
     repo = LedgerAnalyticsRepository(

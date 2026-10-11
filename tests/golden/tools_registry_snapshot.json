@@ -430,14 +430,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "63",
+        "contract_version": "64",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1b2d5a767c2647be733a20b925270f010b3b45522d1c0717740b4c909333bee9",
-        "tool_ref": "analysis_exec@63"
+        "tool_ref": "analysis_exec@64"
       },
       "display": {
         "activity_surface": "work",
@@ -1326,14 +1326,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "direct",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:0bf4db0ed4cc852b15753c0036765395283618958868116405ed05ed20817d8b",
-        "tool_ref": "budget_analyze_execution@3"
+        "tool_ref": "budget_analyze_execution@4"
       },
       "display": {
         "activity_surface": "work",
@@ -1418,14 +1418,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "7",
+        "contract_version": "8",
         "exposure": "direct",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:5e7cb2b81aba8c1c62d07a4c7e39cc85f8e374142d83ca0320b24d29395ccd1d",
-        "tool_ref": "budget_get_plan@7"
+        "tool_ref": "budget_get_plan@8"
       },
       "display": {
         "activity_surface": "work",
@@ -6947,14 +6947,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "8",
+        "contract_version": "9",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:b074c329934eced8294b42dbc1b0b8679472a42aba4ebf8607e6049f157b0a6b",
-        "tool_ref": "quant_deep_scan@8"
+        "tool_ref": "quant_deep_scan@9"
       },
       "display": {
         "activity_surface": "work",
@@ -7021,14 +7021,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "4",
+        "contract_version": "5",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:5290dd03972e71f7469a9c3d2419af22c2d4864c1bd946e27a933f7a80885abe",
-        "tool_ref": "quant_get_balance@4"
+        "tool_ref": "quant_get_balance@5"
       },
       "display": {
         "activity_surface": "work",
@@ -7090,14 +7090,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "7",
+        "contract_version": "8",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:8d6bf4b394347245b4c07a78bd55895ef82fed5b12bed53ac861e20e2fd48de5",
-        "tool_ref": "quant_get_cashflow@7"
+        "tool_ref": "quant_get_cashflow@8"
       },
       "display": {
         "activity_surface": "work",
@@ -7180,14 +7180,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "8",
+        "contract_version": "9",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:90f6c33692629a0fa631b544876fd68b2d93ce4b2afc196ff16f77c175eaa039",
-        "tool_ref": "quant_get_expenses@8"
+        "tool_ref": "quant_get_expenses@9"
       },
       "display": {
         "activity_surface": "work",
@@ -7325,14 +7325,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "7",
+        "contract_version": "8",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:aff775f6bfd5ff8a8e38a3d8ce69e58bfbc2f6c6429c3242153d7b78a97b7a4d",
-        "tool_ref": "quant_get_income@7"
+        "tool_ref": "quant_get_income@8"
       },
       "display": {
         "activity_surface": "work",

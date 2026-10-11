@@ -342,7 +342,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> Decimal:
         normalized_currency = (currency or base_currency).upper()
         if normalized_currency == base_currency:
-            return amount
+            return quantize_currency_amount(amount, base_currency)
         # Future obligations are projections, not historical settlements. Use
         # the latest available quote instead of requesting a close that cannot
         # exist yet for the projected billing date.
@@ -362,7 +362,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
             )
             rate_cache[cache_key] = rate
-        return amount * rate
+        return quantize_currency_amount(amount * rate, base_currency)
 
     async def _conversion_rates(
         self, currencies_and_dates, *, base_currency, session, ledger_id

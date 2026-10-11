@@ -26,7 +26,12 @@ from vestry.attribution.formula_semantics import (
 from vestry.attribution.quantity_parser import normalize_visible_unit
 from vestry.attribution.scope import formula_evidence_scope_payload
 from vestry.canonical_json import canonical_json_bytes
-from vestry.ledger.currencies import is_supported_currency, normalize_currency_code
+from vestry.ledger.currencies import (
+    currency_minor_units,
+    is_supported_currency,
+    normalize_currency_code,
+    quantize_currency_amount,
+)
 
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256_PATTERN = r"^[a-f0-9]{64}$"
@@ -527,6 +532,18 @@ def _materialize_analysis_value(
         result["unit"] = None if currency else unit
         result["per_unit"] = per_unit
         result["measure"] = measure or (dimension if not currency else None)
+        if currency and not is_supported_currency(per_unit):
+            # Money is produced at the currency's minor unit. Keep that operation
+            # in the executable derivation, so proof replay verifies the same value.
+            rounded = quantize_currency_amount(value, currency)
+            if rounded != value:
+                digits = currency_minor_units(currency)
+                expression = f"round(({derivation.expression}), {digits})"
+                derivation = derivation.model_copy(
+                    update={"expression": expression, "rounding_mode": "ROUND_HALF_UP"}
+                )
+                result["derivation"] = derivation.model_dump(mode="json")
+                value = rounded
     except ValueError as exc:
         # Arithmetic succeeded. Keep the result and its formula; quality is
         # assessed independently from whether the number can be displayed.

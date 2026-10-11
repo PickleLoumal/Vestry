@@ -435,9 +435,9 @@ async def test_named_formula_keeps_function_names_and_decimal_literals(runtime):
         ],
     )
     assert result.status == "succeeded", result.error_message
-    assert result.values[1].value == "93.3000000000000000000000001"
+    assert result.values[1].value == "93.30"
     assert result.values[1].derivation.expression == (
-        "round(x0 * 1.000000000000000000000000001, 25)"
+        "round((round(x0 * 1.000000000000000000000000001, 25)), 2)"
     )
 
 
@@ -800,10 +800,11 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
 
-    # Saved October 1 amounts: subtracting the displays differs by one cent.
+    # Historical operands remain precise. Published money is quantized once,
+    # and subsequent calculations reuse those receipted monetary amounts.
     required_cut = "5757.906280050194333333333333"
     subscription_cut = "2083.532104988814500"
-    expected = Decimal("3674.374175061379833333333333")
+    expected = Decimal("3674.38")
     context = _calculation_context(required_cut, subscription_cut, per_unit="month")
     snapshots = list(await context.source_snapshot_resolver(()))
 
@@ -855,9 +856,17 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     assert "formula_value" not in json.dumps(projected)
     assert "decimal_value" not in json.dumps(projected)
     assert [value["value"] for value in first_output["values"]] == [
+        "5757.91",
+        "2083.53",
+    ]
+    assert {
+        field["quantity"]["decimal_value"]
+        for file in first_output["receipt"]["data_files"]
+        for field in file["metadata"]["quantity_evidence"]
+    } == {
         required_cut,
         subscription_cut,
-    ]
+    }
 
     if operand_style == "restored_keys":
         run = AttributionRun.from_snapshot(run.freeze())
@@ -896,11 +905,11 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
         field["quantity"]["decimal_value"]
         for file in receipt["data_files"]
         for field in file["metadata"]["quantity_evidence"]
-    } == {required_cut, subscription_cut}
+    } == {required_cut, subscription_cut, "5757.91", "2083.53"}
     projected_second = project_tool_model_output(second_output, definitions[0])
     final_value = projected_second["values"][0]
     assert final_value["value_marker"] == value_anchor(
-        final_value["evidence_ref"], "3,674.37 HKD/month"
+        final_value["evidence_ref"], "3,674.38 HKD/month"
     )
     assert "display_value" not in final_value
     assert Decimal("5757.91") - Decimal("2083.53") == Decimal("3674.38")
@@ -1028,7 +1037,7 @@ async def test_annual_output_requires_the_actual_calendar_conversion(runtime):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("amount", "expected"), [("42.10", "46.65"), ("42.11", "46.655")]
+    ("amount", "expected"), [("42.10", "46.65"), ("42.11", "46.66")]
 )
 async def test_source_calculation_survives_native_execution_receipt_and_graph(
     runtime, amount, expected
