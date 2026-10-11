@@ -109,6 +109,28 @@ class AiUsageRecentRow(_UsageModel):
     billing_scope: Literal["user", "platform"] | None = None
 
 
+class AiUsageRecentGroup(_UsageModel):
+    id: UUID
+    created_at: str
+    first_created_at: str
+    scenario: str
+    provider: str
+    model: str
+    model_label: str
+    reasoning_effort: str | None = None
+    run_id: str | None = None
+    session_id: str | None = None
+    input_tokens: int = Field(ge=0)
+    cached_input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    reasoning_tokens: int = Field(ge=0)
+    total_tokens: int = Field(ge=0)
+    cost_usd_ticks: int | None = Field(ge=0)
+    missing_cost_requests: int = Field(ge=0)
+    request_count: int = Field(ge=1)
+    requests: list[AiUsageRecentRow]
+
+
 class AiUsageResponse(_UsageModel):
     range: UsageRange | None = None
     start_date: str | None = None
@@ -119,7 +141,7 @@ class AiUsageResponse(_UsageModel):
     comparison: AiUsageComparison
     daily: list[AiUsageDailyPoint]
     models: list[AiUsageModelBreakdown]
-    recent: list[AiUsageRecentRow]
+    recent: list[AiUsageRecentGroup]
     recent_total: int = Field(default=0, ge=0)
     page: int = Field(default=1, ge=1)
     page_size: UsagePageSize = AI_USAGE_DEFAULT_PAGE_SIZE

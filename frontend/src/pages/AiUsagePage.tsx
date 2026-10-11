@@ -33,6 +33,7 @@ import type {
   AiUsageDailyPoint as UsageDailyPoint,
   AiUsageMetricComparison as UsageMetricComparison,
   AiUsageRecentRow as UsageRecentRow,
+  AiUsageRecentGroup as UsageRecentGroup,
   AiUsageResponse as UsageResponse,
 } from '@/shared/api/generated/model'
 import { AiBrain01Icon, Analytics01Icon, ApiIcon, RefreshIcon } from '@hugeicons/core-free-icons'
@@ -176,21 +177,14 @@ export function usageShowingRange(
   return { from, to }
 }
 
-/** Prefer explicit page total; fall back to aggregate request count. */
+/** Pagination counts groups; summary totals still count provider requests. */
 export function resolveUsageRecentTotal(
-  data: Pick<UsageResponse, 'recent_total' | 'totals' | 'recent'> | null | undefined
+  data: Pick<UsageResponse, 'recent_total' | 'recent'> | null | undefined
 ): number {
   if (!data) return 0
-  const fromRecent =
-    typeof data.recent_total === 'number' && Number.isFinite(data.recent_total)
-      ? data.recent_total
-      : 0
-  const fromTotals =
-    typeof data.totals?.requests === 'number' && Number.isFinite(data.totals.requests)
-      ? data.totals.requests
-      : 0
-  // Visible page length is a last-resort floor when the server omits totals.
-  return Math.max(fromRecent, fromTotals, data.recent?.length ?? 0)
+  return typeof data.recent_total === 'number' && Number.isFinite(data.recent_total)
+    ? Math.max(0, data.recent_total)
+    : (data.recent?.length ?? 0)
 }
 
 type UsageTooltipEntry = {
@@ -348,6 +342,88 @@ function Stat({
       <OverviewKpiValueRow value={value} change={change} valueClassName="text-foreground" />
       <div className="min-h-4" aria-hidden />
     </OverviewKpiCard>
+  )
+}
+
+function UsageRequestRow({
+  request,
+  timezone,
+  modelContent,
+  detail = false,
+  missingCosts = 0,
+}: {
+  request: UsageRecentRow | UsageRecentGroup
+  timezone: string
+  modelContent?: ReactNode
+  detail?: boolean
+  missingCosts?: number
+}) {
+  const modelLabel = formatUsageModelLabel(request)
+  return (
+    <tr>
+      <td
+        className="whitespace-nowrap text-subtle"
+        title={new Date(request.created_at).toLocaleString('en-US', { timeZone: timezone })}
+      >
+        <span className={detail ? 'pl-5' : undefined}>
+          {requestTime(request.created_at, timezone)}
+        </span>
+      </td>
+      <td title={`${request.provider} · ${modelLabel}`}>
+        <div className={detail ? 'pl-5' : undefined}>
+          {modelContent ?? <span className="block truncate">{modelLabel}</span>}
+        </div>
+      </td>
+      <td
+        className="whitespace-nowrap text-right tabular-nums"
+        title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
+      >
+        {compactNumber(request.total_tokens)}
+      </td>
+      <td className="whitespace-nowrap text-right tabular-nums">
+        <span title={missingCosts ? `Partial total: ${missingCosts} unpriced` : undefined}>
+          <AiMoney
+            usd={request.cost_usd_ticks == null ? null : request.cost_usd_ticks / 10_000_000_000}
+          />
+          {missingCosts > 0 && request.cost_usd_ticks != null ? (
+            <span aria-label={`${missingCosts} unpriced requests`}>*</span>
+          ) : null}
+        </span>
+      </td>
+    </tr>
+  )
+}
+
+function UsageRequestGroup({ group, timezone }: { group: UsageRecentGroup; timezone: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const modelLabel = formatUsageModelLabel(group)
+  return (
+    <>
+      <UsageRequestRow
+        request={group}
+        timezone={timezone}
+        missingCosts={group.missing_cost_requests}
+        modelContent={
+          group.request_count > 1 ? (
+            <button
+              type="button"
+              className="flex w-full min-w-0 items-center gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${group.request_count} requests for ${modelLabel}`}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <span className="truncate">{modelLabel}</span>
+              <span className="shrink-0 text-muted-foreground">×{group.request_count}</span>
+            </button>
+          ) : undefined
+        }
+      />
+      {expanded
+        ? group.requests.map((request) => (
+            <UsageRequestRow key={request.id} request={request} timezone={timezone} detail />
+          ))
+        : null}
+    </>
   )
 }
 
@@ -526,7 +602,7 @@ export function AiUsagePage() {
               ) : (
                 <>
                   <VestryDataTable shellClassName="mt-5" className="min-w-[760px]">
-                    <thead className="text-xs font-normal text-subtle">
+                    <thead className="bg-muted text-xs font-normal text-subtle">
                       <tr>
                         <th className="w-40 px-4 py-2.5 font-normal">Date</th>
                         <th className="px-4 py-2.5 font-normal">Model</th>
@@ -535,39 +611,9 @@ export function AiUsagePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-soft border-t border-border-soft font-normal">
-                      {data?.recent.map((request) => {
-                        const modelLabel = formatUsageModelLabel(request)
-                        return (
-                          <tr key={request.id} className="hover:bg-surface-soft/70">
-                            <td className="whitespace-nowrap px-4 py-2.5 font-normal text-subtle">
-                              {requestTime(request.created_at, timezone)}
-                            </td>
-                            <td
-                              className="truncate px-4 py-2.5 font-normal tabular-nums text-secondary-text"
-                              title={`${request.provider} · ${modelLabel}`}
-                            >
-                              {modelLabel}
-                            </td>
-                            <td
-                              className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
-                              title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
-                            >
-                              {compactNumber(request.total_tokens)}
-                            </td>
-                            <td
-                              className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-strong"
-                            >
-                              <AiMoney
-                                usd={
-                                  request.cost_usd_ticks == null
-                                    ? null
-                                    : request.cost_usd_ticks / 10_000_000_000
-                                }
-                              />
-                            </td>
-                          </tr>
-                        )
-                      })}
+                      {data?.recent.map((group) => (
+                        <UsageRequestGroup key={group.id} group={group} timezone={timezone} />
+                      ))}
                     </tbody>
                   </VestryDataTable>
                   {recentTotal > 0 ? (
@@ -608,7 +654,7 @@ export function AiUsagePage() {
                         </Popover>
                         <p className="text-xs tabular-nums text-muted-foreground">
                           Showing {fullNumber(showing.from)}-{fullNumber(showing.to)} of{' '}
-                          {fullNumber(recentTotal)}
+                          {fullNumber(recentTotal)} groups
                         </p>
                       </div>
                       <div className="ml-auto flex items-center gap-1.5">

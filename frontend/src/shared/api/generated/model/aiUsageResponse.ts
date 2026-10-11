@@ -8,7 +8,7 @@
 import type { AiUsageComparison } from './aiUsageComparison'
 import type { AiUsageDailyPoint } from './aiUsageDailyPoint'
 import type { AiUsageModelBreakdown } from './aiUsageModelBreakdown'
-import type { AiUsageRecentRow } from './aiUsageRecentRow'
+import type { AiUsageRecentGroup } from './aiUsageRecentGroup'
 import type { AiUsageResponsePageSize } from './aiUsageResponsePageSize'
 import type { AiUsageResponseRange } from './aiUsageResponseRange'
 import type { AiUsageTotals } from './aiUsageTotals'
@@ -23,7 +23,7 @@ export interface AiUsageResponse {
   comparison: AiUsageComparison
   daily: AiUsageDailyPoint[]
   models: AiUsageModelBreakdown[]
-  recent: AiUsageRecentRow[]
+  recent: AiUsageRecentGroup[]
   /** @minimum 0 */
   recent_total?: number
   /** @minimum 1 */

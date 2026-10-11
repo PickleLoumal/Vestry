@@ -4701,7 +4701,7 @@ export interface components {
             /** Models */
             models: components["schemas"]["AiUsageModelBreakdown"][];
             /** Recent */
-            recent: components["schemas"]["AiUsageRecentRow"][];
+            recent: components["schemas"]["AiUsageRecentGroup"][];
             /**
              * Recent Total
              * @default 0
@@ -15339,6 +15339,50 @@ export interface components {
             end_date: string;
             /** Days */
             days: components["schemas"]["AiTokenActivityDay"][];
+        };
+        /** AiUsageRecentGroup */
+        AiUsageRecentGroup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Created At */
+            created_at: string;
+            /** First Created At */
+            first_created_at: string;
+            /** Scenario */
+            scenario: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Model Label */
+            model_label: string;
+            /** Reasoning Effort */
+            reasoning_effort?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Session Id */
+            session_id?: string | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Cached Input Tokens */
+            cached_input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Reasoning Tokens */
+            reasoning_tokens: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Cost Usd Ticks */
+            cost_usd_ticks: number | null;
+            /** Missing Cost Requests */
+            missing_cost_requests: number;
+            /** Request Count */
+            request_count: number;
+            /** Requests */
+            requests: components["schemas"]["AiUsageRecentRow"][];
         };
     };
     responses: never;

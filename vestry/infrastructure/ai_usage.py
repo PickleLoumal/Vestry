@@ -931,6 +931,69 @@ def _usage_summary_statement(where: str) -> TextClause:
     )
 
 
+def _usage_groups_sql(where: str) -> str:
+    # Include ownership/session even though the query is already owner-scoped.
+    # Missing run IDs stay singleton; timestamps never define task identity.
+    return f"""
+        SELECT md5(jsonb_build_array(
+                   usage.user_id, NULLIF(usage.run_id, ''), usage.session_id,
+                   usage.provider, usage.model, usage.reasoning_effort,
+                   usage.scenario,
+                   CASE WHEN NULLIF(usage.run_id, '') IS NULL
+                        THEN usage.id::text END
+               )::text)::uuid AS id,
+               MAX(usage.created_at) AS created_at,
+               array_agg(usage.id ORDER BY usage.created_at DESC, usage.id DESC)
+                   AS request_ids
+        FROM ai_usage_events AS usage
+        WHERE {where}
+        GROUP BY 1
+    """
+
+
+def summarize_usage_group(
+    group_id: UUID, requests: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Project a group without borrowing any single request's receipt identity."""
+    latest = requests[0]
+    costs = [row["cost_usd_ticks"] for row in requests]
+    return {
+        "id": str(group_id),
+        "created_at": latest["created_at"],
+        "first_created_at": requests[-1]["created_at"],
+        **{
+            key: latest[key]
+            for key in (
+                "scenario",
+                "provider",
+                "model",
+                "model_label",
+                "reasoning_effort",
+                "run_id",
+                "session_id",
+            )
+        },
+        **{
+            key: sum(row[key] for row in requests)
+            for key in (
+                "input_tokens",
+                "cached_input_tokens",
+                "output_tokens",
+                "reasoning_tokens",
+                "total_tokens",
+            )
+        },
+        "request_count": len(requests),
+        "cost_usd_ticks": (
+            sum(cost for cost in costs if cost is not None)
+            if any(cost is not None for cost in costs)
+            else None
+        ),
+        "missing_cost_requests": sum(cost is None for cost in costs),
+        "requests": requests,
+    }
+
+
 async def load_ai_usage_summary(
     *,
     user_id: str,
@@ -1041,7 +1104,14 @@ async def load_ai_usage_summary(
                     .mappings()
                     .one()
                 )
-            recent_total = int(totals_row["requests"] or 0)
+            groups_sql = _usage_groups_sql(where)
+            recent_total = int(
+                (
+                    await session.execute(
+                        text(f"SELECT COUNT(*) FROM ({groups_sql}) AS groups"), params
+                    )
+                ).scalar_one()
+            )
             resolved_page, resolved_page_size = normalize_usage_page(
                 page=page,
                 page_size=page_size,
@@ -1052,6 +1122,23 @@ async def load_ai_usage_summary(
                 "recent_limit": resolved_page_size,
                 "recent_offset": (resolved_page - 1) * resolved_page_size,
             }
+            recent_groups = (
+                (
+                    await session.execute(
+                        text(f"""{groups_sql}
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :recent_limit OFFSET :recent_offset"""),
+                        recent_params,
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            recent_params["recent_ids"] = [
+                request_id
+                for group in recent_groups
+                for request_id in group["request_ids"]
+            ]
             recent_rows = (
                 (
                     await session.execute(
@@ -1088,9 +1175,7 @@ async def load_ai_usage_summary(
                             receipt.billing_scope
                         FROM (
                             SELECT usage.* FROM ai_usage_events AS usage
-                            WHERE {where}
-                            ORDER BY usage.created_at DESC, usage.id DESC
-                            LIMIT :recent_limit OFFSET :recent_offset
+                            WHERE {where} AND usage.id = ANY(:recent_ids)
                         ) AS usage
                         {historical_cost_join_sql()}
                         LEFT JOIN credit_cost_receipts AS receipt
@@ -1157,6 +1242,8 @@ async def load_ai_usage_summary(
         )
         return payload
 
+    recent_by_id = {row["id"]: serialize_recent(row) for row in recent_rows}
+
     def serialize_comparison() -> dict[str, Any]:
         metric_keys = (
             "requests",
@@ -1196,7 +1283,13 @@ async def load_ai_usage_summary(
         "comparison": serialize_comparison(),
         "daily": [serialize(row) for row in daily_rows],
         "models": [serialize_recent(row) for row in model_rows],
-        "recent": [serialize_recent(row) for row in recent_rows],
+        "recent": [
+            summarize_usage_group(
+                group["id"],
+                [recent_by_id[request_id] for request_id in group["request_ids"]],
+            )
+            for group in recent_groups
+        ],
         "recent_total": recent_total,
         "page": resolved_page,
         "page_size": resolved_page_size,

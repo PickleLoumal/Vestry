@@ -140,6 +140,30 @@ const usageResponse = {
   page_size: 100,
 }
 
+function groupRequest(row: (typeof usageResponse.recent)[number]) {
+  return {
+    id: row.id,
+    created_at: row.created_at,
+    first_created_at: row.created_at,
+    scenario: row.scenario,
+    provider: row.provider,
+    model: row.model,
+    model_label: row.model_label,
+    reasoning_effort: row.reasoning_effort,
+    run_id: row.run_id,
+    session_id: row.session_id,
+    input_tokens: row.input_tokens,
+    cached_input_tokens: row.cached_input_tokens,
+    output_tokens: row.output_tokens,
+    reasoning_tokens: row.reasoning_tokens,
+    total_tokens: row.total_tokens,
+    cost_usd_ticks: row.cost_usd_ticks,
+    missing_cost_requests: 0,
+    request_count: 1,
+    requests: [row],
+  }
+}
+
 describe('UsageTooltip cost', () => {
   it('shows the daily cost once alongside token counts without summing repeated series payloads', () => {
     const day = {
@@ -240,7 +264,7 @@ describe('AiUsagePage', () => {
         ...usageResponse,
         start_date: start,
         end_date: end,
-        recent: inRange,
+        recent: inRange.map(groupRequest),
         recent_total: inRange.length,
         totals: { ...usageResponse.totals, requests: inRange.length },
         page: Number.isFinite(page) ? page : 1,
@@ -298,7 +322,12 @@ describe('AiUsagePage', () => {
   })
 
   it('validates backend-owned KPI comparisons through the generated API contract', () => {
-    expect(GetAiUsageAiUsageGetResponse.safeParse(usageResponse).success).toBe(true)
+    expect(
+      GetAiUsageAiUsageGetResponse.safeParse({
+        ...usageResponse,
+        recent: usageResponse.recent.map(groupRequest),
+      }).success
+    ).toBe(true)
   })
 
   it('shows paginated requests with effort-aware model labels and period filtering', async () => {
@@ -332,7 +361,7 @@ describe('AiUsagePage', () => {
     expect(tableView.getAllByText('120').length).toBeGreaterThan(0)
     expect(tableView.getAllByText('HKD').length).toBeGreaterThan(0)
     // Default 30d includes both June + July fixture rows from the mock.
-    expect(screen.getByText('Showing 1-2 of 2')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1-2 of 2 groups')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
@@ -357,7 +386,7 @@ describe('AiUsagePage', () => {
     await waitFor(() => {
       expect(screen.queryByText('glm-5.1')).not.toBeInTheDocument()
       expect(within(screen.getByRole('table')).getByText('glm-5.2-max')).toBeInTheDocument()
-      expect(screen.getByText('Showing 1-1 of 1')).toBeInTheDocument()
+      expect(screen.getByText('Showing 1-1 of 1 groups')).toBeInTheDocument()
     })
 
     await userEvent.click(screen.getByRole('button', { name: 'Last month' }))
@@ -371,8 +400,44 @@ describe('AiUsagePage', () => {
     await waitFor(() => {
       expect(screen.getByText('glm-5.1')).toBeInTheDocument()
       expect(screen.queryByText('glm-5.2-max')).not.toBeInTheDocument()
-      expect(screen.getByText('Showing 1-1 of 1')).toBeInTheDocument()
+      expect(screen.getByText('Showing 1-1 of 1 groups')).toBeInTheDocument()
     })
+  })
+
+  it('expands grouped requests without treating the raw request total as page count', async () => {
+    const first = usageResponse.recent[0]
+    const second = { ...first, id: 'second-request', total_tokens: 240 }
+    const group = {
+      ...groupRequest(first),
+      request_count: 2,
+      total_tokens: 360,
+      missing_cost_requests: 1,
+      requests: [first, { ...second, cost_usd_ticks: null }],
+    }
+    customFetch.mockImplementation(async (url: string) =>
+      url.startsWith('/ai/usage/activity?')
+        ? { days: [] }
+        : { ...usageResponse, recent: [group], recent_total: 1 }
+    )
+    render(
+      <MemoryRouter>
+        <AiUsagePage />
+      </MemoryRouter>
+    )
+    const toggle = await screen.findByRole('button', { name: 'Expand 2 requests for glm-5.2-max' })
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)
+    expect(screen.getByText('360')).toBeVisible()
+    expect(screen.getByTitle('Partial total: 1 unpriced')).toBeVisible()
+    expect(screen.getByText('Showing 1-1 of 1 groups')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(4)
+    expect(screen.getByText('240')).toBeVisible()
+    await userEvent.click(toggle)
+    await waitFor(() =>
+      expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2)
+    )
   })
 
   it('requests a new page size from the API', async () => {
@@ -473,21 +538,19 @@ describe('AiUsagePage', () => {
     expect(usageShowingRange(7, 100, 603)).toEqual({ from: 601, to: 603 })
   })
 
-  it('resolves recent total from totals when recent_total is missing or zero', () => {
+  it('uses group count rather than raw request totals for pagination', () => {
     expect(
       resolveUsageRecentTotal({
         recent_total: undefined as unknown as number,
-        totals: usageResponse.totals,
-        recent: usageResponse.recent,
+        recent: usageResponse.recent.map(groupRequest),
       })
-    ).toBe(603)
+    ).toBe(1)
     expect(
       resolveUsageRecentTotal({
         recent_total: 0,
-        totals: { ...usageResponse.totals, requests: 603 },
-        recent: usageResponse.recent,
+        recent: usageResponse.recent.map(groupRequest),
       })
-    ).toBe(603)
+    ).toBe(0)
     expect(usageShowingRange(1, 100, 0)).toEqual({ from: 0, to: 0 })
   })
 })

@@ -746,26 +746,40 @@ export const getAiUsageAiUsageGetResponseModelsItemVoyageCreditMicrocreditsMin =
 
 export const getAiUsageAiUsageGetResponseModelsItemDeepseekCreditMicrocreditsMin = 0
 
-export const getAiUsageAiUsageGetResponseRecentItemInputTokensDefault = 0
 export const getAiUsageAiUsageGetResponseRecentItemInputTokensMin = 0
 
-export const getAiUsageAiUsageGetResponseRecentItemCachedInputTokensDefault = 0
 export const getAiUsageAiUsageGetResponseRecentItemCachedInputTokensMin = 0
 
-export const getAiUsageAiUsageGetResponseRecentItemOutputTokensDefault = 0
 export const getAiUsageAiUsageGetResponseRecentItemOutputTokensMin = 0
 
-export const getAiUsageAiUsageGetResponseRecentItemReasoningTokensDefault = 0
 export const getAiUsageAiUsageGetResponseRecentItemReasoningTokensMin = 0
 
-export const getAiUsageAiUsageGetResponseRecentItemTotalTokensDefault = 0
 export const getAiUsageAiUsageGetResponseRecentItemTotalTokensMin = 0
 
 export const getAiUsageAiUsageGetResponseRecentItemCostUsdTicksOneMin = 0
 
-export const getAiUsageAiUsageGetResponseRecentItemDurationMsOneMin = 0
+export const getAiUsageAiUsageGetResponseRecentItemMissingCostRequestsMin = 0
 
-export const getAiUsageAiUsageGetResponseRecentItemCreditMicrocreditsOneMin = 0
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemCachedInputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemCachedInputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemOutputTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemOutputTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemReasoningTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemReasoningTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemTotalTokensDefault = 0
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemTotalTokensMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemCostUsdTicksOneMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemDurationMsOneMin = 0
+
+export const getAiUsageAiUsageGetResponseRecentItemRequestsItemCreditMicrocreditsOneMin = 0
 
 export const getAiUsageAiUsageGetResponseRecentTotalDefault = 0
 export const getAiUsageAiUsageGetResponseRecentTotalMin = 0
@@ -974,59 +988,92 @@ export const GetAiUsageAiUsageGetResponse = zod.object({
     zod.object({
       id: zod.string().uuid(),
       created_at: zod.string(),
+      first_created_at: zod.string(),
       scenario: zod.string(),
       provider: zod.string(),
-      provider_request_id: zod.union([zod.string(), zod.null()]).optional(),
       model: zod.string(),
       model_label: zod.string(),
       reasoning_effort: zod.union([zod.string(), zod.null()]).optional(),
-      input_tokens: zod
-        .number()
-        .min(getAiUsageAiUsageGetResponseRecentItemInputTokensMin)
-        .default(getAiUsageAiUsageGetResponseRecentItemInputTokensDefault),
-      cached_input_tokens: zod
-        .number()
-        .min(getAiUsageAiUsageGetResponseRecentItemCachedInputTokensMin)
-        .default(getAiUsageAiUsageGetResponseRecentItemCachedInputTokensDefault),
-      output_tokens: zod
-        .number()
-        .min(getAiUsageAiUsageGetResponseRecentItemOutputTokensMin)
-        .default(getAiUsageAiUsageGetResponseRecentItemOutputTokensDefault),
-      reasoning_tokens: zod
-        .number()
-        .min(getAiUsageAiUsageGetResponseRecentItemReasoningTokensMin)
-        .default(getAiUsageAiUsageGetResponseRecentItemReasoningTokensDefault),
-      total_tokens: zod
-        .number()
-        .min(getAiUsageAiUsageGetResponseRecentItemTotalTokensMin)
-        .default(getAiUsageAiUsageGetResponseRecentItemTotalTokensDefault),
-      cost_usd_ticks: zod
-        .union([
-          zod.number().min(getAiUsageAiUsageGetResponseRecentItemCostUsdTicksOneMin),
-          zod.null(),
-        ])
-        .optional(),
-      cost_source: zod.union([zod.enum(['actual', 'estimated']), zod.null()]).optional(),
-      duration_ms: zod
-        .union([
-          zod.number().min(getAiUsageAiUsageGetResponseRecentItemDurationMsOneMin),
-          zod.null(),
-        ])
-        .optional(),
       run_id: zod.union([zod.string(), zod.null()]).optional(),
       session_id: zod.union([zod.string(), zod.null()]).optional(),
-      credit_receipt_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-      credit_microcredits: zod
-        .union([
-          zod.number().min(getAiUsageAiUsageGetResponseRecentItemCreditMicrocreditsOneMin),
-          zod.null(),
-        ])
-        .optional(),
-      usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
-      input_type: zod.union([zod.enum(['query', 'document']), zod.null()]).optional(),
-      credit_pricing_version: zod.union([zod.string(), zod.null()]).optional(),
-      provider_pricing_version: zod.union([zod.string(), zod.null()]).optional(),
-      billing_scope: zod.union([zod.enum(['user', 'platform']), zod.null()]).optional(),
+      input_tokens: zod.number().min(getAiUsageAiUsageGetResponseRecentItemInputTokensMin),
+      cached_input_tokens: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseRecentItemCachedInputTokensMin),
+      output_tokens: zod.number().min(getAiUsageAiUsageGetResponseRecentItemOutputTokensMin),
+      reasoning_tokens: zod.number().min(getAiUsageAiUsageGetResponseRecentItemReasoningTokensMin),
+      total_tokens: zod.number().min(getAiUsageAiUsageGetResponseRecentItemTotalTokensMin),
+      cost_usd_ticks: zod.union([
+        zod.number().min(getAiUsageAiUsageGetResponseRecentItemCostUsdTicksOneMin),
+        zod.null(),
+      ]),
+      missing_cost_requests: zod
+        .number()
+        .min(getAiUsageAiUsageGetResponseRecentItemMissingCostRequestsMin),
+      request_count: zod.number().min(1),
+      requests: zod.array(
+        zod.object({
+          id: zod.string().uuid(),
+          created_at: zod.string(),
+          scenario: zod.string(),
+          provider: zod.string(),
+          provider_request_id: zod.union([zod.string(), zod.null()]).optional(),
+          model: zod.string(),
+          model_label: zod.string(),
+          reasoning_effort: zod.union([zod.string(), zod.null()]).optional(),
+          input_tokens: zod
+            .number()
+            .min(getAiUsageAiUsageGetResponseRecentItemRequestsItemInputTokensMin)
+            .default(getAiUsageAiUsageGetResponseRecentItemRequestsItemInputTokensDefault),
+          cached_input_tokens: zod
+            .number()
+            .min(getAiUsageAiUsageGetResponseRecentItemRequestsItemCachedInputTokensMin)
+            .default(getAiUsageAiUsageGetResponseRecentItemRequestsItemCachedInputTokensDefault),
+          output_tokens: zod
+            .number()
+            .min(getAiUsageAiUsageGetResponseRecentItemRequestsItemOutputTokensMin)
+            .default(getAiUsageAiUsageGetResponseRecentItemRequestsItemOutputTokensDefault),
+          reasoning_tokens: zod
+            .number()
+            .min(getAiUsageAiUsageGetResponseRecentItemRequestsItemReasoningTokensMin)
+            .default(getAiUsageAiUsageGetResponseRecentItemRequestsItemReasoningTokensDefault),
+          total_tokens: zod
+            .number()
+            .min(getAiUsageAiUsageGetResponseRecentItemRequestsItemTotalTokensMin)
+            .default(getAiUsageAiUsageGetResponseRecentItemRequestsItemTotalTokensDefault),
+          cost_usd_ticks: zod
+            .union([
+              zod
+                .number()
+                .min(getAiUsageAiUsageGetResponseRecentItemRequestsItemCostUsdTicksOneMin),
+              zod.null(),
+            ])
+            .optional(),
+          cost_source: zod.union([zod.enum(['actual', 'estimated']), zod.null()]).optional(),
+          duration_ms: zod
+            .union([
+              zod.number().min(getAiUsageAiUsageGetResponseRecentItemRequestsItemDurationMsOneMin),
+              zod.null(),
+            ])
+            .optional(),
+          run_id: zod.union([zod.string(), zod.null()]).optional(),
+          session_id: zod.union([zod.string(), zod.null()]).optional(),
+          credit_receipt_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          credit_microcredits: zod
+            .union([
+              zod
+                .number()
+                .min(getAiUsageAiUsageGetResponseRecentItemRequestsItemCreditMicrocreditsOneMin),
+              zod.null(),
+            ])
+            .optional(),
+          usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
+          input_type: zod.union([zod.enum(['query', 'document']), zod.null()]).optional(),
+          credit_pricing_version: zod.union([zod.string(), zod.null()]).optional(),
+          provider_pricing_version: zod.union([zod.string(), zod.null()]).optional(),
+          billing_scope: zod.union([zod.enum(['user', 'platform']), zod.null()]).optional(),
+        })
+      ),
     })
   ),
   recent_total: zod
