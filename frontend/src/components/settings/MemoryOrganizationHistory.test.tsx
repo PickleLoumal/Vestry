@@ -190,3 +190,79 @@ it('expands every changed file directly and totals their actual patch lines', as
   expect(await screen.findAllByTestId('memory-diff-renderer')).toHaveLength(2)
   await waitFor(() => expect(screen.getByRole('link', { name: 'Travel plans' })).toBeVisible())
 })
+
+it('keeps expanded history mounted during organization and background refresh failures', async () => {
+  const records = [
+    {
+      id: 'stable-run',
+      started_at: 1791700000,
+      updated_at: 1791700100,
+      stage: 'completed',
+      changes: [
+        { id: 'profile/writing', title: 'Writing preferences', kind: 'updated', diff: patch },
+      ],
+    },
+  ]
+  api.mockResolvedValue(records)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = (updating: boolean) => (
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <MemoryOrganizationHistory updating={updating} />
+      </QueryClientProvider>
+    </MemoryRouter>
+  )
+  const { rerender } = render(view(false))
+  await userEvent.click(await screen.findByRole('button', { name: /1 file changed/ }))
+  const renderer = await screen.findByTestId('memory-diff-renderer')
+  let finish!: (value: unknown) => void
+  api.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  rerender(view(true))
+  expect(screen.getByTestId('memory-diff-renderer')).toBe(renderer)
+  expect(screen.queryByText('Loading history…')).not.toBeInTheDocument()
+  finish(records)
+  await waitFor(() => expect(client.isFetching()).toBe(0))
+  api.mockRejectedValueOnce(new Error('temporarily offline'))
+  rerender(view(false))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh')
+  expect(screen.getByTestId('memory-diff-renderer')).toBe(renderer)
+  expect(screen.getByRole('button', { name: /1 file changed/ })).toHaveAttribute(
+    'aria-expanded',
+    'true'
+  )
+})
+
+it('shows the public model commentary while updating and omits an invented progress sentence', async () => {
+  api.mockResolvedValue([
+    {
+      id: 'live',
+      started_at: 1791700000,
+      updated_at: 1791700100,
+      stage: 'organizing',
+      commentary: '正在核对预算变动与原始记录。',
+      changes: [],
+    },
+    {
+      id: 'not-speaking',
+      started_at: 1791700000,
+      updated_at: 1791700100,
+      stage: 'reviewing',
+      commentary: null,
+      changes: [],
+    },
+  ])
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryOrganizationHistory updating />
+      </QueryClientProvider>
+    </MemoryRouter>
+  )
+  expect(await screen.findByText('正在核对预算变动与原始记录。')).toBeVisible()
+  expect(screen.queryByText('Updating')).not.toBeInTheDocument()
+})

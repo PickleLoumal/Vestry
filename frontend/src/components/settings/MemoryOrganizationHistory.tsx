@@ -14,7 +14,7 @@ import type { WikiOrganizationHistory } from '@/shared/api/generated/model'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { getSingularPatch } from '@pierre/diffs'
 import { useQuery } from '@tanstack/react-query'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 function activityLabel(record: WikiOrganizationHistory, updating: boolean) {
   switch (record.stage) {
@@ -27,7 +27,7 @@ function activityLabel(record: WikiOrganizationHistory, updating: boolean) {
     case 'queued':
       return 'Waiting'
     default:
-      return updating ? 'Updating' : 'Interrupted'
+      return updating ? record.commentary?.trim() || null : 'Interrupted'
   }
 }
 
@@ -112,19 +112,31 @@ function HistoryRecord({
 export function MemoryOrganizationHistory({ updating }: { updating: boolean }) {
   const { me } = useUserAuth()
   const query = useQuery({
-    queryKey: ['memory-organization-history', 'git-diff', me?.id, updating],
+    queryKey: ['memory-organization-history', 'git-diff', me?.id],
     queryFn: ({ signal }) =>
       userClient.get<WikiOrganizationHistory[]>('/memory/organization-history', { signal }),
     enabled: Boolean(me),
     refetchInterval: updating ? 2000 : false,
   })
+  const previousUpdating = useRef(updating)
+  const { refetch } = query
+  useEffect(() => {
+    if (previousUpdating.current === updating) return
+    previousUpdating.current = updating
+    void refetch()
+  }, [updating, refetch])
   return (
     <section id={SETTINGS_FIELDS.history.id} tabIndex={-1} className="settings-target space-y-3">
       <SettingsSectionTitle>{SETTINGS_FIELDS.history.text}</SettingsSectionTitle>
+      {query.error && query.data ? (
+        <p role="alert" className="text-sm text-destructive">
+          Could not refresh organization history.
+        </p>
+      ) : null}
       <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
         {query.isPending ? (
           <p className="p-4 text-sm text-muted-foreground">Loading history…</p>
-        ) : query.error ? (
+        ) : query.error && !query.data ? (
           <p role="alert" className="p-4 text-sm text-destructive">
             Could not load organization history.
           </p>
