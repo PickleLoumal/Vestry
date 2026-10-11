@@ -259,10 +259,8 @@ function ChatListControlsPopover({
           size="icon-xs"
           aria-label="Chat list group and filter"
           className={cn(
-            'size-6 shrink-0 bg-transparent text-muted-foreground transition-[color,opacity] hover:bg-transparent hover:text-foreground',
-            hasActiveFilter
-              ? 'text-foreground'
-              : 'opacity-0 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100 data-[state=open]:opacity-100'
+            'size-6 shrink-0 bg-transparent text-muted-foreground opacity-0 transition-[color,opacity] hover:bg-transparent hover:text-foreground group-hover/chat-list:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+            hasActiveFilter && 'text-foreground'
           )}
         >
           <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.7} />
