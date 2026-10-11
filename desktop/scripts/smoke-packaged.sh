@@ -2,7 +2,7 @@
 # Smoke-test the packaged desktop runtime (sidecar + embedded PG + auth).
 #
 # The release workflow and local iteration run this same script so CI failures
-# are reproducible in ~1 minute without building/signing a DMG.
+# are reproducible without building/signing a DMG.
 #
 # Usage:
 #   # Against an installed .app (what release CI does):
@@ -16,6 +16,7 @@
 #   SMOKE_SUPABASE_URL, SMOKE_SUPABASE_KEY  Supabase project URL + publishable key
 # Optional:
 #   SMOKE_PORT (default 38642), SMOKE_BUILD_ID (default dev-smoke),
+#   SMOKE_READY_TIMEOUT_SECONDS (default 300, includes cold dependency loading),
 #   SMOKE_KEEP_HOME=1 to preserve the temp data home for inspection.
 
 set -euo pipefail
@@ -59,6 +60,11 @@ for var in SMOKE_EMAIL SMOKE_PASSWORD SMOKE_SUPABASE_URL SMOKE_SUPABASE_KEY; do
 done
 
 smoke_port="${SMOKE_PORT:-38642}"
+ready_timeout="${SMOKE_READY_TIMEOUT_SECONDS:-300}"
+[[ "$ready_timeout" =~ ^[1-9][0-9]*$ ]] || {
+  echo "SMOKE_READY_TIMEOUT_SECONDS must be a positive integer" >&2
+  exit 2
+}
 build_id="${SMOKE_BUILD_ID:-dev-smoke}"
 startup_token="release-smoke-token"
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/vestry-smoke.XXXXXX")"
@@ -116,10 +122,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "==> waiting for /ready on :${smoke_port}"
+echo "==> waiting up to ${ready_timeout}s for /ready on :${smoke_port}"
 ready=false
-for _ in {1..120}; do
-  if curl --fail --silent "http://127.0.0.1:${smoke_port}/ready" >/dev/null; then
+ready_started=$SECONDS
+while (( SECONDS - ready_started < ready_timeout )); do
+  if curl --fail --silent --connect-timeout 1 --max-time 2 \
+    "http://127.0.0.1:${smoke_port}/ready" >/dev/null; then
     ready=true
     break
   fi
@@ -129,7 +137,11 @@ for _ in {1..120}; do
   fi
   sleep 1
 done
-[[ "$ready" = "true" ]] || exit 1
+if [[ "$ready" != "true" ]]; then
+  echo "Sidecar did not become ready after $((SECONDS - ready_started))s (budget ${ready_timeout}s)." >&2
+  exit 1
+fi
+echo "==> sidecar ready after $((SECONDS - ready_started))s"
 
 echo "==> supabase password grant"
 auth_response="$(curl --fail --silent --show-error \
