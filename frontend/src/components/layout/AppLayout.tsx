@@ -72,6 +72,7 @@ import { handleSidebarNavigationKey } from '@/components/layout/sidebarKeyboardN
 import { useSidebarPreferences } from '@/components/layout/useSidebarPreferences'
 import '@/components/layout/AppSidebar.css'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
+import { APP_LAYOUT_SURFACE_CLASS } from '@/components/layout/appLayoutSurface'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'
 import { WorkspaceTabStrip } from '@/components/layout/WorkspaceTabStrip'
@@ -1777,12 +1778,15 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               style={toolbarRowStyle}
               className={cn(
                 'flex w-full min-w-0 flex-row items-center',
-                isDesktopShell ? 'mb-1' : 'mb-3.5'
+                isDesktopShell ? 'h-9 mb-1' : 'mb-3.5'
               )}
             >
               <button
                 type="button"
-                className="electron-no-drag pointer-events-auto ml-2 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border/50 bg-background/80 text-secondary-text shadow-[0_1px_2px_rgba(0,0,0,calc(0.025*var(--shadow-strength))),0_3px_8px_-5px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))] backdrop-blur-md transition-colors hover:text-foreground md:hidden"
+                className={cn(
+                  'electron-no-drag pointer-events-auto ml-2 flex h-[34px] w-9 shrink-0 items-center justify-center text-secondary-text transition-colors hover:text-foreground md:hidden',
+                  APP_LAYOUT_SURFACE_CLASS
+                )}
                 onClick={toggleMobileMenu}
                 aria-label="Open navigation menu"
               >
@@ -1798,10 +1802,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               />
               <div
                 aria-hidden
-                className="electron-drag-region pointer-events-auto hidden h-9 w-2 shrink-0 md:block"
+                className="electron-drag-region pointer-events-auto hidden h-[34px] w-2 shrink-0 md:block"
                 data-electron-toolbar-drag-gap
               />
-              <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden h-9 w-fit max-w-full min-w-0 flex-none md:flex" />
+              <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden w-fit max-w-full min-w-0 flex-none md:flex" />
             </motion.div>
           </div>
 
@@ -1815,7 +1819,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               id="workspace-tab-panel"
               role="tabpanel"
               aria-labelledby={`workspace-tab-${workspaceTabs.activeTabId}`}
-              className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-background shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.035),0_2px_8px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))]"
+              className={cn(
+                'relative flex min-h-0 flex-1 overflow-hidden',
+                APP_LAYOUT_SURFACE_CLASS
+              )}
             >
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />

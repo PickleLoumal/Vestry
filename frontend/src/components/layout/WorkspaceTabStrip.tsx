@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { type KeyboardEvent, forwardRef, useRef } from 'react'
 
 import { cn } from '@/lib/utils'
-import { APP_LAYOUT_TOOLBAR_SURFACE_CLASS } from './appLayoutToolbarSurface'
+import { APP_LAYOUT_SURFACE_CLASS } from './appLayoutSurface'
 import type { WorkspaceTab } from './workspaceTabs'
 
 function focusTab(tabId: string, refs: Map<string, HTMLButtonElement>) {
@@ -36,7 +36,7 @@ const AnimatedWorkspaceTab = forwardRef<
       role="presentation"
       aria-hidden={!isPresent || undefined}
       inert={!isPresent}
-      className="group/tab relative h-9 min-w-[8.5rem] max-w-60 shrink-0"
+      className="group/tab relative h-[34px] min-w-[8.5rem] max-w-60 shrink-0"
       data-workspace-tab-item={tab.id}
     >
       <button
@@ -49,9 +49,9 @@ const AnimatedWorkspaceTab = forwardRef<
         tabIndex={active ? 0 : -1}
         data-workspace-tab={tab.id}
         className={cn(
-          'electron-no-drag flex h-9 w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-border-strong',
+          'electron-no-drag flex h-[34px] w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-border-strong',
           active
-            ? cn(APP_LAYOUT_TOOLBAR_SURFACE_CLASS, 'text-foreground')
+            ? cn(APP_LAYOUT_SURFACE_CLASS, 'text-foreground')
             : 'rounded-[10px] text-muted-foreground hover:bg-surface-pressed/35 hover:text-foreground'
         )}
         onClick={onSelect}
@@ -119,7 +119,7 @@ export function WorkspaceTabStrip({
   return (
     <div
       className={cn(
-        'electron-drag-region pointer-events-auto flex h-9 min-w-0 flex-1 items-center gap-1.5',
+        'electron-drag-region pointer-events-auto flex h-[34px] min-w-0 flex-1 items-center gap-1.5',
         className
       )}
       data-electron-drag-region

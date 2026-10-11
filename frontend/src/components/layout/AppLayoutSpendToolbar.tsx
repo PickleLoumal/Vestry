@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { useMemo } from 'react'
-import { APP_LAYOUT_TOOLBAR_SURFACE_CLASS } from './appLayoutToolbarSurface'
+import { APP_LAYOUT_SURFACE_CLASS } from './appLayoutSurface'
 
 const MONEY_OPTIONS = {
   minimumFractionDigits: 0,
@@ -83,8 +83,8 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
     <div
       data-electron-toolbar-drag-surface
       className={cn(
-        'electron-drag-region flex h-9 w-full min-w-0 items-center px-4',
-        APP_LAYOUT_TOOLBAR_SURFACE_CLASS,
+        'electron-drag-region flex h-[34px] w-full min-w-0 items-center px-4',
+        APP_LAYOUT_SURFACE_CLASS,
         className
       )}
     >

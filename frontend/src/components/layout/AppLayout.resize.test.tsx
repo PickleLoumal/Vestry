@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
+import { APP_LAYOUT_SURFACE_CLASS } from './appLayoutSurface'
 
 const runtimeState = vi.hoisted(() => ({ localAppMode: false }))
 
@@ -302,14 +303,8 @@ describe('AppLayout sidebar resize', () => {
     expect(screen.getAllByRole('tab')).toHaveLength(1)
     const overviewTab = screen.getByRole('tab', { name: 'Overview' })
     expect(overviewTab).toHaveAttribute('aria-selected', 'true')
-    expect(overviewTab).toHaveClass(
-      'h-9',
-      'rounded-[10px]',
-      'border-zinc-200/50',
-      'bg-white/80',
-      'shadow-[0_1px_2px_rgba(0,0,0,0.025),0_3px_8px_-5px_rgba(0,0,0,0.06)]',
-      'backdrop-blur-md'
-    )
+    expect(overviewTab).toHaveClass('h-[34px]', ...APP_LAYOUT_SURFACE_CLASS.split(' '))
+    expect(screen.getByRole('tabpanel')).toHaveClass(...APP_LAYOUT_SURFACE_CLASS.split(' '))
 
     fireEvent.click(screen.getByRole('link', { name: 'Accounts' }))
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/accounts')

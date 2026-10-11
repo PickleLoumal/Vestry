@@ -24,7 +24,6 @@
   --shadow-chip-hover: var(--elevation-chip-hover);
   --shadow-chip-active: var(--elevation-chip-active);
   --color-progress-track: var(--progress-track);
-  --shadow-toolbar: var(--elevation-toolbar);
   --color-primary-ink: var(--primary-ink);
   --color-control: var(--control-background);
   --color-control-hover: var(--control-hover);
@@ -95,6 +94,7 @@
 
   --shadow-card: var(--elevation-card);
   --shadow-popover: var(--elevation-popover);
+  --shadow-dialog: var(--elevation-dialog);
   --shadow-control: var(--elevation-control);
   --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / calc(0.1 * var(--shadow-strength))), 0 1px 2px -1px rgb(0 0 0 / calc(0.1 * var(--shadow-strength)));
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / calc(0.1 * var(--shadow-strength))), 0 2px 4px -2px rgb(0 0 0 / calc(0.1 * var(--shadow-strength)));
@@ -163,7 +163,6 @@
   --elevation-chip-hover: 0 0 0 1px rgb(0 0 0 / 8%), 0 1px 2px -1px rgb(0 0 0 / 8%), 0 2px 4px rgb(0 0 0 / 4%);
   --elevation-chip-active: 0 0 0 1px rgb(0 0 0 / 10%), 0 2px 5px rgb(0 0 0 / 5%);
   --progress-track: #e4e4e7;
-  --elevation-toolbar: 0 1px 2px rgb(0 0 0 / 2.5%), 0 3px 8px -5px rgb(0 0 0 / 6%);
   --primary-ink: #3b4a63;
   --control-background: #ffffff;
   --control-hover: #fafafa;
@@ -223,6 +222,7 @@
   --elevation-card: 0 0 0 1px rgb(0 0 0 / 3.5%), 0 2px 4px rgb(0 0 0 / 3%), 0 8px 18px -12px rgb(0 0 0 / 12%);
   --elevation-popover: 0 0 0 1px rgb(0 0 0 / 6%), 0 2px 4px rgb(0 0 0 / 5%), 0 14px 36px rgb(0 0 0 / 12%);
   --elevation-control: 0 1px 2px rgb(0 0 0 / 5%);
+  --elevation-dialog: 0 24px 80px rgb(15 23 42 / calc(0.2 * var(--shadow-strength)));
   color-scheme: light;
   --background: #ffffff;
   --foreground: #18181b;
@@ -285,7 +285,6 @@
   --elevation-chip-hover: 0 0 0 1px rgb(255 255 255 / 5%), 0 1px 2px -1px rgb(0 0 0 / 25%), 0 2px 4px rgb(0 0 0 / 15%);
   --elevation-chip-active: 0 0 0 1px rgb(255 255 255 / 6%), 0 2px 5px rgb(0 0 0 / 20%);
   --progress-track: #3f3f46;
-  --elevation-toolbar: 0 1px 2px rgb(0 0 0 / 20%), 0 3px 8px -5px rgb(0 0 0 / 35%);
   --primary-ink: #bac7da;
   --control-background: #2b2b2f;
   --control-hover: #34343a;
@@ -345,6 +344,7 @@
   --elevation-card: 0 0 0 1px rgb(255 255 255 / 7%), 0 2px 5px rgb(0 0 0 / 20%), 0 8px 18px -10px rgb(0 0 0 / 35%);
   --elevation-popover: 0 0 0 1px rgb(255 255 255 / 10%), 0 4px 12px rgb(0 0 0 / 30%), 0 16px 40px rgb(0 0 0 / 45%);
   --elevation-control: inset 0 1px 0 rgb(255 255 255 / 4%), 0 1px 2px rgb(0 0 0 / 20%);
+  --elevation-dialog: 0 24px 80px rgb(0 0 0 / calc(0.2 * var(--shadow-strength)));
   color-scheme: dark;
   --background: #18181b;
   --foreground: #f4f4f5;

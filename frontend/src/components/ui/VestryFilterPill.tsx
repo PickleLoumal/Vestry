@@ -31,8 +31,8 @@ export function VestryFilterPill({
       className={cn(
         'vestry-filter-pill h-7 gap-1.5 rounded-full border-[0.5px] border-black/[0.08] px-3 text-[12px] shadow-none',
         selected
-          ? 'bg-muted text-foreground hover:bg-muted'
-          : 'bg-background text-strong hover:bg-surface-soft',
+          ? 'bg-muted text-foreground hover:bg-muted dark:border-border-strong dark:bg-accent dark:hover:bg-accent'
+          : 'bg-background text-strong hover:bg-surface-soft dark:border-border dark:bg-background dark:hover:bg-surface-soft',
         className
       )}
       {...props}
