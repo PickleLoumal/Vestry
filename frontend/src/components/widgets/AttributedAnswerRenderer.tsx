@@ -1,4 +1,4 @@
-import { answerMarkdownParser } from './answerMarkdown'
+import { answerMarkdownParser, LIVE_EVIDENCE_MARKER } from './answerMarkdown'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { GenUiArtifact, latestGenUiArtifacts } from '@/components/genui/GenUiArtifact'
 import {
@@ -1681,6 +1681,15 @@ const EvidencePopover = ({
   </Popover>
 )
 
+export const resolveLiveEvidenceReferences = (
+  references: string,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
+): MaterializedToolEvidence[] =>
+  references.split(',').flatMap((reference) => {
+    const evidence = evidenceByReference.get(reference.trim())
+    return evidence ? [evidence] : []
+  })
+
 export const LiveEvidenceInline = memo(function LiveEvidenceInline({
   kind,
   references,
@@ -1717,11 +1726,13 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
 
   if (evidence.length === 0) return <>{text}</>
   const label = evidence.map((item) => evidenceDisplayLabel(item)).join(', ')
-  if (kind === 'value' && text !== undefined) {
+  if (kind === 'value') {
     const item = evidence[0]
     // A known source is not yet a validated binding. Preserve the authored
     // quantity until the compiler checks its sign, unit and value; otherwise
     // a bad link can briefly flip an amount before finalization rejects it.
+    // Reference-only markers have no authored value: both commentary and
+    // answer previews resolve that slot from the canonical evidence display.
     return (
       <EvidencePopover
         evidence={[item]}
@@ -1737,7 +1748,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
         allowInitialOpen={false}
       >
         <span data-evidence-id={item.evidence_id} data-claim-status="pending">
-          {text}
+          {text ?? item.display_value}
         </span>
       </EvidencePopover>
     )
@@ -1792,7 +1803,6 @@ const previewBlocksFromMarkdown = (markdown: string): PreviewBlock[] => {
     .map((node) => ({ type: 'markdown', node, definitions }))
 }
 
-const LIVE_EVIDENCE_MARKER = /\[(value|cite):([^\]\n]+)\]/gi
 const valueAnnotationText = (node: MarkdownNode): string =>
   node.value ?? (node.children ?? []).map(valueAnnotationText).join('')
 
@@ -1813,17 +1823,13 @@ const renderPreviewText = (
       ordinal += 1
     }
     const kind = match[1]?.toLowerCase()
-    const references = (match[2] ?? '').split(',').flatMap((reference) => {
-      const evidence = evidenceByReference.get(reference.trim())
-      return evidence ? [evidence] : []
-    })
+    const references = resolveLiveEvidenceReferences(match[2] ?? '', evidenceByReference)
     content.push(
       kind === 'value' || kind === 'cite' ? (
         references.length > 0 ? (
           <LiveEvidenceInline
             key={`${path}.evidence.${ordinal}`}
             kind={kind}
-            text={kind === 'value' ? references[0]?.item.display_value : undefined}
             references={references}
           />
         ) : null
@@ -1893,8 +1899,14 @@ const renderPreviewInlines = (
     const tag = typeof type === 'string' ? String(type) : null
     const stableKey = props['data-answer-structural-path'] ?? key
     if (tag === 'vestry-value') {
-      const entry = evidenceByReference.get(props.reference)
-      return <LiveEvidenceInline key={stableKey} kind="value" text={props.value} references={entry ? [entry] : []} />
+      return (
+        <LiveEvidenceInline
+          key={stableKey}
+          kind="value"
+          text={props.value}
+          references={resolveLiveEvidenceReferences(props.reference, evidenceByReference)}
+        />
+      )
     }
     if (tag === 'vestry-text') return <Fragment key={stableKey}>{renderPreviewText(props.value, evidenceByReference, path)}</Fragment>
     if (tag === 'vestry-math' || tag === 'vestry-display-math') return <MathMarkup key={stableKey} value={props.value} displayMode={tag === 'vestry-display-math'} />
@@ -1975,10 +1987,7 @@ const previewTextVisibleValue = (
   for (const match of value.matchAll(LIVE_EVIDENCE_MARKER)) {
     const start = match.index ?? 0
     visible += value.slice(cursor, start)
-    const references = (match[2] ?? '').split(',').flatMap((reference) => {
-      const evidence = evidenceByReference.get(reference.trim())
-      return evidence ? [evidence] : []
-    })
+    const references = resolveLiveEvidenceReferences(match[2] ?? '', evidenceByReference)
     visible += references.length === 0 ? '' : match[1]?.toLowerCase() === 'value'
       ? references[0].item.display_value : String(references.length)
     cursor = start + match[0].length

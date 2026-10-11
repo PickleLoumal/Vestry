@@ -1,8 +1,13 @@
-import { answerMarkdownParser, answerMarkdownPlugins } from '@/components/widgets/answerMarkdown'
+import {
+  answerMarkdownParser,
+  answerMarkdownPlugins,
+  LIVE_EVIDENCE_MARKER,
+} from '@/components/widgets/answerMarkdown'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import {
   LiveEvidenceInline,
   prepareEvidencePreview,
+  resolveLiveEvidenceReferences,
 } from '@/components/widgets/AttributedAnswerRenderer'
 import { answerPresentation } from '@/components/widgets/answerPresentation'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
@@ -28,7 +33,6 @@ type MarkdownAstNode = {
   children?: MarkdownAstNode[]
 }
 
-const LIVE_EVIDENCE_MARKER = /\[(value|cite):([^\]\n]+)\]/gi
 const LIVE_EVIDENCE_PROTOCOL = 'vestry-evidence:'
 
 const remarkLiveEvidence = () => (tree: MarkdownAstNode) => {
@@ -198,22 +202,19 @@ const MARKDOWN_COMPONENTS: Components = {
     const liveEvidence = useContext(LiveEvidenceContext)
     const chunkKey = useContext(MarkdownChunkKeyContext)
     if (href?.toLowerCase().startsWith('value:')) {
-      const reference = liveEvidence.get(href.slice(6))
+      const references = resolveLiveEvidenceReferences(href.slice(6), liveEvidence)
       const text = Children.toArray(children).join('')
       return (
-        <LiveEvidenceInline kind="value" text={text} references={reference ? [reference] : []} />
+        <LiveEvidenceInline kind="value" text={text} references={references} />
       )
     }
     if (href?.startsWith(LIVE_EVIDENCE_PROTOCOL)) {
       const [kind, rawReferences] = href.slice(LIVE_EVIDENCE_PROTOCOL.length).split(':', 2)
-      const references = (rawReferences ?? '').split(',').flatMap((reference) => {
-        const evidence = liveEvidence.get(reference)
-        return evidence ? [evidence] : []
-      })
+      const references = resolveLiveEvidenceReferences(rawReferences ?? '', liveEvidence)
       if ((kind === 'value' || kind === 'cite') && references.length > 0) {
         return (
           <FadeSegment segmentId={`${chunkKey}:${markdownNodeKey(`evidence-${kind}`, node)}`}>
-            <LiveEvidenceInline kind="cite" references={references} />
+            <LiveEvidenceInline kind={kind} references={references} />
           </FadeSegment>
         )
       }
