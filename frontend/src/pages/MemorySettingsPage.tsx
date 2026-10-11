@@ -1,5 +1,7 @@
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
+import { MemoryOrganizationHistory } from '@/components/settings/MemoryOrganizationHistory'
+import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
 import {
@@ -10,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useMemoryEdit, useMemoryWiki } from '@/hooks/useMemoryFiles'
-import { Book03Icon, Loading03Icon } from '@hugeicons/core-free-icons'
+import { Loading03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useState } from 'react'
 
@@ -72,160 +74,150 @@ export function MemorySettingsPage() {
   }, [organizing])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Memory', icon: Book03Icon }]} />
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-10 lg:px-16 lg:pt-12">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-          <header className="mb-2">
-            <h1 className="text-2xl font-medium tracking-[-0.03em]">Memory</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Choose how Vestry learns and uses your memory.
-            </p>
-          </header>
-          {wiki.isPending ? (
-            <Skeleton className="h-48 w-full rounded-xl" />
-          ) : wiki.error ? (
-            <div role="alert" className="rounded-xl border p-6">
-              Could not load your memory settings.{' '}
-              <Button variant="ghost" onClick={() => void wiki.refetch()}>
-                Retry
-              </Button>
-            </div>
-          ) : (
-            preferences && (
-              <>
-                <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
-                  <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
-                    <div>
-                      <SettingsRowTitle>Learn from conversations</SettingsRowTitle>
-                      <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                        Remember useful details while Vestry is open and online.
-                      </p>
-                    </div>
-                    <Switch
-                      aria-label="Learn from conversations"
-                      checked={preferences.learn_from_conversations}
-                      disabled={edit.isPending}
-                      onCheckedChange={(checked) =>
-                        edit.mutate({
-                          preferences: {
-                            learn_from_conversations: checked,
-                            use_in_answers: preferences.use_in_answers,
-                          },
-                        })
-                      }
-                      className="focus-visible:ring-0 focus-visible:ring-offset-0"
-                    />
-                  </div>
-                  <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
-                    <div>
-                      <SettingsRowTitle>Use memory in answers</SettingsRowTitle>
-                      <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                        Refer to saved topics when answering your questions.
-                      </p>
-                    </div>
-                    <Switch
-                      aria-label="Use memory in answers"
-                      checked={preferences.use_in_answers}
-                      disabled={edit.isPending}
-                      onCheckedChange={(checked) =>
-                        edit.mutate({
-                          preferences: {
-                            learn_from_conversations: preferences.learn_from_conversations,
-                            use_in_answers: checked,
-                          },
-                        })
-                      }
-                      className="focus-visible:ring-0 focus-visible:ring-offset-0"
-                    />
-                  </div>
-                </section>
-                <section className={GROUPED_FORM_SURFACE_CLASS}>
-                  <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
-                    <div>
-                      <SettingsRowTitle>Organize memory</SettingsRowTitle>
-                      {organizing ||
-                      waiting ||
-                      status === 'failed' ||
-                      organization?.stage === 'completed' ? (
-                        <span title={activity} className="mt-1 block text-sm text-muted-foreground">
-                          {waiting
-                            ? 'Waiting to update'
-                            : organizing
-                              ? `${stageLabels[stage]}… ${progress === undefined ? '' : `${progress}%`}`
-                              : status === 'failed'
-                                ? organization?.stage === 'cancelled'
-                                  ? 'Stopped'
-                                  : 'Update failed. You can try again.'
-                                : 'Up to date'}
-                        </span>
-                      ) : null}
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="relative min-w-40 overflow-hidden"
-                      disabled={edit.isPending || organizing || waiting}
-                      aria-label="Organize memory"
-                      aria-busy={organizing}
-                      onClick={() => edit.mutate({ rebuild: true })}
-                    >
-                      {organizing ? (
-                        <>
-                          {progress !== undefined ? (
-                            <span
-                              aria-hidden
-                              className="absolute inset-y-0 left-0 bg-muted transition-[width]"
-                              style={{ width: `${progress}%` }}
-                            />
-                          ) : null}
-                          <progress
-                            aria-label="Memory organization"
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={progress}
-                            aria-valuetext={
-                              progress === undefined
-                                ? stageLabels[stage]
-                                : `${stageLabels[stage]}, ${progress}% completed`
-                            }
-                            max={100}
-                            value={progress}
-                            className="sr-only"
-                          />
-                        </>
-                      ) : null}
-                      <span className="relative inline-flex items-center gap-1.5">
-                        {organizing ? (
-                          <HugeiconsIcon
-                            icon={Loading03Icon}
-                            size={14}
-                            strokeWidth={1.6}
-                            className="animate-spin"
-                            aria-hidden
-                          />
-                        ) : null}
-                        {organizing && progress === undefined ? (
-                          <Shimmer as="span" cadenced textSwapOnChange={false}>
-                            Organize memory
-                          </Shimmer>
-                        ) : (
-                          'Organize memory'
-                        )}
-                      </span>
-                    </Button>
-                  </div>
-                </section>
-              </>
-            )
-          )}
-          {edit.error && (
-            <p role="alert" className="text-sm text-destructive">
-              {edit.error.message}
-            </p>
-          )}
+    <SettingsPage title={SETTINGS_PAGES.memory.text}>
+      {wiki.isPending ? (
+        <Skeleton className="h-48 w-full rounded-xl" />
+      ) : wiki.error ? (
+        <div role="alert" className="rounded-xl border p-6">
+          Could not load your memory settings.{' '}
+          <Button variant="ghost" onClick={() => void wiki.refetch()}>
+            Retry
+          </Button>
         </div>
-      </main>
-    </div>
+      ) : (
+        preferences && (
+          <>
+            <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
+              <SettingsRow id={fields.learn.id}>
+                <div>
+                  <SettingsRowTitle>{fields.learn.text}</SettingsRowTitle>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    Remember useful details while Vestry is open and online.
+                  </p>
+                </div>
+                <Switch
+                  aria-label="Learn from conversations"
+                  checked={preferences.learn_from_conversations}
+                  disabled={edit.isPending}
+                  onCheckedChange={(checked) =>
+                    edit.mutate({
+                      preferences: {
+                        learn_from_conversations: checked,
+                        use_in_answers: preferences.use_in_answers ?? true,
+                      },
+                    })
+                  }
+                  className="focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              </SettingsRow>
+              <SettingsRow id={fields.useMemory.id}>
+                <div>
+                  <SettingsRowTitle>{fields.useMemory.text}</SettingsRowTitle>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    Refer to saved topics when answering your questions.
+                  </p>
+                </div>
+                <Switch
+                  aria-label="Use memory in answers"
+                  checked={preferences.use_in_answers}
+                  disabled={edit.isPending}
+                  onCheckedChange={(checked) =>
+                    edit.mutate({
+                      preferences: {
+                        learn_from_conversations: preferences.learn_from_conversations ?? true,
+                        use_in_answers: checked,
+                      },
+                    })
+                  }
+                  className="focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              </SettingsRow>
+            </section>
+            <section className={GROUPED_FORM_SURFACE_CLASS}>
+              <SettingsRow id={fields.organize.id}>
+                <div>
+                  <SettingsRowTitle>{fields.organize.text}</SettingsRowTitle>
+                  {organizing ||
+                  waiting ||
+                  status === 'failed' ||
+                  organization?.stage === 'completed' ? (
+                    <span title={activity} className="mt-1 block text-sm text-muted-foreground">
+                      {waiting
+                        ? 'Waiting to update'
+                        : organizing
+                          ? `${stageLabels[stage]}… ${progress === undefined ? '' : `${progress}%`}`
+                          : status === 'failed'
+                            ? organization?.stage === 'cancelled'
+                              ? 'Stopped'
+                              : 'Update failed. You can try again.'
+                            : 'Up to date'}
+                    </span>
+                  ) : null}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="relative min-w-40 overflow-hidden"
+                  disabled={edit.isPending || organizing || waiting}
+                  aria-label="Organize memory"
+                  aria-busy={organizing}
+                  onClick={() => edit.mutate({ rebuild: true })}
+                >
+                  {organizing ? (
+                    <>
+                      {progress !== undefined ? (
+                        <span
+                          aria-hidden
+                          className="absolute inset-y-0 left-0 bg-muted transition-[width]"
+                          style={{ width: `${progress}%` }}
+                        />
+                      ) : null}
+                      <progress
+                        aria-label="Memory organization"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={progress}
+                        aria-valuetext={
+                          progress === undefined
+                            ? stageLabels[stage]
+                            : `${stageLabels[stage]}, ${progress}% completed`
+                        }
+                        max={100}
+                        value={progress}
+                        className="sr-only"
+                      />
+                    </>
+                  ) : null}
+                  <span className="relative inline-flex items-center gap-1.5">
+                    {organizing ? (
+                      <HugeiconsIcon
+                        icon={Loading03Icon}
+                        size={14}
+                        strokeWidth={1.6}
+                        className="animate-spin"
+                        aria-hidden
+                      />
+                    ) : null}
+                    {organizing && progress === undefined ? (
+                      <Shimmer as="span" cadenced textSwapOnChange={false}>
+                        Organize memory
+                      </Shimmer>
+                    ) : (
+                      'Organize memory'
+                    )}
+                  </span>
+                </Button>
+              </SettingsRow>
+            </section>
+          </>
+        )
+      )}
+      <MemoryOrganizationHistory updating={organizing || waiting} />
+      {edit.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {edit.error.message}
+        </p>
+      )}
+    </SettingsPage>
   )
 }

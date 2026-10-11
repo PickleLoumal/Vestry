@@ -40,7 +40,12 @@ class MemoryStore:
         with self.transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             for index, name in enumerate(
-                ("0001_memories.sql", "0002_consolidation_progress.sql"), 1
+                (
+                    "0001_memories.sql",
+                    "0002_consolidation_progress.sql",
+                    "0003_organization_history.sql",
+                ),
+                1,
             ):
                 if version < index:
                     for statement in (_SQL_ROOT / name).read_text().split(";"):
@@ -437,8 +442,35 @@ class MemoryStore:
             if row and row[0]:
                 self._enqueue(db, int(self.clock()))
 
+    def record_organization(self, payload: dict) -> None:
+        with self.transaction() as db:
+            db.execute(
+                "INSERT INTO organization_history "
+                "(id, started_at, updated_at, payload) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                "updated_at=excluded.updated_at, payload=excluded.payload",
+                (
+                    payload["id"],
+                    payload["started_at"],
+                    payload["updated_at"],
+                    json.dumps(payload, ensure_ascii=False),
+                ),
+            )
+
+    def organization_history(self, limit: int = 30) -> list[dict]:
+        with self.transaction() as db:
+            return [
+                json.loads(row[0])
+                for row in db.execute(
+                    "SELECT payload FROM organization_history "
+                    "ORDER BY started_at DESC LIMIT ?",
+                    (limit,),
+                )
+            ]
+
     def clear(self) -> None:
         with self.transaction() as db:
+            db.execute("DELETE FROM organization_history")
             db.execute("DELETE FROM stage1_outputs")
             db.execute("DELETE FROM jobs WHERE kind IN (?,?)", (STAGE1, PHASE2))
             db.execute("UPDATE consolidation_progress SET max_thread_count=0")

@@ -55,8 +55,7 @@ def memory_knowledge(current_user: CurrentUser = Depends(get_current_user)):
         state = "migration_needed"
     if (
         organization
-        and organization.stage
-        in {"preparing", "organizing", "reviewing", "publishing"}
+        and organization.stage in {"preparing", "organizing", "reviewing", "publishing"}
     ) or (job and job["status"] == "running"):
         state = "updating"
     elif organization and organization.stage == "queued":
@@ -145,8 +144,9 @@ async def _write_memory_page(current_user, request, page_id=None):
 
 
 @router.delete(
-    "/knowledge/{page_id:path}", response_model=wiki.WikiDeletion,
-    dependencies=[Depends(require_user_write_header)]
+    "/knowledge/{page_id:path}",
+    response_model=wiki.WikiDeletion,
+    dependencies=[Depends(require_user_write_header)],
 )
 async def delete_memory_page(
     page_id: str, current_user: CurrentUser = Depends(get_current_user)
@@ -177,7 +177,9 @@ async def restore_memory_page(
     from vestry.presentation.dependencies.providers import get_memories
 
     try:
-        return await get_memories().edit_page(str(current_user.id), None, restore=request)
+        return await get_memories().edit_page(
+            str(current_user.id), None, restore=request
+        )
     except wiki.WikiConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
@@ -516,3 +518,26 @@ async def patch_dream_profile(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _dream_profile_to_response(profile)
+
+
+@router.get("/organization-history", response_model=list[wiki.WikiOrganizationHistory])
+async def memory_organization_history(
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    from vestry.memories.publication import (
+        organization_changes,
+        published_revision_history,
+    )
+    from vestry.presentation.dependencies.providers import get_memories
+
+    service = get_memories()
+    user_id = current_user.actor
+    records = await asyncio.to_thread(service.store(user_id).organization_history)
+    root = service.home(user_id) / "memories"
+    result = []
+    for record in records:
+        changes = await asyncio.to_thread(organization_changes, root, record["id"])
+        result.append(wiki.WikiOrganizationHistory(**record, changes=changes))
+    revisions = await asyncio.to_thread(published_revision_history, root)
+    result.extend(wiki.WikiOrganizationHistory(**record) for record in revisions)
+    return sorted(result, key=lambda record: record.started_at, reverse=True)[:30]

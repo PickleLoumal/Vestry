@@ -293,7 +293,14 @@ class Memories:
                     for job in store.status()["jobs"]
                 ):
                     await self.consolidate(user_id, thread_id)
-                    _report_pending_sources(self.organization(user_id), pending)
+                    organization = self.organization(user_id)
+                    if (
+                        _report_pending_sources(organization, pending)
+                        and organization.started_at is not None
+                    ):
+                        await asyncio.to_thread(
+                            store.record_organization, organization.model_dump()
+                        )
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -612,6 +619,11 @@ class Memories:
                 user_id, user_requested=True, organization=organization
             )
             if _report_pending_sources(organization, pending):
+                if organization.started_at is not None:
+                    await asyncio.to_thread(
+                        self.store(user_id).record_organization,
+                        organization.model_dump(),
+                    )
                 return "partial"
             return result
 
@@ -682,6 +694,9 @@ class Memories:
             self._organizations[user_id] = organization
             organization.progress = None
             organization.started_at = organization.updated_at = time.time()
+            await asyncio.to_thread(
+                store.record_organization, organization.model_dump()
+            )
             token = claim.ownership_token
             diagnostics.update(worker_id=worker_id, job_id=token)
             heartbeat = None
@@ -915,6 +930,7 @@ class Memories:
                                                 published_root,
                                                 root,
                                                 page_bases.get(page.id, base),
+                                                organization_id=run_id,
                                                 paths={
                                                     f"knowledge/{page.id}.md",
                                                     *(
@@ -1015,7 +1031,12 @@ class Memories:
                     if not (root / f"knowledge/{page_id}.md").exists()
                 }
                 await _workspace_io(
-                    publish, published_root, root, base, paths=final_paths
+                    publish,
+                    published_root,
+                    root,
+                    base,
+                    paths=final_paths,
+                    organization_id=run_id,
                 )
                 if not store.finish_phase2(token, watermark, selected):
                     raise RuntimeError(
@@ -1100,6 +1121,9 @@ class Memories:
                     organization.updated_at = time.time()
                 return "failed"
             finally:
+                await asyncio.to_thread(
+                    store.record_organization, organization.model_dump()
+                )
                 if heartbeat:
                     heartbeat.cancel()
                     await asyncio.gather(heartbeat, return_exceptions=True)
