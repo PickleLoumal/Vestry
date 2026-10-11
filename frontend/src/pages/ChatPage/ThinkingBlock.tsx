@@ -7,7 +7,7 @@ import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { EvidenceMarkdownInline } from '@/components/widgets/AttributedAnswerRenderer'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
-import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
+import type { LogChunk, NormalizedToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -20,7 +20,6 @@ import {
   type RunTimelineRenderContext,
   hasActiveRunTimelineCandidate,
 } from './RunActivityTimeline'
-import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
 import type {
   ReasoningDeltaEvent,
   RunTimelineItem,
@@ -3513,10 +3512,6 @@ interface ThinkingBlockProps {
   reasoningText?: string
   /** End-to-end run duration when deltas omit elapsed (common for history). */
   completedDurationMs?: number | null
-  /** Run-level token accounting from run_completed. */
-  usage?: UsageSummary | null
-  /** Model id used to price the run (from run_completed.provider_model). */
-  pricingModelId?: string | null
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
   renderRunItem?: (
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
@@ -3534,8 +3529,6 @@ const ThinkingBlockComponent = ({
   startTime,
   isComplete,
   completedDurationMs,
-  usage,
-  pricingModelId,
   renderRunItem,
   collapseOnComplete = true,
 }: ThinkingBlockProps) => {
@@ -3690,29 +3683,6 @@ const ThinkingBlockComponent = ({
   const elapsedDuration = formatElapsedDuration(elapsed)
   const workingDurationLabel = elapsed < 1_000 ? 'Working' : `Working for ${elapsedDuration}`
 
-  const runCostLabel = useMemo(
-    () => formatRunCostSummary(usage, pricingModelId),
-    [usage, pricingModelId]
-  )
-
-  const runCostTitle = useMemo(() => {
-    if (!usage || runCostLabel == null) {
-      return undefined
-    }
-    const tier = resolveLlmPricingTier(pricingModelId)
-    const model = pricingModelId?.trim() || 'default'
-    const input = usage.input_tokens ?? 0
-    const cachedInput = usage.cached_input_tokens ?? 0
-    const output = usage.output_tokens ?? 0
-    const reasoning = usage.reasoning_tokens ?? 0
-    return [
-      `Estimated synthesis cost (${model})`,
-      `${input.toLocaleString()} input (${cachedInput.toLocaleString()} cached) · ${output.toLocaleString()} output · ${reasoning.toLocaleString()} reasoning tokens`,
-      `$${tier.inputPerMTok}/MTok in · $${tier.outputPerMTok}/MTok out`,
-      'This run only. Open AI usage in Settings for every Vestry AI request.',
-    ].join('\n')
-  }, [usage, pricingModelId, runCostLabel])
-
   const timelineFadeTransition = shouldReduceMotion
     ? { duration: 0 }
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
@@ -3783,7 +3753,6 @@ const ThinkingBlockComponent = ({
           aria-expanded={isExpanded}
           aria-controls={panelId}
           className="vcw-turn-collapse-toggle"
-          title={runCostTitle}
         >
           <span data-thinking-summary className={THINKING_SUMMARY_CLASS}>
             {isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel}
@@ -3833,8 +3802,6 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.isComplete === next.isComplete &&
   prev.reasoningText === next.reasoningText &&
   prev.completedDurationMs === next.completedDurationMs &&
-  prev.usage === next.usage &&
-  prev.pricingModelId === next.pricingModelId &&
   prev.renderRunItem === next.renderRunItem &&
   prev.collapseOnComplete === next.collapseOnComplete
 

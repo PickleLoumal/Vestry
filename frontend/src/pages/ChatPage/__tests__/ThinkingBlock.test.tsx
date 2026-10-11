@@ -1857,7 +1857,7 @@ describe('ThinkingBlock', () => {
     expect(skillRow?.firstElementChild).toHaveTextContent('Learning')
   })
 
-  it('keeps run cost in the collapsed work title without showing it inline', () => {
+  it('does not price runs from a second frontend rate table', () => {
     render(
       <ThinkingBlock
         steps={[
@@ -1873,16 +1873,14 @@ describe('ThinkingBlock', () => {
         startTime={0}
         isComplete={true}
         completedDurationMs={1200}
-        usage={{ input_tokens: 17_530, output_tokens: 16, reasoning_tokens: 340 }}
-        pricingModelId="gemini-3.5-flash"
       />
     )
 
-    const header = screen.getByTitle(/Estimated synthesis cost \(gemini-3.5-flash\)/)
+    const header = screen.getByRole('button', { name: /Worked for 1s/ })
     expect(header).toHaveTextContent('Worked for 1s')
     expect(header.closest('[data-thinking-panel]')).toHaveClass('vestry-chat-working')
     expect(header).not.toHaveTextContent(/~\$0\.03/)
-    expect(header).toHaveAttribute('title', expect.stringMatching(/17,530 input/))
+    expect(header).not.toHaveAttribute('title')
   })
 
   it('still dedupes duplicate rows for the same tool invocation (same call_id)', () => {

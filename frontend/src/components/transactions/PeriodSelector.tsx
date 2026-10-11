@@ -3,6 +3,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 import { Clock03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { motion, useReducedMotion } from 'motion/react'
+import { useId } from 'react'
 
 export type Period = '3m' | '6m' | '30d' | 'mtd' | 'last_month' | 'ytd' | 'custom'
 
@@ -81,6 +83,8 @@ export function PeriodSelector({
   className,
   'aria-label': ariaLabel = 'Date range',
 }: PeriodSelectorProps) {
+  const pillId = useId()
+  const reducedMotion = useReducedMotion()
   const rangeLabel = formatPeriodRangeLabel(startDate, endDate)
   const timezoneLabel = formatTimezoneLabel(timezone)
 
@@ -140,12 +144,21 @@ export function PeriodSelector({
               onClick={() => onChange(option.value)}
               aria-pressed={active}
               className={cn(
-                'rounded-full px-2.5 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors',
+                'relative isolate rounded-full px-2.5 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
-                active ? 'bg-muted text-foreground' : 'text-secondary-text hover:text-foreground'
+                active ? 'text-foreground' : 'text-secondary-text hover:text-foreground'
               )}
             >
-              {option.label}
+              {active && (
+                <motion.span
+                  layoutId={pillId}
+                  initial={false}
+                  transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-0 rounded-full bg-muted"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative">{option.label}</span>
             </button>
           )
         })}

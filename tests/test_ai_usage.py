@@ -123,8 +123,9 @@ def test_normalize_ai_usage_and_cost_read_deepseek_v4_cache_details() -> None:
             cached_input_tokens=usage.cached_input_tokens,
             output_tokens=usage.output_tokens,
             reasoning_tokens=usage.reasoning_tokens,
+            occurred_at=datetime(2026, 10, 11, tzinfo=timezone.utc),
         )
-        == 114_240
+        == 212_400
     )
 
 
@@ -548,6 +549,9 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
             "range": None,
             "start_date": "2026-06-19",
             "end_date": "2026-07-18",
+            "timezone": "Asia/Hong_Kong",
+            "available_months": ["2026-07"],
+            "models": [],
             "totals": {
                 "requests": 1,
                 "input_tokens": 120,
@@ -555,6 +559,8 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
                 "output_tokens": 30,
                 "reasoning_tokens": 5,
                 "total_tokens": 150,
+                "cost_usd_ticks": 2_088_000,
+                "costed_requests": 1,
                 "shadow_credit_microcredits": 83_520,
                 "shadow_cost_usd_ticks": 2_088_000,
                 "glm_credit_microcredits": 83_520,

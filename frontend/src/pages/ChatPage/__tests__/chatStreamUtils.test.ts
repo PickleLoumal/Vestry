@@ -1,5 +1,4 @@
 import { ArtifactPayloadSchema, parseRuntimeStreamEvent } from '@/shared/api/streaming'
-import type { UsageSummary } from '@/shared/api/streaming'
 import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,10 +10,7 @@ import {
   buildLoadingMessage,
   buildUserMessage,
   createBatchedThrottle,
-  estimateLlmRunCostUsd,
   formatReasoningTokenSummary,
-  formatRunCostSummary,
-  formatUsdEstimate,
   getStorageItem,
   isAbortError,
   isToolPermissionHistoryRow,
@@ -23,7 +19,6 @@ import {
   normalizeStoredToolPermissions,
   normalizeThinkingTimeline,
   proposalGroupFromToolOutput,
-  resolveLlmPricingTier,
   resolveTimelineToolPermission,
   retrievalSidecarToActivitySteps,
   scopedChatStorageKey,
@@ -1053,32 +1048,5 @@ describe('streaming utilities', () => {
       usage: null,
       durationMs: null,
     })
-  })
-})
-
-describe('run cost formatting', () => {
-  const usage: UsageSummary = {
-    input_tokens: 1_000_000,
-    cached_input_tokens: 0,
-    output_tokens: 1_000_000,
-    reasoning_tokens: 1_000_000,
-  }
-
-  it('prices model-specific token usage', () => {
-    expect(resolveLlmPricingTier('gemini-3.5-flash')).toEqual({
-      inputPerMTok: 1.5,
-      outputPerMTok: 9,
-      billReasoningAsOutput: true,
-    })
-    expect(estimateLlmRunCostUsd(usage, 'gemini-3.5-flash')).toBe(19.5)
-    expect(estimateLlmRunCostUsd(null)).toBeNull()
-  })
-
-  it('formats run costs and reasoning token summaries', () => {
-    expect(formatUsdEstimate(0.0005)).toBe('< $0.001')
-    expect(formatUsdEstimate(0)).toBeNull()
-    expect(formatRunCostSummary(usage, 'grok-4.3-latest')).toBe('~$3.75')
-    expect(formatReasoningTokenSummary(usage)).toBe('Used 1,000,000 reasoning tokens.')
-    expect(formatReasoningTokenSummary(null)).toBeUndefined()
   })
 })

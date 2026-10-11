@@ -1,21 +1,43 @@
+import { AiCurrencyProvider } from '@/components/settings/AiCost'
 import { GetAiUsageAiUsageGetResponse } from '@/shared/api/generated/zod'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render as renderView, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+function render(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return renderView(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <AiCurrencyProvider value={{ currency: 'HKD', rate: 7.8 }}>{children}</AiCurrencyProvider>
+      </QueryClientProvider>
+    ),
+  })
+}
+
 const customFetch = vi.hoisted(() => vi.fn())
+const chartData = vi.hoisted(() => vi.fn())
 
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
   AccountsWorkspaceHeader: () => null,
 }))
+vi.mock('@/components/settings/useAiReportingCurrency', () => ({
+  useAiReportingCurrency: () => ({ currency: 'HKD', rate: 7.8 }),
+}))
 vi.mock('@/shared/api', () => ({ customFetch }))
+vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: { id: 'test-user' } }) }))
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
 }))
 vi.mock('recharts', () => ({
   Bar: () => null,
-  BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  BarChart: ({ children, data }: { children: ReactNode; data: unknown }) => {
+    chartData(data)
+    return <div>{children}</div>
+  },
   CartesianGrid: () => null,
   ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Tooltip: () => null,
@@ -25,11 +47,9 @@ vi.mock('recharts', () => ({
 
 import {
   AiUsagePage,
+  UsageTooltip,
   fillUsageDays,
-  formatShadowCredits,
-  formatUsageCost,
   formatUsageModelLabel,
-  formatUsageTableValue,
   resolveUsageRecentTotal,
   usageShowingRange,
 } from './AiUsagePage'
@@ -38,13 +58,22 @@ const usageResponse = {
   range: null,
   start_date: '2026-06-19',
   end_date: '2026-07-18',
+  timezone: 'Asia/Hong_Kong',
+  available_months: ['2026-07', '2026-06'],
+  models: [],
   totals: {
     requests: 603,
+    actual_cost_usd_ticks: 1000000000,
+    estimated_cost_usd_ticks: 10000000000,
+    estimated_cost_requests: 1,
+    missing_cost_requests: 2,
     input_tokens: 100,
     cached_input_tokens: 12,
     output_tokens: 20,
     reasoning_tokens: 3,
     total_tokens: 120,
+    cost_usd_ticks: 2_088_000,
+    costed_requests: 603,
     shadow_credit_microcredits: 83_520,
     shadow_cost_usd_ticks: 2_088_000,
     glm_credit_microcredits: 83_520,
@@ -68,6 +97,8 @@ const usageResponse = {
       output_tokens: 20,
       reasoning_tokens: 3,
       total_tokens: 120,
+      cost_usd_ticks: 2_088_000,
+      costed_requests: 1,
       shadow_credit_microcredits: 83_520,
       shadow_cost_usd_ticks: 2_088_000,
       glm_credit_microcredits: 83_520,
@@ -109,12 +140,83 @@ const usageResponse = {
   page_size: 100,
 }
 
+describe('UsageTooltip cost', () => {
+  it('shows the daily cost once alongside token counts without summing repeated series payloads', () => {
+    const day = {
+      ...usageResponse.daily[0],
+      requests: 2,
+      actual_cost_usd_ticks: 5_000_000_000,
+      estimated_cost_usd_ticks: 10_000_000_000,
+      missing_cost_requests: 1,
+    }
+    render(
+      <UsageTooltip
+        active
+        label="2026-10-05"
+        payload={[
+          { dataKey: 'input_tokens', name: 'Input', value: 249683041, payload: day },
+          { dataKey: 'output_tokens', name: 'Output', value: 20, payload: day },
+        ]}
+      />
+    )
+    expect(screen.getByText('Cost')).toBeVisible()
+    expect(screen.getByTitle('Cost 11.70 HKD · Partial total: 1 unpriced')).toHaveTextContent(
+      /^11.70 HKD$/
+    )
+    expect(screen.getByText('249.7M')).toBeVisible()
+    expect(screen.getByText('20')).toBeVisible()
+  })
+
+  it('keeps incomplete pricing unavailable and zero-usage dates at zero cost', () => {
+    const { rerender } = render(
+      <UsageTooltip
+        active
+        label="2026-10-05"
+        payload={[
+          {
+            dataKey: 'input_tokens',
+            payload: {
+              ...usageResponse.daily[0],
+              requests: 2,
+              costed_requests: 1,
+              cost_usd_ticks: 0,
+            },
+          },
+        ]}
+      />
+    )
+    expect(screen.getByText('—')).toBeVisible()
+    rerender(
+      <UsageTooltip
+        active
+        label="2026-10-06"
+        payload={[
+          {
+            dataKey: 'input_tokens',
+            payload: {
+              ...usageResponse.daily[0],
+              requests: 0,
+              costed_requests: 0,
+              cost_usd_ticks: 0,
+              actual_cost_usd_ticks: 0,
+              estimated_cost_usd_ticks: 0,
+            },
+          },
+        ]}
+      />
+    )
+    expect(screen.getByText('HKD')).toBeVisible()
+  })
+})
+
 describe('AiUsagePage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(new Date('2026-07-18T12:00:00'))
     customFetch.mockReset()
+    chartData.mockClear()
     customFetch.mockImplementation(async (url: string) => {
+      if (url.startsWith('/ai/usage/activity?')) return { days: [] }
       const params = new URL(url, 'http://localhost').searchParams
       const start = params.get('start_date')
       const end = params.get('end_date')
@@ -153,20 +255,68 @@ describe('AiUsagePage', () => {
     vi.useRealTimers()
   })
 
+  it('keeps known costs visible for 3M, 6M and YTD and caches revisited periods', async () => {
+    render(
+      <MemoryRouter>
+        <AiUsagePage />
+      </MemoryRouter>
+    )
+    await screen.findByRole('table')
+    for (const name of ['3M', '6M', 'YTD']) {
+      await userEvent.click(screen.getByRole('button', { name }))
+      await waitFor(() =>
+        expect(screen.getByTitle(/Partial total: 2 unpriced/)).toHaveTextContent('8.58 HKD')
+      )
+    }
+    const count = customFetch.mock.calls.length
+    await userEvent.click(screen.getByRole('button', { name: '3M' }))
+    expect(screen.getByTitle(/Partial total: 2 unpriced/)).toHaveTextContent('8.58 HKD')
+    expect(customFetch).toHaveBeenCalledTimes(count)
+  })
+
+  it('keeps the chart data stable while the next period is in flight', async () => {
+    render(
+      <MemoryRouter>
+        <AiUsagePage />
+      </MemoryRouter>
+    )
+    await screen.findByRole('table')
+    const previousData = chartData.mock.lastCall?.[0]
+    let resolveRange!: (value: typeof usageResponse) => void
+    customFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRange = resolve
+        })
+    )
+    const before = customFetch.mock.calls.length
+    await userEvent.click(screen.getByRole('button', { name: '3M' }))
+    expect(customFetch).toHaveBeenCalledTimes(before + 1)
+    expect(chartData.mock.lastCall?.[0]).toBe(previousData)
+    resolveRange({ ...usageResponse, start_date: '2026-04-18' })
+    await waitFor(() => expect(chartData.mock.lastCall?.[0]).not.toBe(previousData))
+  })
+
   it('validates backend-owned KPI comparisons through the generated API contract', () => {
     expect(GetAiUsageAiUsageGetResponse.safeParse(usageResponse).success).toBe(true)
   })
 
   it('shows paginated requests with effort-aware model labels and period filtering', async () => {
-    render(<AiUsagePage />)
+    render(
+      <MemoryRouter>
+        <AiUsagePage />
+      </MemoryRouter>
+    )
 
-    expect(await screen.findByRole('heading', { name: 'AI usage' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'AI usage date range' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Analytics' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Analytics date range' })).toBeInTheDocument()
     expect(screen.queryByText('Successful calls')).not.toBeInTheDocument()
     expect(screen.queryByText(/not deducted/i)).not.toBeInTheDocument()
+    await screen.findByRole('table')
     expect(screen.getByLabelText('Requests up 12.5 percent')).toHaveTextContent('12.5%')
     expect(screen.getByLabelText('Total tokens down 8.0 percent')).toHaveTextContent('8.0%')
-    expect(screen.getByLabelText('Shadow credits flat 0.0 percent')).toHaveTextContent('0.0%')
+    expect(screen.getByText('Provider cost')).toBeInTheDocument()
+    expect(screen.queryByText('Shadow credits')).not.toBeInTheDocument()
     expect(screen.queryByText(/prior period/i)).not.toBeInTheDocument()
     const table = screen.getByRole('table')
     const tableView = within(table)
@@ -174,15 +324,13 @@ describe('AiUsagePage', () => {
       'Date',
       'Model',
       'Tokens',
-      'Credits',
       'Cost',
     ])
     expect(tableView.queryByText('Feature')).not.toBeInTheDocument()
     expect(tableView.getByText('glm-5.2-max')).toBeInTheDocument()
     expect(tableView.getByText('glm-5.1')).toBeInTheDocument()
     expect(tableView.getAllByText('120').length).toBeGreaterThan(0)
-    expect(tableView.getAllByText('0.084').length).toBeGreaterThan(0)
-    expect(tableView.getAllByText('~$0.0002').length).toBeGreaterThan(0)
+    expect(tableView.getAllByText('HKD').length).toBeGreaterThan(0)
     // Default 30d includes both June + July fixture rows from the mock.
     expect(screen.getByText('Showing 1-2 of 2')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 1')).toBeInTheDocument()
@@ -228,8 +376,12 @@ describe('AiUsagePage', () => {
   })
 
   it('requests a new page size from the API', async () => {
-    render(<AiUsagePage />)
-    await screen.findByRole('heading', { name: 'AI usage' })
+    render(
+      <MemoryRouter>
+        <AiUsagePage />
+      </MemoryRouter>
+    )
+    await screen.findByRole('heading', { name: 'Analytics' })
 
     await userEvent.click(screen.getByRole('button', { name: 'Rows per page: 100' }))
     await userEvent.click(await screen.findByRole('button', { name: '50' }))
@@ -241,6 +393,25 @@ describe('AiUsagePage', () => {
         expect.any(AbortSignal)
       )
     })
+  })
+
+  it('opens the exact calendar range linked from Plan & usage', async () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/settings/ai-usage?start_date=2026-06-01&end_date=2026-06-30']}
+      >
+        <AiUsagePage />
+      </MemoryRouter>
+    )
+    await waitFor(() =>
+      expect(customFetch).toHaveBeenCalledWith(
+        '/ai/usage?start_date=2026-06-01&end_date=2026-06-30&page=1&page_size=100',
+        {},
+        expect.any(AbortSignal)
+      )
+    )
+    expect(await screen.findByText('glm-5.1')).toBeInTheDocument()
+    expect(screen.queryByText('glm-5.2-max')).not.toBeInTheDocument()
   })
 
   it('keeps zero-usage dates in the chart timeline', () => {
@@ -281,22 +452,6 @@ describe('AiUsagePage', () => {
 
     expect(points.map((point) => point.date)).toEqual(['2026-07-16', '2026-07-17', '2026-07-18'])
     expect(points[1]).toMatchObject({ requests: 0, input_tokens: 0, output_tokens: 0 })
-  })
-
-  it('distinguishes actual, estimated, free, and unavailable costs', () => {
-    expect(formatUsageCost(37_756_000, 'actual')).toBe('$0.0038')
-    expect(formatUsageCost(37_756_000, 'estimated')).toBe('~$0.0038')
-    expect(formatUsageCost(0, 'estimated')).toBe('Free')
-    expect(formatUsageCost(null, null)).toBe('—')
-    expect(formatShadowCredits(83_520)).toBe('0.084')
-    expect(formatShadowCredits(48)).toBe('<0.001')
-    expect(formatShadowCredits(null)).toBe('—')
-  })
-
-  it('shows unavailable request charges as free in the usage table', () => {
-    expect(formatUsageTableValue('—')).toBe('Free')
-    expect(formatUsageTableValue('0.084')).toBe('0.084')
-    expect(formatUsageTableValue('~$0.0002')).toBe('~$0.0002')
   })
 
   it('formats model labels with effort suffixes', () => {
