@@ -165,12 +165,7 @@ export function ChatModelSettings() {
         <SettingsSectionTitle id="chat-model-defaults-title">Defaults</SettingsSectionTitle>
         <div className={GROUPED_FORM_SURFACE_CLASS}>
           <SettingsRow>
-            <div>
-              <SettingsRowTitle as="h3" description="New chats start with this model.">
-                Default model
-              </SettingsRowTitle>
-              {renderCapabilities(defaultModel)}
-            </div>
+            <SettingsRowTitle as="h3">Default model</SettingsRowTitle>
             <ChatModelEffortPicker
               model={preferences.defaultModeId}
               providers={CHAT_MODEL_PROVIDERS}

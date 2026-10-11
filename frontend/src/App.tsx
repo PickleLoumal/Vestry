@@ -18,6 +18,7 @@ import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
+import { SettingsShortcut } from './components/layout/SettingsShortcut'
 import { useMarketData } from './hooks'
 
 const LandingPage = lazy(() =>
@@ -177,6 +178,7 @@ function DesktopAuthenticatedBridge() {
   return (
     <>
       <DesktopMenuBarBridge />
+      <SettingsShortcut />
       <Outlet />
     </>
   )

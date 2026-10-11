@@ -8,6 +8,7 @@ import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigratio
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
 import { SidebarDisclosure } from '@/components/layout/SidebarDisclosure'
+import { HelpWhatsNew } from '@/components/layout/HelpWhatsNew'
 import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
@@ -41,7 +42,6 @@ import {
   BookOpen02Icon,
   BubbleChatIcon,
   HelpCircleIcon,
-  Flag02Icon,
   SecurityCheckIcon,
   Calendar03Icon,
   CreditCardChangeIcon,
@@ -453,27 +453,10 @@ function SidebarAccountMenu({
   }
 
   const accountMenuItemClass =
-    '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-foreground transition-colors hover:bg-muted/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
+    '-mx-2 flex h-[26px] w-[calc(100%+1rem)] items-center gap-1.5 rounded-[10px] px-2 text-left text-xs font-normal tracking-[-0.01em] text-foreground transition-colors hover:bg-muted/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
   const accountMenuBody = (
     <div className="relative flex flex-col">
-      <Link
-        to={SETTINGS_PAGES.profile.href}
-        aria-label={`Profile (${primary})`}
-        className={cn(accountMenuItemClass, 'h-11 py-1')}
-        onMouseEnter={() => setAccountSubmenu(null)}
-        onClick={() => {
-          handleAccountMenuOpenChange(false)
-          onNavigate()
-        }}
-      >
-        <span className={cn(avatarFrameClass, 'size-[18px]')}>{avatarBody}</span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13px] leading-[18px]">{primary}</span>
-          <span className="text-xs leading-4 text-muted-foreground">{DEMO_PLANS[2].name}</span>
-        </span>
-      </Link>
-      <VestrySelectionMenuSeparator className="mt-1 mb-1.5" />
       <Link
         to={SETTINGS_PAGES.plan.href}
         className={accountMenuItemClass}
@@ -484,7 +467,12 @@ function SidebarAccountMenu({
         }}
       >
         <HugeiconsIcon icon={DashboardSpeed01Icon} size={15} strokeWidth={1.6} aria-hidden />
-        Usage
+        <span>
+          Usage
+          <sup className="ml-1 text-[9px] font-medium tracking-wide text-muted-foreground">
+            BETA
+          </sup>
+        </span>
         <AccountUsageRemaining />
       </Link>
       <AppearanceSettings
@@ -492,7 +480,8 @@ function SidebarAccountMenu({
         onOpenChange={(open) => setAccountSubmenu(open ? 'appearance' : null)}
       />
       <Link
-        to="/settings/profile"
+        to={SETTINGS_PAGES.profile.href}
+        aria-keyshortcuts="Meta+, Control+,"
         className={accountMenuItemClass}
         onMouseEnter={() => setAccountSubmenu(null)}
         onClick={() => {
@@ -503,11 +492,16 @@ function SidebarAccountMenu({
       >
         <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Settings
+        <kbd className="ml-auto font-sans text-[11px] text-muted-foreground" aria-hidden>
+          ⌘,
+        </kbd>
       </Link>
+      <VestrySelectionMenuSeparator className="my-1.5" />
       <VestrySelectionMenuNavRow
         ref={helpTrigger}
         label="Help"
         value=""
+        className="h-[26px] gap-1.5 text-xs"
         icon={<HugeiconsIcon icon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
         active={accountSubmenu === 'help'}
         onHover={() => setAccountSubmenu('help')}
@@ -517,7 +511,7 @@ function SidebarAccountMenu({
         <VestrySelectionMenuCascade
           anchorElement={helpTrigger.current}
           aria-label="Help options"
-          className="pt-1"
+          className="w-[360px] max-w-[calc(100vw-24px)] pt-1"
           onKeyDown={(event) => {
             if (event.key === 'ArrowLeft' || event.key === 'Escape') {
               event.preventDefault()
@@ -528,13 +522,13 @@ function SidebarAccountMenu({
           }}
         >
           {[
-            { label: 'Changelog', icon: Flag02Icon, action: () => window.open('https://vestry-changelog.vercel.app/changelog', '_blank', 'noopener,noreferrer') },
             { label: 'Docs', icon: BookOpen02Icon, action: () => window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer') },
             { label: 'Contact us', icon: BubbleChatIcon, action: () => requestBetaFeedback('help_menu') },
             { label: 'Privacy policy', icon: SecurityCheckIcon, action: () => window.open('https://vestry-docs.vercel.app/docs/privacy/privacy-policy', '_blank', 'noopener,noreferrer') },
           ].map(({ label, icon, action }) => (
             <VestrySelectionMenuOption
               key={label}
+              className="h-[26px] gap-1.5 text-xs"
               label={label}
               icon={<HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} aria-hidden />}
               selected={false}
@@ -545,6 +539,8 @@ function SidebarAccountMenu({
               }}
             />
           ))}
+          <VestrySelectionMenuSeparator className="mb-0 mt-1.5" />
+          <HelpWhatsNew onSelect={() => handleAccountMenuOpenChange(false)} />
         </VestrySelectionMenuCascade>
       )}
       <button

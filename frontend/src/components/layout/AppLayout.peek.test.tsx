@@ -118,10 +118,7 @@ describe('AppLayout desktop sidebar peek', () => {
     expect(newChat.compareDocumentPosition(automations)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 
     fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
-    expect(screen.getByRole('link', { name: 'Profile (Vestry Demo)' })).toHaveAttribute(
-      'href',
-      '/settings/profile'
-    )
+    expect(screen.queryByRole('link', { name: 'Profile (Vestry Demo)' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /^Usage/ })).toHaveTextContent('85% left')
     expect(screen.getByRole('link', { name: /^Usage/ })).toHaveAttribute(
       'href',
@@ -131,17 +128,20 @@ describe('AppLayout desktop sidebar peek', () => {
       'href',
       '/settings/profile'
     )
+    expect(
+      within(screen.getByRole('link', { name: 'Settings' })).getByText('⌘,')
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Contact us' })).not.toBeInTheDocument()
     fireEvent.mouseEnter(screen.getByRole('button', { name: /Appearance/ }))
     expect(screen.getByLabelText('Appearance options')).toBeInTheDocument()
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Help' }))
     expect(screen.queryByLabelText('Appearance options')).not.toBeInTheDocument()
     const help = screen.getByLabelText('Help options')
-    for (const name of ['Changelog', 'Docs', 'Contact us', 'Privacy policy']) {
+    for (const name of ['Full changelog', 'Docs', 'Contact us', 'Privacy policy']) {
       expect(within(help).getByRole('button', { name })).toBeInTheDocument()
     }
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    fireEvent.click(within(help).getByRole('button', { name: 'Changelog' }))
+    fireEvent.click(within(help).getByRole('button', { name: 'Full changelog' }))
     expect(open).toHaveBeenCalledWith(
       'https://vestry-changelog.vercel.app/changelog',
       '_blank',
@@ -163,7 +163,7 @@ describe('AppLayout desktop sidebar peek', () => {
     expect(screen.queryByLabelText('Help options')).not.toBeInTheDocument()
     open.mockRestore()
     fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
-    fireEvent.click(screen.getByRole('link', { name: 'Profile (Vestry Demo)' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }))
     expect(screen.getByText('Profile route')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /^Usage/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
