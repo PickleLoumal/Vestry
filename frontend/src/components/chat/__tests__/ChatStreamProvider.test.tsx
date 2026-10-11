@@ -223,6 +223,12 @@ const runInterrupted = (runId: string): RuntimeStreamEvent =>
   }) as RuntimeStreamEvent
 
 describe('ChatStreamProvider (event-sourced store)', () => {
+  it('shares context with a consumer from another provider module generation', async () => {
+    const next = await import('../ChatStreamProvider?hmr-generation=next')
+    expect(next.ChatStreamProvider).not.toBe(ChatStreamProvider)
+    const { result } = renderHook(() => next.useChatStream(), { wrapper })
+    expect(result.current.store).toBeDefined()
+  })
   it('ends failed bootstrap and rejects a waiting mutation without sending it', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => result.current.connect('session-1'))

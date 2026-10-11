@@ -38,9 +38,7 @@ import {
 } from '@/shared/api/ws'
 import {
   type ReactNode,
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -52,6 +50,9 @@ import {
   QueuedFollowUpsStore,
 } from './chatTurnQueue'
 import { ChatWindowCoordinator } from './chatWindowCoordinator'
+import { ChatStreamContext } from './chatStreamContext'
+
+export { useChatStream, useOptionalChatStream } from './chatStreamContext'
 
 type ChatOwnerIntent =
   | { kind: 'submit'; payload: ChatTurnSubmission }
@@ -221,8 +222,6 @@ export interface ChatStreamContextValue {
     params: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
   ) => Promise<void>
 }
-
-const ChatStreamContext = createContext<ChatStreamContextValue | null>(null)
 
 export function ChatStreamProvider({ children }: { children: ReactNode }) {
   const { me } = useUserAuth()
@@ -1368,16 +1367,4 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
 
   return <ChatStreamContext.Provider value={value}>{children}</ChatStreamContext.Provider>
-}
-
-export function useChatStream(): ChatStreamContextValue {
-  const ctx = useOptionalChatStream()
-  if (ctx === null) {
-    throw new Error('useChatStream must be used within a ChatStreamProvider')
-  }
-  return ctx
-}
-
-export function useOptionalChatStream(): ChatStreamContextValue | null {
-  return useContext(ChatStreamContext)
 }
