@@ -18,7 +18,14 @@ import type {
   UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { AiUsageResponse, GetAiUsageAiUsageGetParams, HTTPValidationError } from '../../model'
+import type {
+  AiReportingCurrency,
+  AiTokenActivityResponse,
+  AiUsageResponse,
+  GetAiTokenActivityAiUsageActivityGetParams,
+  GetAiUsageAiUsageGetParams,
+  HTTPValidationError,
+} from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
@@ -167,6 +174,317 @@ export function useGetAiUsageAiUsageGet<
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getGetAiUsageAiUsageGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getGetAiReportingCurrencyAiUsageReportingCurrencyGetUrl = () => {
+  return `/ai/usage/reporting-currency`
+}
+
+/**
+ * Display conversion only. Original provider accounting remains in USD.
+ * @summary Get Ai Reporting Currency
+ */
+export const getAiReportingCurrencyAiUsageReportingCurrencyGet = async (
+  options?: RequestInit
+): Promise<AiReportingCurrency> => {
+  return customFetch<AiReportingCurrency>(
+    getGetAiReportingCurrencyAiUsageReportingCurrencyGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetAiReportingCurrencyAiUsageReportingCurrencyGetQueryKey = () => {
+  return [`/ai/usage/reporting-currency`] as const
+}
+
+export const getGetAiReportingCurrencyAiUsageReportingCurrencyGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAiReportingCurrencyAiUsageReportingCurrencyGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>
+  > = () => getAiReportingCurrencyAiUsageReportingCurrencyGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAiReportingCurrencyAiUsageReportingCurrencyGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>
+>
+export type GetAiReportingCurrencyAiUsageReportingCurrencyGetQueryError = HTTPValidationError
+
+export function useGetAiReportingCurrencyAiUsageReportingCurrencyGet<
+  TData = Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAiReportingCurrencyAiUsageReportingCurrencyGet<
+  TData = Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAiReportingCurrencyAiUsageReportingCurrencyGet<
+  TData = Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Ai Reporting Currency
+ */
+
+export function useGetAiReportingCurrencyAiUsageReportingCurrencyGet<
+  TData = Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiReportingCurrencyAiUsageReportingCurrencyGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetAiReportingCurrencyAiUsageReportingCurrencyGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getGetAiTokenActivityAiUsageActivityGetUrl = (
+  params: GetAiTokenActivityAiUsageActivityGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/ai/usage/activity?${stringifiedParams}`
+    : `/ai/usage/activity`
+}
+
+/**
+ * @summary Get Ai Token Activity
+ */
+export const getAiTokenActivityAiUsageActivityGet = async (
+  params: GetAiTokenActivityAiUsageActivityGetParams,
+  options?: RequestInit
+): Promise<AiTokenActivityResponse> => {
+  return customFetch<AiTokenActivityResponse>(getGetAiTokenActivityAiUsageActivityGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getGetAiTokenActivityAiUsageActivityGetQueryKey = (
+  params?: GetAiTokenActivityAiUsageActivityGetParams
+) => {
+  return [`/ai/usage/activity`, ...(params ? [params] : [])] as const
+}
+
+export const getGetAiTokenActivityAiUsageActivityGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetAiTokenActivityAiUsageActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getGetAiTokenActivityAiUsageActivityGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>
+  > = () => getAiTokenActivityAiUsageActivityGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAiTokenActivityAiUsageActivityGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>
+>
+export type GetAiTokenActivityAiUsageActivityGetQueryError = HTTPValidationError
+
+export function useGetAiTokenActivityAiUsageActivityGet<
+  TData = Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetAiTokenActivityAiUsageActivityGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAiTokenActivityAiUsageActivityGet<
+  TData = Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetAiTokenActivityAiUsageActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+          TError,
+          Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAiTokenActivityAiUsageActivityGet<
+  TData = Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetAiTokenActivityAiUsageActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Ai Token Activity
+ */
+
+export function useGetAiTokenActivityAiUsageActivityGet<
+  TData = Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+  TError = HTTPValidationError,
+>(
+  params: GetAiTokenActivityAiUsageActivityGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAiTokenActivityAiUsageActivityGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetAiTokenActivityAiUsageActivityGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>

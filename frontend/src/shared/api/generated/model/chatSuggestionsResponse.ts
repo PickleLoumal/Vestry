@@ -12,4 +12,5 @@ export interface ChatSuggestionsResponse {
   status: string
   generated_at?: string | null
   expires_at?: string | null
+  updating?: boolean
 }

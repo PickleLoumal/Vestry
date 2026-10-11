@@ -5,11 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SkillCatalogItemDomain } from './skillCatalogItemDomain'
 
 export interface SkillCatalogItem {
   /** @minLength 1 */
   id: string
   display_name: string
+  domain?: SkillCatalogItemDomain
   description?: string
   when_to_use?: string
   body_markdown?: string

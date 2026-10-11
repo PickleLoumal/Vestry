@@ -25,6 +25,7 @@ import type {
   ChatSuggestionsResponse,
   ConsumedPromptRequest,
   HTTPValidationError,
+  SuggestionSettings,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -265,6 +266,320 @@ export const useConsumeChatSuggestionChatSuggestionsConsumedPost = <
 > => {
   return useMutation(
     getConsumeChatSuggestionChatSuggestionsConsumedPostMutationOptions(options),
+    queryClient
+  )
+}
+export const getGetSuggestionSettingsChatSuggestionsSettingsGetUrl = () => {
+  return `/chat-suggestions/settings`
+}
+
+/**
+ * @summary Get Suggestion Settings
+ */
+export const getSuggestionSettingsChatSuggestionsSettingsGet = async (
+  options?: RequestInit
+): Promise<SuggestionSettings> => {
+  return customFetch<SuggestionSettings>(getGetSuggestionSettingsChatSuggestionsSettingsGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getGetSuggestionSettingsChatSuggestionsSettingsGetQueryKey = () => {
+  return [`/chat-suggestions/settings`] as const
+}
+
+export const getGetSuggestionSettingsChatSuggestionsSettingsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSuggestionSettingsChatSuggestionsSettingsGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>
+  > = () => getSuggestionSettingsChatSuggestionsSettingsGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSuggestionSettingsChatSuggestionsSettingsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>
+>
+export type GetSuggestionSettingsChatSuggestionsSettingsGetQueryError = HTTPValidationError
+
+export function useGetSuggestionSettingsChatSuggestionsSettingsGet<
+  TData = Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSuggestionSettingsChatSuggestionsSettingsGet<
+  TData = Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSuggestionSettingsChatSuggestionsSettingsGet<
+  TData = Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Suggestion Settings
+ */
+
+export function useGetSuggestionSettingsChatSuggestionsSettingsGet<
+  TData = Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSuggestionSettingsChatSuggestionsSettingsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGetSuggestionSettingsChatSuggestionsSettingsGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getSaveSuggestionSettingsChatSuggestionsSettingsPutUrl = () => {
+  return `/chat-suggestions/settings`
+}
+
+/**
+ * @summary Save Suggestion Settings
+ */
+export const saveSuggestionSettingsChatSuggestionsSettingsPut = async (
+  suggestionSettings: SuggestionSettings,
+  options?: RequestInit
+): Promise<SuggestionSettings> => {
+  return customFetch<SuggestionSettings>(getSaveSuggestionSettingsChatSuggestionsSettingsPutUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(suggestionSettings),
+  })
+}
+
+export const getSaveSuggestionSettingsChatSuggestionsSettingsPutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveSuggestionSettingsChatSuggestionsSettingsPut>>,
+    TError,
+    { data: SuggestionSettings },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveSuggestionSettingsChatSuggestionsSettingsPut>>,
+  TError,
+  { data: SuggestionSettings },
+  TContext
+> => {
+  const mutationKey = ['saveSuggestionSettingsChatSuggestionsSettingsPut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveSuggestionSettingsChatSuggestionsSettingsPut>>,
+    { data: SuggestionSettings }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return saveSuggestionSettingsChatSuggestionsSettingsPut(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type SaveSuggestionSettingsChatSuggestionsSettingsPutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveSuggestionSettingsChatSuggestionsSettingsPut>>
+>
+export type SaveSuggestionSettingsChatSuggestionsSettingsPutMutationBody = SuggestionSettings
+export type SaveSuggestionSettingsChatSuggestionsSettingsPutMutationError = HTTPValidationError
+
+/**
+ * @summary Save Suggestion Settings
+ */
+export const useSaveSuggestionSettingsChatSuggestionsSettingsPut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof saveSuggestionSettingsChatSuggestionsSettingsPut>>,
+      TError,
+      { data: SuggestionSettings },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof saveSuggestionSettingsChatSuggestionsSettingsPut>>,
+  TError,
+  { data: SuggestionSettings },
+  TContext
+> => {
+  return useMutation(
+    getSaveSuggestionSettingsChatSuggestionsSettingsPutMutationOptions(options),
+    queryClient
+  )
+}
+export const getRefreshSuggestionsChatSuggestionsRefreshPostUrl = () => {
+  return `/chat-suggestions/refresh`
+}
+
+/**
+ * @summary Refresh Suggestions
+ */
+export const refreshSuggestionsChatSuggestionsRefreshPost = async (
+  options?: RequestInit
+): Promise<ChatSuggestionsResponse> => {
+  return customFetch<ChatSuggestionsResponse>(
+    getRefreshSuggestionsChatSuggestionsRefreshPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+    }
+  )
+}
+
+export const getRefreshSuggestionsChatSuggestionsRefreshPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshSuggestionsChatSuggestionsRefreshPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof refreshSuggestionsChatSuggestionsRefreshPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['refreshSuggestionsChatSuggestionsRefreshPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof refreshSuggestionsChatSuggestionsRefreshPost>>,
+    void
+  > = () => {
+    return refreshSuggestionsChatSuggestionsRefreshPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RefreshSuggestionsChatSuggestionsRefreshPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof refreshSuggestionsChatSuggestionsRefreshPost>>
+>
+
+export type RefreshSuggestionsChatSuggestionsRefreshPostMutationError = HTTPValidationError
+
+/**
+ * @summary Refresh Suggestions
+ */
+export const useRefreshSuggestionsChatSuggestionsRefreshPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof refreshSuggestionsChatSuggestionsRefreshPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof refreshSuggestionsChatSuggestionsRefreshPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getRefreshSuggestionsChatSuggestionsRefreshPostMutationOptions(options),
     queryClient
   )
 }
