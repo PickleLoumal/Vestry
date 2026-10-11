@@ -479,7 +479,7 @@ function SidebarAccountMenu({
           }}
         >
           {[
-            { label: 'Changelog', icon: Flag02Icon, action: () => { navigate('/changelog'); onNavigate() } },
+            { label: 'Changelog', icon: Flag02Icon, action: () => window.open('https://vestry-changelog.vercel.app/changelog', '_blank', 'noopener,noreferrer') },
             { label: 'Docs', icon: BookOpen02Icon, action: () => window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer') },
             { label: 'Contact us', icon: BubbleChatIcon, action: () => requestBetaFeedback('help_menu') },
             { label: 'Privacy policy', icon: SecurityCheckIcon, action: () => window.open('https://vestry-docs.vercel.app/docs/privacy/privacy-policy', '_blank', 'noopener,noreferrer') },

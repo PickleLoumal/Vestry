@@ -127,7 +127,20 @@ describe('AppLayout desktop sidebar peek', () => {
       expect(within(help).getByRole('button', { name })).toBeInTheDocument()
     }
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-    fireEvent.click(within(help).getByRole('button', { name: 'Privacy policy' }))
+    fireEvent.click(within(help).getByRole('button', { name: 'Changelog' }))
+    expect(open).toHaveBeenCalledWith(
+      'https://vestry-changelog.vercel.app/changelog',
+      '_blank',
+      'noopener,noreferrer'
+    )
+    expect(screen.getByText('Overview route')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Help options')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account menu (Vestry Demo)' }))
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Help' }))
+    fireEvent.click(
+      within(screen.getByLabelText('Help options')).getByRole('button', { name: 'Privacy policy' })
+    )
     expect(open).toHaveBeenCalledWith(
       'https://vestry-docs.vercel.app/docs/privacy/privacy-policy',
       '_blank',

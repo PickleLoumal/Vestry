@@ -70,9 +70,6 @@ const GoalDetailPage = lazy(() =>
   import('./pages/GoalsPage').then((module) => ({ default: module.GoalDetailPage }))
 )
 const ChatPage = lazy(() => import('./pages/ChatPage'))
-const ChangelogPage = lazy(() =>
-  import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage }))
-)
 const AccountsPage = lazy(() =>
   import('./pages/AccountsPage').then((module) => ({ default: module.AccountsPage }))
 )
@@ -217,7 +214,6 @@ function AppContent() {
                 <Route path="/automations/new" element={<AutomationFormPage />} />
                 <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
                 <Route path="/automations/:id" element={<AutomationDetailPage />} />
-                <Route path="/changelog" element={<ChangelogPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/accounts/:id" element={<AccountDetailPage />} />
                 <Route path="/budgeting" element={<BudgetingPage />} />
