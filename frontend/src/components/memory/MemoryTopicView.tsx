@@ -1,3 +1,4 @@
+import { WorkspacePageTitle } from '@/components/common/WorkspacePageTitle'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -10,7 +11,7 @@ import { MemoryMarkdownRenderer } from './MemoryMarkdownRenderer'
 export function MemoryTopicHeading({ title, updatedAt }: { title: string; updatedAt?: string }) {
   return (
     <div className="min-w-0">
-      <h1 className="text-2xl font-medium tracking-[-0.03em]">{title}</h1>
+      <WorkspacePageTitle>{title}</WorkspacePageTitle>
       {updatedAt && (
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           <time dateTime={updatedAt}>Updated {new Date(updatedAt).toLocaleDateString()}</time>
@@ -38,15 +39,10 @@ export function MemoryTopicBody({
   }
   const body = lines
     .join('\n')
-    .replace(
-      /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
-      (_, id, label) => {
-        const target = pages.find((p) => p.id === id)
-        return target
-          ? `[${label ?? target.title}](#topic=${encodeURIComponent(id)})`
-          : label ?? id
-      }
-    )
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => {
+      const target = pages.find((p) => p.id === id)
+      return target ? `[${label ?? target.title}](#topic=${encodeURIComponent(id)})` : (label ?? id)
+    })
     .replace(/\[cite:(\d+)\]/g, (_, n) => `[${n}](#evidence=${Number(n) - 1})`)
   return (
     <MemoryMarkdownRenderer
@@ -74,7 +70,9 @@ export function MemoryTopicBody({
               <sup>{children}</sup>
             </button>
           ) : (
-            <a {...props} href={href}>{children}</a>
+            <a {...props} href={href}>
+              {children}
+            </a>
           ),
       }}
     >

@@ -1,8 +1,10 @@
-import { toastIcons } from '@/components/ui/toast-icons'
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
+import { SettingsPage } from '@/components/settings/SettingsPage'
 import { Button } from '@/components/ui/Button'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
+import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -20,7 +22,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 function archivedChatTitle(session: SessionSummary): string {
-  return session.title?.trim() || `Session ${session.session_id.slice(0, 8)}`
+  return session.title?.trim() || 'Untitled chat'
 }
 
 function formatArchivedAt(value: string | null | undefined, timezone: string): string {
@@ -39,6 +41,8 @@ export function ArchivedChatsPage() {
   const profileTimezone = useProfileTimezone()
   const navigate = useNavigate()
   const { me } = useUserAuth()
+  const [query, setQuery] = useState('')
+  const [reload, setReload] = useState(0)
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -46,6 +50,7 @@ export function ArchivedChatsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
+    setIsLoading(true)
 
     const loadArchivedChats = async () => {
       try {
@@ -68,7 +73,7 @@ export function ArchivedChatsPage() {
 
     void loadArchivedChats()
     return () => controller.abort()
-  }, [])
+  }, [reload])
 
   const setSessionPending = useCallback((sessionId: string, pending: boolean) => {
     setPendingSessionIds((current) => {
@@ -207,108 +212,107 @@ export function ArchivedChatsPage() {
     [sessions]
   )
 
+  const filtered = sessions.filter((session) =>
+    archivedChatTitle(session).toLowerCase().includes(query.trim().toLowerCase())
+  )
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
-      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Archived chats', icon: Archive03Icon }]} />
+    <SettingsPage title={SETTINGS_PAGES.archived.text}>
+      <VestrySearchInput
+        label="Search archived chats"
+        placeholder="Search archived chats"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onClear={() => setQuery('')}
+      />
+      {error ? (
+        <p role="alert" className="mb-4 text-sm text-red-ink">
+          {error}
+          <Button variant="ghost" size="sm" onClick={() => setReload((value) => value + 1)}>
+            Retry
+          </Button>
+        </p>
+      ) : null}
 
-      <main className="min-h-0 flex-1 overflow-y-auto px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
-        <div className="mx-auto max-w-4xl">
-          <header className="mb-8">
-            <h1 className="text-2xl font-medium tracking-[-0.03em]">Archived chats</h1>
-          </header>
-
-          {error ? (
-            <p role="alert" className="mb-4 text-sm text-red-ink">
-              {error}
-            </p>
-          ) : null}
-
-          {isLoading ? (
-            <div className="vestry-data-table-shell divide-y divide-border-soft">
-              {[0, 1, 2].map((index) => (
-                <div
-                  key={index}
-                  className="flex h-[72px] items-center justify-between gap-6 px-4 py-3"
-                >
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <Skeleton className="h-3 w-56" />
-                    <Skeleton className="h-2.5 w-24" />
-                  </div>
-                </div>
-              ))}
+      {isLoading ? (
+        <div className="vestry-data-table-shell divide-y divide-border-soft">
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="flex h-[72px] items-center justify-between gap-6 px-4 py-3">
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-3 w-56" />
+                <Skeleton className="h-2.5 w-24" />
+              </div>
             </div>
-          ) : sessions.length === 0 ? (
-            <div className="vestry-data-table-shell flex min-h-48 flex-col items-center justify-center text-center">
-              <HugeiconsIcon
-                icon={Archive03Icon}
-                size={24}
-                strokeWidth={1.4}
-                className="mb-3 text-disabled"
-                aria-hidden
-              />
-              <p className="text-sm font-medium text-strong">No archived chats</p>
-              <p className="mt-1 text-xs text-subtle">Chats you archive will appear here.</p>
-            </div>
-          ) : (
-            <VestryDataTable aria-label="Archived chats">
-              <tbody>
-                {sessions.map((session) => {
-                  const title = archivedChatTitle(session)
-                  const pending = pendingSessionIds.has(session.session_id)
-                  return (
-                    <tr key={session.session_id} className="h-[72px]">
-                      <td className="min-w-0">
-                        <p className="truncate text-sm font-medium tracking-[-0.01em] text-strong">
-                          {title}
-                        </p>
-                        <p className="mt-1 text-xs text-subtle">
-                          {formatArchivedAt(session.archived_at, profileTimezone)}
-                        </p>
-                      </td>
-                      <td className="w-40">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={pending}
-                            aria-label={`Restore ${title}`}
-                            onClick={() => void restoreSession(session)}
-                          >
-                            <HugeiconsIcon
-                              icon={ArchiveRestoreIcon}
-                              size={15}
-                              strokeWidth={1.5}
-                              aria-hidden
-                            />
-                            Restore
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            disabled={pending}
-                            aria-label={`Delete ${title}`}
-                            className="text-subtle hover:text-red-ink"
-                            onClick={() => void deleteSession(session)}
-                          >
-                            <HugeiconsIcon
-                              icon={Delete02Icon}
-                              size={15}
-                              strokeWidth={1.5}
-                              aria-hidden
-                            />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </VestryDataTable>
-          )}
+          ))}
         </div>
-      </main>
-    </div>
+      ) : filtered.length === 0 ? (
+        <div className="vestry-data-table-shell flex min-h-48 flex-col items-center justify-center text-center">
+          <HugeiconsIcon
+            icon={Archive03Icon}
+            size={24}
+            strokeWidth={1.4}
+            className="mb-3 text-disabled"
+            aria-hidden
+          />
+          <p className="text-sm font-medium text-strong">
+            {sessions.length ? 'No matching chats' : 'No archived chats'}
+          </p>
+        </div>
+      ) : (
+        <VestryDataTable aria-label="Archived chats">
+          <tbody>
+            {filtered.map((session) => {
+              const title = archivedChatTitle(session)
+              const pending = pendingSessionIds.has(session.session_id)
+              return (
+                <tr key={session.session_id} className="h-[72px]">
+                  <td className="min-w-0">
+                    <p className="truncate text-sm font-medium text-strong">{title}</p>
+                    <p className="mt-1 text-xs text-subtle">
+                      {formatArchivedAt(session.archived_at, profileTimezone)}
+                    </p>
+                  </td>
+                  <td className="w-40">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={pending}
+                        aria-label={`Unarchive ${title}`}
+                        onClick={() => void restoreSession(session)}
+                      >
+                        <HugeiconsIcon
+                          icon={ArchiveRestoreIcon}
+                          size={15}
+                          strokeWidth={1.5}
+                          aria-hidden
+                        />
+                        Unarchive
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={pending}
+                        aria-label={`Delete ${title}`}
+                        className="text-subtle hover:text-red-ink"
+                        onClick={() => void deleteSession(session)}
+                      >
+                        <HugeiconsIcon
+                          icon={Delete02Icon}
+                          size={15}
+                          strokeWidth={1.5}
+                          aria-hidden
+                        />
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </VestryDataTable>
+      )}
+    </SettingsPage>
   )
 }

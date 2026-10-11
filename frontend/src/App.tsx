@@ -223,10 +223,12 @@ function AppContent() {
                 <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
               </Route>
               <Route path="/settings" element={<SettingsLayout />}>
-                <Route index element={<Navigate to="profile" replace />} />
+                <Route index element={<Navigate to="general" replace />} />
                 <Route path="profile" element={<ProfilePage />} />
-                <Route path="desktop" element={<DesktopSettingsPage />} />
-                <Route path="privacy" element={<PrivacyDiagnosticsPage />} />
+                <Route path="general" element={<DesktopSettingsPage />} />
+                <Route path="desktop" element={<Navigate to="/settings/general" replace />} />
+                <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
+                <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />
                 <Route path="ai-models" element={<AiModelsPage />} />
                 <Route path="ai-providers" element={<AiProviderKeysPage />} />
                 <Route path="ai-usage" element={<AiUsagePage />} />

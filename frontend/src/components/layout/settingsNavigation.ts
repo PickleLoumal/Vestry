@@ -1,9 +1,13 @@
 import { ComputerIcon } from '@/components/common/computerIcon'
+import type { ModelSlotApi } from '@/components/settings/modelPreferences'
+import { isModelSettingsSlot } from '@/components/settings/modelPreferences'
 import {
-  AiBrowserIcon,
+  AiBrain01Icon,
+  AiChat02Icon,
   Analytics01Icon,
   Archive03Icon,
-  Book03Icon,
+  BookOpen02Icon,
+  CreditCardIcon,
   FileImportIcon,
   Key01Icon,
   Knowledge02Icon,
@@ -12,110 +16,301 @@ import {
 } from '@hugeicons/core-free-icons'
 
 type SidebarIcon = typeof UserCircleIcon
-
+export type SettingsField = { id: string; text: string; keywords?: readonly string[] }
 export type SettingsNavItem = {
   text: string
   href: string
   icon: SidebarIcon
-  keywords?: string[]
+  keywords?: readonly string[]
+  settings?: readonly SettingsField[]
+}
+export type SettingsNavSection = { title: string; items: SettingsNavItem[] }
+export type SettingsSearchResult = Pick<SettingsNavItem, 'text' | 'href' | 'icon'> & {
+  page?: string
 }
 
-export type SettingsNavSection = {
-  title: string
-  items: SettingsNavItem[]
+export const SETTINGS_PAGES = {
+  general: { text: 'General', href: '/settings/general', icon: ComputerIcon },
+  profile: { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
+  plan: { text: 'Plan & usage', href: '/settings/plan-usage', icon: CreditCardIcon },
+  suggestions: {
+    text: 'Suggested prompts',
+    href: '/settings/suggested-prompts',
+    icon: AiChat02Icon,
+  },
+  memory: { text: 'Memory', href: '/settings/memory', icon: BookOpen02Icon },
+  models: { text: 'AI models', href: '/settings/ai-models', icon: AiBrain01Icon },
+  keys: { text: 'API keys', href: '/settings/ai-providers', icon: Key01Icon },
+  usage: { text: 'Analytics', href: '/settings/ai-usage', icon: Analytics01Icon },
+  skills: { text: 'Skills', href: '/settings/skills', icon: Knowledge02Icon },
+  data: { text: 'Data controls', href: '/settings/data-controls', icon: SecurityCheckIcon },
+  imports: { text: 'CSV imports', href: '/settings/imports/csv', icon: FileImportIcon },
+  archived: { text: 'Archived chats', href: '/settings/archived-chats', icon: Archive03Icon },
+} as const
+
+// Page controls and search share these labels and stable targets.
+export const SETTINGS_FIELDS = {
+  appearance: {
+    id: 'settings-appearance',
+    text: 'Appearance',
+    keywords: ['theme', 'light', 'dark', 'system', '外观'],
+  },
+  timezone: { id: 'settings-timezone', text: 'Timezone', keywords: ['time zone', '时区'] },
+  currency: { id: 'settings-currency', text: 'Reporting currency', keywords: ['currency', '币种'] },
+  menuBar: { id: 'settings-menu-bar', text: 'Show in menu bar', keywords: ['菜单栏'] },
+  avatar: { id: 'settings-avatar', text: 'Change profile photo', keywords: ['avatar', '头像'] },
+  name: { id: 'settings-display-name', text: 'Display name', keywords: ['姓名', '昵称'] },
+  username: { id: 'settings-username', text: 'Username', keywords: ['用户名'] },
+  bookkeeping: {
+    id: 'settings-bookkeeping-activity',
+    text: 'Bookkeeping activity',
+    keywords: ['heatmap', '记账', '热力图'],
+  },
+  suggestions: {
+    id: 'settings-suggestions-enabled',
+    text: 'Suggested prompts',
+    keywords: ['enable suggestions'],
+  },
+  suggestionModel: {
+    id: 'settings-suggestion-model',
+    text: 'Model',
+    keywords: ['suggestion model', '模型'],
+  },
+  frequency: {
+    id: 'settings-frequency',
+    text: 'Update frequency',
+    keywords: ['daily', 'weekly', 'manual only', '更新频率'],
+  },
+  prompt: { id: 'settings-prompt', text: 'Prompt', keywords: ['edit prompt', '提示词'] },
+  ledger: {
+    id: 'settings-source-ledger',
+    text: 'Finances and goals',
+    keywords: ['accounts', 'transactions', '财务', '目标'],
+  },
+  conversations: {
+    id: 'settings-source-conversations',
+    text: 'Recent conversations',
+    keywords: ['chats', '对话'],
+  },
+  memorySource: { id: 'settings-source-memory', text: 'Memory', keywords: ['记忆'] },
+  web: { id: 'settings-source-web', text: 'Web research', keywords: ['web search', '网页搜索'] },
+  update: {
+    id: 'settings-update-suggestions',
+    text: 'Update now',
+    keywords: ['refresh suggestions', '手动更新'],
+  },
+  learn: {
+    id: 'settings-memory-learn',
+    text: 'Learn from conversations',
+    keywords: ['remember', '学习对话'],
+  },
+  useMemory: {
+    id: 'settings-memory-use',
+    text: 'Use memory in answers',
+    keywords: ['回答使用记忆'],
+  },
+  organize: { id: 'settings-memory-organize', text: 'Organize memory', keywords: ['整理记忆'] },
+  history: {
+    id: 'settings-memory-history',
+    text: 'Organization history',
+    keywords: ['updates', '整理历史'],
+  },
+  deepseek: { id: 'desktop-key-deepseek', text: 'DeepSeek API key' },
+  typesafe: { id: 'desktop-key-typesafe', text: 'TypeSafe API key (Jev)' },
+  activity: { id: 'settings-token-activity', text: 'Token activity' },
+  requests: { id: 'settings-recent-requests', text: 'Recent requests' },
+  plan: {
+    id: 'settings-plan',
+    text: 'Current plan',
+    keywords: ['membership', 'subscription', '套餐', '计费'],
+  },
+  monthlyUsage: {
+    id: 'settings-monthly-usage',
+    text: 'Usage this cycle',
+    keywords: ['monthly usage', 'tokens', '月度用量'],
+  },
+  modelUsage: { id: 'settings-model-usage', text: 'Usage by model', keywords: ['模型占比'] },
+  dailyUsage: { id: 'settings-daily-usage', text: 'Daily usage', keywords: ['每日用量'] },
+  providerCost: {
+    id: 'settings-provider-cost',
+    text: 'Provider cost',
+    keywords: ['cost', '费用'],
+  },
+  tokenLimit: {
+    id: 'settings-monthly-token-limit',
+    text: 'Monthly tokens',
+    keywords: ['quota', 'limit', '额度'],
+  },
+  extraUsage: {
+    id: 'settings-extra-usage',
+    text: 'On-Demand Usage',
+    keywords: ['extra usage', 'overage', '超额'],
+  },
+  spendLimit: {
+    id: 'settings-spend-limit',
+    text: 'Spend Limit',
+    keywords: ['monthly spend', '消费上限'],
+  },
+  analytics: {
+    id: 'settings-analytics',
+    text: 'Share product analytics',
+    keywords: ['usage analytics'],
+  },
+  crashes: {
+    id: 'settings-crash-reports',
+    text: 'Send crash reports',
+    keywords: ['errors', '崩溃报告'],
+  },
+  diagnostics: { id: 'settings-feedback-diagnostics', text: 'Include diagnostics by default' },
+  export: {
+    id: 'settings-export-backup',
+    text: 'Export backup',
+    keywords: ['export local data', '备份'],
+  },
+  restore: {
+    id: 'settings-restore-backup',
+    text: 'Restore backup',
+    keywords: ['restore local data', '恢复备份'],
+  },
+  installation: {
+    id: 'settings-installation-id',
+    text: 'Installation ID',
+    keywords: ['pseudonymous', 'reset id'],
+  },
+  feedback: { id: 'settings-queued-feedback', text: 'Queued feedback' },
+  reset: {
+    id: 'settings-reset-data',
+    text: 'Reset Vestry data',
+    keywords: ['reset account', 'start over', '重置账户'],
+  },
+  upload: {
+    id: 'csv-upload-heading',
+    text: 'Statement file',
+    keywords: ['upload csv', '账单文件'],
+  },
+  imports: { id: 'csv-import-history', text: 'Import history', keywords: ['导入历史'] },
+} satisfies Record<string, SettingsField>
+
+export function settingHref(page: { href: string }, field: SettingsField) {
+  return `${page.href}#${field.id}`
 }
 
-export function buildSettingsSections(showDesktopSettings: boolean): SettingsNavSection[] {
-  const aiItems: SettingsNavItem[] = [
-    {
-      text: 'Memory',
-      href: '/settings/memory',
-      icon: Book03Icon,
-      keywords: ['memory settings', 'learn from conversations', 'use memory in answers'],
-    },
-    {
-      text: 'AI models',
-      href: '/settings/ai-models',
-      icon: AiBrowserIcon,
-      keywords: ['model selection', 'chat model'],
-    },
-    {
-      text: 'API Keys',
-      href: '/settings/ai-providers',
-      icon: Key01Icon,
-      keywords: ['AI providers', 'provider keys'],
-    },
-    {
-      text: 'AI usage',
-      href: '/settings/ai-usage',
-      icon: Analytics01Icon,
-      keywords: ['token usage', 'request usage'],
-    },
-    {
-      text: 'Skills',
-      href: '/settings/skills',
-      icon: Knowledge02Icon,
-      keywords: ['agent skills'],
-    },
-  ]
+export function searchSettings(
+  sections: SettingsNavSection[],
+  query: string
+): SettingsSearchResult[] {
+  const normalized = query.trim().toLowerCase().replace(/\s+/g, ' ')
+  if (!normalized) return []
+  const terms = normalized.split(' ')
+  const matches = (value: string) => terms.every((term) => value.toLowerCase().includes(term))
+  const results: SettingsSearchResult[] = []
+  for (const { items } of sections)
+    for (const item of items) {
+      const settings = (item.settings ?? []).filter((setting) =>
+        matches([setting.text, ...(setting.keywords ?? [])].join(' '))
+      )
+      if (matches(item.text) || (!settings.length && matches((item.keywords ?? []).join(' ')))) {
+        results.push({ text: item.text, href: item.href, icon: item.icon })
+      }
+      for (const setting of settings)
+        results.push({
+          text: setting.text,
+          href: settingHref(item, setting),
+          icon: item.icon,
+          page: item.text,
+        })
+    }
+  const rank = ({ text }: SettingsSearchResult) => {
+    const name = text.toLowerCase()
+    return name === normalized ? 0 : name.startsWith(normalized) ? 1 : matches(name) ? 2 : 3
+  }
+  return results.sort((a, b) => rank(a) - rank(b))
+}
 
+export function buildSettingsSections(
+  showDesktopSettings: boolean,
+  modelSlots: ModelSlotApi[] = []
+): SettingsNavSection[] {
+  const p = SETTINGS_PAGES
+  const f = SETTINGS_FIELDS
   return [
-    ...(showDesktopSettings
-      ? [
-          {
-            title: 'App',
-            items: [
-              {
-                text: 'Desktop app',
-                href: '/settings/desktop',
-                icon: ComputerIcon,
-                keywords: ['desktop settings', 'menu bar'],
-              },
-            ],
-          } satisfies SettingsNavSection,
-        ]
-      : []),
     {
-      title: 'Personal',
+      title: 'General',
       items: [
         {
-          text: 'Profile',
-          href: '/settings/profile',
-          icon: UserCircleIcon,
-          keywords: ['reporting currency', 'personal details', 'account settings', 'appearance', 'theme', 'dark mode', 'light mode'],
+          ...p.general,
+          settings: [
+            f.appearance,
+            f.timezone,
+            f.currency,
+            ...(showDesktopSettings ? [f.menuBar] : []),
+          ],
         },
+        { ...p.profile, settings: [f.avatar, f.name, f.username, f.bookkeeping] },
         {
-          text: 'Privacy and diagnostics',
-          href: '/settings/privacy',
-          icon: SecurityCheckIcon,
-          keywords: ['privacy', 'diagnostics', 'telemetry'],
+          ...p.plan,
+          keywords: ['billing', '用量'],
+          settings: [
+            f.plan,
+            f.monthlyUsage,
+            f.modelUsage,
+            f.dailyUsage,
+            f.providerCost,
+            f.tokenLimit,
+            f.extraUsage,
+            f.spendLimit,
+          ],
         },
+        { ...p.usage, keywords: ['AI usage', 'tokens', 'cost'], settings: [f.activity, f.requests] },
       ],
     },
     {
-      title: 'Finance',
+      title: 'Agent',
       items: [
         {
-          text: 'CSV imports',
-          href: '/settings/imports/csv',
-          icon: FileImportIcon,
-          keywords: ['import transactions', 'upload csv'],
+          ...p.models,
+          settings: modelSlots
+            .filter(isModelSettingsSlot)
+            .map((slot) => ({ id: `settings-model-${slot.slot}`, text: slot.title })),
         },
+        { ...p.keys, keywords: ['providers', 'credentials'], settings: [f.deepseek, f.typesafe] },
+        { ...p.memory, settings: [f.learn, f.useMemory, f.organize, f.history] },
+        {
+          ...p.suggestions,
+          keywords: ['suggestions', 'personalized prompts'],
+          settings: [
+            f.suggestions,
+            f.suggestionModel,
+            f.frequency,
+            f.ledger,
+            f.conversations,
+            f.memorySource,
+            f.web,
+            f.prompt,
+            f.update,
+          ],
+        },
+        p.skills,
       ],
     },
     {
-      title: 'AI',
-      items: aiItems,
-    },
-    {
-      title: 'Archived',
+      title: 'Data & privacy',
       items: [
         {
-          text: 'Archived chats',
-          href: '/settings/archived-chats',
-          icon: Archive03Icon,
-          keywords: ['chat archive', 'conversation archive'],
+          ...p.data,
+          keywords: ['privacy', 'danger zone'],
+          settings: [
+            f.analytics,
+            f.crashes,
+            f.diagnostics,
+            ...(showDesktopSettings ? [f.export, f.restore] : []),
+            f.installation,
+            f.feedback,
+            f.reset,
+          ],
         },
+        { ...p.imports, settings: [f.upload, f.imports] },
+        p.archived,
       ],
     },
   ]
