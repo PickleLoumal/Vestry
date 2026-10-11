@@ -8,15 +8,16 @@ import re
 from collections import Counter
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import Date, String, and_, cast, func, or_, select
 from sqlalchemy.orm import load_only
 
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
+from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
@@ -69,6 +70,50 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     ) -> None:
         super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
         self._market_data_provider = market_data_provider
+
+    async def bookkeeping_activity(self, *, days: int = 365) -> dict[str, Any]:
+        """Count current posted transactions by their original booking time.
+
+        Transfers count once, revisions keep the original booking date, and
+        deleted/voided transactions are absent from the canonical projection.
+        """
+        timezone = resolve_ledger_timezone()
+        end = ledger_business_date(tz=timezone)
+        start = end - timedelta(days=days - 1)
+        lower = datetime.combine(start, time.min, tzinfo=timezone)
+        upper = datetime.combine(end + timedelta(days=1), time.min, tzinfo=timezone)
+        day = cast(
+            func.timezone(timezone.key, CurrentTransactionModel.created_at), Date
+        )
+        counts: dict[date, int] = {}
+        async with session_scope() as session:
+            ledger = await self._find_existing_ledger(session, self._ledger_id)
+            if ledger is not None:
+                rows = (
+                    await session.execute(
+                        select(day, func.count(CurrentTransactionModel.id))
+                        .where(
+                            CurrentTransactionModel.ledger_id == ledger.id,
+                            CurrentTransactionModel.created_at >= lower,
+                            CurrentTransactionModel.created_at < upper,
+                        )
+                        .group_by(day)
+                        .order_by(day)
+                    )
+                ).all()
+                counts = dict(rows)
+        return {
+            "start_date": start,
+            "end_date": end,
+            "timezone": timezone.key,
+            "days": [
+                {
+                    "date": start + timedelta(days=offset),
+                    "count": counts.get(start + timedelta(days=offset), 0),
+                }
+                for offset in range(days)
+            ],
+        }
 
     async def import_source_snapshot(self) -> list[dict[str, Any]]:
         """Native amounts and provenance in one owner-scoped import read."""

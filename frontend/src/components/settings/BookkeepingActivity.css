@@ -1,0 +1,41 @@
+/* Source: Codex src-db03107e46bb.css, _cell / _animatedCell / _reveal.
+   Theme boundary: shared green sequential palette; Vestry light/dark selector. */
+.bookkeeping-activity-chart {
+  --profile-usage-level-0: #f3f3f3;
+  --color-chart-sequential-1: #dcece0;
+  --color-chart-sequential-2: #a8ceb0;
+  --color-chart-sequential-3: #6fa97e;
+  --color-chart-sequential-4: #367547;
+  --profile-usage-level-1: var(--color-chart-sequential-1);
+  --profile-usage-level-2: var(--color-chart-sequential-2);
+  --profile-usage-level-3: var(--color-chart-sequential-3);
+  --profile-usage-level-4: var(--color-chart-sequential-4);
+}
+.dark .bookkeeping-activity-chart {
+  --profile-usage-level-0: #303030;
+  --color-chart-sequential-1: #183a25;
+  --color-chart-sequential-2: #285b36;
+  --color-chart-sequential-3: #3c8250;
+  --color-chart-sequential-4: #71b981;
+}
+.bookkeeping-activity-chart[data-view='weekly'],
+.bookkeeping-activity-chart[data-view='cumulative'] {
+  --profile-usage-level-0: var(--border);
+  --profile-usage-level-4: var(--color-chart-sequential-3);
+}
+.bookkeeping-activity-cell {
+  corner-shape: var(--codex-corner-shape, superellipse(1.5));
+  transition: background-color 0.3s ease-out;
+  background-color: var(--activity-cell-color);
+}
+.bookkeeping-activity-animated-cell {
+  animation: bookkeeping-activity-reveal 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes bookkeeping-activity-reveal {
+  from { opacity: 0; transform: scale(0.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bookkeeping-activity-cell { transition: none; }
+  .bookkeeping-activity-animated-cell { animation: none; }
+}
