@@ -238,3 +238,59 @@ async def test_fetch_timeout_is_bounded_and_cancellation_propagates(monkeypatch)
     monkeypatch.setattr(module, "_PublicTransport", lambda: httpx.MockTransport(cancel))
     with pytest.raises(asyncio.CancelledError):
         await HttpWebFetchClient().fetch("https://example.com/page")
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        (
+            '<meta property="article:published_time" content="2026-10-13T08:31'
+            ':00+11:00">',
+            "2026-10-13T08:31:00+11:00",
+        ),
+        ('<meta itemprop="datePublished" content="2026-10-13">', "2026-10-13"),
+        (
+            '<time itemprop="datePublished" datetime="2026-10-13">Yesterday</time>',
+            "2026-10-13",
+        ),
+        (
+            '<script type="application/ld+json">{"@graph":[{"@type":"NewsArtic'
+            'le","datePublished":"2026-10-13","dateModified":"2026-10-14"}]}</'
+            'script>',
+            "2026-10-13",
+        ),
+        ('<meta property="article:modified_time" content="2026-10-14">', None),
+        (
+            '<script type="application/ld+json">{"@type":"Organization","dateP'
+            'ublished":"2026-10-13"}</script>',
+            None,
+        ),
+        (
+            '<script type="application/ld+json">{"@type":"ItemList","itemListE'
+            'lement":[{"@type":"NewsArticle","datePublished":"2026-10-13"}]}</'
+            'script>',
+            None,
+        ),
+        ('<script type="application/ld+json">broken json</script>', None),
+        ('<meta property="article:published_time" content="2026-02-31">', None),
+        (
+            '<meta property="article:published_time" content="2026-10-13"><met'
+            'a property="article:published_time" content="2026-10-14">',
+            None,
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_publication_metadata_survives_fetch_and_evidence(
+    monkeypatch, html, expected
+):
+    async def handle(_request):
+        return _response(f"<title>Article</title>{html}<p>News content</p>")
+
+    monkeypatch.setattr(module, "_PublicTransport", lambda: httpx.MockTransport(handle))
+    result = await HttpWebFetchClient().fetch("https://example.com/article")
+    assert result["published_at"] == expected
+    observation = make_web_fetch_tool_def().evidence.extractors[0](result)[0]
+    assert observation.metadata["published_at"] == expected
+    assert observation.metadata["fetched_at"] == result["fetched_at"]
+    assert "datePublished" not in result["content"]

@@ -161,6 +161,7 @@ def _web_fetch_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             metadata={
                 "source_title": payload["title"],
                 "fetched_at": payload["fetched_at"],
+                "published_at": payload.get("published_at"),
                 "truncated": payload["truncated"],
                 "trust": payload["trust"],
             },

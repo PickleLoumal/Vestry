@@ -14,6 +14,8 @@ from urllib.parse import urljoin
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from .web_publication_date import PublicationDateParser
+
 
 class WebFetchError(ValueError):
     """A stable, value-free fetch failure suitable for tool error handling."""
@@ -29,6 +31,7 @@ class WebFetchResult(BaseModel):
     title: str
     content: str
     fetched_at: str
+    published_at: str | None = None
     truncated: bool
     trust: Literal["external_untrusted"] = "external_untrusted"
 
@@ -269,7 +272,11 @@ class HttpWebFetchClient:
                     if "\x00" in content:
                         raise WebFetchError("WEB_UNSUPPORTED_CONTENT_TYPE")
                     title = str(current)
+                    published_at = None
                     if content_type in {"text/html", "application/xhtml+xml"}:
+                        publication = PublicationDateParser()
+                        publication.feed(content)
+                        published_at = publication.published_at
                         parser = _PageText(str(current))
                         parser.feed(content)
                         content = re.sub(
@@ -284,6 +291,7 @@ class HttpWebFetchClient:
                         title=title[:500],
                         content=content[:60_000],
                         fetched_at=datetime.now(UTC).isoformat(),
+                        published_at=published_at,
                         truncated=len(content) > 60_000,
                     ).model_dump(mode="json")
         raise WebFetchError("WEB_REDIRECT_LIMIT")
