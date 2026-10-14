@@ -49,6 +49,6 @@ it('displays a backend correction preview without subtracting balances in the br
   expect(await screen.findByLabelText('Increase adjustment of 137.25 HKD')).toBeInTheDocument()
   expect(customFetch).toHaveBeenCalledWith(
     '/accounts/card/reconciliations/preview',
-    expect.objectContaining({ body: { target_balance: '-800' } })
+    expect.objectContaining({ body: { target_balance: '-800', as_of: '2026-09-28' } })
   )
 })

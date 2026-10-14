@@ -209,7 +209,14 @@ function AccountCardSummary({
             <NetworkMark network={network} mono />
           </div>
         ) : (
-          <div className="account-card-back-stripe" aria-hidden />
+          <>
+            <div className="account-card-back-stripe" aria-hidden />
+            <div className="absolute bottom-[10%] left-[6%] right-[6%] whitespace-nowrap text-[4cqw] tracking-wider">
+              <AccountCardNumberCharacters
+                value={`•••• •••• •••• ${account.card_last4 || '••••'}`}
+              />
+            </div>
+          </>
         ))}
       <AccountCardFrost archived={frozen ?? !!account.archived_at} />
       {overlay}
