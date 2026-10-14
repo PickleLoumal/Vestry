@@ -85,3 +85,83 @@ async def test_memory_keeps_shared_provider_retries(
             await call
     assert client.calls == 2
     assert organization.progress is None
+
+
+@pytest.mark.asyncio
+async def test_memory_restores_real_tool_frontier_without_executing_completed_tool(
+    tmp_path, monkeypatch
+):
+    import json
+
+    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+
+    executed = []
+    checkpoint = None
+
+    async def command(_self, arguments, **_kwargs):
+        executed.append(arguments)
+        return {"output": "source already read", "exit_code": 0}
+
+    monkeypatch.setattr(worker.ConsolidationCommands, "exec", command)
+
+    class Client:
+        def __init__(self, first):
+            self.first = first
+            self.inputs = []
+
+        async def create(self, **kwargs):
+            self.inputs.append(kwargs)
+
+            async def stream():
+                if self.first:
+                    yield ResponseToolCall(
+                        call_id="read-once",
+                        tool_name="exec_command",
+                        arguments=json.dumps({"cmd": "cat source.md"}),
+                    )
+                else:
+                    for event in assistant_message_events("Done"):
+                        yield event
+                yield ResponseCompleted("first" if self.first else "second", {})
+
+            return stream()
+
+    async def persist_and_stop(state):
+        nonlocal checkpoint
+        checkpoint = {
+            "input": state.next_input,
+            "loop_state": state.loop_state.to_payload(),
+        }
+        raise ConnectionError("process stopped after durable frontier")
+
+    first = Client(True)
+    with pytest.raises(ConnectionError, match="durable frontier"):
+        await worker.consolidate(
+            root=tmp_path,
+            client=first,
+            model="test",
+            prompt="Organize",
+            parent_policy="disabled",
+            model_info=SimpleNamespace(
+                effective_context_window=lambda: 10000,
+                auto_compact_token_limit=lambda: 8000,
+            ),
+            checkpoint=persist_and_stop,
+        )
+    second = Client(False)
+    await worker.consolidate(
+        root=tmp_path,
+        client=second,
+        model="test",
+        prompt="Organize",
+        parent_policy="disabled",
+        model_info=SimpleNamespace(
+            effective_context_window=lambda: 10000,
+            auto_compact_token_limit=lambda: 8000,
+        ),
+        resume=checkpoint,
+    )
+    assert len(executed) == 1
+    assert len(second.inputs) == 1
+    assert "source already read" in json.dumps(second.inputs[0]["input"])
+    assert second.inputs[0].get("previous_response_id") is None

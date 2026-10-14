@@ -252,6 +252,20 @@ def test_native_read_preserves_crlf_and_search_range(tmp_path):
     )
 
 
+def test_large_memory_read_preserves_source_coordinates(tmp_path):
+    from vestry.memories.tools import _read_for_model
+
+    lines = [f"original-{number} " + "x" * 185 for number in range(1, 1001)]
+    (tmp_path / "source.txt").write_text("\n".join(lines))
+    files = LocalMemories(tmp_path)
+    full = files.read(ReadArguments(path="source.txt"))
+    assert not full["truncated"]
+    assert _read_for_model(full)["content"].splitlines()[-1] == "L1000: " + lines[-1]
+    excerpt = files.read(ReadArguments(path="source.txt", line_offset=990, max_lines=5))
+    assert excerpt["truncated"]
+    assert _read_for_model(excerpt)["content"].splitlines()[-1] == "L994: " + lines[993]
+
+
 def test_model_read_does_not_leak_page_local_citation_aliases():
     from vestry.memories.tools import _read_for_model
 

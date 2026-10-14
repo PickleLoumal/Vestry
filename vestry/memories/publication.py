@@ -10,7 +10,10 @@ import fcntl
 import json
 import os
 import subprocess
+from copy import deepcopy
+from functools import lru_cache
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
@@ -337,6 +340,12 @@ def topic_documents(root: Path):
     names |= {
         p.relative_to(root).as_posix() for p in (root / "knowledge").glob("*/*.md")
     }
+    pending = {
+        name: tracked[name]
+        for name in names
+        if name not in known and name in tracked and not (root / name).exists()
+    }
+    published = _topic_documents_from_git(root, pending) if pending else {}
     for name in sorted(names):
         path = root / name
         if path.is_symlink():
@@ -344,12 +353,56 @@ def topic_documents(root: Path):
         if path.is_file():
             yield name, path.read_text(), path.stat().st_mtime
         elif name not in known and name in tracked:
-            stamp = _git(root, "log", "-1", "--format=%ct", "HEAD", "--", name).strip()
-            yield (
-                name,
-                _git(root, "cat-file", "blob", tracked[name]).decode(),
-                int(stamp),
-            )
+            text, stamp = published[name]
+            yield name, text, stamp
+
+
+def _topic_documents_from_git(
+    root: Path, topics: dict[str, str]
+) -> dict[str, tuple[str, int]]:
+    """Read sparse topics in two Git calls, independent of the topic count."""
+    # Published revisions form a linear history. Keep each topic's last change
+    # time, rather than assigning the latest catalog revision to every topic.
+    history = _git(
+        root,
+        "log",
+        "--format=%x00%ct",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "HEAD",
+        "--",
+        *sorted(topics),
+    )
+    stamps: dict[str, int] = {}
+    for commit in history.lstrip(b"\0").split(b"\0\0"):
+        timestamp, _, paths = commit.partition(b"\0")
+        for name in paths.removeprefix(b"\n").split(b"\0"):
+            relative = os.fsdecode(name)
+            if relative in topics:
+                stamps.setdefault(relative, int(timestamp))
+        if len(stamps) == len(topics):
+            break
+    objects = list(dict.fromkeys(topics.values()))
+    stream = BytesIO(
+        _git(
+            root,
+            "cat-file",
+            "--batch",
+            input="".join(f"{oid}\n" for oid in objects).encode(),
+        )
+    )
+    bodies: dict[str, str] = {}
+    for oid in objects:
+        header = stream.readline().split()
+        if len(header) != 3 or header[0].decode() != oid or header[1] != b"blob":
+            raise ValueError("Invalid knowledge blob response")
+        size = int(header[2])
+        body = stream.read(size)
+        if len(body) != size or stream.read(1) != b"\n":
+            raise ValueError("Incomplete knowledge blob response")
+        bodies[oid] = body.decode()
+    return {name: (bodies[oid], stamps[name]) for name, oid in topics.items()}
 
 
 def organization_changes(repository: Path, organization_id: str) -> list[dict]:
@@ -415,12 +468,25 @@ def published_revision_history(repository: Path, limit: int = 30) -> list[dict]:
     return result
 
 
+def published_revision_changes(repository: Path, commit: str) -> list[dict]:
+    """Read one published revision from this actor's repository."""
+    import re
+
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Invalid memory revision")
+    _git(repository, "merge-base", "--is-ancestor", commit, "HEAD")
+    return _topic_changes(repository, [commit])
+
+
 def _topic_changes(repository: Path, commits: list[str]) -> list[dict]:
     from .wiki import decode_page
 
     changes = []
     for commit in commits:
-        before_tree = entries(repository, commit + "^")
+        parents = _git(repository, "rev-list", "--parents", "-1", commit).split()
+        before_tree = (
+            entries(repository, parents[1].decode()) if len(parents) > 1 else {}
+        )
         after_tree = entries(repository, commit)
         for path in sorted(before_tree.keys() | after_tree.keys()):
             if not path.startswith("knowledge/") or not path.endswith(".md"):
@@ -445,7 +511,10 @@ def _topic_changes(repository: Path, commits: list[str]) -> list[dict]:
             )
             patch = _git(
                 repository,
-                "diff",
+                "diff-tree",
+                "--root",
+                "--no-commit-id",
+                "-p",
                 "--no-ext-diff",
                 "--no-textconv",
                 "--no-color",
@@ -453,7 +522,6 @@ def _topic_changes(repository: Path, commits: list[str]) -> list[dict]:
                 "--src-prefix=a/",
                 "--dst-prefix=b/",
                 "--unified=3",
-                commit + "^",
                 commit,
                 "--",
                 path,
@@ -473,3 +541,164 @@ def _topic_changes(repository: Path, commits: list[str]) -> list[dict]:
                 }
             )
     return changes
+
+
+def topic_diff_activity(patch: str) -> dict:
+    """Describe actual changed Markdown sections; never infer semantic intent."""
+    import re
+
+    old, new = [], []
+    removed, added = set(), set()
+    in_hunk = False
+    for line in patch.splitlines():
+        if line.startswith("@@ "):
+            in_hunk = True
+            continue
+        if not in_hunk or line.startswith("\\"):
+            continue
+        if line.startswith("-"):
+            removed.add(len(old))
+            old.append(line[1:])
+        elif line.startswith("+"):
+            added.add(len(new))
+            new.append(line[1:])
+        elif line.startswith(" "):
+            old.append(line[1:])
+            new.append(line[1:])
+
+    def sections(lines):
+        metadata = {}
+        start = 0
+        if lines and lines[0] == "---":
+            try:
+                end = lines.index("---", 1)
+                metadata = json.loads("\n".join(lines[1:end]))
+                start = end + 1
+            except (ValueError, json.JSONDecodeError):
+                pass
+        labels, titles = {}, set()
+        current = None
+        fence = None
+        for index in range(start, len(lines)):
+            text = lines[index].strip()
+            marker = re.match(r"^(`{3,}|~{3,})", text)
+            if marker:
+                token = marker.group(1)
+                if fence is None:
+                    fence = token
+                elif token[0] == fence[0] and len(token) >= len(fence):
+                    fence = None
+                labels[index] = current
+                continue
+            heading = None
+            if fence is None:
+                match = re.match(r"^#{1,6}\s+(.+?)(?:\s+#+)?$", text)
+                bold = re.fullmatch(r"\*\*(.+?)\*\*|__(.+?)__", text)
+                if match:
+                    heading = match.group(1)
+                elif bold:
+                    heading = bold.group(1) or bold.group(2)
+                elif text and index + 1 < len(lines) and re.fullmatch(
+                    r"=+|-+", lines[index + 1].strip()
+                ):
+                    heading = text
+            if heading:
+                current = heading
+                titles.add(heading)
+            labels[index] = current
+        return metadata, labels, titles
+
+    old_meta, old_labels, old_titles = sections(old)
+    new_meta, new_labels, new_titles = sections(new)
+    changes = {}
+    for lines, indices, labels, side in (
+        (old, removed, old_labels, 1), (new, added, new_labels, 0)
+    ):
+        for index in sorted(indices):
+            if index not in labels or not lines[index].strip():
+                continue
+            title = labels[index]
+            counts = changes.setdefault(title, [0, 0])
+            counts[side] += 1
+    descriptions = []
+    for title, (plus, minus) in changes.items():
+        if title is None:
+            label = "内容"
+            action = "更新" if plus and minus else "补充" if plus else "删减"
+        else:
+            label = f"「{title}」"
+            action = (
+                "新增" if title not in old_titles else
+                "删除" if title not in new_titles else
+                "更新" if plus and minus else "补充" if plus else "删减"
+            )
+        descriptions.append(action + label)
+    if not descriptions:
+        names = {
+            "title": "标题", "summary": "摘要", "sources": "引用来源",
+            "aliases": "别名", "id": "标识",
+        }
+        descriptions = [
+            "调整引用来源" if key == "sources" else "更新" + label
+            for key, label in names.items()
+            if old_meta.get(key) != new_meta.get(key)
+        ]
+    message = "、".join(descriptions[:3]) or "更新内容"
+    if len(descriptions) > 3:
+        message += f"等 {len(descriptions)} 处"
+    return {
+        "message": message,
+        "changes": descriptions or ["更新内容"],
+        "additions": len(added),
+        "deletions": len(removed),
+    }
+
+
+def topic_revision_history(
+    repository: Path, page_id: str, *, offset: int = 0, limit: int = 30,
+    head: str | None = None,
+) -> dict:
+    """Read this topic's published Git history, pinned across page reads."""
+    import re
+
+    from .wiki import page_path
+
+    path = page_path(repository, page_id).relative_to(repository).as_posix()
+    if not (repository / ".git").exists():
+        return {"head": None, "items": [], "next_offset": None}
+    if head is None:
+        head = revision(repository)
+    elif not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise ValueError("Invalid memory revision")
+    _git(repository, "merge-base", "--is-ancestor", head, "HEAD")
+    return deepcopy(_topic_revision_history_at_head(str(repository.resolve()), path, head, offset, limit))
+
+
+@lru_cache(maxsize=128)
+def _topic_revision_history_at_head(
+    repository_path: str, path: str, head: str, offset: int, limit: int,
+) -> dict:
+    """Bounded cache of immutable Git pages; ownership and ancestry checked above."""
+    repository = Path(repository_path)
+    # One bounded Git process returns metadata and patches for this page, instead
+    # of spawning a separate full-file diff process for every activity row.
+    fields = _git(
+        repository, "log", "--format=%x00%H%x00%ct%x00%an%x00%s%x00",
+        "--root", "-p", "--unified=2147483647", "--no-renames",
+        "--no-ext-diff", "--no-textconv", "--no-color",
+        f"--skip={offset}", f"--max-count={limit + 1}", head, "--", path,
+    ).decode().split("\0")
+    items = [
+        {
+            "commit": fields[index].strip(),
+            "occurred_at": int(fields[index + 1]),
+            "author": fields[index + 2],
+            **topic_diff_activity(fields[index + 4]),
+        }
+        for index in range(1, len(fields) - 4, 5)
+    ]
+    return {
+        "head": head,
+        "items": items[:limit],
+        "next_offset": offset + limit if len(items) > limit else None,
+    }

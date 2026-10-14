@@ -33,6 +33,10 @@ class Claim:
     input_watermark: float = 0
 
 
+class MemoryBudgetExceeded(RuntimeError):
+    """A logical memory job must stop issuing provider requests."""
+
+
 class MemoryStore:
     def __init__(self, path: Path, *, clock: Callable[[], float] = time.time) -> None:
         self.path, self.clock = path, clock
@@ -44,6 +48,7 @@ class MemoryStore:
                     "0001_memories.sql",
                     "0002_consolidation_progress.sql",
                     "0003_organization_history.sql",
+                    "0004_job_recovery.sql",
                 ),
                 1,
             ):
@@ -69,6 +74,11 @@ class MemoryStore:
 
     @staticmethod
     def _enqueue(db: sqlite3.Connection, watermark: float) -> None:
+        db.execute(
+            "UPDATE jobs SET request_count=0, token_count=0, cost_usd_ticks=0, "
+            "checkpoint=NULL WHERE kind=? AND job_key='global' AND status='done'",
+            (PHASE2,),
+        )
         db.execute(
             _QUERIES["enqueue_global_consolidation_with_executor"][0],
             (PHASE2, "global", DEFAULT_RETRY_REMAINING, watermark),
@@ -97,6 +107,11 @@ class MemoryStore:
                 job and job[0] is not None and job[0] >= source_updated_at
             ):
                 return Claim("skipped_up_to_date")
+            db.execute(
+                "UPDATE jobs SET request_count=0, token_count=0, cost_usd_ticks=0 "
+                "WHERE kind=? AND job_key=? AND status='done'",
+                (STAGE1, thread_id),
+            )
             if user_requested:
                 db.execute(
                     "UPDATE jobs SET retry_at=NULL, retry_remaining=? "
@@ -180,6 +195,98 @@ class MemoryStore:
                 ).rowcount
             )
 
+    def job(self, kind: str, job_key: str) -> dict | None:
+        with self.transaction() as db:
+            row = db.execute(
+                "SELECT * FROM jobs WHERE kind=? AND job_key=?", (kind, job_key)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def reserve_request(
+        self,
+        kind: str,
+        job_key: str,
+        token: str,
+        *,
+        max_requests: int,
+        max_tokens: int,
+        max_cost: int,
+    ) -> None:
+        # Synchronous transaction before the network await: concurrent reviewers,
+        # reconnects and crashed workers cannot refund or race the admission.
+        with self.transaction() as db:
+            changed = db.execute(
+                "UPDATE jobs SET request_count=request_count+1 WHERE kind=? "
+                "AND job_key=? AND status='running' AND ownership_token=? "
+                "AND lease_until>? AND request_count<? AND token_count<? "
+                "AND cost_usd_ticks<?",
+                (
+                    kind,
+                    job_key,
+                    token,
+                    self.clock(),
+                    max_requests,
+                    max_tokens,
+                    max_cost,
+                ),
+            ).rowcount
+            if not changed:
+                owner = db.execute(
+                    "SELECT status, ownership_token, lease_until FROM jobs "
+                    "WHERE kind=? AND job_key=?",
+                    (kind, job_key),
+                ).fetchone()
+                if (
+                    not owner
+                    or owner[0] != "running"
+                    or owner[1] != token
+                    or (owner[2] or 0) <= self.clock()
+                ):
+                    raise RuntimeError("Memory lease lost before provider request")
+                raise MemoryBudgetExceeded("Memory job background budget exhausted")
+
+    def account_response(
+        self,
+        kind: str,
+        job_key: str,
+        token: str,
+        *,
+        response_id: str,
+        tokens: int,
+        cost: int,
+    ) -> None:
+        with self.transaction() as db:
+            # Keep late usage even after cancellation, but never charge a new job.
+            job = db.execute(
+                "SELECT ownership_token FROM jobs WHERE kind=? AND job_key=?",
+                (kind, job_key),
+            ).fetchone()
+            if not job or job[0] != token:
+                return
+            if db.execute(
+                "INSERT OR IGNORE INTO job_usage_receipts VALUES (?,?,?)",
+                (kind, job_key, response_id),
+            ).rowcount:
+                db.execute(
+                    "UPDATE jobs SET token_count=token_count+?, "
+                    "cost_usd_ticks=cost_usd_ticks+? WHERE kind=? AND job_key=?",
+                    (tokens, cost, kind, job_key),
+                )
+
+    def save_checkpoint(self, token: str, payload: dict | None) -> None:
+        with self.transaction() as db:
+            if not db.execute(
+                "UPDATE jobs SET checkpoint=? WHERE kind=? AND job_key='global' "
+                "AND status='running' AND ownership_token=? AND lease_until>?",
+                (
+                    json.dumps(payload) if payload is not None else None,
+                    PHASE2,
+                    token,
+                    self.clock(),
+                ),
+            ).rowcount:
+                raise RuntimeError("Memory lease lost before checkpoint")
+
     def release_job(self, kind: str, job_key: str, token: str) -> bool:
         """Interrupted work stays pending without consuming retries."""
         with self.transaction() as db:
@@ -218,7 +325,9 @@ class MemoryStore:
         now, token = int(self.clock()), str(uuid4())
         queries = _QUERIES["try_claim_global_phase2_job"]
         with self.transaction() as db:
-            job = db.execute(queries[0], (PHASE2, "global")).fetchone()
+            job = db.execute(
+                "SELECT * FROM jobs WHERE kind=? AND job_key=?", (PHASE2, "global")
+            ).fetchone()
             if job is None:
                 db.execute(
                     queries[1],
@@ -233,6 +342,8 @@ class MemoryStore:
                     ),
                 )
                 return Claim("claimed", token, 0)
+            if not user_requested and job["retry_remaining"] <= 0:
+                return Claim("skipped_retry_exhausted")
             if (
                 not user_requested
                 and job["retry_at"] is not None
@@ -394,6 +505,10 @@ class MemoryStore:
                 "SELECT selected_for_phase2 FROM stage1_outputs WHERE thread_id=?",
                 (thread_id,),
             ).fetchone()
+            db.execute(
+                "DELETE FROM job_usage_receipts WHERE kind=? AND job_key=?",
+                (STAGE1, thread_id),
+            )
             db.execute("DELETE FROM stage1_outputs WHERE thread_id=?", (thread_id,))
             db.execute(
                 "DELETE FROM jobs WHERE kind=? AND job_key=?", (STAGE1, thread_id)
@@ -470,6 +585,7 @@ class MemoryStore:
 
     def clear(self) -> None:
         with self.transaction() as db:
+            db.execute("DELETE FROM job_usage_receipts")
             db.execute("DELETE FROM organization_history")
             db.execute("DELETE FROM stage1_outputs")
             db.execute("DELETE FROM jobs WHERE kind IN (?,?)", (STAGE1, PHASE2))

@@ -5,6 +5,8 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
+from pydantic import BaseModel, ConfigDict, ValidationError
+
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -15,6 +17,14 @@ from vestry.runtime.loop.model_loop import _response_terminal_disposition
 from .local import LocalMemories
 from .rollout import redact_secrets
 from .wiki import WikiOrganization, WikiPage
+
+
+class KnowledgeReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    commentary: str
+    supported: bool
+    issues: list[str]
 
 
 async def verify_knowledge(
@@ -131,16 +141,7 @@ async def verify_knowledge(
                 "type": "json_schema",
                 "name": "knowledge_review",
                 "strict": True,
-                "schema": {
-                    "type": "object",
-                    "properties": {
-                        "commentary": {"type": "string"},
-                        "supported": {"type": "boolean"},
-                        "issues": {"type": "array", "items": {"type": "string"}},
-                    },
-                    "required": ["commentary", "supported", "issues"],
-                    "additionalProperties": False,
-                },
+                "schema": KnowledgeReview.model_json_schema(),
             }
         },
     )
@@ -159,10 +160,14 @@ async def verify_knowledge(
             break
     if completion is None or _response_terminal_disposition(completion) != "completed":
         raise RuntimeError("knowledge source review did not finish")
-    review = json.loads(result)
-    commentary = review.get("commentary")
-    if organization and isinstance(commentary, str) and commentary.strip():
+    try:
+        review = KnowledgeReview.model_validate_json(result)
+    except ValidationError as exc:
+        # The caller persists failure messages; do not include raw model output.
+        raise ValueError("invalid knowledge source review") from exc
+    commentary = review.commentary
+    if organization and commentary.strip():
         organization.commentary = redact_secrets(commentary.strip())
         organization.updated_at = time.time()
-    if review["supported"] is not True or review["issues"]:
-        raise ValueError("knowledge source review: " + "; ".join(review["issues"]))
+    if not review.supported or review.issues:
+        raise ValueError("knowledge source review: " + "; ".join(review.issues))

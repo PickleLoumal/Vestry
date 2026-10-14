@@ -117,10 +117,10 @@ def _git(
     env.update(
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CONFIG_GLOBAL=os.devnull,
-        GIT_AUTHOR_NAME="Codex",
-        GIT_AUTHOR_EMAIL="noreply@openai.com",
-        GIT_COMMITTER_NAME="Codex",
-        GIT_COMMITTER_EMAIL="noreply@openai.com",
+        GIT_AUTHOR_NAME="Vestry",
+        GIT_AUTHOR_EMAIL="vestry@localhost",
+        GIT_COMMITTER_NAME="Vestry",
+        GIT_COMMITTER_EMAIL="vestry@localhost",
     )
     if index is not None:
         env["GIT_INDEX_FILE"] = str(index.resolve())
@@ -209,8 +209,8 @@ def reset_baseline(root: Path) -> None:
             "commit-tree",
             tree,
             input=(
-                b"Initialize Codex git baseline\n\n"
-                b"Co-authored-by: Codex <noreply@openai.com>\n"
+                b"Initialize Vestry git baseline\n\n"
+                b"Co-authored-by: Vestry <vestry@localhost>\n"
             ),
         )
         .decode()

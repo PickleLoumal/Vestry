@@ -1,6 +1,6 @@
-"""Ephemeral consolidation on the existing model loop and process executor.
+"""Recoverable consolidation on the existing model loop and process executor.
 
-No session persistence, memory recursion, MCP, apps, plugins or ledger tools.
+No chat session persistence, memory recursion, MCP, apps or ledger tools.
 Approval is Never, as in Codex phase2::agent_config; managed commands can write
 knowledge pages and private scratch state. Parent policies are inherited.
 """
@@ -266,6 +266,8 @@ async def consolidate(
     parent_policy: Literal["managed", "disabled", "external"],
     model_info,
     organization: WikiOrganization | None = None,
+    resume: dict | None = None,
+    checkpoint=None,
 ) -> None:
     commands = ConsolidationCommands(root, parent_policy=parent_policy)
     loop = ModelToolLoop(
@@ -358,17 +360,54 @@ async def consolidate(
             ).estimated_tokens,
         )
 
+    async def save_frontier(state):
+        if checkpoint and not commands.sessions:
+            await checkpoint(state)
+
+    if resume:
+        state = resume["loop_state"]
+        history = provider_input_from_response_items(
+            validate_response_item(item) for item in state["response_items"]
+        )
+        committed = {
+            item.get("call_id")
+            for item in history
+            if item.get("type") == "function_call_output"
+        }
+        pending = [
+            item
+            for item in resume["input"]
+            if not (
+                item.get("type") == "function_call_output"
+                and item.get("call_id") in committed
+            )
+        ]
+        resume = {
+            **resume,
+            "input": normalize_codex_provider_history(
+                [
+                    *state["compaction_initial_input"],
+                    *history,
+                    *pending,
+                ]
+            ),
+        }
+
     try:
         async for event in loop.run(
             model=model,
             instructions=prompt,
-            input=[
+            input=resume["input"]
+            if resume
+            else [
                 {
                     "type": "message",
                     "role": "user",
                     "content": "Organize the changed conversation sources.",
                 }
             ],
+            resume_state=resume.get("loop_state") if resume else None,
+            frontier_checkpoint_sink=save_frontier,
             reasoning={"effort": "low"},
             max_output_tokens=None,
             metadata={"purpose": "memory_consolidation"},

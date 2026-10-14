@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 from .contracts import ListArguments, ReadArguments, SearchArguments
-from .text import truncate_text
 
 
 class LocalMemories:
@@ -109,12 +108,11 @@ class LocalMemories:
         )
         end = starts[end_index] if end_index < len(starts) else len(text)
         selected = text[start:end]
-        content = truncate_text(selected, 20_000, tokens=True)
         return {
             "path": args.path,
             "start_line_number": offset,
-            "content": content,
-            "truncated": end < len(text) or content != selected,
+            "content": selected,
+            "truncated": end < len(text),
         }
 
     def search(self, args: SearchArguments) -> dict[str, Any]:

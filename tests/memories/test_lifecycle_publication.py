@@ -1122,3 +1122,85 @@ async def test_manual_memory_rebuild_binds_owner_key_without_ai_request_scope(
     assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
         "Manual rebuild"
     )
+
+
+@pytest.mark.asyncio
+async def test_restart_during_review_reuses_generated_draft_and_still_checks_sources(
+    memory, monkeypatch
+):
+    import vestry.memories.service as module
+
+    reviewing = asyncio.Event()
+    generated = []
+
+    async def worker(**kwargs):
+        generated.append(kwargs["root"])
+        write_summary(kwargs["root"], "Recovered draft")
+
+    async def interrupted_review(**_kwargs):
+        reviewing.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(module, "verify_knowledge", interrupted_review)
+    task = asyncio.create_task(memory.consolidate(USER, user_requested=True))
+    await asyncio.wait_for(reviewing.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert (
+        "Original memory" in (memory.files(USER).root / "memory_summary.md").read_text()
+    )
+    # New service + new SQLite connection: no in-process state survives.
+    restarted = Memories(
+        root=memory.root,
+        runtime=None,
+        control=None,
+        providers=memory.providers,
+        config=memory.config,
+        parent_policy="disabled",
+    )
+    restarted.history = memory.history
+    reviewed = []
+
+    async def review(**kwargs):
+        reviewed.extend(page.id for page in kwargs["pages"])
+
+    monkeypatch.setattr(module, "verify_knowledge", review)
+    assert await restarted.consolidate(USER) == "succeeded"
+    assert len(generated) == 1
+    assert reviewed == ["topics/current"]
+    assert (
+        "Recovered draft"
+        in (restarted.files(USER).root / "memory_summary.md").read_text()
+    )
+
+
+@pytest.mark.asyncio
+async def test_changed_source_invalidates_interrupted_draft(memory, monkeypatch):
+    import vestry.memories.service as module
+
+    reviewing = asyncio.Event()
+    calls = []
+
+    async def worker(**kwargs):
+        calls.append(kwargs["root"])
+        write_summary(kwargs["root"], f"Draft {len(calls)}")
+
+    async def review(**_kwargs):
+        if len(calls) == 1:
+            reviewing.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(module, "verify_knowledge", review)
+    task = asyncio.create_task(memory.consolidate(USER, user_requested=True))
+    await asyncio.wait_for(reviewing.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    root = memory.home(USER) / "memories"
+    (root / "incoming.md").write_text("Changed source")
+    reset_baseline(root)
+    assert await memory.consolidate(USER) == "succeeded"
+    assert len(calls) == 2
