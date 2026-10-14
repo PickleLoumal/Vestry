@@ -20,7 +20,7 @@ describe('PeriodSelector', () => {
     expect(selector).toHaveClass('vestry-period-selector--rolling-calendar')
     expect(selector).toHaveAttribute('data-period-variant', 'rolling-calendar')
 
-    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Time zone: Hong Kong · UTC+8' }))
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Time zone: Hong Kong · UTC+8' }))
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Hong Kong · UTC+8')
   })
 

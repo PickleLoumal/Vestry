@@ -409,7 +409,7 @@ export const TransactionCard = memo(function TransactionCard({
               </TooltipTrigger>
               <TooltipContent
                 side="top"
-                className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
+                className="flex items-center gap-1.5"
               >
                 <CurrencyFlag code={originalCurrency} variant="small" appearance="picker" className="size-3" />
                 <MoneyParts

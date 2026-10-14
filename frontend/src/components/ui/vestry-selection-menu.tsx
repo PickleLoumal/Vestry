@@ -1,3 +1,4 @@
+import { ContextMenu } from '@base-ui/react/context-menu'
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon } from '@hugeicons/react'
 import * as SelectPrimitive from '@radix-ui/react-select'
@@ -23,9 +24,9 @@ export const vestrySelectionMenuRadiusClassName =
   'rounded-[14px] sm:rounded-[14px] supports-[corner-shape:squircle]:rounded-[25.2px] sm:supports-[corner-shape:squircle]:rounded-[25.2px] supports-[corner-shape:squircle]:[corner-shape:squircle]'
 
 export const vestrySelectionMenuOptionClassName =
-  '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
+  '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-foreground transition-colors focus-visible:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
-export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-border/90 bg-background px-3 pt-2 pb-1 text-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_14px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))]`
+export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-border/90 bg-popover px-3 pt-2 pb-1 text-popover-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_14px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))] dark:shadow-[0_8px_16px_-4px_#0000001f]`
 
 const CASCADE_VIEWPORT_MARGIN = 3
 /** Must match `w-[210px]` on the cascade shell. */
@@ -55,7 +56,15 @@ function cascadeStackInsetPx(stackIndex: number): number {
   return CASCADE_COLUMN_GAP_PX + index * (CASCADE_PANEL_WIDTH_PX + CASCADE_STACK_GAP_PX)
 }
 
-type VestrySelectionMenuContentProps = ComponentProps<typeof PopoverContent>
+type VestrySelectionMenuContentProps = Omit<ComponentProps<typeof PopoverContent>, 'children'> & {
+  children?: ReactNode | (() => ReactNode)
+}
+
+// Evaluate large option lists inside Radix's mounted content. Radix continues to
+// own presence, focus and exit animations; closed cell menus do no list work.
+function SelectionMenuBody({ render }: { render: () => ReactNode }) {
+  return render()
+}
 
 /** Non-Popover shell for menus positioned outside Radix (caret-anchored mentions). */
 export function VestrySelectionMenuShell({ className, ...props }: ComponentProps<'div'>) {
@@ -64,6 +73,7 @@ export function VestrySelectionMenuShell({ className, ...props }: ComponentProps
 
 export function VestrySelectionMenuContent({
   className,
+  children,
   align = 'end',
   side = 'bottom',
   sideOffset = 6,
@@ -84,7 +94,9 @@ export function VestrySelectionMenuContent({
         className
       )}
       {...props}
-    />
+    >
+      {typeof children === 'function' ? <SelectionMenuBody render={children} /> : children}
+    </PopoverContent>
   )
 }
 
@@ -163,7 +175,7 @@ export function VestrySelectionMenuOption({
       className={cn(
         vestrySelectionMenuOptionClassName,
         icon != null && 'h-8',
-        active ? 'bg-muted/90' : 'hover:bg-muted/90',
+        active ? 'bg-accent/90' : 'hover:bg-accent/90',
         className
       )}
       onClick={onSelect}
@@ -602,8 +614,8 @@ export function VestrySelectionMenuNavRow({
       type="button"
       aria-expanded={active}
       className={cn(
-        '-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
-        active ? 'bg-muted/90' : 'hover:bg-muted/90',
+        '-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] transition-colors focus-visible:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+        active ? 'bg-accent/90' : 'hover:bg-accent/90',
         className
       )}
       onClick={onSelect}
@@ -744,7 +756,7 @@ export function VestrySelectionMenuCascade({
       className={cn(
         // Labeled flyouts: keep top air for the section label; use pb-1 so the
         // last option does not sit on an empty cushion (same as Content shell).
-        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain border border-border/90 bg-background px-3 pt-2.5 pb-1 text-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_14px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))]',
+        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain border border-border/90 bg-background dark:bg-popover px-3 pt-2.5 pb-1 text-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_14px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))]',
         vestrySelectionMenuRadiusClassName,
         resolvedStackIndex === 0 &&
           (resolvedSide === 'left' ? 'right-full mr-4' : 'left-full ml-4'),
@@ -776,4 +788,56 @@ export function VestrySelectionMenuBackLabel({
       <span>{children}</span>
     </button>
   )
+}
+
+/** Context activation uses Base UI; all visual geometry belongs to the selection menu. */
+export function VestryContextMenuContent({
+	children,
+	className,
+}: { children: ReactNode; className?: string }) {
+	return (
+		<ContextMenu.Portal>
+			<ContextMenu.Positioner className="z-50" sideOffset={4}>
+				<ContextMenu.Popup
+					className={cn(
+						vestrySelectionMenuShellClassName,
+						"min-w-60 py-1 outline-none",
+						className,
+					)}
+				>
+					{children}
+				</ContextMenu.Popup>
+			</ContextMenu.Positioner>
+		</ContextMenu.Portal>
+	);
+}
+
+export function VestryContextMenuItem(
+	props: ComponentProps<typeof ContextMenu.Item>,
+) {
+	return (
+		<ContextMenu.Item
+			{...props}
+			className={cn(
+				vestrySelectionMenuOptionClassName,
+				"cursor-default data-[highlighted]:bg-accent data-[disabled]:opacity-40 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground",
+				typeof props.className === "string" && props.className,
+			)}
+		/>
+	);
+}
+
+export function VestryContextMenuSubTrigger(
+	props: ComponentProps<typeof ContextMenu.SubmenuTrigger>,
+) {
+	return (
+		<ContextMenu.SubmenuTrigger
+			{...props}
+			className={cn(
+				vestrySelectionMenuOptionClassName,
+				"cursor-default data-[highlighted]:bg-accent data-[popup-open]:bg-accent [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground",
+				typeof props.className === "string" && props.className,
+			)}
+		/>
+	);
 }

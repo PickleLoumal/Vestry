@@ -2635,9 +2635,9 @@ describe('CsvImportReviewWorkspace', () => {
     )
     expect(screen.getByLabelText('20.00 HKD')).toBeInTheDocument()
 
-    fireEvent.mouseEnter(screen.getByLabelText('Total installments property'))
+    fireEvent.pointerEnter(screen.getByLabelText('Total installments property'))
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Total installments')
-    fireEvent.mouseLeave(screen.getByLabelText('Total installments property'))
+    fireEvent.pointerLeave(screen.getByLabelText('Total installments property'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit payment per period' }))
     expect(screen.getByLabelText('Payment per period currency')).toBeInTheDocument()

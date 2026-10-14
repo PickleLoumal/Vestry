@@ -393,7 +393,7 @@ function QueueAiStatusTooltip({
           {children}
         </span>
       </TooltipTrigger>
-      <TooltipContent side="right" className="w-max max-w-none px-2 py-1 text-[11px] leading-4">
+      <TooltipContent side="right" className="max-w-none">
         {tooltip}
       </TooltipContent>
     </Tooltip>
