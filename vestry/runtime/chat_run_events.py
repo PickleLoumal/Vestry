@@ -46,10 +46,12 @@ if TYPE_CHECKING:
     from vestry.attribution.contracts import AttributionRunSnapshot
     from vestry.infrastructure.runtime_store.store import RuntimeStore
     from vestry.runtime.contracts import (
+        AnswerDocumentEvent,
         RunCompletedEvent,
         RunFailedEvent,
         RunInterruptedEvent,
         RuntimeStreamEvent,
+        WorkActivityEvent,
     )
     from vestry.runtime.transcript_items import (
         ContextCheckpointItem,
@@ -344,6 +346,7 @@ class ChatRunEventStore:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         user_id: str | None = None,
+        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         """CAS-commit exactly one terminal and its optional typed rollout.
 
@@ -361,6 +364,7 @@ class ChatRunEventStore:
                 session_id=session_id,
                 items=items,
                 terminal=terminal,
+                **({"preceding_events": preceding_events} if preceding_events else {}),
                 user_id=user_id,
             )
 
@@ -373,6 +377,7 @@ class ChatRunEventStore:
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         user_id: str | None = None,
+        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         """Commit a terminal inside the caller's lifecycle transaction."""
 
@@ -382,6 +387,33 @@ class ChatRunEventStore:
         terminal_name = terminal_payload.get("event")
         if terminal_name not in TERMINAL_RUNTIME_EVENTS:
             raise ValueError("commit_terminal requires a terminal runtime event")
+        from vestry.runtime.contracts import (
+            AnswerDocumentEvent,
+            RunCompletedEvent,
+            WorkActivityEvent,
+        )
+
+        for event in preceding_events:
+            if event.run_id != run_id:
+                raise ValueError("terminal events must belong to the same run")
+            if isinstance(event, AnswerDocumentEvent):
+                if (
+                    not isinstance(terminal, RunCompletedEvent)
+                    or len(preceding_events) != 1
+                    or event.document != terminal.output.document
+                    or event.attribution != terminal.output.attribution
+                    or event.final_response_identity != terminal.final_response_identity
+                ):
+                    raise ValueError("final document must match its completed terminal")
+            elif not isinstance(event, WorkActivityEvent) or event.status != "failed":
+                raise ValueError(
+                    "terminal activities must close the same run in sequence"
+                )
+        if [event.sequence for event in preceding_events] != list(
+            range(terminal.sequence - len(preceding_events), terminal.sequence)
+        ):
+            raise ValueError("terminal events must precede their terminal in sequence")
+        preceding_payloads = [self._event_payload(event) for event in preceding_events]
         item_payloads = [self._event_payload(item) for item in items]
         attribution_frontier: AttributionRunSnapshot | None = getattr(
             terminal,
@@ -433,6 +465,24 @@ class ChatRunEventStore:
                 raise ChatRunTerminalInvariantError(
                     f"run {run_id!r} already owns a different terminal commit"
                 )
+            if preceding_payloads:
+                existing_events = await self._records_for_kind_on_connection(
+                    conn, run_id=run_id, item_kind=ITEM_KIND_EMITTED_EVENT
+                )
+                expected = {
+                    event.sequence: payload
+                    for event, payload in zip(
+                        preceding_events, preceding_payloads, strict=True
+                    )
+                }
+                if {
+                    record.seq: record.event
+                    for record in existing_events
+                    if record.seq in expected
+                } != expected:
+                    raise ChatRunTerminalInvariantError(
+                        "terminal event retry differs from its durable commit"
+                    )
             return []
 
         records: list[ChatRunEventRecord] = []
@@ -479,10 +529,13 @@ class ChatRunEventStore:
             session_id=session_id,
             user_id=user_id,
             item_kind=ITEM_KIND_EMITTED_EVENT,
-            payloads=[terminal_payload],
-            seqs=[int(terminal.sequence)],
+            payloads=[*preceding_payloads, terminal_payload],
+            seqs=[
+                *(event.sequence for event in preceding_events),
+                int(terminal.sequence),
+            ],
         )
-        if len(terminal_records) != 1:
+        if len(terminal_records) != len(preceding_events) + 1:
             raise ChatRunTerminalInvariantError(
                 "terminal sequence is already occupied by another event"
             )
@@ -875,19 +928,29 @@ class ChatRunEventStore:
                 params.append(user_id)
                 conditions.append(f"user_id = ${len(params)}")
             terminal_param = len(params) + 1
+            # Fold the journal once per run. Probing for a terminal for every
+            # token event repeats the same turn scan during session recovery.
+            # Keep the legacy NULL-owner rule: any owner's terminal settles a
+            # NULL-owned run, while owned runs only see their own terminal.
             rows = await conn.fetch(
                 f"""
-                SELECT DISTINCT run_id
-                FROM chat_run_events AS e
-                WHERE {" AND ".join(conditions)}
-                  AND NOT EXISTS (
-                      SELECT 1 FROM chat_run_events AS t
-                      WHERE t.run_id = e.run_id
-                        AND t.session_id = e.session_id
-                        AND t.item_kind = e.item_kind
-                        AND (e.user_id IS NULL OR t.user_id = e.user_id)
-                        AND t.event->>'event' = ANY(${terminal_param}::text[])
-                  )
+                WITH runs AS MATERIALIZED (
+                    SELECT user_id, run_id,
+                           BOOL_OR(COALESCE(
+                               event->>'event' = ANY(${terminal_param}::text[]),
+                               FALSE
+                           )) AS has_terminal
+                    FROM chat_run_events
+                    WHERE {" AND ".join(conditions)}
+                    GROUP BY user_id, run_id
+                )
+                SELECT DISTINCT e.run_id
+                FROM runs AS e
+                WHERE NOT e.has_terminal
+                  AND (e.user_id IS NOT NULL OR NOT EXISTS (
+                      SELECT 1 FROM runs AS t
+                      WHERE t.run_id = e.run_id AND t.has_terminal
+                  ))
                 """,
                 *params,
                 list(TERMINAL_RUNTIME_EVENTS),
@@ -955,7 +1018,16 @@ class ChatRunEventStore:
     @staticmethod
     def _event_payload(event: RuntimeStreamEvent | Any) -> dict[str, Any]:
         if hasattr(event, "model_dump"):
-            return event.model_dump(mode="json", exclude_none=True)
+            payload = event.model_dump(mode="json", exclude_none=True)
+            if payload.get("event") in {
+                "assistant_message_started",
+                "assistant_message_delta",
+                "assistant_message",
+            }:
+                # null is a deliberate unresolved phase, distinct from a
+                # malformed legacy record that omitted the phase contract.
+                payload["phase"] = event.phase
+            return payload
         if isinstance(event, dict):
             return event
         raise TypeError(f"Unsupported chat run event payload: {type(event)!r}")

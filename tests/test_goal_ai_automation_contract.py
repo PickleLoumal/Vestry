@@ -108,8 +108,9 @@ def test_goal_proposal_is_one_card_approval_after_tool_invocation() -> None:
     assert summary.has_propose_tools is True
     fragment = render_permissions_fragment(SystemPromptInputs(permissions=summary))
     assert fragment is not None
-    assert "one user confirmation" in fragment
-    assert "do not ask for another confirmation" in fragment
+    assert "Approve for me" in fragment
+    assert "extra confirmation" in fragment
+    assert "proposal_state" in fragment
 
 
 def test_goal_ai_write_surface_is_split_by_state_machine() -> None:

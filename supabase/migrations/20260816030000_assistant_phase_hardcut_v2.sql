@@ -2685,6 +2685,19 @@ join chat_turns as turn
  and turn.session_id = combined.thread_id
  and turn.turn_id = combined.turn_id;
 
+-- This startup repair renumbers canonical records; discard derived indexes
+-- in the same transaction. Older databases predate the optional read model.
+do $$
+begin
+    if to_regclass('chat_turn_history') is not null then
+        delete from chat_turn_history as history
+        using vestry_assistant_phase_affected_sessions as affected
+        where history.user_id = affected.user_id
+          and history.thread_id = affected.session_id;
+    end if;
+end
+$$;
+
 delete from chat_protocol_records as record
 using vestry_assistant_phase_affected_sessions as affected
 where record.user_id = affected.user_id

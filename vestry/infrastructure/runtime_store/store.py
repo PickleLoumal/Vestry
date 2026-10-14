@@ -19,7 +19,6 @@ from vestry.application.services.session_read_state import (
 from vestry.attribution.contracts import (
     AnswerDocument,
     AttributedAnswer,
-    AttributionGraphSnapshot,
 )
 from vestry.config import get_settings
 from vestry.infrastructure.runtime_store.models import Interaction
@@ -55,6 +54,56 @@ _UUID_PATTERN = (
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
     r"[0-9a-f]{4}-[0-9a-f]{12}$"
 )
+
+
+# The protocol record is the answer owner; conversation fields remain the
+# fallback for historical rows that predate canonical protocol publication.
+_PUBLISHED_ANSWER_JOIN = """
+    LEFT JOIN LATERAL (
+      SELECT answer.payload->'params' AS body
+      FROM chat_protocol_records AS answer
+      WHERE answer.user_id=c.user_id AND answer.thread_id=c.session_id
+        AND answer.turn_id=c.id AND answer.record_kind='sidecar'
+        AND answer.payload->>'method'='vestry/answer/document'
+        AND EXISTS (
+          SELECT 1 FROM chat_protocol_records AS terminal
+          WHERE terminal.user_id=answer.user_id AND terminal.thread_id=answer.thread_id
+            AND terminal.turn_id=answer.turn_id AND terminal.sequence>answer.sequence
+            AND terminal.record_kind='turn_completed'
+            AND terminal.payload #>> '{turn,status}'='completed'
+        )
+      ORDER BY answer.sequence DESC LIMIT 1
+    ) AS published ON true
+"""
+_PERMISSION_HISTORY_JOIN = """
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(resolved.body ORDER BY resolved.sequence) AS items
+      FROM (
+        SELECT DISTINCT ON (record.payload #>> '{params,call_id}')
+          record.payload->'params' AS body, record.sequence
+        FROM chat_protocol_records AS record
+        WHERE record.user_id=c.user_id AND record.thread_id=c.session_id
+          AND record.turn_id=c.id AND record.record_kind='sidecar'
+          AND record.payload->>'method'='vestry/toolPermission/resolved'
+        ORDER BY record.payload #>> '{params,call_id}', record.sequence DESC
+      ) AS resolved
+    ) AS permission_resolutions ON true
+"""
+_HISTORY_COLUMNS = """
+    c.id, c.session_id, c.user_id, c.query, c.tools_used, c.thinking_steps,
+    c.thinking_start_ms, c.reasoning_text, c.interaction_kind, c.interaction_metadata,
+    c.tool_permissions, c.created_at, f.vote AS feedback_vote,
+    permission_resolutions.items AS permission_resolutions,
+    CASE WHEN published.body IS NULL THEN c.output_schema
+         ELSE 'attributed_answer_v3' END AS output_schema,
+    CASE WHEN published.body IS NULL THEN c.response_summary
+         ELSE published.body #>> '{document,plain_text}' END AS response_summary,
+    CASE WHEN published.body IS NULL THEN c.document
+         ELSE published.body->'document' END AS document,
+    CASE WHEN published.body IS NULL THEN c.attribution
+         ELSE published.body->'attribution' END AS attribution,
+    CASE WHEN published.body IS NULL THEN c.success ELSE true END AS success
+"""
 
 
 class ToolContinuationResolutionConflict(RuntimeError):
@@ -187,6 +236,12 @@ class RuntimeStore:
                     archived_row_count=phase_report.archived_row_count,
                     prior_destructive_cutover=(phase_report.prior_destructive_cutover),
                 )
+            from vestry.infrastructure.runtime_store.assistant_stream_phase_migration import (
+                migrate_assistant_stream_phase,
+            )
+
+            if await migrate_assistant_stream_phase(self):
+                logger.info("assistant_stream_phase_migration_completed")
             migrated = await migrate_legacy_chat_hardcut(self)
             if migrated:
                 logger.info("canonical_chat_hardcut_completed")
@@ -1389,6 +1444,20 @@ class RuntimeStore:
             )
         """)
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_turn_history (
+                user_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                turn_id TEXT NOT NULL,
+                projector_version INTEGER NOT NULL,
+                through_sequence BIGINT NOT NULL CHECK (through_sequence >= 1),
+                replay_sequences BIGINT[] NOT NULL,
+                PRIMARY KEY (user_id, thread_id, turn_id),
+                FOREIGN KEY (user_id, thread_id, turn_id)
+                    REFERENCES chat_turns (user_id, session_id, turn_id)
+                    ON DELETE CASCADE
+            )
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS chat_protocol_thread_state (
                 user_id TEXT NOT NULL,
                 thread_id TEXT NOT NULL,
@@ -1749,6 +1818,8 @@ class RuntimeStore:
         document_value: Any,
         attribution_value: Any,
     ) -> AttributedAnswer | None:
+        from vestry.attribution.history import read_persisted_attribution
+
         raw_document = RuntimeStore._parse_jsonb(document_value)
         raw_attribution = RuntimeStore._parse_jsonb(attribution_value)
         if raw_document is None and raw_attribution is None:
@@ -1761,9 +1832,7 @@ class RuntimeStore:
             document=AnswerDocument.model_validate_json(
                 json.dumps(raw_document, ensure_ascii=False)
             ),
-            attribution=AttributionGraphSnapshot.model_validate_json(
-                json.dumps(raw_attribution, ensure_ascii=False)
-            ),
+            attribution=read_persisted_attribution(raw_attribution),
         )
 
     def _interaction_from_rag_conversation_row(
@@ -1773,6 +1842,27 @@ class RuntimeStore:
         """Build Interaction from a rag_conversations row (shared read shape)."""
         thinking_steps = self._parse_jsonb(row["thinking_steps"])
         tool_permissions = self._parse_jsonb(row.get("tool_permissions"))
+        resolutions = self._parse_jsonb(row.get("permission_resolutions")) or []
+        if tool_permissions and resolutions:
+            from vestry.runtime.turn_coordinator import _tool_permission_status
+
+            by_call = {item["call_id"]: item for item in resolutions}
+            tool_permissions = [dict(item) for item in tool_permissions]
+            for permission in tool_permissions:
+                resolution = by_call.get(permission["call_id"])
+                if resolution is None:
+                    continue
+                permission.update(
+                    decision=resolution["decision"],
+                    status=_tool_permission_status(resolution["decision"]),
+                    reason=resolution.get("reason"),
+                    matched_rule=resolution.get("matched_rule"),
+                )
+                if resolution.get("answers") is not None:
+                    permission["arguments"] = {
+                        **permission.get("arguments", {}),
+                        "answers": resolution["answers"],
+                    }
         interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
         answer = self._attributed_answer_from_jsonb(
             document_value=row.get("document"),
@@ -2043,7 +2133,7 @@ class RuntimeStore:
     async def get_posthoc_verifications(
         self,
         *,
-        session_id: str,
+        session_id: str | None,
         interaction_ids: list[str],
         user_id: str | None = None,
         algorithm_version: str | None = None,
@@ -2064,7 +2154,7 @@ class RuntimeStore:
                 JOIN rag_conversations AS interaction
                   ON interaction.id = verification.interaction_id
                  AND interaction.session_id = verification.session_id
-                WHERE verification.session_id = $1
+                WHERE ($1::text IS NULL OR verification.session_id = $1)
                   AND verification.interaction_id = ANY($2::text[])
                   AND verification.user_id = $3
                   AND interaction.user_id = $3
@@ -2700,9 +2790,11 @@ class RuntimeStore:
                 )
 
             row = await conn.fetchrow(
-                """
-                    SELECT c.*, f.vote AS feedback_vote
+                f"""
+                    SELECT {_HISTORY_COLUMNS}
                     FROM rag_conversations AS c
+                    {_PUBLISHED_ANSWER_JOIN}
+                    {_PERMISSION_HISTORY_JOIN}
                     LEFT JOIN rag_interaction_feedback AS f
                         ON f.interaction_id = c.id
                     WHERE c.id = $1 AND c.session_id = $2
@@ -2830,12 +2922,38 @@ class RuntimeStore:
     # Tiered Write Methods
     # ------------------------------------------------------------------
 
+    async def retrieve_session_preview(
+        self, session_id: str, *, user_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Read a navigation excerpt from the existing canonical text projection.
+
+        Publication already validates and stores answer_plain_text atomically
+        with the answer. A sidebar excerpt does not replay or republish it.
+        """
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                f"""
+                SELECT c.id, left(CASE WHEN published.body IS NOT NULL
+                    THEN published.body #>> '{{document,plain_text}}'
+                    WHEN c.document IS NOT NULL THEN c.answer_plain_text
+                    ELSE NULL END, 600) AS preview_text
+                FROM rag_conversations AS c
+                {_PUBLISHED_ANSWER_JOIN}
+                WHERE c.session_id = $1 AND c.user_id = $2
+                ORDER BY c.created_at DESC, c.id DESC LIMIT 1
+                """,
+                session_id,
+                user_id or self._default_user_id,
+            )
+        return [dict(row)] if row is not None else []
+
     async def retrieve_session_history(
         self,
         session_id: str,
         limit: int = 10,
         *,
         user_id: str | None = None,
+        document_id: str | None = None,
     ) -> list[Interaction]:
         """
         Get recent interactions from the current session (exact match).
@@ -2850,18 +2968,24 @@ class RuntimeStore:
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             rows = await conn.fetch(
-                """
-                SELECT c.*, f.vote AS feedback_vote
+                f"""
+                SELECT {_HISTORY_COLUMNS}
                 FROM rag_conversations AS c
+                {_PUBLISHED_ANSWER_JOIN}
+                {_PERMISSION_HISTORY_JOIN}
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
                 WHERE c.session_id = $1 AND c.user_id = $3
+                  AND ($4::text IS NULL OR
+                    (CASE WHEN published.body IS NULL THEN c.document
+                     ELSE published.body->'document' END)->>'document_id' = $4)
                 ORDER BY c.created_at DESC
                 LIMIT $2
                 """,
                 session_id,
                 limit,
                 owner,
+                document_id,
             )
 
             interactions = [
@@ -2925,9 +3049,11 @@ class RuntimeStore:
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             row = await conn.fetchrow(
-                """
-                SELECT c.*, f.vote AS feedback_vote
+                f"""
+                SELECT {_HISTORY_COLUMNS}
                 FROM rag_conversations AS c
+                {_PUBLISHED_ANSWER_JOIN}
+                {_PERMISSION_HISTORY_JOIN}
                 LEFT JOIN rag_interaction_feedback AS f
                     ON f.interaction_id = c.id
                 WHERE c.session_id = $1
@@ -3014,7 +3140,6 @@ class RuntimeStore:
             None,
         )
         query = started.input if started is not None else ""
-        response_text = terminal.output.document.plain_text.strip()
         tools_used: list[str] = []
         for event in events:
             if (
@@ -3044,7 +3169,7 @@ class RuntimeStore:
             interaction_id=interaction_id,
             session_id=session_id,
             query=query,
-            response_summary=response_text[:1000],
+            response_summary=terminal.output.document.plain_text,
             tools_used=tools_used,
             output_schema="attributed_answer_v3",
             thinking_steps=[record.event for record in records],

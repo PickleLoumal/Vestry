@@ -492,7 +492,9 @@ class RunOutput(RuntimeModel):
 
     @model_validator(mode="after")
     def validate_attribution_contract(self) -> RunOutput:
-        AttributedAnswer(document=self.document, attribution=self.attribution)
+        AttributedAnswer.from_validated_parts(
+            document=self.document, attribution=self.attribution
+        )
         if self.publication is not None:
             publication_graphs = (
                 self.publication.title_attribution,
@@ -686,6 +688,7 @@ class WorkActivityEvent(RuntimeEventBase):
         "matching_capabilities",
         "assembling_context",
         "preparing_verification",
+        "checking_evidence",
         "starting_analysis",
         # Read compatibility for events persisted before context compaction
         # became a first-class runtime item. New producers emit
@@ -1034,7 +1037,9 @@ class AssistantMessageStartedEvent(RuntimeEventBase):
 
     event: Literal["assistant_message_started"] = "assistant_message_started"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase
+    # A provider without native phases can stream a provisional item. Its
+    # completion resolves the phase; null must never assert final authority.
+    phase: AssistantMessagePhase | None
     output_index: int = Field(ge=0)
 
 
@@ -1043,7 +1048,7 @@ class AssistantMessageDeltaEvent(RuntimeEventBase):
 
     event: Literal["assistant_message_delta"] = "assistant_message_delta"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase
+    phase: AssistantMessagePhase | None
     output_index: int = Field(ge=0)
     delta: PreservedText
 
@@ -1053,15 +1058,17 @@ class AssistantMessageEvent(RuntimeEventBase):
 
     event: Literal["assistant_message"] = "assistant_message"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase
+    phase: AssistantMessagePhase | None
     status: Literal["completed", "retracted"] = "completed"
-    text: PreservedText = Field(min_length=1)
+    text: PreservedText
     output_index: int = Field(default=0, ge=0)
     memory_citation: MemoryCitation | None = None
 
     @model_validator(mode="after")
     def validate_meaningful_text(self) -> AssistantMessageEvent:
-        if self.text.strip() == "":
+        if self.phase is None and self.status != "retracted":
+            raise ValueError("Completed assistant messages require a resolved phase")
+        if self.status != "retracted" and self.text.strip() == "":
             raise ValueError(
                 "AssistantMessageEvent.text must contain at least one "
                 "non-whitespace character"
@@ -1089,7 +1096,11 @@ class FinalResponseIdentity(RuntimeModel):
             "output_index": self.output_index,
             "provider_turn": self.provider_turn,
             "phase": self.phase,
-            **({"memory_citation": self.memory_citation.model_dump(mode="json")} if self.memory_citation else {}),
+            **(
+                {"memory_citation": self.memory_citation.model_dump(mode="json")}
+                if self.memory_citation
+                else {}
+            ),
         }
 
 
@@ -1109,7 +1120,9 @@ class AnswerDocumentEvent(RuntimeEventBase):
 
     @model_validator(mode="after")
     def validate_attribution_contract(self) -> AnswerDocumentEvent:
-        AttributedAnswer(document=self.document, attribution=self.attribution)
+        AttributedAnswer.from_validated_parts(
+            document=self.document, attribution=self.attribution
+        )
         if self.run_id != self.attribution.run_id:
             raise ValueError(
                 "AnswerDocumentEvent.run_id differs from attribution.run_id"

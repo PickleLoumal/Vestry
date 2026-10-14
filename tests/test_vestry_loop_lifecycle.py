@@ -756,3 +756,24 @@ def test_loop_rejects_an_emitter_owned_by_another_run() -> None:
 
     with pytest.raises(ValueError, match="run ids must match"):
         loop.start(request, emitter=RunEventEmitter(run_id="run-b"))
+
+
+@pytest.mark.asyncio
+async def test_provider_http_status_survives_terminal_failure_for_background_policy():
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekHTTPError
+    from vestry.application.services.chat_suggestions import (
+        SuggestionResearchError, suggestion_failure_kind,
+    )
+
+    async def explode(*_args):
+        raise DeepSeekHTTPError(status_code=402, message="Balance required",
+                               error_code=None, provider_request_id=None,
+                               retry_after_seconds=None)
+
+    outcome = await _loop(agent=explode, verification=_Verifier()).invoke(
+        _agentic_request("background-balance-failure")
+    )
+    assert outcome.error.details["provider_status_code"] == 402
+    error = SuggestionResearchError(outcome.error.message,
+                                   outcome.error.details["provider_status_code"])
+    assert suggestion_failure_kind(error) == "provider"

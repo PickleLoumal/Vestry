@@ -3,6 +3,22 @@ import { describe, expect, it, vi } from 'vitest'
 import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
 describe('ChatWindowCoordinator', () => {
+  it('forwards forced recovery to the elected owner snapshot provider', async () => {
+    const owner = new ChatWindowCoordinator()
+    const follower = new ChatWindowCoordinator()
+    await owner.bindActor('actor-recovery')
+    await follower.bindActor('actor-recovery')
+    const provide = vi.fn(async (_threadId: string, forceReplay?: boolean) => ({ repaired: forceReplay === true }))
+    owner.setSnapshotProvider(provide)
+    expect(await owner.ensureThreadRole('thread-recovery')).toBe('owner')
+    expect(await follower.ensureThreadRole('thread-recovery')).toBe('follower')
+    await expect(follower.requestThreadSnapshot('thread-recovery', { forceReplay: true })).resolves.toEqual({ repaired: true })
+    expect(provide).toHaveBeenCalledWith('thread-recovery', true)
+    expect(follower.isOwner('thread-recovery')).toBe(false)
+    owner.dispose()
+    follower.dispose()
+  })
+
   it('elects a follower only after the previous owner Web Lock is released', async () => {
     const first = new ChatWindowCoordinator()
     const second = new ChatWindowCoordinator()

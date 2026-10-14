@@ -13,9 +13,9 @@ export const answerPresentation = {
   heading3: 'vestry-markdown-heading vestry-text-primary mb-3 mt-7 first:mt-0',
   heading4: 'vestry-markdown-heading vestry-text-secondary mb-2 mt-6 first:mt-0',
   link: 'vestry-text-primary underline decoration-disabled underline-offset-4 transition-colors hover:decoration-foreground',
-  inlineCode: 'rounded bg-muted px-1 py-0.5 font-mono text-[0.88em] text-strong',
+  inlineCode: 'rounded bg-muted dark:bg-foreground/5 px-1 py-0.5 font-mono text-[0.88em] text-strong',
   codeBlock:
-    'my-5 overflow-x-auto rounded-xl border border-strong bg-inverse p-4 font-mono text-[12px] leading-5 text-inverse-foreground [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0 [&_code]:font-[inherit] [&_code]:text-[inherit]',
+    'my-5 overflow-x-auto rounded-xl border border-strong bg-inverse dark:bg-foreground/5 dark:text-foreground dark:border-border p-4 font-mono text-[12px] leading-5 text-inverse-foreground [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0 [&_code]:font-[inherit] [&_code]:text-[inherit]',
   thematicBreak: 'my-7 border-border',
   blockquote: 'vestry-text-secondary my-5 border-l border-border-strong pl-4',
   list: 'vestry-type-normal vestry-text-primary my-4 space-y-2 pl-5',

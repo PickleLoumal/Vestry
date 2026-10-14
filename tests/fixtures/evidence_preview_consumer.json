@@ -1,0 +1,54 @@
+{
+  "raw": "The balance is [HKD -99.00](value:v1), reference [value:v1].[cite:v1]",
+  "normalized": "The balance is [HKD -99.00](value:e_2cff7f0b54d1efae5bd2), reference [value:e_2cff7f0b54d1efae5bd2].[cite:e_2cff7f0b54d1efae5bd2]",
+  "evidence": [
+    {
+      "model_ref": "v1",
+      "handle": {
+        "alias": "e_2cff7f0b54d1efae5bd2",
+        "evidence_id": "ev_preview_74d28a6b7ce4b5a52de0",
+        "display_value": "HKD 10.00"
+      },
+      "item": {
+        "evidence_id": "ev_preview_74d28a6b7ce4b5a52de0",
+        "origin_run_id": "preview",
+        "origin_call_id": "call_actual_1",
+        "tool_name": "ledger_get_balance",
+        "source": "ledger",
+        "kind": "fact",
+        "label": "Balance",
+        "display_value": "HKD 10.00",
+        "quantity": {
+          "decimal_value": "10",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": null,
+          "entity_scope": null,
+          "temporal_scope": null,
+          "aggregation": null,
+          "scenario_id": null,
+          "semantic_key": null,
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "revision",
+        "locator": "balance",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [],
+        "fingerprint": "be73e54fda2c45e67434ff02c723ebd666050e75fcf52dbdda91c0fa0568b835",
+        "source_span_ids": [
+          "ev_preview_74d28a6b7ce4b5a52de0:source-span:1"
+        ],
+        "metadata": {},
+        "presentation": {
+          "value": "10.00 HKD",
+          "amounts": {}
+        }
+      }
+    }
+  ]
+}

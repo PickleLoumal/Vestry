@@ -359,6 +359,11 @@ async def _materialize_legacy_fork_snapshots(memory: RuntimeStore) -> None:
             SELECT * FROM chat_protocol_records
             """
         )
+        if await conn.fetchval("SELECT to_regclass('chat_turn_history')"):
+            await conn.execute("""
+                DELETE FROM chat_turn_history AS history USING chat_thread_forks AS fork
+                WHERE history.user_id=fork.user_id AND history.thread_id=fork.thread_id
+            """)
         await conn.execute(
             """
             DELETE FROM chat_protocol_records AS record
@@ -709,6 +714,13 @@ async def migrate_canonical_replay_order(memory: RuntimeStore) -> bool:
             )
         )
         if affected_count:
+            if await conn.fetchval("SELECT to_regclass('chat_turn_history')"):
+                await conn.execute("""
+                    DELETE FROM chat_turn_history AS history
+                    WHERE EXISTS (SELECT 1 FROM chat_replay_order_repair AS repair
+                        WHERE repair.user_id=history.user_id
+                          AND repair.thread_id=history.thread_id)
+                """)
             await conn.execute(
                 """
                 DELETE FROM chat_protocol_records AS record

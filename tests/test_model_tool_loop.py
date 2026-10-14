@@ -1458,11 +1458,11 @@ async def test_phase_less_tool_turn_becomes_commentary_before_next_final() -> No
         event for event in events if isinstance(event, RuntimeAssistantMessageDelta)
     ]
     assert [(event.item_id, event.phase) for event in starts] == [
-        ("msg-commentary", "commentary"),
+        ("msg-commentary", None),
         ("msg-final", "final_answer"),
     ]
     assert [(event.item_id, event.phase) for event in deltas] == [
-        ("msg-commentary", "commentary"),
+        ("msg-commentary", None),
         ("msg-final", "final_answer"),
     ]
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
@@ -1541,14 +1541,12 @@ async def test_phase_less_tool_enabled_turn_without_calls_is_terminal_final(
     deltas = [
         event for event in events if isinstance(event, RuntimeAssistantMessageDelta)
     ]
-    assert len(deltas) == 1
-    delta = deltas[0]
-    assert (start.item_id, start.phase) == ("msg-terminal", "final_answer")
-    assert (delta.item_id, delta.phase, delta.text) == (
-        "msg-terminal",
-        "final_answer",
-        "Terminal answer.",
+    assert deltas
+    assert (start.item_id, start.phase) == ("msg-terminal", None)
+    assert all(
+        (delta.item_id, delta.phase) == ("msg-terminal", None) for delta in deltas
     )
+    assert "".join(delta.text for delta in deltas) == "Terminal answer."
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "Terminal answer."
     ]
@@ -1563,7 +1561,9 @@ async def test_phase_less_tool_enabled_turn_without_calls_is_terminal_final(
 
 
 @pytest.mark.asyncio
-async def test_empty_recovery_buffers_unphased_text_until_provider_commits() -> None:
+async def test_empty_recovery_streams_provisional_text_before_provider_commits() -> (
+    None
+):
     from vestry.orchestrator.tool_contract import (
         NativeToolAdapter,
         ToolDef,
@@ -1663,15 +1663,19 @@ async def test_empty_recovery_buffers_unphased_text_until_provider_commits() -> 
         metadata={"provider": "deepseek"},
     )
     events = []
+    preview_received = asyncio.Event()
 
     async def collect():
         async for event in stream:
             events.append(event)
+            if isinstance(event, RuntimeAssistantMessageDelta):
+                preview_received.set()
 
     collecting = asyncio.create_task(collect())
     await asyncio.wait_for(client.draft_emitted.wait(), timeout=1)
     assert client.closeout_terminal_emitted is False
-    assert not any(isinstance(event, RuntimeAssistantMessageDelta) for event in events)
+    await asyncio.wait_for(preview_received.wait(), timeout=1)
+    assert not any(isinstance(event, RuntimeCompleted) for event in events)
     client.allow_terminal.set()
     await asyncio.wait_for(collecting, timeout=1)
 
@@ -1688,7 +1692,7 @@ async def test_empty_recovery_buffers_unphased_text_until_provider_commits() -> 
         (event.item_id, event.phase)
         for event in events
         if isinstance(event, RuntimeAssistantMessageStart)
-    ] == [("msg-closeout", "final_answer")]
+    ] == [("msg-closeout", None)]
     assert [
         event.text
         for event in events
@@ -2055,11 +2059,10 @@ async def test_native_web_search_lifecycle_preserves_order_and_rollout_item() ->
 
 
 @pytest.mark.asyncio
-async def test_incomplete_terminal_retracts_preview_fails_search_and_recovers() -> None:
+async def test_incomplete_terminal_retracts_preview_without_identical_retry() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessage,
-        RuntimeAssistantMessageStart,
         RuntimeCompleted,
         RuntimeTextDelta,
         RuntimeWebSearchActivity,
@@ -2131,8 +2134,8 @@ async def test_incomplete_terminal_retracts_preview_fails_search_and_recovers() 
         ]
     )
 
-    events = [
-        event
+    events = []
+    with pytest.raises(RuntimeError, match="Provider generation incomplete"):
         async for event in ModelToolLoop(
             client=client,
             tool_registry=_tool_snapshot({}, include_native_web_search=True),
@@ -2146,8 +2149,8 @@ async def test_incomplete_terminal_retracts_preview_fails_search_and_recovers() 
                     "reasoning_effort": "high",
                 }
             },
-        )
-    ]
+        ):
+            events.append(event)
 
     retracted = [
         event
@@ -2164,25 +2167,9 @@ async def test_incomplete_terminal_retracts_preview_fails_search_and_recovers() 
         ("started", None),
         ("failed", "Provider generation incomplete: length"),
     ]
-    clean_start = next(
-        event
-        for event in events
-        if isinstance(event, RuntimeAssistantMessageStart)
-        and event.item_id == "msg-clean"
-    )
-    assert events.index(retracted[0]) < events.index(clean_start)
-    assert events.index(searches[-1]) < events.index(clean_start)
-    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "Complete answer."
-    ]
-    assert len([event for event in events if isinstance(event, RuntimeCompleted)]) == 1
-    assert len(client.create_calls) == 2
-    retry = client.create_calls[1]
-    assert retry == client.create_calls[0]
-    assert retry["tools"] == [{"type": "web_search"}]
-    assert retry["tool_choice"] is None
-    assert retry["previous_response_id"] is None
-    assert retry.get("continuation_state") is None
+    assert not any(isinstance(event, RuntimeCompleted) for event in events)
+    assert not any(isinstance(event, RuntimeTextDelta) for event in events)
+    assert len(client.create_calls) == 1
 
 
 @pytest.mark.asyncio
@@ -2278,12 +2265,12 @@ async def test_native_web_search_makes_pre_search_phase_less_text_commentary() -
         if isinstance(event, RuntimeAssistantMessage) and event.phase == "commentary"
     ]
     assert [(event.item_id, event.phase) for event in starts] == [
-        ("msg-before-search", "commentary"),
-        ("msg-after-search", "final_answer"),
+        ("msg-before-search", None),
+        ("msg-after-search", None),
     ]
     assert [(event.item_id, event.phase) for event in deltas] == [
-        ("msg-before-search", "commentary"),
-        ("msg-after-search", "final_answer"),
+        ("msg-before-search", None),
+        ("msg-after-search", None),
     ]
     assert [(event.item_id, event.text) for event in commentary] == [
         ("msg-before-search", "I will check the latest sources.")
@@ -2608,7 +2595,7 @@ async def test_reasoning_window_protocol_is_ordered_and_complete() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reasoning_only_incomplete_turn_retries_without_changing_request() -> (
+async def test_reasoning_only_incomplete_turn_does_not_repeat_exhausted_budget() -> (
     None
 ):
     from vestry.runtime.loop.model_loop import (
@@ -2636,8 +2623,8 @@ async def test_reasoning_only_incomplete_turn_retries_without_changing_request()
         ]
     )
 
-    events = [
-        event
+    events = []
+    with pytest.raises(RuntimeError, match="Provider generation incomplete"):
         async for event in ModelToolLoop(client=client).run(
             model="deepseek-v4-pro",
             input=[{"role": "user", "content": "Analyze completely."}],
@@ -2648,25 +2635,19 @@ async def test_reasoning_only_incomplete_turn_retries_without_changing_request()
                     "reasoning_effort": "high",
                 }
             },
-        )
-    ]
+        ):
+            events.append(event)
 
     reasoning_completed = [
         event for event in events if isinstance(event, RuntimeReasoningWindowCompleted)
     ]
-    assert len(reasoning_completed) == 2
+    assert len(reasoning_completed) == 1
     assert (
         reasoning_completed[0].status,
         reasoning_completed[0].finish_reason,
     ) == ("truncated", "provider_limit")
-    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "Complete answer."
-    ]
-    assert len(client.create_calls) == 2
-    assert client.create_calls[1] == client.create_calls[0]
-    assert client.create_calls[1]["extra_body"] == {
-        "provider_options": {"thinking": True, "reasoning_effort": "high"}
-    }
+    assert not any(isinstance(event, RuntimeTextDelta) for event in events)
+    assert len(client.create_calls) == 1
 
 
 @pytest.mark.asyncio
@@ -2815,7 +2796,7 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
             events.append(event)
 
     assert handler_calls == 0
-    assert len(client.create_calls) == 2
+    assert len(client.create_calls) == 1
     assert not any(
         isinstance(event, RuntimeToolStart | RuntimeToolEnd | RuntimeWorkUpdate)
         for event in events
@@ -2910,7 +2891,6 @@ async def test_incomplete_final_synthesis_is_bounded_and_fails_closed(
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         ProviderRetryPolicy,
-        RuntimeAssistantMessage,
         RuntimeCompleted,
         RuntimeTextDelta,
     )
@@ -2953,13 +2933,7 @@ async def test_incomplete_final_synthesis_is_bounded_and_fails_closed(
         ):
             events.append(event)
 
-    assert len(client.create_calls) == 2
-    assert client.create_calls[1] == client.create_calls[0]
-    assert [
-        event.text
-        for event in events
-        if isinstance(event, RuntimeAssistantMessage) and event.status == "retracted"
-    ] == ["Still truncated."]
+    assert len(client.create_calls) == 1
     assert not any(isinstance(event, RuntimeTextDelta) for event in events)
     assert not any(isinstance(event, RuntimeCompleted) for event in events)
 
@@ -3445,7 +3419,7 @@ async def test_function_only_turn_rejects_unadvertised_native_search() -> None:
         (event.text, event.status)
         for event in events
         if isinstance(event, RuntimeAssistantMessage)
-    ] == []
+    ] == [("Invalid partial final.", "retracted")]
 
 
 @pytest.mark.asyncio
@@ -3506,7 +3480,7 @@ async def test_native_search_only_turn_rejects_unadvertised_function_call() -> N
         (event.text, event.status)
         for event in events
         if isinstance(event, RuntimeAssistantMessage)
-    ] == []
+    ] == [("Invalid partial final.", "retracted")]
 
 
 @pytest.mark.asyncio
@@ -5241,7 +5215,12 @@ async def test_permission_request_persists_resume_state() -> None:
     assert pending.deferred_calls[0].item_id == "runtime:function-call:3:1"
     assert pending.deferred_calls[0].output_index == 1
     assert pending.deferred_calls[0].provider_turn == 3
+    assert set(pending.runtime_metadata["pending_tool_contracts"]) == {
+        "propose_transaction@1",
+        "read_after_approval@1",
+    }
     assert pending.runtime_metadata == {
+        "pending_tool_contracts": pending.runtime_metadata["pending_tool_contracts"],
         **runtime_metadata,
         "tool_runtime_state": tool_state.to_dict(),
     }
@@ -6421,3 +6400,301 @@ async def test_provider_turn_budget_has_no_tool_free_synthesis_grace() -> None:
     assert not any(
         isinstance(event, RuntimeCompleted | RuntimeTextDelta) for event in events
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shape", ("final", "function", "native_search"))
+async def test_provisional_text_reaches_consumer_before_turn_shape_is_known(
+    shape: str,
+) -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeAssistantMessage,
+        RuntimeAssistantMessageDelta,
+        RuntimeAssistantMessageStart,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+
+    release = asyncio.Event()
+    received = asyncio.Event()
+    handler_calls = 0
+
+    @_runtime_tool_handler
+    async def read(_arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal handler_calls
+        handler_calls += 1
+        return {"summary": "Evidence read"}
+
+    class GatedClient:
+        calls = 0
+
+        async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
+            self.calls += 1
+            call = self.calls
+
+            async def generate() -> AsyncGenerator[object, None]:
+                if call == 1:
+                    yield ResponseAssistantMessageStart("pending", None, 0)
+                    yield ResponseAssistantMessageDelta(
+                        "pending", None, "Live prose.", 0
+                    )
+                    await release.wait()
+                    yield ResponseAssistantMessageDone(
+                        "pending", None, "Live prose.", 0
+                    )
+                    if shape == "function":
+                        yield ResponseToolCall(
+                            call_id="read", tool_name="read_data", arguments="{}"
+                        )
+                    elif shape == "native_search":
+                        yield ResponseWebSearchActivity(
+                            item_id="search", status="started", output_index=1
+                        )
+                        yield ResponseWebSearchActivity(
+                            item_id="search", status="completed", output_index=1
+                        )
+                        for event in assistant_message_events(
+                            "Search answer.", item_id="answer", output_index=2
+                        ):
+                            yield event
+                else:
+                    for event in assistant_message_events(
+                        "Tool answer.", item_id="answer"
+                    ):
+                        yield event
+                yield ResponseCompleted(response_id=f"response-{call}", usage={})
+
+            return generate()
+
+    events: list[object] = []
+
+    async def collect() -> None:
+        async for event in ModelToolLoop(
+            client=GatedClient(),
+            tool_registry=_tool_snapshot(
+                {"read_data": read}, include_native_web_search=True
+            ),
+        ).run(model="test-model", input=[{"role": "user", "content": "Answer."}]):
+            events.append(event)
+            if isinstance(event, RuntimeAssistantMessageDelta):
+                received.set()
+
+    task = asyncio.create_task(collect())
+    try:
+        await asyncio.wait_for(received.wait(), timeout=1)
+        assert [
+            event.phase
+            for event in events
+            if isinstance(event, RuntimeAssistantMessageStart)
+        ] == [None]
+        assert [
+            event.text
+            for event in events
+            if isinstance(event, RuntimeAssistantMessageDelta)
+        ] == ["Live prose."]
+        assert not any(
+            isinstance(
+                event, RuntimeTextDelta | RuntimeCompleted | RuntimeAssistantMessage
+            )
+            for event in events
+        )
+        assert handler_calls == 0
+    finally:
+        release.set()
+        await asyncio.wait_for(task, timeout=1)
+    completed = next(event for event in events if isinstance(event, RuntimeCompleted))
+    assert completed.final_response_identity["item_id"] == (
+        "pending" if shape == "final" else "answer"
+    )
+    assert completed.final_response_identity["phase"] == "final_answer"
+    assert [
+        (event.item_id, event.phase, event.text)
+        for event in events
+        if isinstance(event, RuntimeAssistantMessage)
+    ] == ([] if shape == "final" else [("pending", "commentary", "Live prose.")])
+    assert handler_calls == (1 if shape == "function" else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", (None, "final_answer"))
+async def test_deepseek_control_marker_after_live_prose_is_not_published(
+    phase: str | None,
+) -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeAssistantMessage,
+        RuntimeAssistantMessageDelta,
+        RuntimeTextDelta,
+    )
+
+    @_runtime_tool_handler
+    async def unused(_arguments: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("text control artifacts must never execute")
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                *assistant_message_events(
+                    "Normal prose. ",
+                    "<",
+                    "\uff5c\uff5cDS",
+                    "ML\uff5c\uff5ctool_calls>hidden",
+                    phase=phase,
+                    item_id="bad",
+                ),
+                ResponseCompleted(response_id="bad", usage={}),
+            ],
+            [
+                *assistant_message_events("Clean answer.", item_id="clean"),
+                ResponseCompleted(response_id="clean", usage={}),
+            ],
+        ]
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({"read_data": unused})
+        ).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "Answer."}],
+            metadata={"provider": "deepseek"},
+        )
+    ]
+    bad_deltas = [
+        event.text
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageDelta) and event.item_id == "bad"
+    ]
+    assert bad_deltas == ["Normal prose. "]
+    assert [
+        (event.item_id, event.status)
+        for event in events
+        if isinstance(event, RuntimeAssistantMessage)
+    ] == [("bad", "retracted")]
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "Clean answer."
+    ]
+
+
+@pytest.mark.asyncio
+async def test_divergent_provisional_completion_retracts_live_text() -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeAssistantMessage,
+        RuntimeCompleted,
+    )
+
+    @_runtime_tool_handler
+    async def unused(_arguments: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("no tool expected")
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseAssistantMessageStart("pending", None, 0),
+                ResponseAssistantMessageDelta("pending", None, "Live text.", 0),
+                ResponseAssistantMessageDone("pending", None, "Different text.", 0),
+                ResponseCompleted(response_id="bad", usage={}),
+            ]
+        ]
+    )
+    events = []
+    with pytest.raises(RuntimeError, match="diverged"):
+        async for event in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({"read_data": unused})
+        ).run(model="test-model", input=[{"role": "user", "content": "Answer."}]):
+            events.append(event)
+    assert [
+        (event.item_id, event.phase, event.status)
+        for event in events
+        if isinstance(event, RuntimeAssistantMessage)
+    ] == [("pending", None, "retracted")]
+    assert not any(isinstance(event, RuntimeCompleted) for event in events)
+
+
+@pytest.mark.asyncio
+async def test_multiple_unresolved_items_retract_all_without_committing_final() -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeAssistantMessage,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+
+    @_runtime_tool_handler
+    async def unused(_arguments: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("no tool expected")
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                *assistant_message_events("First draft.", item_id="first"),
+                *assistant_message_events("Second draft.", item_id="second"),
+                ResponseCompleted(response_id="bad", usage={}),
+            ]
+        ]
+    )
+    events = []
+    with pytest.raises(RuntimeError, match="multiple final assistant items"):
+        async for event in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({"read_data": unused})
+        ).run(model="test-model", input=[{"role": "user", "content": "Answer."}]):
+            events.append(event)
+    assert [
+        (event.item_id, event.status)
+        for event in events
+        if isinstance(event, RuntimeAssistantMessage)
+    ] == [("first", "retracted"), ("second", "retracted")]
+    assert not any(
+        isinstance(event, RuntimeCompleted | RuntimeTextDelta) for event in events
+    )
+
+
+@pytest.mark.asyncio
+async def test_commentary_resolution_preserves_withheld_literal_suffix() -> None:
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeAssistantMessage,
+        RuntimeAssistantMessageDelta,
+    )
+
+    @_runtime_tool_handler
+    async def read(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "Ready"}
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseAssistantMessageStart("pending", None, 0),
+                ResponseAssistantMessageDelta("pending", None, "Literal <", 0),
+                ResponseToolCall(call_id="read", tool_name="read_data", arguments="{}"),
+                ResponseCompleted(response_id="tool", usage={}),
+            ],
+            [
+                *assistant_message_events("Final answer.", item_id="answer"),
+                ResponseCompleted(response_id="final", usage={}),
+            ],
+        ]
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({"read_data": read})
+        ).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "Answer."}],
+            metadata={"provider": "deepseek"},
+        )
+    ]
+    assert [
+        (event.text, event.phase)
+        for event in events
+        if isinstance(event, RuntimeAssistantMessageDelta)
+        and event.item_id == "pending"
+    ] == [("Literal ", None)]
+    assert [
+        (event.text, event.phase)
+        for event in events
+        if isinstance(event, RuntimeAssistantMessage) and event.item_id == "pending"
+    ] == [("Literal <", "commentary")]

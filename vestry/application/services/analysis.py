@@ -74,32 +74,51 @@ async def _hydrate_proposal_groups_from_store(
     *,
     actor: str | None,
 ) -> list[dict[str, Any]]:
-    """Overlay live group + row status from ProposalService for replay."""
+    row = {"proposal_groups": groups}
+    await _hydrate_proposal_rows([row], proposal_service, actor=actor)
+    return row["proposal_groups"]
+
+
+async def _hydrate_proposal_rows(
+    rows: list[dict[str, Any]],
+    proposal_service: ProposalService,
+    *,
+    actor: str | None,
+) -> None:
+    """Fetch each actor-owned group once across the complete history snapshot."""
     from vestry.application.services.proposal_models import (
         document_to_proposal_group_api,
     )
 
-    if actor is None or not isinstance(groups, list):
-        return (
-            [dict(x) for x in groups if isinstance(x, dict)]
-            if isinstance(groups, list)
-            else []
+    group_ids = list(
+        dict.fromkeys(
+            group_id
+            for row in rows
+            for group in (
+                row["proposal_groups"]
+                if isinstance(row.get("proposal_groups"), list)
+                else []
+            )
+            if isinstance(group, dict)
+            and isinstance(group_id := group.get("group_id"), str)
+            and group_id.strip()
         )
-
-    out: list[dict[str, Any]] = []
-    for raw in groups:
-        if not isinstance(raw, dict):
-            continue
-        gid = raw.get("group_id")
-        if not isinstance(gid, str) or not gid.strip():
-            out.append(dict(raw))
-            continue
-        doc = await proposal_service.get_group_document(gid, actor=actor)
-        if doc is None:
-            out.append(dict(raw))
-            continue
-        out.append(document_to_proposal_group_api(doc))
-    return out
+    )
+    documents = (
+        await proposal_service.get_group_documents(group_ids, actor=actor)
+        if actor is not None and group_ids
+        else {}
+    )
+    for row in rows:
+        groups = row.get("proposal_groups")
+        row["proposal_groups"] = [
+            document_to_proposal_group_api(doc)
+            if isinstance(raw.get("group_id"), str)
+            and (doc := documents.get(raw["group_id"])) is not None
+            else dict(raw)
+            for raw in (groups if isinstance(groups, list) else [])
+            if isinstance(raw, dict)
+        ]
 
 
 def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -251,6 +270,8 @@ class AnalysisService:
         limit: int = 50,
         *,
         user_id: str | None = None,
+        preview: bool = False,
+        document_id: str | None = None,
     ) -> list[dict]:
         """
         Get conversation history for a specific session.
@@ -260,11 +281,14 @@ class AnalysisService:
             limit: Maximum number of interactions to return.
 
         Returns:
-            List of interaction dicts with query and response_summary.
+            Interactions with their canonical answer, ordered by time.
         """
+        if preview:
+            return await self._history.get_session_preview(session_id, user_id=user_id)
         raw = await self._history.get_session_history(
             session_id=session_id,
             limit=limit,
+            **({"document_id": document_id} if document_id is not None else {}),
             user_id=user_id,
         )
         return await self._hydrate_history_rows(raw, user_id=user_id)
@@ -278,14 +302,7 @@ class AnalysisService:
         """Get mutable answer sidecars for an exact ordered Turn snapshot."""
 
         rows = await self._history.get_turn_sidecars(turn_ids, user_id=user_id)
-        for row in rows:
-            groups = row["proposal_groups"]
-            if groups:
-                row["proposal_groups"] = await _hydrate_proposal_groups_from_store(
-                    groups,
-                    self._proposal_service,
-                    actor=user_id,
-                )
+        await _hydrate_proposal_rows(rows, self._proposal_service, actor=user_id)
         return rows
 
     async def _hydrate_history_rows(
@@ -295,14 +312,7 @@ class AnalysisService:
         user_id: str | None,
     ) -> list[dict]:
         rows = [_normalize_session_history_item(dict(row)) for row in raw]
-        for item in rows:
-            groups = item.get("proposal_groups")
-            if isinstance(groups, list) and groups:
-                item["proposal_groups"] = await _hydrate_proposal_groups_from_store(
-                    groups,
-                    self._proposal_service,
-                    actor=user_id,
-                )
+        await _hydrate_proposal_rows(rows, self._proposal_service, actor=user_id)
         return rows
 
     async def delete_session(

@@ -130,7 +130,7 @@ export type ChatThreadItem =
       type: 'agentMessage'
       id: string
       text: string
-      phase: 'commentary' | 'final_answer'
+      phase: 'commentary' | 'final_answer' | null
       status?: 'completed' | 'retracted'
       memoryCitation?: MemoryCitation | null
     }
@@ -255,7 +255,7 @@ export interface ChatWsHandlers {
   /** Explicit Vestry product sidecar, never a main-transcript lifecycle event. */
   onSidecarEnvelope?: (envelope: RuntimeEnvelope) => void
   /** Highest canonical seq replayed; the live tail follows. */
-  onReplayComplete?: (seq: number) => void
+  onReplayComplete?: (seq: number) => void | Promise<void>
   /** Session-state sidecar (visible Turn tip + mutable answer-state hydration). */
   onSessionState?: (message: SessionStateMessage) => void
   /** Codex item lifecycle notification used to commit pending steer input. */
@@ -317,7 +317,7 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
     case 'agentMessage':
       return (
         typeof value.text === 'string' &&
-        (value.phase === 'commentary' || value.phase === 'final_answer') &&
+        (value.phase === null || value.phase === 'commentary' || value.phase === 'final_answer') &&
         (value.status === undefined ||
           value.status === 'completed' ||
           value.status === 'retracted') &&
@@ -504,15 +504,19 @@ export class ChatWsClient {
             afterSeq: this.lastSeq,
             ...(token ? { accessToken: token } : {}),
           },
-        }).then(() => {
-          if (epoch === this.connectEpoch) this.reconnectAttempts = 0
-        }).catch((error: ChatWsRequestError) => {
-          if (epoch !== this.connectEpoch || this.closedByCaller) return
-          const retryable = error.data?.retryable === true ||
-            error.code === 'TRANSPORT_DISCONNECTED' || error.code === 'TRANSPORT_SEND_FAILED'
-          if (!retryable) this.close()
-          this.handlers.onBootstrapError?.(error, retryable)
         })
+          .then(() => {
+            if (epoch === this.connectEpoch) this.reconnectAttempts = 0
+          })
+          .catch((error: ChatWsRequestError) => {
+            if (epoch !== this.connectEpoch || this.closedByCaller) return
+            const retryable =
+              error.data?.retryable === true ||
+              error.code === 'TRANSPORT_DISCONNECTED' ||
+              error.code === 'TRANSPORT_SEND_FAILED'
+            if (!retryable) this.close()
+            this.handlers.onBootstrapError?.(error, retryable)
+          })
         const queuedRequests = this.outboundQueue.splice(0)
         const criticalRequests = queuedRequests.filter((request) =>
           ChatWsClient.isCriticalRequest(request)
@@ -525,9 +529,47 @@ export class ChatWsClient {
           this.sendNow(request)
         }
       }
+      const incoming: unknown[] = []
+      let draining = false
+      const drain = async () => {
+        draining = true
+        let head = 0
+        let count = 0
+        let deadline = performance.now() + 8
+        try {
+          while (head < incoming.length && this.socket === socket) {
+            const result = this.handleMessage(incoming[head++])
+            if (result) {
+              await result
+              deadline = performance.now() + 8
+              count = 0
+            }
+            if (++count >= 200 || performance.now() >= deadline) {
+              if (head < incoming.length)
+                await new Promise<void>((resolve) => setTimeout(resolve, 0))
+              deadline = performance.now() + 8
+              count = 0
+            }
+          }
+        } catch {
+          if (this.socket === socket) {
+            this.reportProtocolError(new ProtocolViolation('History projection failed'))
+            if (this.sessionId) this.resetSessionSeq(this.sessionId)
+            this.handlers.onBootstrapError?.(
+              new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', 'History projection failed'),
+              false
+            )
+            this.close()
+          }
+        } finally {
+          incoming.length = 0
+          draining = false
+        }
+      }
       socket.onmessage = (raw) => {
         if (this.socket !== socket) return
-        this.handleMessage(raw.data)
+        incoming.push(raw.data)
+        if (!draining) void drain()
       }
       socket.onerror = () => {
         /* surfaced via onclose */
@@ -548,7 +590,8 @@ export class ChatWsClient {
         if (!this.closedByCaller && [1008, 4400, 4401, 4403].includes(event?.code)) {
           this.close()
           this.handlers.onBootstrapError?.(
-            new ChatWsRequestError('CHAT_SUBSCRIPTION_REJECTED', 'Chat subscription was rejected'), false,
+            new ChatWsRequestError('CHAT_SUBSCRIPTION_REJECTED', 'Chat subscription was rejected'),
+            false
           )
           return
         }
@@ -597,7 +640,7 @@ export class ChatWsClient {
     })
   }
 
-  private handleMessage(data: unknown): void {
+  private handleMessage(data: unknown): void | Promise<void> {
     if (typeof data !== 'string') {
       this.reportProtocolError(new ProtocolViolation('Non-text WebSocket message'))
       return
@@ -690,11 +733,8 @@ export class ChatWsClient {
             seq,
             validation_issues: parsed.error.issues,
           })
-          this.handlers.onProtocolViolation?.(
-            error,
-            typeof eventParams.run_id === 'string' ? eventParams.run_id : null,
-            seq
-          )
+          const runId = typeof eventParams.run_id === 'string' ? eventParams.run_id : null
+          this.handlers.onProtocolViolation?.(error, runId, seq)
           return
         }
         this.commitDurableSequence(seq)
@@ -707,8 +747,7 @@ export class ChatWsClient {
         if (this.sessionId) {
           this.lastSeqBySession.set(this.sessionId, this.lastSeq)
         }
-        this.handlers.onReplayComplete?.(this.lastSeq)
-        return
+        return this.handlers.onReplayComplete?.(this.lastSeq)
       }
       case 'vestry/session/state':
         if (!params) {
@@ -799,6 +838,7 @@ export class ChatWsClient {
         const item = params?.item
         if (
           !isChatThreadItem(item) ||
+          (item.type === 'agentMessage' && item.phase === null && item.status !== 'retracted') ||
           typeof params?.threadId !== 'string' ||
           typeof params.turnId !== 'string' ||
           typeof params.completedAtMs !== 'number'

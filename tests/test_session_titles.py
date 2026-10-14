@@ -27,8 +27,8 @@ from vestry.application.services.session_titles import (
 )
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.clients.responses_types import ResponseCompleted
-from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.infrastructure.runtime_store.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -371,19 +371,19 @@ async def test_turn_sidecars_still_require_current_proposal_state() -> None:
             ]
 
         async def get_posthoc_verifications(self, **kwargs):
-            assert kwargs["session_id"] == "source-thread"
+            assert kwargs["session_id"] is None
             assert kwargs["interaction_ids"] == ["turn-1"]
             return {}
 
     proposal = SimpleNamespace(
-        get_group_document=AsyncMock(
+        get_group_documents=AsyncMock(
             side_effect=RuntimeError("proposal store unavailable")
         )
     )
     service = AnalysisService(RuntimeSessionHistoryBackend(Memory()), proposal)
     with pytest.raises(RuntimeError, match="proposal store unavailable"):
         await service.get_turn_sidecars(["turn-1"], user_id="user-1")
-    proposal.get_group_document.assert_awaited_once_with("group-1", actor="user-1")
+    proposal.get_group_documents.assert_awaited_once_with(["group-1"], actor="user-1")
 
 
 @pytest.mark.asyncio
@@ -769,7 +769,7 @@ async def test_session_history_propagates_proposal_hydration_failure() -> None:
             ]
 
     class Proposals:
-        async def get_group_document(self, *_args: Any, **_kwargs: Any) -> None:
+        async def get_group_documents(self, *_args: Any, **_kwargs: Any) -> None:
             raise RuntimeError("proposal hydration unavailable")
 
     service = AnalysisService(

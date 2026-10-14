@@ -1,5 +1,5 @@
 import {
-  answerMarkdownParser,
+  splitStreamingMarkdown,
   answerMarkdownPlugins,
   LIVE_EVIDENCE_MARKER,
 } from '@/components/widgets/answerMarkdown'
@@ -7,8 +7,8 @@ import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import {
   LiveEvidenceInline,
   prepareEvidencePreview,
-  resolveLiveEvidenceReferences,
 } from '@/components/widgets/AttributedAnswerRenderer'
+import { createLiveEvidenceIndex, resolveLiveEvidenceReferences } from '@/components/widgets/liveEvidenceReferences'
 import { answerPresentation } from '@/components/widgets/answerPresentation'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import {
@@ -97,15 +97,32 @@ const WORD_SEGMENTER =
     ? new Intl.Segmenter(undefined, { granularity: 'word' })
     : null
 
-const splitTextSegments = (text: string): string[] => {
+// Codex's word-segmentation cache is bounded and skips long text.
+// Keep Vestry's existing segment boundaries and keys: they own animation identity.
+const SEGMENT_CACHE_LIMIT = 500
+const SEGMENT_CACHE_MAX_TEXT_LENGTH = 4096
+const textSegmentsCache = new Map<string, readonly string[]>()
+const EMPTY_LIVE_EVIDENCE: MaterializedToolEvidence[] = []
+
+const splitTextSegments = (text: string): readonly string[] => {
   if (!text) return []
-  if (WORD_SEGMENTER) {
-    return Array.from(WORD_SEGMENTER.segment(text), ({ segment }) => segment)
+  const cacheable = text.length <= SEGMENT_CACHE_MAX_TEXT_LENGTH
+  const cached = cacheable ? textSegmentsCache.get(text) : undefined
+  if (cached) return cached
+  const segments = WORD_SEGMENTER
+    ? Array.from(WORD_SEGMENTER.segment(text), ({ segment }) => segment)
+    : (text.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]+/gu) ?? [text])
+  if (cacheable) {
+    textSegmentsCache.set(text, segments)
+    if (textSegmentsCache.size > SEGMENT_CACHE_LIMIT) {
+      const oldest = textSegmentsCache.keys().next().value
+      if (oldest !== undefined) textSegmentsCache.delete(oldest)
+    }
   }
-  return text.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]+/gu) ?? [text]
+  return segments
 }
 
-const FadeSegment = ({ segmentId, children }: { segmentId: string; children: ReactNode }) => {
+const FadeSegment = memo(({ segmentId, children }: { segmentId: string; children: ReactNode }) => {
   const animation = useContext(MarkdownAnimationContext)
   const [settled, setSettled] = useState(
     () => !animation.active || animation.settledKeys.has(segmentId)
@@ -130,32 +147,34 @@ const FadeSegment = ({ segmentId, children }: { segmentId: string; children: Rea
       {children}
     </span>
   )
-}
+})
 
-const AnimatedChildren = ({
-  children,
-  nodeKey,
-}: {
-  children: ReactNode
-  nodeKey: string
-}) => {
-  const chunkKey = useContext(MarkdownChunkKeyContext)
-  return (
-    <>
-      {Children.map(children, (child, childIndex) => {
-        if (typeof child !== 'string') return child
-        return splitTextSegments(child).map((segment, segmentIndex) => {
-          const segmentId = `${chunkKey}:${nodeKey}:${childIndex}:${segmentIndex}`
-          return (
-            <FadeSegment key={segmentId} segmentId={segmentId}>
-              {segment}
-            </FadeSegment>
-          )
-        })
-      })}
-    </>
-  )
-}
+const AnimatedChildren = memo(
+  ({
+    children,
+    nodeKey,
+  }: {
+    children: ReactNode
+    nodeKey: string
+  }) => {
+    const chunkKey = useContext(MarkdownChunkKeyContext)
+    return (
+      <>
+        {Children.map(children, (child, childIndex) => {
+          if (typeof child !== 'string') return child
+          return splitTextSegments(child).map((segment, segmentIndex) => {
+            const segmentId = `${chunkKey}:${nodeKey}:${childIndex}:${segmentIndex}`
+            return (
+              <FadeSegment key={segmentId} segmentId={segmentId}>
+                {segment}
+              </FadeSegment>
+            )
+          })
+        })}
+      </>
+    )
+  }
+)
 
 const markdownNodeKey = (
   type: string,
@@ -344,22 +363,13 @@ const useSmoothStreamingText = (
 }
 
 
-/** Let CommonMark determine block boundaries, including nested lists and fences.
- * Reference definitions have document scope, so those documents stay together. */
-export const splitStreamingMarkdown = (markdown: string): { completed: string[]; pending: string | null } => {
-  const tree = answerMarkdownParser.parse(markdown)
-  if (tree.children.some((node) => node.type === 'definition' || node.type === 'footnoteDefinition')) {
-    return { completed: [], pending: markdown || null }
-  }
-  const blocks = tree.children.map((node) => markdown.slice(node.position?.start.offset, node.position?.end.offset))
-  return { completed: blocks.slice(0, -1), pending: blocks.at(-1) || null }
-}
+export { splitStreamingMarkdown } from '@/components/widgets/answerMarkdown'
 
 export const StreamingAgentMessage = memo(
   ({
     markdown,
     isStreaming = true,
-    liveEvidence = [],
+    liveEvidence = EMPTY_LIVE_EVIDENCE,
   }: {
     markdown: string
     isStreaming?: boolean
@@ -373,7 +383,7 @@ export const StreamingAgentMessage = memo(
       [isStreaming]
     )
     const evidenceByReference = useMemo(
-      () => new Map(liveEvidence.map((entry) => [entry.model_ref, entry])),
+      () => createLiveEvidenceIndex(liveEvidence),
       [liveEvidence]
     )
     const content = (

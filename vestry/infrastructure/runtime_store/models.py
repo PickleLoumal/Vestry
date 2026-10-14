@@ -16,7 +16,13 @@ class Interaction(BaseModel):
     interaction_id: str = Field(description="Unique identifier for this interaction")
     session_id: str = Field(description="Session identifier for grouping conversations")
     query: str = Field(description="The user's original query")
-    response_summary: str = Field(description="Summarized response for context")
+    response_summary: str = Field(
+        description=(
+            "Plain-text projection for search and session-title context; equals "
+            "document.plain_text when an attributed answer exists, otherwise run status text. "
+            "Answer rendering uses document and attribution."
+        )
+    )
     tools_used: list[str] = Field(
         default_factory=list,
         description="List of tool names used in this interaction",

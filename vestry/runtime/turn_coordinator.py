@@ -77,6 +77,7 @@ from vestry.runtime import (
     ReasoningDeltaEvent,
     ReasoningWindowCompletedEvent,
     ReasoningWindowStartedEvent,
+    RunCompletedEvent,
     RunError,
     RunFailedEvent,
     RunStartedEvent,
@@ -359,8 +360,9 @@ def _has_call_output(
     )
 
 
-def _summarize_markdown(markdown: str) -> str:
-    summary = markdown.strip() or "Analysis complete."
+def _session_title_excerpt(text: str) -> str:
+    """Bound the assistant context sent to session-title generation."""
+    summary = text.strip() or "Analysis complete."
     if len(summary) <= 300:
         return summary
     return f"{summary[:297].rstrip()}..."
@@ -916,12 +918,16 @@ class TurnCoordinator:
             name=f"turn-coordinator-{trace_run_id}",
         )
         public_events: list[RuntimeStreamEvent] = []
+        completed_event: RunCompletedEvent | None = None
         try:
             async for event in emitter.stream():
                 if _is_reasoning_runtime_event(event):
                     yield event
                     continue
                 public_events.append(event)
+                if isinstance(event, RunCompletedEvent):
+                    completed_event = event
+                    continue
                 if (
                     isinstance(event, ToolPermissionRequestEvent)
                     and self._tool_permission_store is not None
@@ -971,6 +977,10 @@ class TurnCoordinator:
                     session_id=session_id,
                     actor=actor,
                 )
+            # Consumers may close at the terminal. Persist history and consume
+            # resolved permissions before exposing completion.
+            if completed_event is not None:
+                yield completed_event
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
             if (
                 final_result.status is TurnStatus.COMPLETED
@@ -1005,6 +1015,8 @@ class TurnCoordinator:
                         terminal_event=(
                             "run_completed"
                             if final_result.status is TurnStatus.COMPLETED
+                            else "run_interrupted"
+                            if final_result.status is TurnStatus.INTERRUPTED
                             else "run_failed"
                         ),
                         plans=post_terminal_jobs,
@@ -1017,6 +1029,8 @@ class TurnCoordinator:
                     terminal_event=(
                         "run_completed"
                         if final_result.status is TurnStatus.COMPLETED
+                        else "run_interrupted"
+                        if final_result.status is TurnStatus.INTERRUPTED
                         else "run_failed"
                     ),
                     plans=(),
@@ -1482,6 +1496,7 @@ class TurnCoordinator:
                 tool_runtime_state=tool_runtime_state.to_dict(),
             )
             request = resumed_context.to_turn_request()
+            completed_event: RunCompletedEvent | None = None
 
             with resumed_context.install_runtime_scopes(
                 model_preferences=model_preferences,
@@ -1497,6 +1512,9 @@ class TurnCoordinator:
                 )
                 try:
                     async for event in emitter.stream():
+                        if isinstance(event, RunCompletedEvent):
+                            completed_event = event
+                            continue
                         if not _is_reasoning_runtime_event(event) and isinstance(
                             event, ToolPermissionRequestEvent
                         ):
@@ -1544,6 +1562,8 @@ class TurnCoordinator:
                 actor=actor,
                 user_id=data_user_id,
             )
+            if completed_event is not None:
+                yield completed_event
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
             if (
                 final_result.status is TurnStatus.COMPLETED
@@ -1570,6 +1590,8 @@ class TurnCoordinator:
                     terminal_event=(
                         "run_completed"
                         if final_result.status is TurnStatus.COMPLETED
+                        else "run_interrupted"
+                        if final_result.status is TurnStatus.INTERRUPTED
                         else "run_failed"
                     ),
                     plans=post_terminal_jobs,
@@ -2131,7 +2153,7 @@ class TurnCoordinator:
             interaction_id=request.run_id,
             session_id=request.session_id or request.run_id,
             query=request.query,
-            response_summary=_summarize_markdown(response_text),
+            response_summary=response_text,
             tools_used=self._collect_tool_names(events),
             output_schema="attributed_answer_v3",
             thinking_steps=[
@@ -2175,12 +2197,17 @@ class TurnCoordinator:
         if memory is None:
             return True
         try:
-            await memory.get_interaction(
+            interaction = await memory.get_interaction(
                 session_id=session_id,
                 interaction_id=interaction_id,
                 user_id=user_id,
             )
-            return True
+            if (
+                interaction.success
+                and interaction.document is not None
+                and interaction.attribution is not None
+            ):
+                return True
         except KeyError:
             pass
         except Exception as exc:
@@ -2317,7 +2344,7 @@ class TurnCoordinator:
                 result = await title_service.generate_title(
                     first_user_query=first_user_query,
                     assistant_response_excerpt=(
-                        _summarize_markdown(assistant_response_excerpt)
+                        _session_title_excerpt(assistant_response_excerpt)
                         if assistant_response_excerpt.strip()
                         else ""
                     ),

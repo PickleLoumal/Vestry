@@ -494,18 +494,32 @@ def _inline_markdown(
     table_cell: bool = False,
     evidence_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
+    claim_references: Mapping[str, Mapping[int, tuple[str, ...]]] | None = None,
 ) -> str:
     parts: list[tuple[str, tuple[str, ...]]] = []
 
     def append(text: str, marks: tuple[str, ...] = ()) -> None:
         if not text:
             return
+        if marks and claim_references:
+            # Inserting a citation splits marked text. CommonMark emphasis
+            # delimiters cannot open/close against the split's whitespace.
+            left = len(text) - len(text.lstrip())
+            right = len(text.rstrip())
+            if left or right < len(text):
+                if not text.strip():
+                    append(text)
+                    return
+                append(text[:left])
+                append(text[left:right], marks)
+                append(text[right:])
+                return
         if parts and parts[-1][1] == marks:
             parts[-1] = (parts[-1][0] + text, marks)
         else:
             parts.append((text, marks))
 
-    for inline in inlines:
+    def append_inline(inline: InlineNode) -> None:
         if isinstance(inline, TextInline):
             if "code" in inline.marks:
                 text = _inline_code_markdown(inline.text, table_cell=table_cell)
@@ -534,7 +548,7 @@ def _inline_markdown(
             value = evidence_values.get(inline.evidence_id, inline.evidence_id)
             if reference is not None:
                 append(value_anchor(reference), inline.marks)
-                continue
+                return
             if "code" in inline.marks:
                 rendered = _inline_code_markdown(value, table_cell=table_cell)
                 marks = tuple(mark for mark in inline.marks if mark != "code")
@@ -546,6 +560,46 @@ def _inline_markdown(
             references = (citation_references or {}).get(inline.citation_group_id)
             if references:
                 append(f"[cite:{','.join(references)}]")
+
+    for inline in inlines:
+        references = (claim_references or {}).get(inline.node_id, {})
+        if not references:
+            append_inline(inline)
+            continue
+        if isinstance(inline, TextInline | LinkInline):
+            encoded = inline.text.encode("utf-8")
+            previous = 0
+            for offset, refs in sorted(references.items()):
+                if offset < previous or offset > len(encoded):
+                    raise ValueError("Claim citation offset is outside its leaf")
+                text = encoded[previous:offset].decode("utf-8")
+                if text:
+                    append_inline(inline.model_copy(update={"text": text}))
+                append(f"[cite:{','.join(refs)}]")
+                previous = offset
+            if previous < len(encoded):
+                append_inline(
+                    inline.model_copy(
+                        update={"text": encoded[previous:].decode("utf-8")}
+                    )
+                )
+        else:
+            # Compiler claim ends on non-text leaves are whole-leaf boundaries.
+            # Do not turn a partial value/math range into a different binding.
+            value = (
+                evidence_values.get(inline.evidence_id, inline.evidence_id)
+                if isinstance(inline, EvidenceValueInline)
+                else inline.value
+                if isinstance(inline, InlineMath)
+                else "\n"
+                if isinstance(inline, SoftBreakInline | HardBreakInline)
+                else ""
+            )
+            if any(offset != len(value.encode("utf-8")) for offset in references):
+                raise ValueError("Claim citation splits a non-text leaf")
+            append_inline(inline)
+            for refs in references.values():
+                append(f"[cite:{','.join(refs)}]")
     return "".join(_marked_markdown(text, marks) for text, marks in parts)
 
 
@@ -563,9 +617,17 @@ def _blocks_markdown(
     *,
     evidence_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
+    claim_references: Mapping[
+        tuple[str, str], Mapping[str, Mapping[int, tuple[str, ...]]]
+    ]
+    | None = None,
 ) -> str:
     def render_inlines(
-        inlines: tuple[InlineNode, ...], *, table_cell: bool = False
+        inlines: tuple[InlineNode, ...],
+        *,
+        block_id: str,
+        container_id: str,
+        table_cell: bool = False,
     ) -> str:
         return _inline_markdown(
             inlines,
@@ -573,6 +635,7 @@ def _blocks_markdown(
             table_cell=table_cell,
             evidence_references=evidence_references,
             citation_references=citation_references,
+            claim_references=(claim_references or {}).get((block_id, container_id)),
         )
 
     def render_blocks(children: tuple[AnswerBlock, ...]) -> str:
@@ -581,14 +644,20 @@ def _blocks_markdown(
             evidence_values,
             evidence_references=evidence_references,
             citation_references=citation_references,
+            claim_references=claim_references,
         )
 
     rendered_blocks: list[str] = []
     for block in blocks:
         if isinstance(block, ParagraphBlock):
-            rendered = render_inlines(block.inlines)
+            rendered = render_inlines(
+                block.inlines, block_id=block.block_id, container_id=block.block_id
+            )
         elif isinstance(block, HeadingBlock):
-            rendered = f"{'#' * block.level} {render_inlines(block.inlines)}"
+            text = render_inlines(
+                block.inlines, block_id=block.block_id, container_id=block.block_id
+            )
+            rendered = f"{'#' * block.level} {text}"
         elif isinstance(block, CodeBlock):
             rendered = _code_block_markdown(block.value, block.language)
         elif isinstance(block, MathBlock):
@@ -596,7 +665,9 @@ def _blocks_markdown(
         elif isinstance(block, ThematicBreakBlock):
             rendered = "---"
         elif isinstance(block, NoticeBlock):
-            text = render_inlines(block.inlines)
+            text = render_inlines(
+                block.inlines, block_id=block.block_id, container_id=block.block_id
+            )
             rendered = _indent_markdown(text, "> ", "> ")
         elif isinstance(block, TableBlock):
             width = max(
@@ -607,7 +678,12 @@ def _blocks_markdown(
                 rendered = ""
             else:
                 header = [
-                    render_inlines(cell.inlines, table_cell=True)
+                    render_inlines(
+                        cell.inlines,
+                        block_id=block.block_id,
+                        container_id=cell.cell_id,
+                        table_cell=True,
+                    )
                     for cell in block.header
                 ]
                 header.extend("" for _ in range(width - len(header)))
@@ -617,7 +693,13 @@ def _blocks_markdown(
                 ]
                 for row in block.rows:
                     cells = [
-                        render_inlines(cell.inlines, table_cell=True) for cell in row
+                        render_inlines(
+                            cell.inlines,
+                            block_id=block.block_id,
+                            container_id=cell.cell_id,
+                            table_cell=True,
+                        )
+                        for cell in row
                     ]
                     cells.extend("" for _ in range(width - len(cells)))
                     lines.append(f"| {' | '.join(cells)} |")
@@ -647,6 +729,50 @@ def _blocks_markdown(
     return "\n\n".join(rendered_blocks)
 
 
+def claim_context_references(
+    attribution: AttributionGraphSnapshot,
+    evidence_references: Mapping[str, str],
+    *,
+    selected_context_references: Mapping[str, tuple[str, ...]] | None = None,
+) -> dict[tuple[str, str], dict[str, dict[int, tuple[str, ...]]]]:
+    """Locate existing context bindings at their original claim ends.
+
+    Positions refer to the unmodified canonical leaves and UTF-8 bytes. A caller
+    that splits/replaces leaves must translate these positions to its new leaves.
+    This projection creates no attribution or assessment and ignores UI grouping.
+    Optional selections must already pass the caller's candidate allowlist checks.
+    """
+    # Source-context bindings belong to atomic claims, not the UI's sentence
+    # citation groups. Reusing a group's union at its sentence end would assign
+    # earlier claims' sources to the final claim and lose heading/table sources.
+    if not evidence_references and not selected_context_references:
+        return {}
+    references_by_claim: dict[str, dict[str, None]] = {}
+    for edge in attribution.edges:
+        for binding in edge.bindings:
+            reference = evidence_references.get(binding.evidence_id)
+            if binding.role == "context" and reference is not None:
+                references_by_claim.setdefault(edge.claim_id, {})[reference] = None
+    for claim_id, references in (selected_context_references or {}).items():
+        for reference in references:
+            references_by_claim.setdefault(claim_id, {})[reference] = None
+    spans = {span.span_id: span for span in attribution.answer_spans}
+    claim_references: dict[tuple[str, str], dict[str, dict[int, tuple[str, ...]]]] = {}
+    for claim in attribution.claims:
+        references = references_by_claim.get(claim.claim_id)
+        span = spans.get(claim.answer_span_id)
+        if not references or span is None or span.claim_id != claim.claim_id:
+            continue
+        end = span.end
+        offsets = claim_references.setdefault(
+            (end.block_id, end.container_id), {}
+        ).setdefault(end.leaf_id, {})
+        offsets[end.utf8_offset] = tuple(
+            dict.fromkeys((*offsets.get(end.utf8_offset, ()), *references))
+        )
+    return claim_references
+
+
 def model_visible_answer_text(
     document: AnswerDocument,
     attribution: AttributionGraphSnapshot,
@@ -665,25 +791,12 @@ def model_visible_answer_text(
     evidence_values = {
         item.evidence_id: item.display_value for item in attribution.evidence
     }
-    edges = {edge.edge_id: edge for edge in attribution.edges}
-    citation_references = {
-        group.citation_group_id: tuple(
-            dict.fromkeys(
-                reference
-                for edge_id in group.edge_ids
-                if (edge := edges.get(edge_id)) is not None
-                for binding in edge.bindings
-                if (reference := (evidence_references or {}).get(binding.evidence_id))
-                is not None
-            )
-        )
-        for group in attribution.citation_groups
-    }
+    claim_references = claim_context_references(attribution, evidence_references or {})
     markdown = _blocks_markdown(
         document.blocks,
         evidence_values,
         evidence_references=evidence_references,
-        citation_references=citation_references,
+        claim_references=claim_references,
     ).strip()
     return markdown or document.plain_text.strip()
 

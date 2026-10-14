@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -12,33 +11,16 @@ from functools import partial
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
-from pydantic import BaseModel
-
 from vestry.application.services.proposals import ProposalService
 from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.compiler import (
     AnswerAttributor,
     AttributionContractError,
-    value_label_matches,
 )
 from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionIssue,
     AttributionRunSnapshot,
-    LinkInline,
-    TerminalCitationInline,
-    TextInline,
-    _block_inline_containers,
-    _walk_blocks,
-)
-from vestry.attribution.quantity_parser import (
-    normalize_visible_unit,
-    parse_visible_quantities,
-    source_entity_names,
-)
-from vestry.attribution.references import (
-    ModelEvidenceReferenceIndex,
-    model_evidence_cell,
 )
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
@@ -49,10 +31,15 @@ from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
+from vestry.attribution.streaming import SafeEvidencePreviewStream
 from vestry.attribution.tool_evidence import (
     MaterializedToolEvidence,
 )
-from vestry.attribution.validation import validate_attribution
+from vestry.attribution.verification import (
+    apply_validation_issues,
+    dedupe_attribution_issues,
+    omitted_value_placeholder_issues,
+)
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.publication import (
     AUTOMATION_PUBLICATION_SYSTEM_PROMPT,
@@ -65,7 +52,6 @@ from vestry.ledger.repositories.ledger import (
     LedgerRepository,
 )
 from vestry.logging import get_logger
-from vestry.memories.citations import split_citation
 from vestry.orchestrator.mission_tool_names import (
     FINANCIAL_MISSION_MANAGE_TOOL_NAME,
     FINANCIAL_MISSION_QUERY_TOOL_NAME,
@@ -234,7 +220,6 @@ from vestry.runtime.skills.visibility import visible_skill_manifests
 from vestry.runtime.transcript_items import (
     ContextCheckpointCapsule,
     ModelResponseItem,
-    _blocks_markdown,
     contextual_user_message,
     provider_input_from_response_items,
     provider_message_content_from_chat_input,
@@ -633,6 +618,7 @@ def _derive_permission_summary(
             ask.append(td.name)
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
+        unlimited=tool_registry.request.unlimited,
         has_propose_tools=any(
             td.name in rendered_names and td.display.interaction_kind == "proposal"
             for td in tool_registry.tool_defs
@@ -665,6 +651,8 @@ def _derive_session_environment(
                 )
             continue
         mention: dict[str, str] = {"label": label}
+        if m.get("id"):
+            mention["id"] = str(m["id"])
         currency = m.get("currency_code")
         if currency:
             mention["currency"] = currency
@@ -745,6 +733,7 @@ def compile_tool_snapshot_for_turn(
         automation_id=base_ctx.automation_id,
         automation_user_id=base_ctx.automation_user_id,
         automation_grants=base_ctx.automation_grants,
+        unlimited=base_ctx.unlimited,
     )
     return compile_tool_execution_snapshot(
         registry.registry,
@@ -970,6 +959,7 @@ class _RuntimeEventCollector:
         tool_runtime_state: ToolRuntimeState,
     ) -> None:
         self._context = context
+        self._withheld_assistant_items: set[str] = set()
         self._activity = activity
         self._run_id = context.request.run_id
         self._attribution_run = attribution_run
@@ -998,6 +988,11 @@ class _RuntimeEventCollector:
         self._proof_status_publishers: dict[str, asyncio.Task[None]] = {}
         self._assistant_raw_chunks: dict[str, list[str]] = {}
         self._assistant_output_indices: dict[str, int] = {}
+        self._assistant_phases: dict[
+            str, Literal["commentary", "final_answer"] | None
+        ] = {}
+        self._assistant_previews: dict[str, SafeEvidencePreviewStream] = {}
+        self._assistant_public_starts: set[str] = set()
         self._handlers: dict[type[Any], Callable[[Any], None]] = {
             RuntimeWorkUpdate: self._work_update,
             RuntimeWebSearchActivity: self._web_search,
@@ -1029,30 +1024,44 @@ class _RuntimeEventCollector:
         loop_error: Exception | None = None
         runtime_state_token = set_active_tool_runtime_state(self._tool_runtime_state)
         try:
-            async for event in events:
-                if not analysis_started_completed:
-                    self._activity.work(
-                        "starting_analysis",
-                        "completed",
-                        duration_ms=max(
-                            0,
-                            int((time.perf_counter() - analysis_started_at) * 1000),
-                        ),
-                    )
-                    analysis_started_completed = True
-                handler = self._handlers.get(type(event))
-                if handler is not None:
-                    handler(event)
-        except Exception as exc:
-            loop_error = exc
-        finally:
-            with suppress(RuntimeError):
-                await events.aclose()
-            reset_active_tool_runtime_state(runtime_state_token)
-        await self._drain_proof_status_publishers()
-        if loop_error is not None:
-            raise loop_error
-        return self._finish(recommended_skill_ids)
+            try:
+                async for event in events:
+                    if not analysis_started_completed:
+                        self._activity.work(
+                            "starting_analysis",
+                            "completed",
+                            duration_ms=max(
+                                0,
+                                int((time.perf_counter() - analysis_started_at) * 1000),
+                            ),
+                        )
+                        analysis_started_completed = True
+                    handler = self._handlers.get(type(event))
+                    if handler is not None:
+                        handler(event)
+            except Exception as exc:
+                loop_error = exc
+            finally:
+                try:
+                    with suppress(RuntimeError):
+                        await events.aclose()
+                finally:
+                    reset_active_tool_runtime_state(runtime_state_token)
+            await self._drain_proof_status_publishers()
+            if loop_error is not None:
+                raise loop_error
+            return self._finish(recommended_skill_ids)
+        except BaseException:
+            # Cancellation bypasses Exception and cannot yield cleanup from a
+            # closing async generator. The collector owns public pending items.
+            self._retire_pending_assistant_items()
+            publishers = tuple(self._proof_status_publishers.values())
+            self._proof_status_publishers.clear()
+            for task in publishers:
+                task.cancel()
+            if publishers:
+                await asyncio.gather(*publishers, return_exceptions=True)
+            raise
 
     def _finish(
         self,
@@ -1061,8 +1070,7 @@ class _RuntimeEventCollector:
         recommended = tuple(recommended_skill_ids)
         if recommended:
             unused = [sid for sid in recommended if sid not in self._loaded_skill_ids]
-            log = logger.warning if unused else logger.info
-            log(
+            logger.info(
                 "skill_recommendation_outcome",
                 run_id=self._run_id,
                 recommended=list(recommended),
@@ -1070,7 +1078,7 @@ class _RuntimeEventCollector:
                 unused=unused,
             )
         draft_markdown = "".join(self._draft_chunks).strip()
-        if not draft_markdown:
+        if not draft_markdown.strip():
             raise ValueError("Agent turn completed without emitting answer text")
         return _CollectedRuntimeOutput(
             draft_markdown=draft_markdown,
@@ -1115,12 +1123,32 @@ class _RuntimeEventCollector:
         self._draft_chunks.append(event.text)
 
     def _assistant_start(self, event: RuntimeAssistantMessageStart) -> None:
-        # Final prose is a private synthesis draft until evidence binding and
-        # verification finish. The engine publishes its canonical document.
-        if event.phase == "final_answer":
+        if event.item_id in self._assistant_raw_chunks:
             return
         self._assistant_raw_chunks[event.item_id] = []
         self._assistant_output_indices[event.item_id] = event.output_index
+        self._assistant_phases[event.item_id] = event.phase
+        if event.phase != "commentary":
+            # Reserve the provider's item order, but keep the answer private until
+            # the single canonical verifier has completed. Unknown phase may
+            # resolve to commentary; sanitize that authoritative completion once.
+            self._withheld_assistant_items.add(event.item_id)
+            if event.phase is None:
+                self._assistant_previews[event.item_id] = SafeEvidencePreviewStream(
+                    EvidenceAuthoringResolver.from_snapshot(
+                        self._attribution_run.freeze(),
+                        internal_tool_names=(
+                            call.tool_name for call in self._tool_calls
+                        ),
+                        internal_call_ids=(call.call_id for call in self._tool_calls),
+                    )
+                )
+        self._emit_assistant_start(event)
+
+    def _emit_assistant_start(self, event: RuntimeAssistantMessageStart) -> None:
+        if event.item_id in self._assistant_public_starts:
+            return
+        self._assistant_public_starts.add(event.item_id)
         self._context.emitter.emit(
             AssistantMessageStartedEvent,
             node="agent",
@@ -1130,8 +1158,6 @@ class _RuntimeEventCollector:
         )
 
     def _assistant_delta(self, event: RuntimeAssistantMessageDelta) -> None:
-        if event.phase == "final_answer":
-            return
         if event.item_id not in self._assistant_raw_chunks:
             self._assistant_start(
                 RuntimeAssistantMessageStart(
@@ -1140,9 +1166,25 @@ class _RuntimeEventCollector:
                     output_index=event.output_index,
                 )
             )
+        if event.phase is not None:
+            self._assistant_phases[event.item_id] = event.phase
         self._assistant_raw_chunks[event.item_id].append(event.text)
-        if not event.text:
+        if event.item_id in self._withheld_assistant_items:
             return
+        self._emit_assistant_delta(event, event.text)
+
+    def _emit_assistant_delta(
+        self, event: RuntimeAssistantMessageDelta, text: str
+    ) -> None:
+        if not text:
+            return
+        self._emit_assistant_start(
+            RuntimeAssistantMessageStart(
+                item_id=event.item_id,
+                phase=event.phase,
+                output_index=event.output_index,
+            )
+        )
         run_latency_registry.mark(self._run_id, "first_text_delta")
         self._context.emitter.emit(
             AssistantMessageDeltaEvent,
@@ -1150,30 +1192,71 @@ class _RuntimeEventCollector:
             item_id=event.item_id,
             phase=event.phase,
             output_index=event.output_index,
-            delta=event.text,
+            delta=text,
         )
 
     def _assistant_message(self, event: RuntimeAssistantMessage) -> None:
-        if event.phase == "final_answer":
+        if event.item_id in self._withheld_assistant_items:
+            if event.phase != "commentary" and event.status != "retracted":
+                return
+            if event.status == "retracted":
+                text = ""
+            else:
+                raw = event.text or "".join(self._assistant_raw_chunks[event.item_id])
+                preview = self._assistant_previews.get(event.item_id)
+                text = (
+                    preview.feed(raw) + preview.finish() if preview is not None else raw
+                )
+        else:
+            text = event.text or "".join(
+                self._assistant_raw_chunks.get(event.item_id, ())
+            )
+        if not text.strip() and event.status != "retracted":
+            self._forget_assistant_item(event.item_id)
             return
-        raw_chunks = self._assistant_raw_chunks.pop(event.item_id, [])
-        output_index = self._assistant_output_indices.pop(
-            event.item_id,
-            event.output_index,
+        output_index = self._assistant_output_indices.get(
+            event.item_id, event.output_index
         )
-        commentary_text = event.text or "".join(raw_chunks)
-        if not commentary_text:
-            return
+        self._forget_assistant_item(event.item_id)
         self._context.emitter.emit(
             AssistantMessageEvent,
             node="agent",
             item_id=event.item_id,
             phase=event.phase,
             status=event.status,
-            text=commentary_text,
+            text=text,
             output_index=output_index,
             memory_citation=event.memory_citation,
         )
+
+    def _forget_assistant_item(self, item_id: str) -> None:
+        self._withheld_assistant_items.discard(item_id)
+        self._assistant_raw_chunks.pop(item_id, None)
+        self._assistant_output_indices.pop(item_id, None)
+        self._assistant_phases.pop(item_id, None)
+        self._assistant_previews.pop(item_id, None)
+        self._assistant_public_starts.discard(item_id)
+
+    def _retire_pending_assistant_items(self) -> None:
+        for item_id in tuple(self._assistant_raw_chunks):
+            if (
+                item_id in self._assistant_public_starts
+                and not self._context.emitter.closed
+            ):
+                self._context.emitter.emit(
+                    AssistantMessageEvent,
+                    node="agent",
+                    item_id=item_id,
+                    phase=self._assistant_phases.get(item_id),
+                    status="retracted",
+                    text=(
+                        ""
+                        if item_id in self._withheld_assistant_items
+                        else "".join(self._assistant_raw_chunks[item_id])
+                    ),
+                    output_index=self._assistant_output_indices[item_id],
+                )
+            self._forget_assistant_item(item_id)
 
     def _reasoning_started(self, event: RuntimeReasoningWindowStarted) -> None:
         self._context.emitter.emit(
@@ -1451,7 +1534,7 @@ class _RuntimeEventCollector:
             node="agent",
             frontier_version=self._context.emitter.next_sequence,
             frontier_size=len(snapshot.evidence),
-            snapshot_hash=_attribution_frontier_hash(snapshot),
+            snapshot_hash=self._attribution_run.frontier_hash(),
             cause_call_id=cause_call_id,
             added=added,
             proof_status=proof_status,
@@ -2366,9 +2449,7 @@ class _DurableFrontierSession:
                     continuation_state=state.continuation_state,
                     loop_state=state.loop_state,
                     next_input=state.next_input,
-                    attribution_snapshot=attribution_run.freeze().model_dump(
-                        mode="json"
-                    ),
+                    attribution_snapshot=attribution_run.freeze(),
                     tool_runtime_state=(
                         tool_runtime_state.to_dict()
                         if tool_runtime_state.has_persisted_state
@@ -2633,6 +2714,7 @@ class AgentTurnExecutor:
         *,
         context: TurnExecutionContext,
         turn_context: TurnContextSnapshot,
+        unlimited: bool = False,
     ) -> _PreparedDependencies:
         """Load independent agent-context inputs concurrently and exactly once."""
 
@@ -2666,7 +2748,7 @@ class AgentTurnExecutor:
             )
 
         async def _proposals() -> list[dict[str, object]]:
-            if turn_context.surface == "chat_suggestions":
+            if unlimited or turn_context.surface == "chat_suggestions":
                 return []
             actor = turn_context.user_id or turn_context.actor
             if (
@@ -2751,9 +2833,30 @@ class AgentTurnExecutor:
                 developer_context=developer_context,
             )
 
+        request_tool_pool = _request_tool_pool_for_turn(
+            context=context,
+            turn_context=turn_context,
+            persisted=resume.persisted_tool_pool_request,
+        )
+        # Resolve the saved user mode for this turn, including resumed turns.
+        # Background jobs keep their own capability contract.
+        actor = turn_context.user_id or turn_context.actor
+        unlimited = False
+        if (
+            self._proposal_service is not None
+            and actor
+            and request_tool_pool.mode == "chat"
+            and request_tool_pool.automation_id is None
+        ):
+            preferences = await self._proposal_service.get_approval_preferences(
+                actor=actor
+            )
+            unlimited = preferences.mode == "unlimited"
+        request_tool_pool = replace(request_tool_pool, unlimited=unlimited)
         dependencies = await self._prepare_dependencies(
             context=context,
             turn_context=turn_context,
+            unlimited=unlimited,
         )
         if dependencies.proposal_summary:
             developer_context += (
@@ -2808,11 +2911,6 @@ class AgentTurnExecutor:
                     )
                 ),
             )
-        )
-        request_tool_pool = _request_tool_pool_for_turn(
-            context=context,
-            turn_context=turn_context,
-            persisted=resume.persisted_tool_pool_request,
         )
         if turn_context.extra_metadata.get("ephemeral"):
             request_tool_pool = replace(
@@ -3255,6 +3353,7 @@ class AgentTurnExecutor:
             snapshot_user_id=checkpoint_user_id,
             snapshot_ledger_id=turn_context.active_ledger_id,
             tool_snapshot_id=tool_registry.snapshot_id,
+            unlimited=tool_registry.request.unlimited,
         )
         raw_tool_runtime_state = (
             thaw_json_object(context.tool_runtime_state)
@@ -3360,14 +3459,15 @@ class AgentTurnExecutor:
             },
         )
 
-        collected = await _RuntimeEventCollector(
+        collector = _RuntimeEventCollector(
             context=context,
             activity=activity,
             attribution_run=attribution_run,
             source_snapshot_tasks=source_snapshot_tasks,
             mission_planning_gate=mission_planning_gate,
             tool_runtime_state=tool_runtime_state,
-        ).collect(
+        )
+        collected = await collector.collect(
             loop.run(
                 model=context.provider.model,
                 input=loop_input.items,
@@ -3379,12 +3479,6 @@ class AgentTurnExecutor:
                 pending_input_source=context.pending_input_source,
                 provider_input_projector=lambda items: (
                     self._materialize_provider_images(items, admitted.turn_context)
-                ),
-                answer_evidence_bindings=AnswerEvidenceBindings(
-                    snapshot_provider=attribution_run.freeze,
-                    internal_tool_names=tuple(
-                        tool.name for tool in tool_registry.tool_defs
-                    ),
                 ),
                 metadata=provider_metadata,
                 runtime_metadata=runtime_metadata,
@@ -3542,7 +3636,7 @@ class AgentTurnExecutor:
             )
         ]
         loop_state = state.loop_state
-        evidence_snapshot = attribution_run.freeze()
+        evidence_snapshot = attribution_run.freeze(validate=True)
         evidence_ids = set(loop_state.visible_evidence_ids)
         evidence_catalog = _format_evidence_catalog(
             evidence_snapshot,
@@ -4021,10 +4115,14 @@ class AgentTurnExecutor:
         execution_snapshot = tool_registry or self._tool_registry
         base_prompt = self._system_prompt_builder(
             account_schema=account_schema,
-            skill_runtime_section=_skill_prompt_section(
-                turn_context=turn_context,
-                execution_snapshot=execution_snapshot,
-                recommended_skill_ids=recommended_skill_ids or (),
+            skill_runtime_section=(
+                None
+                if execution_snapshot.request.unlimited
+                else _skill_prompt_section(
+                    turn_context=turn_context,
+                    execution_snapshot=execution_snapshot,
+                    recommended_skill_ids=recommended_skill_ids or (),
+                )
             ),
             permissions=_derive_permission_summary(
                 execution_snapshot,
@@ -4042,56 +4140,6 @@ class AgentTurnExecutor:
         ):
             prompt += "\n\n" + _financial_mission_prompt(turn_context)
         return prompt
-
-
-_CLAIM_LOCAL_VALIDATION_CODES = frozenset(
-    {
-        "BARE_QUANTITY",
-        "LEGACY_VALUE_MARKER",
-        "VALUE_LABEL_MISMATCH",
-        "DETACHED_CITATION_MARKER",
-        "DETACHED_VALUE_MARKER",
-        "FORMULA_QUANTITY_IDENTITY_MISMATCH",
-        "FORMULA_RESULT_MISMATCH",
-        "INVALID_CITATION_MARKER",
-        "INVALID_VALUE_MARKER",
-        "MALFORMED_ATTRIBUTION_MARKER",
-        "OMITTED_EXACT_VALUE_PLACEHOLDER",
-        "OPAQUE_DERIVATION",
-        "QUANTITY_DISPLAY_NOT_CANONICAL",
-        "QUANTITY_UNIT_MISMATCH",
-        "QUANTITY_VALUE_MISMATCH",
-        "SEMANTIC_CHECK_PENDING",
-        "UNCITED_VERIFIABLE_CLAIM",
-        "UNKNOWN_EVIDENCE_ALIAS",
-        "UNSUPPORTED_GENERATED_QUANTITY",
-    }
-)
-
-_OMITTED_VALUE_PLACEHOLDER_RE = re.compile(
-    r"(?:^|[\s:\uFF1A|为])(?:…|\.{3})(?=$|[\s|,\uFF0C\u3002;\uFF1B])",
-    re.MULTILINE,
-)
-
-
-def _omitted_value_placeholder_issues(
-    answer: AttributedAnswer,
-) -> tuple[AttributionIssue, ...]:
-    """Expose omitted exact-value placeholders as claim-local authoring defects."""
-
-    return tuple(
-        AttributionIssue(
-            code="OMITTED_EXACT_VALUE_PLACEHOLDER",
-            severity="error",
-            message=(
-                "The answer contains an omitted exact-value "
-                "placeholder; render an available value alias or omit the claim."
-            ),
-            claim_id=claim.claim_id,
-        )
-        for claim in answer.attribution.claims
-        if _OMITTED_VALUE_PLACEHOLDER_RE.search(claim.claim_text)
-    )
 
 
 def _compile_answer_for_delivery(
@@ -4129,268 +4177,6 @@ def _compile_answer_for_delivery(
     )
 
 
-def _dedupe_attribution_issues(
-    issues: tuple[AttributionIssue, ...],
-) -> tuple[AttributionIssue, ...]:
-    return tuple(
-        {
-            (
-                issue.code,
-                issue.severity,
-                issue.message,
-                issue.claim_id,
-                issue.evidence_id,
-                issue.mention_id,
-                issue.span_id,
-            ): issue
-            for issue in issues
-        }.values()
-    )
-
-
-class AnswerEvidenceBindings:
-    """Bind existing answer nodes; derived values use the ordinary analysis runtime."""
-
-    def __init__(
-        self,
-        *,
-        snapshot_provider: Callable[[], AttributionRunSnapshot],
-        internal_tool_names: Iterable[str] = (),
-    ) -> None:
-        self.snapshot_provider = snapshot_provider
-        self.internal_tool_names = internal_tool_names
-
-    def _prepare(self, draft: str):
-        snapshot = self.snapshot_provider()
-        answer, authoring = _compile_answer_for_delivery(
-            draft=split_citation(draft)[0],
-            snapshot=snapshot,
-            visibility="user",
-            internal_tool_names=self.internal_tool_names,
-        )
-        report = validate_attribution(
-            document=answer.document, attribution=answer.attribution
-        )
-        issues = (*report.issues, *authoring)
-        bare = {i.claim_id for i in issues if i.code == "BARE_QUANTITY"}
-        uncited = {i.claim_id for i in issues if i.code == "UNCITED_VERIFIABLE_CLAIM"}
-        claims = {c.claim_id: c for c in answer.attribution.claims}
-        names = source_entity_names(snapshot.evidence)
-        containers = {
-            cid: nodes
-            for b in _walk_blocks(answer.document.blocks)
-            for cid, nodes in _block_inline_containers(b)
-        }
-        targets = {}
-        spans = {}
-        for span in answer.attribution.answer_spans:
-            nodes = containers[span.start.container_id]
-            indexes = {n.node_id: i for i, n in enumerate(nodes)}
-            owned = nodes[indexes[span.start.leaf_id] : indexes[span.end.leaf_id] + 1]
-            numeric = False
-            for node in owned:
-                if not isinstance(node, TextInline) or span.claim_id not in bare:
-                    continue
-                qs = parse_visible_quantities(
-                    node.text, entity_names=names, in_code="code" in node.marks
-                )
-                qs = tuple(
-                    replace(
-                        q,
-                        surface=q.surface[: -len(q.unit)].rstrip(),
-                        end=q.start + len(q.surface[: -len(q.unit)].rstrip()),
-                    )
-                    if normalize_visible_unit(q.unit) == "count"
-                    else q
-                    for q in qs
-                )
-                if not qs:
-                    continue
-                targets[node.node_id] = {
-                    "claim": claims[span.claim_id].claim_text,
-                    "quantities": [q.surface for q in qs],
-                }
-                spans[node.node_id] = qs
-                numeric = True
-            if span.claim_id in uncited and not numeric:
-                targets[span.claim_id] = {"claim": claims[span.claim_id].claim_text}
-        refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-        for node_id, quantities in spans.items():
-            targets[node_id]["candidates"] = [
-                [
-                    model_evidence_cell(ref, item.model_dump(mode="json"))
-                    for ref, item in refs.evidence_by_reference.items()
-                    if value_label_matches(quantity.surface, item)
-                    and (
-                        normalize_visible_unit(quantity.unit) != "count"
-                        or (
-                            item.quantity is not None
-                            and item.quantity.dimension == "count"
-                        )
-                    )
-                ]
-                for quantity in quantities
-            ]
-        return answer, targets, spans
-
-    def request(self, draft: str) -> str | None:
-        try:
-            _, targets, _ = self._prepare(draft)
-        except AttributionContractError:
-            logger.exception("answer_binding_diagnostics_unavailable")
-            return None
-        if not targets:
-            return None
-        catalog = {}
-        for target in targets.values():
-            choices = target.get("candidates")
-            if choices is None:
-                continue
-            for group in choices:
-                catalog.update((cell["ref"], cell) for cell in group)
-            target["candidates"] = [
-                [cell["ref"] for cell in group] for group in choices
-            ]
-        return (
-            "Select existing evidence for the fixed answer nodes. Return a JSON "
-            "object mapping node IDs to arrays of vN references, for example "
-            '{"node-id": ["v12", null, "v9"]}. '
-            "Derived quantities use analysis_exec with source-bound inputs. "
-            "For quantities, give one reference per quantity in order; null means "
-            "the existing evidence does not support its value and meaning. "
-            "Select by metric, entity, period and scenario. Other claims use "
-            "supporting reference arrays, or an empty array when unsupported.\n"
-            + json.dumps({"targets": targets, "evidence": catalog}, ensure_ascii=False)
-        )
-
-    @staticmethod
-    def _parse_selection(response: str) -> dict | None:
-        try:
-            selected = json.loads(
-                response.strip().removeprefix("```json\n").removesuffix("```")
-            )
-        except ValueError:
-            return None
-        return selected if isinstance(selected, dict) else None
-
-    def apply(self, draft: str, response: str) -> str:
-        snapshot = self.snapshot_provider()
-        answer, targets, spans = self._prepare(draft)
-        refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-        selected = self._parse_selection(response)
-        if selected is None:
-            logger.warning("answer_binding_invalid_json")
-            return draft
-        replacements = {}
-        citations = {}
-        end_refs = {}
-        by_claim = {s.claim_id: s for s in answer.attribution.answer_spans}
-        for key, values in selected.items():
-            if key not in targets or not isinstance(values, list):
-                continue
-            values = [
-                v if isinstance(v, str) and v in refs.evidence_by_reference else None
-                for v in values
-            ]
-            if key in spans:
-                if len(values) != len(spans[key]):
-                    continue
-                # One canonical identity check at application, shared by every
-                # caller. A semantically related source cannot replace a different
-                # authored number, sign, currency, or quantity dimension.
-                values = [
-                    value if value in {c["ref"] for c in choices} else None
-                    for value, choices in zip(
-                        values, targets[key]["candidates"], strict=True
-                    )
-                ]
-                if any(values):
-                    replacements[key] = values
-            elif any(values):
-                end_refs[by_claim[key].end.leaf_id] = key
-                citations[key] = tuple(v for v in values if v is not None)
-
-        if not replacements and not citations:
-            return draft
-
-        def transform(obj):
-            if isinstance(obj, tuple):
-                result = []
-                for x in obj:
-                    if isinstance(x, TextInline) and x.node_id in replacements:
-                        cursor = 0
-                        for i, (q, ref) in enumerate(
-                            zip(spans[x.node_id], replacements[x.node_id], strict=True)
-                        ):
-                            if not ref:
-                                continue
-                            if q.start > cursor:
-                                result.append(
-                                    x.model_copy(
-                                        update={
-                                            "node_id": x.node_id + f":text{i}",
-                                            "text": x.text[cursor : q.start],
-                                        }
-                                    )
-                                )
-                            result.append(
-                                LinkInline(
-                                    node_id=x.node_id + f":value{i}",
-                                    href="value:" + ref,
-                                    text=q.surface,
-                                    marks=x.marks,
-                                )
-                            )
-                            cursor = q.end
-                        if cursor < len(x.text):
-                            result.append(
-                                x.model_copy(update={"text": x.text[cursor:]})
-                            )
-                    else:
-                        result.append(transform(x))
-                    if getattr(x, "node_id", None) in end_refs:
-                        key = end_refs[x.node_id]
-                        result.append(
-                            TerminalCitationInline(
-                                node_id=key + ":citation", citation_group_id=key
-                            )
-                        )
-                return tuple(result)
-            if isinstance(obj, BaseModel):
-                return obj.model_copy(
-                    update={
-                        k: transform(v)
-                        for k, v in obj.__dict__.items()
-                        if isinstance(v, (tuple, BaseModel))
-                    }
-                )
-            return obj
-
-        edges = {e.edge_id: e for e in answer.attribution.edges}
-        reference_map = {
-            e.evidence_id: refs.reference_for_evidence_id(e.evidence_id)
-            for e in snapshot.evidence
-        }
-        for group in answer.attribution.citation_groups:
-            citations[group.citation_group_id] = tuple(
-                dict.fromkeys(
-                    reference_map[b.evidence_id]
-                    for eid in group.edge_ids
-                    for b in edges[eid].bindings
-                    if reference_map.get(b.evidence_id)
-                )
-            )
-        body = _blocks_markdown(
-            transform(answer.document.blocks),
-            {e.evidence_id: e.display_value for e in snapshot.evidence},
-            evidence_references=reference_map,
-            citation_references=citations,
-        )
-        original_body = split_citation(draft)[0]
-        suffix = draft[len(original_body) :] if draft.startswith(original_body) else ""
-        return body + suffix
-
-
 def _verify_compiled_answer(
     *,
     guardian_agent: Any,
@@ -4424,7 +4210,7 @@ def _verify_compiled_answer(
             )
             for claim_id in claim_ids
         )
-        combined_issues = _dedupe_attribution_issues(
+        combined_issues = dedupe_attribution_issues(
             (
                 *answer.attribution.issues,
                 *authoring_issues,
@@ -4446,7 +4232,7 @@ def _verify_compiled_answer(
             ),
         )
 
-    combined_issues = _dedupe_attribution_issues(
+    combined_issues = dedupe_attribution_issues(
         (
             *report.issues,
             *authoring_issues,
@@ -4496,7 +4282,10 @@ def _compile_and_verify_publication_field(
         internal_call_ids=internal_call_ids,
         document_id=document_id,
     )
-    authoring_issues = (*authoring_issues, *_omitted_value_placeholder_issues(answer))
+    authoring_issues = (
+        *authoring_issues,
+        *omitted_value_placeholder_issues(answer.attribution),
+    )
     return _verify_compiled_answer(
         guardian_agent=guardian_agent,
         answer=answer,
@@ -4520,6 +4309,23 @@ class AnswerVerifier:
         context: TurnExecutionContext,
         agent: AgentOutcome,
     ) -> VerificationOutcome:
+        # Compilation and validation are CPU work on a completed run snapshot.
+        # Keep the actor event loop free to persist/fan out Evidence checking
+        # and process cancellation. The worker never emits or publishes events.
+        return await asyncio.to_thread(
+            self._verify,
+            agent,
+            run_id=context.request.run_id,
+            automation_id=context.request.metadata.get("automation_id"),
+        )
+
+    def _verify(
+        self,
+        agent: AgentOutcome,
+        *,
+        run_id: str,
+        automation_id: Any,
+    ) -> VerificationOutcome:
         draft = agent.draft_markdown.strip()
         snapshot = agent.attribution_snapshot
         if not draft:
@@ -4539,6 +4345,7 @@ class AnswerVerifier:
             *(call.call_id for call in agent.tool_calls),
             *(result.call_id for result in agent.tool_results),
         )
+        compile_started_at = time.perf_counter()
         answer, authoring_issues = _compile_answer_for_delivery(
             draft=draft,
             snapshot=snapshot,
@@ -4547,19 +4354,28 @@ class AnswerVerifier:
             internal_tool_names=internal_tool_names,
             internal_call_ids=internal_call_ids,
         )
+        compile_duration_ms = (time.perf_counter() - compile_started_at) * 1000
         authoring_issues = (
             *authoring_issues,
-            *_omitted_value_placeholder_issues(answer),
+            *omitted_value_placeholder_issues(answer.attribution),
         )
+        guardian_started_at = time.perf_counter()
         verified = _verify_compiled_answer(
             guardian_agent=self._guardian_agent,
             answer=answer,
             authoring_issues=authoring_issues,
-            run_id=context.request.run_id,
+            run_id=run_id,
+        )
+        logger.info(
+            "answer_verification_completed",
+            run_id=run_id,
+            compile_duration_ms=round(compile_duration_ms, 3),
+            guardian_duration_ms=round(
+                (time.perf_counter() - guardian_started_at) * 1000, 3
+            ),
         )
         automation_finalization = agent.automation_finalization
         if automation_finalization is None:
-            automation_id = context.request.metadata.get("automation_id")
             if isinstance(automation_id, str) and automation_id.strip():
                 raise AttributionContractError(
                     "Automation turn completed without its required atomic finalization"
@@ -4611,74 +4427,12 @@ def _answer_with_validation_issues(
     answer: AttributedAnswer,
     issues: tuple[AttributionIssue, ...],
 ) -> AttributedAnswer:
-    graph = answer.attribution
-    degradable_codes = {
-        "INVALID_CITATION_MARKER",
-        "INVALID_VALUE_MARKER",
-        "MALFORMED_ATTRIBUTION_MARKER",
-        "UNKNOWN_EVIDENCE_ALIAS",
-        *_CLAIM_LOCAL_VALIDATION_CODES,
-    }
-    force_unverifiable_codes = {
-        "VERIFICATION_UNAVAILABLE",
-    }
-    degrade_by_claim: dict[str, set[str]] = {}
-    for issue in issues:
-        claim_ids: set[str] = set()
-        if issue.claim_id is not None:
-            claim_ids.add(issue.claim_id)
-        if issue.evidence_id is not None:
-            claim_ids.update(
-                edge.claim_id
-                for edge in graph.edges
-                if any(
-                    binding.evidence_id == issue.evidence_id
-                    for binding in edge.bindings
-                )
-            )
-        if not claim_ids:
-            continue
-        if issue.severity == "error" or issue.code in degradable_codes:
-            for claim_id in claim_ids:
-                degrade_by_claim.setdefault(claim_id, set()).add(issue.code)
-
-    assessments = tuple(
-        assessment.model_copy(
-            update={
-                "status": "unverifiable",
-                "confidence": 0.0,
-                "reason_codes": tuple(
-                    dict.fromkeys(
-                        (
-                            *assessment.reason_codes,
-                            *sorted(degrade_by_claim[assessment.claim_id]),
-                        )
-                    )
-                ),
-            }
-        )
-        if assessment.claim_id in degrade_by_claim
-        and assessment.status != "contradicted"
-        and (
-            assessment.status not in {"unsupported", "unverifiable"}
-            or bool(degrade_by_claim[assessment.claim_id] & force_unverifiable_codes)
-        )
-        else assessment
-        for assessment in graph.assessments
-    )
-    if graph.issues == issues and graph.assessments == assessments:
+    graph = apply_validation_issues(answer.attribution, issues)
+    if graph is answer.attribution:
         return answer
-    preserved = {
-        field_name: getattr(graph, field_name)
-        for field_name in type(graph).model_fields
-        if field_name not in {"schema_version", "graph_hash", "issues", "assessments"}
-    }
-    updated = type(graph).create(
-        **preserved,
-        issues=issues,
-        assessments=assessments,
+    return AttributedAnswer.from_validated_parts(
+        document=answer.document, attribution=graph
     )
-    return AttributedAnswer(document=answer.document, attribution=updated)
 
 
 def build_loop_services(

@@ -77,6 +77,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.infrastructure.runtime_store import (
+        assistant_stream_phase_migration,
         automation_model_mode_migration,
         chat_hardcut_migration,
         deepseek_flash_vision_migration,
@@ -105,6 +106,10 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     async def phase(_memory: RuntimeStore) -> AssistantPhaseHardcutReport:
         calls.append("phase")
         return AssistantPhaseHardcutReport(applied=False)
+
+    async def stream_phase(_memory: RuntimeStore) -> bool:
+        calls.append("stream_phase")
+        return True
 
     async def deepseek(_memory: RuntimeStore) -> bool:
         calls.append("deepseek")
@@ -139,6 +144,11 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         phase,
     )
     monkeypatch.setattr(
+        assistant_stream_phase_migration,
+        "migrate_assistant_stream_phase",
+        stream_phase,
+    )
+    monkeypatch.setattr(
         deepseek_reasoning_migration,
         "migrate_deepseek_reasoning_effort",
         deepseek,
@@ -164,7 +174,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         goal_automation,
     )
 
-    for version in (11, 12, 13):
+    for version in (11, 12, 13, 14):
         async def migrate(_memory, version=version):
             calls.append(f"loop_state_v{version}")
             return True
@@ -177,6 +187,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
 
     assert calls == [
         "phase",
+        "stream_phase",
         "legacy",
         "replay",
         "deepseek",
@@ -186,6 +197,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         "loop_state_v11",
         "loop_state_v12",
         "loop_state_v13",
+        "loop_state_v14",
         "goal_automation",
         "memory_v2",
     ]

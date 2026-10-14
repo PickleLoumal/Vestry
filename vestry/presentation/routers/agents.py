@@ -490,57 +490,44 @@ async def _bootstrap_ws_send_loop(
     """Materialize replay while the receive loop admits critical turn control."""
 
     try:
-        records = await actor_handle.fetch_replay(after_seq=after_seq, user_id=actor)
-        replay_max = after_seq
         from vestry.runtime.chat_protocol import protocol_record_notification
 
-        replay_frames = [
-            (record.sequence, notification)
-            for record in records
-            if (notification := protocol_record_notification(record)) is not None
-        ]
+        snapshot = await actor_handle.replay_snapshot(user_id=actor)
+        replay_max = max(after_seq, snapshot.through_sequence)
+        async for page in actor_handle.fetch_replay_pages(
+            after_seq=after_seq,
+            user_id=actor,
+            through_sequence=snapshot.through_sequence,
+        ):
+            for record in page:
+                notification = protocol_record_notification(record)
+                if notification is not None:
+                    await websocket.send_json(notification)
+                    replay_max = max(replay_max, record.sequence)
+            # Even an immediately writable local socket must not monopolize
+            # the actor loop while a cold transcript is being sent.
+            await asyncio.sleep(0)
+        visible_turn_ids = snapshot.visible_turn_ids
         session_state = await _build_ws_session_state(
             session_id,
             analysis_service=analysis_service,
             actor=actor,
-            active_tip_turn_id=await actor_handle.active_tip_turn_id(user_id=actor),
-            active_turn_id=await actor_handle.active_turn_id(user_id=actor),
-            visible_turn_ids=await actor_handle.visible_turn_ids(user_id=actor),
+            active_tip_turn_id=visible_turn_ids[-1] if visible_turn_ids else None,
+            active_turn_id=snapshot.active_turn_id,
+            visible_turn_ids=visible_turn_ids,
         )
 
-        # The subscriber was attached before the replay snapshot. Anything
-        # admitted while replay was being built is therefore already buffered.
-        # Requeue replay first, then the exact buffered order. Duplicate
-        # canonical records are suppressed by the thread-global cursor.
-        buffered_live: list[dict[str, Any]] = []
-        while True:
-            try:
-                buffered_live.append(subscriber.queue.get_nowait())
-                subscriber.queue.task_done()
-            except asyncio.QueueEmpty:
-                break
-        for sequence, notification in sorted(replay_frames, key=lambda value: value[0]):
-            replay_max = max(replay_max, sequence)
-            subscriber.put(
-                {
-                    "type": "protocol_record",
-                    "seq": sequence,
-                    "data": notification,
-                }
-            )
-        # Codex resumes with history and the authoritative active-turn snapshot
-        # in one listener-serialized response. Buffer session state before the
-        # replay boundary so the client publishes both as one hydrated state.
-        subscriber.put({"method": "vestry/session/state", "params": session_state})
-        subscriber.put(
-            {
-                "method": "vestry/replay/completed",
-                "params": {"seq": replay_max},
-            }
+        # Live records remain buffered in the subscriber throughout replay.
+        # History and lifecycle belong to the same canonical publication H.
+        # Raw admission/terminal ownership can be ahead of its projection, so
+        # it must not settle this replay prefix. Drain only records above H.
+        await websocket.send_json(
+            {"method": "vestry/session/state", "params": session_state}
         )
-        subscriber.put({"id": subscribe_request_id, "result": {}})
-        for message in buffered_live:
-            subscriber.put(message)
+        await websocket.send_json(
+            {"method": "vestry/replay/completed", "params": {"seq": replay_max}}
+        )
+        await websocket.send_json({"id": subscribe_request_id, "result": {}})
     except asyncio.CancelledError:
         ready.set()
         raise
@@ -555,7 +542,7 @@ async def _bootstrap_ws_send_loop(
         return
 
     ready.set()
-    await _ws_send_loop(websocket, subscriber, after_seq=after_seq)
+    await _ws_send_loop(websocket, subscriber, after_seq=replay_max)
 
 
 def _bootstrap_error_retryable(exc: BaseException) -> bool:
@@ -2399,18 +2386,22 @@ async def get_session_history(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     limit: int = 50,
+    preview: bool = False,
+    document_id: str | None = None,
 ) -> list[dict]:
     """
     Get conversation history for a specific session.
 
     Returns:
-        List of interactions (query + response_summary) ordered by time.
+        Interactions with query, canonical document and attribution, ordered by time.
     """
     try:
         return await service.get_session_history(
             session_id=session_id,
             limit=limit,
+            **({"document_id": document_id} if document_id is not None else {}),
             user_id=current_user.actor,
+            **({"preview": True} if preview else {}),
         )
     except SessionHistoryUnavailable as exc:
         raise HTTPException(

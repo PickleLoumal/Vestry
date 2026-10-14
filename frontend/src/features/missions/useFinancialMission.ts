@@ -14,6 +14,9 @@ interface FinancialMissionQueryData {
   missionRunId: string | null
 }
 
+// A replay final has already passed the complete sequential selection. Its
+// last candidate alone is not necessarily newer than the pre-replay seed.
+const replaySelections = new WeakSet<FinancialMissionQueryData>()
 const registeredQueryClients = new Map<QueryClient, number>()
 const latestProjectionBySession = new Map<string, OrderedMissionProjection>()
 const appliedOrderByClient = new WeakMap<QueryClient, Map<string, OrderedMissionProjection>>()
@@ -62,6 +65,7 @@ function preferNewerMission(
   current: FinancialMissionQueryData | undefined,
   candidate: FinancialMissionQueryData | undefined
 ): FinancialMissionQueryData {
+  if (candidate && replaySelections.has(candidate)) return candidate
   if (!candidate?.mission) return current ?? { mission: null, missionRunId: null }
   if (!current?.mission) return candidate
   const order = compareMissionSelection(candidate.mission, current.mission)
@@ -121,6 +125,104 @@ export function projectFinancialMissionProjection(
   const parsed = FinancialMissionProjectionSchema.safeParse(projection)
   if (!parsed.success) return false
   return projectFinancialMission(sessionId, parsed.data, globalSeq, runId)
+}
+
+/** Prepare historical Board updates without publishing intermediate versions. */
+export function createFinancialMissionReplay() {
+  const updates: { sessionId: string; projection: unknown; globalSeq: number; runId: string }[] = []
+  return {
+    add(sessionId: string, projection: unknown, globalSeq: number, runId: string) {
+      updates.push({ sessionId, projection, globalSeq, runId })
+    },
+    async prepare(isCurrent: () => boolean = () => true): Promise<() => boolean> {
+      const clients = [...registeredQueryClients.keys()]
+      const sessions = [...new Set(updates.map(({ sessionId }) => sessionId))]
+      const seeds = new Map(sessions.map((id) => [id, latestProjectionBySession.get(id)]))
+      const latest = new Map(seeds)
+      const clientStates = clients.map((client) => ({
+        client,
+        sessions: new Map(
+          sessions.map((id) => {
+            const data = client.getQueryData<FinancialMissionQueryData>(
+              financialMissionKeys.bySession(id)
+            )
+            const order = appliedOrderByClient.get(client)?.get(id)
+            return [id, { data, order, selectedData: data, selectedOrder: order }]
+          })
+        ),
+      }))
+      let count = 0
+      let deadline = performance.now() + 8
+      for (const { sessionId, projection, globalSeq, runId } of updates) {
+        // Retain only selected parsed graphs. Keeping every parsed graph until
+        // commit would duplicate the entire raw history in memory.
+        const parsed = FinancialMissionProjectionSchema.safeParse(projection)
+        const update =
+          parsed.success && parsed.data.origin_session_id === sessionId
+            ? { mission: parsed.data, globalSeq, runId }
+            : null
+        const previous = latest.get(sessionId)
+        if (update && (!previous || compareOrderedProjection(update, previous) > 0)) {
+          latest.set(sessionId, update)
+          for (const state of clientStates) {
+            const target = state.sessions.get(sessionId)!
+            if (
+              target.selectedData?.mission &&
+              compareMissionSelection(update.mission, target.selectedData.mission) < 0
+            )
+              continue
+            if (target.selectedOrder && compareOrderedProjection(update, target.selectedOrder) <= 0)
+              continue
+            target.selectedData = { mission: update.mission, missionRunId: update.runId }
+            target.selectedOrder = update
+          }
+        }
+        if (++count >= 200 || performance.now() >= deadline) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          if (!isCurrent()) return () => false
+          count = 0
+          deadline = performance.now() + 8
+        }
+      }
+      return () => {
+        // REST, another projection or a newly mounted consumer may have changed
+        // the seeds while we yielded. Refold before publishing in that case.
+        if (
+          registeredQueryClients.size !== clients.length ||
+          clients.some((client) => !registeredQueryClients.has(client))
+        )
+          return false
+        if (sessions.some((id) => latestProjectionBySession.get(id) !== seeds.get(id))) return false
+        for (const state of clientStates) {
+          for (const [id, target] of state.sessions) {
+            if (
+              state.client.getQueryData(financialMissionKeys.bySession(id)) !== target.data ||
+              appliedOrderByClient.get(state.client)?.get(id) !== target.order
+            )
+              return false
+          }
+        }
+        for (const [id, update] of latest) {
+          if (update) latestProjectionBySession.set(id, update)
+        }
+        for (const state of clientStates) {
+          for (const [id, target] of state.sessions) {
+            if (target.selectedOrder === target.order) continue
+            replaySelections.add(target.selectedData!)
+            try {
+              state.client.setQueryData(financialMissionKeys.bySession(id), target.selectedData)
+            } finally {
+              replaySelections.delete(target.selectedData!)
+            }
+            const orders = appliedOrderByClient.get(state.client) ?? new Map()
+            orders.set(id, target.selectedOrder!)
+            appliedOrderByClient.set(state.client, orders)
+          }
+        }
+        return true
+      }
+    },
+  }
 }
 
 export function useFinancialMission(sessionId: string | null) {

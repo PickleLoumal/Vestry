@@ -432,7 +432,7 @@ describe('typed answer runtime contract', () => {
     ).toBe(false)
   })
 
-  it('rejects live assistant items without an immutable phase', () => {
+  it('accepts explicitly provisional live assistant items', () => {
     expect(
       RuntimeStreamEventSchema.safeParse({
         event: 'assistant_message_started',
@@ -443,7 +443,30 @@ describe('typed answer runtime contract', () => {
         phase: null,
         output_index: 0,
       }).success
-    ).toBe(false)
+    ).toBe(true)
+  })
+
+  it.each(['completed', 'retracted'])('requires a resolved phase unless an item is retracted: %s', (status) => {
+    expect(RuntimeStreamEventSchema.safeParse({
+      event: 'assistant_message', run_id: 'run-typed', sequence: 2, node: 'model',
+      item_id: 'answer-1', phase: null, status, output_index: 0, text: 'Provisional prose',
+    }).success).toBe(status === 'retracted')
+  })
+
+  it.each([null, 'commentary', 'final_answer'])('retracts a private item with no text: %s', (phase) => {
+    const result = safeParseRuntimeStreamEvent({
+      event: 'assistant_message', run_id: 'run-private', sequence: 2, node: 'model',
+      item_id: 'answer-private', phase, status: 'retracted', output_index: 0, text: '',
+    })
+    expect(result.success).toBe(true)
+    if (result.success && result.data.event === 'assistant_message') expect(result.data.text).toBe('')
+  })
+
+  it.each(['', ' \n\t'])('still rejects a completed item without visible text: %j', (text) => {
+    expect(safeParseRuntimeStreamEvent({
+      event: 'assistant_message', run_id: 'run-empty', sequence: 2, node: 'model',
+      item_id: 'answer-empty', phase: 'final_answer', status: 'completed', output_index: 0, text,
+    }).success).toBe(false)
   })
 
   it('requires the canonical answer document to identify the final assistant item', () => {

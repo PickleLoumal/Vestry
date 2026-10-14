@@ -1,3 +1,4 @@
+import historyParityCases from './fixtures/compact-history-parity.json'
 import { serialize } from 'node:v8'
 import { type RuntimeEnvelope, parseRuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification, ChatTurnWire } from '@/shared/api/ws'
@@ -654,6 +655,62 @@ describe('ChatTranscriptStore canonical projection', () => {
     ])
   })
 
+  it.each(['commentary', 'final_answer'] as const)(
+    'streams provisional prose and resolves its same identity to %s', (phase) => {
+      vi.useFakeTimers()
+      store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+      store.ingestCanonical('thread-1', {
+        type: 'item/started', threadId: 'thread-1', turnId: 'turn-1', startedAtMs: 2,
+        item: { type: 'agentMessage', id: 'provisional', text: '', phase: null },
+      }, 2)
+      store.ingestCanonical('thread-1', {
+        type: 'item/agentMessage/delta', threadId: 'thread-1', turnId: 'turn-1',
+        itemId: 'provisional', delta: 'Already visible',
+      }, 3)
+      vi.runAllTimers()
+      expect(store.getSnapshot('thread-1').messages[0]).toMatchObject({
+        answerItemId: 'provisional', content: 'Already visible', answerRevealOrigin: 'live',
+      })
+      store.ingestCanonical('thread-1', {
+        type: 'item/agentMessage/delta', threadId: 'thread-1', turnId: 'turn-1',
+        itemId: 'provisional', delta: ' while generating',
+      }, 4)
+      store.ingestCanonical('thread-1', {
+        type: 'item/completed', threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 5,
+        item: { type: 'agentMessage', id: 'provisional', text: 'Already visible while generating', phase },
+      }, 5)
+      vi.runAllTimers()
+      const message = store.getSnapshot('thread-1').messages[0]
+      if (phase === 'final_answer') {
+        expect(message).toMatchObject({ answerItemId: 'provisional', content: 'Already visible while generating', answerRevealOrigin: 'live' })
+        expect(message?.runTimeline).toEqual([])
+      } else {
+        expect(message?.answerItemId).toBeUndefined()
+        expect(message?.content).toBe('')
+        expect(message?.runTimeline).toEqual([expect.objectContaining({ kind: 'commentary', itemId: 'provisional', text: 'Already visible while generating' })])
+      }
+    }
+  )
+
+  it('retracts a provisional answer without reviving a pending delta', () => {
+    vi.useFakeTimers()
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    store.ingestCanonical('thread-1', {
+      type: 'item/started', threadId: 'thread-1', turnId: 'turn-1', startedAtMs: 2,
+      item: { type: 'agentMessage', id: 'provisional', text: '', phase: null },
+    }, 2)
+    for (const [index, delta] of ['First', ' pending'].entries()) store.ingestCanonical('thread-1', {
+      type: 'item/agentMessage/delta', threadId: 'thread-1', turnId: 'turn-1', itemId: 'provisional', delta,
+    }, 3 + index)
+    store.ingestCanonical('thread-1', {
+      type: 'item/completed', threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 5,
+      item: { type: 'agentMessage', id: 'provisional', text: 'First pending', phase: null, status: 'retracted' },
+    }, 5)
+    vi.runAllTimers()
+    expect(store.getSnapshot('thread-1').messages[0]?.content).toBe('')
+    expect(store.getSnapshot('thread-1').messages[0]?.answerItemId).toBeUndefined()
+  })
+
   it('ignores later assistant lifecycle frames whose phase contradicts item/started', () => {
     vi.useFakeTimers()
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
@@ -1183,64 +1240,101 @@ describe('ChatTranscriptStore canonical projection', () => {
     })
   })
 
-  it('hydrates a live proposal card from the tool result sidecar', () => {
-    store.reset('thread-1')
-    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
-    store.ingestSidecarEnvelope('thread-1', {
-      globalSeq: 1,
-      event: {
-        event: 'tool_result',
-        run_id: 'turn-1',
-        sequence: 1,
-        call_id: 'call-reconcile',
-        tool_name: 'propose_account_reconciliation',
-        status: 'success',
-        outcome: {
-          ...succeededToolOutcome,
-          side_effect_state: 'possible',
-        },
-        summary: 'Prepared account reconciliation proposal',
-        output: {
-          proposal_group: {
-            group_id: 'grp-reconcile',
-            kind: 'account_reconciliation',
-            status: 'pending',
-            title: 'Account reconciliation ready',
-            summary: '',
-            version: 1,
-            items: [
-              {
-                item_id: 'item-reconcile',
-                display_order: 1,
-                action_type: 'reconcile_account_balance',
-                status: 'pending',
-                execution_result: null,
-                current_revision: {
-                  revision_id: 'revision-reconcile',
-                  summary: 'Reconcile Daily account',
-                  details: {},
-                  impact_snapshot: {},
-                  payload: {},
-                  status: 'pending',
-                },
-              },
-            ],
+  it.each(['pending', 'approved'] as const)(
+    'hydrates a %s proposal and refreshes committed writes',
+    (status) => {
+      const onDataChanged = vi.fn()
+      const localStore = new ChatTranscriptStore({ onDataChanged })
+      localStore.reset('thread-1')
+      localStore.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+      localStore.ingestSidecarEnvelope('thread-1', {
+        globalSeq: 1,
+        event: {
+          event: 'tool_result',
+          run_id: 'turn-1',
+          sequence: 1,
+          call_id: 'call-reconcile',
+          tool_name: 'propose_account_reconciliation',
+          status: 'success',
+          outcome: {
+            ...succeededToolOutcome,
+            side_effect_state: 'possible',
           },
+          summary: 'Prepared account reconciliation proposal',
+          output: {
+            proposal_group: {
+              group_id: 'grp-reconcile',
+              kind: 'account_reconciliation',
+              status,
+              title: 'Account reconciliation ready',
+              summary: '',
+              version: status === 'approved' ? 2 : 1,
+              approval_grant:
+                status === 'approved'
+                  ? {
+                      mode: 'approve_for_me',
+                      grant_id: 'grant',
+                      updated_at: '2026-10-13T00:00:00Z',
+                    }
+                  : null,
+              items: [
+                {
+                  item_id: 'item-reconcile',
+                  display_order: 1,
+                  action_type: 'reconcile_account_balance',
+                  status,
+                  execution_result: status === 'approved' ? { saved: true } : null,
+                  current_revision: {
+                    revision_id: 'revision-reconcile',
+                    summary: 'Reconcile Daily account',
+                    details: {},
+                    impact_snapshot: {},
+                    payload: {},
+                    status,
+                  },
+                },
+              ],
+            },
+          },
+          artifacts: [],
+          source: 'orchestrator',
         },
-        artifacts: [],
-        source: 'orchestrator',
-      },
-    })
+      })
 
-    expect(store.getSnapshot('thread-1').messages[0]?.proposalGroups).toMatchObject([
+    expect(localStore.getSnapshot('thread-1').messages[0]?.proposalGroups).toMatchObject([
       { group_id: 'grp-reconcile', kind: 'account_reconciliation' },
     ])
+    expect(onDataChanged).toHaveBeenCalledTimes(status === 'approved' ? 1 : 0)
+    expect(localStore.getSnapshot('thread-1').messages[0]?.proposalGroups?.[0]?.approval_grant?.mode).toBe(status === 'approved' ? 'approve_for_me' : undefined)
     const follower = new ChatTranscriptStore()
-    follower.importReplica('thread-1', store.exportReplica('thread-1'))
+    follower.importReplica('thread-1', localStore.exportReplica('thread-1'))
     expect(follower.getSnapshot('thread-1').messages[0]?.proposalGroups).toEqual(
-      store.getSnapshot('thread-1').messages[0]?.proposalGroups
+      localStore.getSnapshot('thread-1').messages[0]?.proposalGroups
     )
   })
+
+  it.each(['success', 'error'] as const)(
+    'refreshes Unlimited command results with status %s without creating a proposal card',
+    (status) => {
+      const onDataChanged = vi.fn()
+      const localStore = new ChatTranscriptStore({ onDataChanged })
+      localStore.reset('thread-1')
+      localStore.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+      localStore.ingestSidecarEnvelope('thread-1', {
+        globalSeq: 1,
+        event: {
+          event: 'tool_result', run_id: 'turn-1', sequence: 1,
+          call_id: 'exec-1', tool_name: 'analysis_exec', status,
+          outcome: { ...succeededToolOutcome, side_effect_state: 'possible' },
+          summary: 'SQL executed',
+          output: { unlimited: true, error: status === 'error' },
+          artifacts: [], source: 'orchestrator',
+        },
+      })
+      expect(onDataChanged).toHaveBeenCalledWith('all')
+      expect(localStore.getSnapshot('thread-1').messages[0]?.proposalGroups ?? []).toEqual([])
+    }
+  )
 
   it('keeps partial reasoning inactive after interruption without inventing item completion', () => {
     ingestFlow(store, flow().slice(0, 4))
@@ -1624,4 +1718,242 @@ describe('ChatTranscriptStore canonical projection', () => {
       store.getSnapshot('thread-1').messages.filter((message) => message.role === 'strategist')
     ).toHaveLength(1)
   })
+})
+
+
+describe('ChatTranscriptStore scoped publication', () => {
+  it('detaches the old session on route changes and keeps later subscriptions independent', () => {
+    store.reset('thread-1')
+    store.reset('thread-2')
+    const selected = vi.fn()
+    const detachFirst = store.subscribeSession('thread-1', selected)
+    store.failReplay('thread-1', 'First error')
+    expect(selected).toHaveBeenCalledTimes(1)
+    detachFirst()
+    const detachSecond = store.subscribeSession('thread-2', selected)
+    store.failReplay('thread-1', 'Background error')
+    expect(selected).toHaveBeenCalledTimes(1)
+    store.failReplay('thread-2', 'Selected error')
+    expect(selected).toHaveBeenCalledTimes(2)
+    detachSecond()
+    const later = vi.fn()
+    const detachLater = store.subscribeSession('thread-1', later)
+    detachFirst() // A repeated stale cleanup cannot detach a newer registration.
+    store.failReplay('thread-1', 'Returned session error')
+    expect(later).toHaveBeenCalledTimes(1)
+    expect(selected).toHaveBeenCalledTimes(2)
+    detachLater()
+  })
+
+  it('publishes streaming snapshots only to their session without waking the activity selector', () => {
+    vi.useFakeTimers()
+    store.reset('thread-1')
+    store.reset('thread-2')
+    ingestFlow(store, flow().slice(0, 4))
+    const global = vi.fn()
+    const selected = vi.fn()
+    const unrelated = vi.fn()
+    const activity = vi.fn()
+    const subscriptions = [
+      store.subscribe(global),
+      store.subscribeSession('thread-1', selected),
+      store.subscribeSession('thread-2', unrelated),
+      store.subscribeSessionActivity(activity),
+    ]
+    for (let index = 0; index < 20; index++) {
+      vi.advanceTimersByTime(40)
+      store.ingestCanonical('thread-1', { ...flow()[3], delta: 'x' } as CanonicalChatNotification, index + 5)
+    }
+    expect(global).toHaveBeenCalledTimes(40)
+    expect(selected).toHaveBeenCalledTimes(20)
+    expect(unrelated).not.toHaveBeenCalled()
+    expect(activity).not.toHaveBeenCalled()
+    expect(store.getSnapshot('thread-1').messages.at(-1)?.reasoningText).toBe(`Partial reasoning${'x'.repeat(20)}`)
+    subscriptions.forEach((unsubscribe) => unsubscribe())
+    store.clearAll()
+  })
+
+  it('retains snapshot identity for unchanged fields and leaves global observation available', () => {
+    store.failReplay('thread-1', 'Retry required')
+    const before = store.getSnapshot('thread-1')
+    const global = vi.fn()
+    const selected = vi.fn()
+    const activity = vi.fn()
+    store.subscribe(global)
+    store.subscribeSession('thread-1', selected)
+    store.subscribeSessionActivity(activity)
+    store.failReplay('thread-1', 'Retry required')
+    expect(store.getSnapshot('thread-1')).toBe(before)
+    expect(global).toHaveBeenCalledTimes(1)
+    expect(selected).not.toHaveBeenCalled()
+    expect(activity).not.toHaveBeenCalled()
+    store.failReplay('thread-1', 'Another error')
+    expect(selected).toHaveBeenCalledTimes(1)
+    expect(activity).not.toHaveBeenCalled()
+  })
+
+  it('publishes background terminal, replay readiness, replica, eviction and logout activity', () => {
+    const target = new ChatTranscriptStore({ maxSessions: 1 })
+    const activity = vi.fn()
+    const firstSession = vi.fn()
+    const secondSession = vi.fn()
+    target.subscribeSessionActivity(activity)
+    target.subscribeSession('thread-1', firstSession)
+    target.subscribeSession('thread-2', secondSession)
+    target.beginReplay('thread-1')
+    expect(activity).toHaveBeenCalledTimes(1)
+    target.completeReplay('thread-1', 0)
+    expect(activity).toHaveBeenCalledTimes(2)
+    target.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    expect(activity).toHaveBeenCalledTimes(3)
+    target.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'completed'), 2)
+    expect(activity).toHaveBeenCalledTimes(4)
+    expect(target.getSnapshot('thread-1').lastRunOutcome).toBe('completed')
+    const replica = target.exportReplica('thread-1')
+    const beforeEviction = firstSession.mock.calls.length
+    target.importReplica('thread-2', replica)
+    expect(target.getSnapshot('thread-1').historyReady).toBe(false)
+    expect(target.getSnapshot('thread-2').historyReady).toBe(true)
+    expect(firstSession).toHaveBeenCalledTimes(beforeEviction + 1)
+    expect(secondSession).toHaveBeenCalledTimes(1)
+    expect(activity).toHaveBeenCalledTimes(5)
+    target.clearAll()
+    expect(secondSession).toHaveBeenCalledTimes(2)
+    expect(activity).toHaveBeenCalledTimes(6)
+    target.clearAll()
+    expect(secondSession).toHaveBeenCalledTimes(2)
+    expect(activity).toHaveBeenCalledTimes(6)
+  })
+
+  it('keeps session publications at the existing global boundary during replay and checkpoint reentry', () => {
+    vi.useFakeTimers()
+    const globalSnapshots: unknown[] = []
+    const selectedSnapshots: unknown[] = []
+    let last: ReturnType<ChatTranscriptStore['getSnapshot']> | undefined
+    store.subscribe(() => {
+      const snapshot = store.getSnapshot('thread-1')
+      if (snapshot !== last) {
+        last = snapshot
+        globalSnapshots.push({ at: Date.now(), snapshot: structuredClone(snapshot) })
+      }
+    })
+    store.subscribeSession('thread-1', () => {
+      selectedSnapshots.push({
+        at: Date.now(),
+        snapshot: structuredClone(store.getSnapshot('thread-1')),
+      })
+    })
+    store.beginReplay('thread-1')
+    ingestFlow(store, flow().slice(0, 6))
+    store.completeReplay('thread-1', 6)
+    const stopCheckpoint = store.subscribe(() => store.exportReplica('thread-1'))
+    store.ingestCanonical('thread-1', { ...flow()[5], delta: ' tail' } as CanonicalChatNotification, 7)
+    store.exportReplica('thread-1')
+    stopCheckpoint()
+    store.ingestCanonical('thread-1', canonicalTurn('turn/completed', 'completed'), 8)
+    vi.runAllTimers()
+    expect(selectedSnapshots).toEqual(globalSnapshots)
+    store.clearAll()
+  })
+})
+
+describe('isolated cooperative history replay', () => {
+  const longFlow = () => [
+    ...flow().slice(0, 5),
+    ...Array.from(
+      { length: 1000 },
+      () => ({ ...flow()[5], delta: 'x' }) as CanonicalChatNotification
+    ),
+    ...flow().slice(6),
+  ]
+
+  it('yields to input without publishing partial messages and matches synchronous projection', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-13T00:00:00Z'))
+    const reference = new ChatTranscriptStore()
+    for (const target of [store, reference]) {
+      target.beginReplay('thread-1')
+      ingestFlow(target, longFlow())
+    }
+    reference.completeReplay('thread-1', 1007)
+    const before = store.getSnapshot('thread-1')
+    const changed = vi.fn()
+    store.subscribe(changed)
+    let inputRan = false
+    setTimeout(() => {
+      inputRan = true
+      expect(store.getSnapshot('thread-1')).toBe(before)
+      expect(store.exportReplica('thread-1').historyReady).toBe(false)
+      expect(changed).not.toHaveBeenCalled()
+    }, 0)
+    const pending = store.completeReplayAsync('thread-1', 1007)
+    expect(store.getSnapshot('thread-1')).toBe(before)
+    await vi.runAllTimersAsync()
+    expect(await pending).toBe(true)
+    expect(inputRan).toBe(true)
+    expect(changed).toHaveBeenCalledTimes(1)
+    const { materializationId: _left, ...actual } = store.exportReplica('thread-1')
+    const { materializationId: _right, ...expected } = reference.exportReplica('thread-1')
+    expect(actual).toEqual(expected)
+  })
+
+  it.each(['reset', 'clear', 'epoch'] as const)(
+    'discards a superseded staged replay: %s',
+    async (action) => {
+      vi.useFakeTimers()
+      store.beginReplay('thread-1')
+      ingestFlow(store, longFlow())
+      let current = true
+      const pending = store.completeReplayAsync('thread-1', 1007, () => current)
+      if (action === 'reset') store.reset('thread-1')
+      else if (action === 'clear') store.clearAll()
+      else current = false
+      const snapshot = store.getSnapshot('thread-1')
+      await vi.runAllTimersAsync()
+      expect(await pending).toBe(false)
+      expect(store.getSnapshot('thread-1')).toBe(snapshot)
+    }
+  )
+
+  it('rebinds an unfinished turn so subsequent live deltas update the committed store', async () => {
+    vi.useFakeTimers()
+    store.beginReplay('thread-1')
+    ingestFlow(store, flow().slice(0, 6))
+    store.applySessionState('thread-1', {
+      thread_id: 'thread-1',
+      active_tip_turn_id: 'turn-1',
+      active_turn_id: 'turn-1',
+      interactions: [],
+      feedback_votes: {},
+    })
+    expect(await store.completeReplayAsync('thread-1', 6)).toBe(true)
+    store.ingestCanonical(
+      'thread-1',
+      { ...flow()[5], delta: ' continued' } as CanonicalChatNotification,
+      7
+    )
+    await vi.runAllTimersAsync()
+    expect(
+      store
+        .getSnapshot('thread-1')
+        .messages.some((message) => message.content.includes('continued'))
+    ).toBe(true)
+  })
+})
+
+
+it.each(historyParityCases)('matches the full transcript for backend-compacted history: $name', (example) => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-10-13T00:00:00Z'))
+  const snapshots = [example.full, example.compact].map((frames) => {
+    const target = new ChatTranscriptStore()
+    target.beginReplay('thread')
+    for (const frame of frames) {
+      target.ingestCanonical('thread', { type: frame.method, ...frame.params } as CanonicalChatNotification, frame.seq)
+    }
+    target.completeReplay('thread', frames.at(-1)!.seq)
+    return target.getSnapshot('thread')
+  })
+  expect(snapshots[1]).toEqual(snapshots[0])
+  expect(snapshots[1].historyReady).toBe(true)
 })

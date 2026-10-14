@@ -1,0 +1,525 @@
+[
+  {
+    "name": "replaceable",
+    "full": [
+      {
+        "method": "turn/started",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "inProgress",
+            "startedAt": 1,
+            "completedAt": null,
+            "durationMs": null
+          }
+        },
+        "seq": 1
+      },
+      {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": ""
+          },
+          "startedAtMs": 2000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 2
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": "alpha ",
+          "atMs": 3000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 3
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": "beta",
+          "atMs": 4000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 4
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha beta"
+          },
+          "completedAtMs": 5000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 5
+      },
+      {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "completed",
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        },
+        "seq": 6
+      }
+    ],
+    "compact": [
+      {
+        "method": "turn/started",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "inProgress",
+            "startedAt": 1,
+            "completedAt": null,
+            "durationMs": null
+          }
+        },
+        "seq": 1
+      },
+      {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": ""
+          },
+          "startedAtMs": 2000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 2
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha beta"
+          },
+          "completedAtMs": 5000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 5
+      },
+      {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "completed",
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        },
+        "seq": 6
+      }
+    ]
+  },
+  {
+    "name": "initial-text",
+    "full": [
+      {
+        "method": "turn/started",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "inProgress",
+            "startedAt": 1,
+            "completedAt": null,
+            "durationMs": null
+          }
+        },
+        "seq": 1
+      },
+      {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha "
+          },
+          "startedAtMs": 2000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 2
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": "beta",
+          "atMs": 3000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 3
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha beta"
+          },
+          "completedAtMs": 4000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 4
+      },
+      {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "completed",
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        },
+        "seq": 5
+      }
+    ],
+    "compact": [
+      {
+        "method": "turn/started",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "inProgress",
+            "startedAt": 1,
+            "completedAt": null,
+            "durationMs": null
+          }
+        },
+        "seq": 1
+      },
+      {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha "
+          },
+          "startedAtMs": 2000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 2
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": "beta",
+          "atMs": 3000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 3
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha beta"
+          },
+          "completedAtMs": 4000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 4
+      },
+      {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "completed",
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        },
+        "seq": 5
+      }
+    ]
+  },
+  {
+    "name": "repeated-completion",
+    "full": [
+      {
+        "method": "turn/started",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "inProgress",
+            "startedAt": 1,
+            "completedAt": null,
+            "durationMs": null
+          }
+        },
+        "seq": 1
+      },
+      {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": ""
+          },
+          "startedAtMs": 2000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 2
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": "alpha",
+          "atMs": 3000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 3
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha"
+          },
+          "completedAtMs": 4000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 4
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": " beta",
+          "atMs": 5000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 5
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha beta"
+          },
+          "completedAtMs": 6000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 6
+      },
+      {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "completed",
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        },
+        "seq": 7
+      }
+    ],
+    "compact": [
+      {
+        "method": "turn/started",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "inProgress",
+            "startedAt": 1,
+            "completedAt": null,
+            "durationMs": null
+          }
+        },
+        "seq": 1
+      },
+      {
+        "method": "item/started",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": ""
+          },
+          "startedAtMs": 2000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 2
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": "alpha",
+          "atMs": 3000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 3
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha"
+          },
+          "completedAtMs": 4000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 4
+      },
+      {
+        "method": "item/agentMessage/delta",
+        "params": {
+          "itemId": "answer",
+          "delta": " beta",
+          "atMs": 5000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 5
+      },
+      {
+        "method": "item/completed",
+        "params": {
+          "item": {
+            "id": "answer",
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "alpha beta"
+          },
+          "completedAtMs": 6000,
+          "threadId": "thread",
+          "turnId": "turn-1"
+        },
+        "seq": 6
+      },
+      {
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "itemsView": "full",
+            "error": null,
+            "status": "completed",
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        },
+        "seq": 7
+      }
+    ]
+  }
+]

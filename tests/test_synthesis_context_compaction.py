@@ -358,7 +358,11 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         )
     )
     assert tool_output["evidence"][0]["ref"] == "v2"
-    assert tool_output["evidence"][0]["value_marker"] == "[HKD 100.00](value:v2)"
+    from vestry.attribution.anchors import value_anchor
+
+    assert tool_output["evidence"][0]["value_marker"] == value_anchor(
+        "v2", origin.evidence[0].display_value
+    )
     assert (
         plan.fixed_prefill_tokens
         == estimate_provider_input_budget(

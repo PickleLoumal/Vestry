@@ -2,7 +2,7 @@ import type { AttributionGraphSnapshot } from '@vestry/runtime-contracts'
 
 /** Match the backend verifier's definition of numeric evidence presented to users. */
 export const postHocVerifiableNumericEvidenceIds = (
-  attribution: AttributionGraphSnapshot
+  attribution: Pick<AttributionGraphSnapshot, 'evidence' | 'edges' | 'citation_groups'>
 ): Set<string> => {
   const evidenceById = new Map(
     attribution.evidence.map((evidence) => [evidence.evidence_id, evidence])

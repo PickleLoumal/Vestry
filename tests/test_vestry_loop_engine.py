@@ -74,8 +74,6 @@ def _answer(run_id: str):
     )
 
 
-
-
 class _Agent:
     def __init__(self, run_id: str) -> None:
         self.snapshot, self.answer = _answer(run_id)
@@ -122,13 +120,41 @@ def _loop(run_id: str) -> tuple[VestryLoop, _Agent]:
     agent = _Agent(run_id)
     loop = VestryLoop(
         services=VestryLoopServices(
-
             agent=agent,
             verification=_Verifier(agent),
         ),
         provider_registry=_ProviderRegistry(),  # type: ignore[arg-type]
     )
     return loop, agent
+
+
+@pytest.mark.asyncio
+async def test_lease_loss_reaches_actor_without_failed_terminal():
+    from vestry.runtime.contracts import RunFailedEvent
+    from vestry.runtime.durable_intent import DurableIntentLeaseLost
+
+    async def lost(context):
+        context.start_evidence_checking()
+        raise DurableIntentLeaseLost("test ownership transfer")
+
+    loop = VestryLoop(
+        services=VestryLoopServices(agent=lost, verification=_Verifier(_Agent("lost"))),
+        provider_registry=_ProviderRegistry(),
+    )
+    run = loop.start(
+        TurnRequest(
+            run_id="lost",
+            query="看看支出",
+            provider=ProviderName.GLM,
+            session_id="session-1",
+        )
+    )
+    events = [event async for event in run.events()]
+    with pytest.raises(DurableIntentLeaseLost):
+        await run.result()
+    assert not any(
+        isinstance(event, (RunFailedEvent, RunCompletedEvent)) for event in events
+    )
 
 
 @pytest.mark.asyncio
@@ -200,3 +226,117 @@ async def test_agentic_route_honors_external_sequence_owner() -> None:
     assert activity.status == "failed"
     assert activity.metadata["match_count"] is None
     assert activity.metadata["classifier_error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("binding", [False, True])
+@pytest.mark.parametrize("failure", [None, "binding", "guardian", "cancel"])
+async def test_evidence_checking_is_one_activity_until_final_verification(
+    binding, failure
+):
+    import asyncio
+
+    from vestry.runtime.loop.models import TurnStatus
+
+    run_id = "checking-lifecycle"
+    base = _Agent(run_id)
+
+    async def agent(context):
+        assert not any(
+            e.event == "work_activity" and e.activity_key == "checking_evidence"
+            for e in context.emitter.events
+        )
+        if binding or failure == "binding":
+            context.start_evidence_checking()
+            context.start_evidence_checking()
+            assert not any(e.event == "answer_document" for e in context.emitter.events)
+        if failure == "binding":
+            raise RuntimeError("Binding failed")
+        return await base(context)
+
+    async def verify(context, outcome):
+        checking = [
+            e
+            for e in context.emitter.events
+            if e.event == "work_activity" and e.activity_key == "checking_evidence"
+        ]
+        assert [e.status for e in checking] == ["started"]
+        if failure == "guardian":
+            raise RuntimeError("Guardian failed")
+        if failure == "cancel":
+            raise asyncio.CancelledError
+        return await _Verifier(base)(context, outcome)
+
+    loop = VestryLoop(
+        services=VestryLoopServices(agent=agent, verification=verify),
+        provider_registry=_ProviderRegistry(),
+    )
+    outcome = await loop.invoke(
+        TurnRequest(
+            run_id=run_id,
+            query="你好",
+            provider=ProviderName.GLM,
+            session_id="session-1",
+        )
+    )
+    checking = [
+        e
+        for e in outcome.events
+        if e.event == "work_activity" and e.activity_key == "checking_evidence"
+    ]
+    assert [e.status for e in checking] == [
+        "started",
+        "failed" if failure else "completed",
+    ]
+    assert checking[0].item_id == checking[1].item_id
+    assert checking[1].duration_ms >= 0
+    if failure:
+        assert outcome.status is TurnStatus.FAILED
+        assert not any(e.event == "answer_document" for e in outcome.events)
+        assert checking[1].sequence < outcome.events[-1].sequence
+    else:
+        final = next(e for e in outcome.events if e.event == "answer_document")
+        assert checking[1].sequence < final.sequence
+
+
+@pytest.mark.asyncio
+async def test_accepted_steering_retires_check_before_generation_resumes():
+    run_id = "checking-steer"
+    base = _Agent(run_id)
+
+    async def agent(context):
+        context.reset_evidence_checking()  # No draft was being checked yet.
+        context.start_evidence_checking()
+        context.reset_evidence_checking()
+        retired = [
+            event for event in context.emitter.events
+            if event.event == "work_activity"
+            and event.activity_key == "checking_evidence"
+        ]
+        assert [event.status for event in retired] == ["started", "failed"]
+        assert retired[0].item_id == retired[1].item_id
+        # The new draft may generate for arbitrarily long without an active
+        # checking row. Its eventual check must not overwrite the old row.
+        context.start_evidence_checking()
+        return await base(context)
+
+    loop = VestryLoop(
+        services=VestryLoopServices(agent=agent, verification=_Verifier(base)),
+        provider_registry=_ProviderRegistry(),
+    )
+    outcome = await loop.invoke(TurnRequest(
+        run_id=run_id, query="你好", provider=ProviderName.GLM,
+        session_id="session-1",
+    ))
+    checking = [
+        event for event in outcome.events
+        if event.event == "work_activity"
+        and event.activity_key == "checking_evidence"
+    ]
+    assert [event.status for event in checking] == [
+        "started", "failed", "started", "completed",
+    ]
+    assert checking[0].item_id != checking[2].item_id
+    assert checking[2].item_id == checking[3].item_id
+    final = next(e for e in outcome.events if e.event == "answer_document")
+    assert checking[3].sequence < final.sequence

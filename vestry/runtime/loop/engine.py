@@ -48,6 +48,7 @@ from vestry.runtime.contracts import (
     WorkActivityEvent,
     merge_artifact_payloads,
 )
+from vestry.runtime.durable_intent import DurableIntentLeaseLost
 from vestry.runtime.json_types import thaw_json_object, thaw_json_value
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
@@ -214,7 +215,7 @@ class VestryLoop:
                 "ok"
                 if outcome.status is TurnStatus.COMPLETED
                 else "cancelled"
-                if code == "TURN_CANCELLED"
+                if code == "TURN_CANCELLED" or outcome.status is TurnStatus.INTERRUPTED
                 else "internal_error"
             )
             span.set_data("runtime.status", outcome.status.value)
@@ -252,6 +253,41 @@ class VestryLoop:
         provider: ResolvedProvider | None = None
         prefetch: TurnPrefetch | None = None
         stage = "provider_resolution"
+        checking_started_at: float | None = None
+        checking_finished = False
+        activity_id_checking = TurnContextSnapshot.from_turn_request(
+            request
+        ).work_activity_item_id("checking_evidence")
+
+        def start_evidence_checking() -> None:
+            nonlocal checking_started_at
+            if checking_started_at is not None:
+                return
+            checking_started_at = time.perf_counter()
+            emitter.emit(
+                WorkActivityEvent,
+                node="verification",
+                item_id=activity_id_checking,
+                activity_key="checking_evidence",
+                status="started",
+            )
+
+        def finish_evidence_checking(*, failed: bool = False) -> None:
+            nonlocal checking_finished
+            if checking_started_at is None or checking_finished:
+                return
+            checking_finished = True
+            emitter.emit(
+                WorkActivityEvent,
+                node="verification",
+                item_id=activity_id_checking,
+                activity_key="checking_evidence",
+                status="failed" if failed else "completed",
+                duration_ms=max(
+                    0, int((time.perf_counter() - checking_started_at) * 1000)
+                ),
+            )
+
         usage_scope = ExitStack()
         usage_scope.enter_context(
             ai_usage_scope(
@@ -340,9 +376,11 @@ class VestryLoop:
             )
 
             stage = "verification"
+            start_evidence_checking()
             with sentry_sdk.start_span(op="runtime.verification", name="verification"):
                 verification = await self._services.verification(context, agent)
             verification = self._reconcile_proposal_anchors(agent, verification)
+            finish_evidence_checking()
             record = verification.record
             emitter.emit(
                 VerificationEvent,
@@ -414,6 +452,7 @@ class VestryLoop:
             )
             return outcome
         except asyncio.CancelledError:
+            finish_evidence_checking(failed=True)
             return self._fail(
                 request=request,
                 provider=provider,
@@ -424,7 +463,11 @@ class VestryLoop:
                 exception_type="CancelledError",
                 retryable=True,
             )
+        except DurableIntentLeaseLost:
+            # SessionActor owns recovery; this worker cannot publish a failure.
+            raise
         except Exception as exc:
+            finish_evidence_checking(failed=True)
             logger.exception(
                 "vestry_loop_failed",
                 run_id=request.run_id,
@@ -446,6 +489,8 @@ class VestryLoop:
                 stage=stage,
                 exception_type=exc.__class__.__name__,
                 retryable=False,
+                provider_status_code=getattr(exc, "status_code", None)
+                or getattr(getattr(exc, "response", None), "status_code", None),
             )
         finally:
             usage_scope.close()
@@ -493,12 +538,21 @@ class VestryLoop:
         stage: str,
         exception_type: str,
         retryable: bool,
+        provider_status_code: int | None = None,
     ) -> TurnOutcome:
         error = RunError(
             code=code,
             message=message,
             retryable=retryable,
-            details={"stage": stage, "exception_type": exception_type},
+            details={
+                "stage": stage,
+                "exception_type": exception_type,
+                **(
+                    {"provider_status_code": provider_status_code}
+                    if provider_status_code is not None
+                    else {}
+                ),
+            },
         )
         usage_snapshot = run_usage_registry.get(request.run_id)
         if emitter.terminal_event is None:
