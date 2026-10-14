@@ -158,7 +158,8 @@ class _CategoryRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
 
-    async def list_categories(self):
+    async def list_categories(self, *, include_archived=False, include_stats=True):
+        del include_archived, include_stats
         return self.rows
 
 
@@ -654,9 +655,11 @@ def test_accounts_read_allows_existing_account_to_fund_a_goal() -> None:
 @pytest.mark.asyncio
 async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> None:
     out = await _service(
+        categories=[{"id": "cat", "name": "Media", "full_path": "Services / Media"}],
         subscriptions=[
             {
                 "id": "sub-1",
+                "category_id": "cat",
                 "name": "Netflix",
                 "source_url": "https://www.netflix.com/account",
                 "amount": 88.0,
@@ -713,6 +716,13 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
     ]
     assert out["subscriptions"][0]["card_network"] == "mastercard"
     assert out["subscriptions"][0]["card_last4"] == "5678"
+    assert out["subscriptions"][0]["category"] == "Services / Media"
+    assert out["state_counts"] == {"active": 3, "paused": 1}
+    with pytest.raises(ValueError, match="state counts"):
+        validate_ledger_read_tool_result(
+            "ledger_subscriptions_read",
+            {**out, "state_counts": {"active": 4, "paused": 0}},
+        )
     assert out["frequency_currency_totals"] == [
         {
             "active": False,

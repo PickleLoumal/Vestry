@@ -481,26 +481,37 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             if request.amount_max is not None:
                 conditions.append(CurrentTransactionModel.amount <= request.amount_max)
 
-            frontier_rows = (
-                await session.execute(
-                    select(
-                        CurrentTransactionModel.id,
-                        CurrentTransactionModel.amount,
-                        CurrentTransactionModel.currency,
-                        CurrentTransactionModel.type,
-                        CurrentTransactionModel.date,
-                        CurrentTransactionModel.description,
-                        CurrentTransactionModel.journal_entry_id,
-                        CurrentTransactionModel.entry_kind,
-                        CurrentTransactionModel.exclude_from_ei,
-                        CurrentTransactionModel.exclude_from_budget,
-                        CurrentTransactionModel.account_id,
-                        CurrentTransactionModel.counter_account_id,
-                        CurrentTransactionModel.category_id,
-                        CurrentTransactionModel.tags,
-                    ).where(and_(*conditions))
+            complete_models = None
+            if request.limit is None:
+                # The complete result is also the revision frontier. Reuse it
+                # for evidence instead of reading every selected row again.
+                complete_models = list(
+                    await session.scalars(
+                        select(CurrentTransactionModel).where(and_(*conditions))
+                    )
                 )
-            ).all()
+                frontier_rows = complete_models
+            else:
+                frontier_rows = (
+                    await session.execute(
+                        select(
+                            CurrentTransactionModel.id,
+                            CurrentTransactionModel.amount,
+                            CurrentTransactionModel.currency,
+                            CurrentTransactionModel.type,
+                            CurrentTransactionModel.date,
+                            CurrentTransactionModel.description,
+                            CurrentTransactionModel.journal_entry_id,
+                            CurrentTransactionModel.entry_kind,
+                            CurrentTransactionModel.exclude_from_ei,
+                            CurrentTransactionModel.exclude_from_budget,
+                            CurrentTransactionModel.account_id,
+                            CurrentTransactionModel.counter_account_id,
+                            CurrentTransactionModel.category_id,
+                            CurrentTransactionModel.tags,
+                        ).where(and_(*conditions))
+                    )
+                ).all()
             candidates = [self._query_source_transaction(row) for row in frontier_rows]
             selection = select_transaction_query_page(candidates, request)
             selected_ids = [
@@ -511,16 +522,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             account_models = {}
             if selected_ids:
                 models = (
-                    (
-                        await session.execute(
-                            select(CurrentTransactionModel).where(
-                                CurrentTransactionModel.ledger_id == ledger_id,
-                                CurrentTransactionModel.id.in_(selected_ids),
+                    complete_models
+                    if complete_models is not None
+                    else (
+                        (
+                            await session.execute(
+                                select(CurrentTransactionModel).where(
+                                    CurrentTransactionModel.ledger_id == ledger_id,
+                                    CurrentTransactionModel.id.in_(selected_ids),
+                                )
                             )
                         )
+                        .scalars()
+                        .all()
                     )
-                    .scalars()
-                    .all()
                 )
                 model_by_id = {str(row.id): row for row in models}
                 ordered_models = [

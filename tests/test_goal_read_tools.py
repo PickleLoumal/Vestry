@@ -249,10 +249,19 @@ async def test_goal_runtime_validates_then_attaches_one_evidence_set(
     assert "error_stage" not in output
     assert output["tool_name"] == "goal_definition_read"
     assert output["found"] is True
-    assert len(output["evidence"]) == 1
-    evidence = output["evidence"][0]
-    assert evidence["item"]["locator"] == ("goal.definition.funding_plan.target_amount")
-    assert evidence["model_ref"] == "v1"
+    by_locator = {entry["item"]["locator"]: entry for entry in output["evidence"]}
+    assert len(by_locator) == len(output["evidence"])  # one owner per source field
+    assert set(by_locator) == {
+        "goal.definition.title",
+        "goal.lifecycle_state",
+        "goal.definition.priority",
+        "goal.definition.effective_from",
+        "goal.definition.funding_plan.target_amount",
+    }
+    assert len({entry["model_ref"] for entry in by_locator.values()}) == len(by_locator)
+    target = by_locator["goal.definition.funding_plan.target_amount"]
+    assert target["item"]["quantity"]["decimal_value"] == "10000"
+    assert all(entry["item"]["source_span_ids"] for entry in by_locator.values())
 
 
 def test_legacy_quant_goal_reader_is_not_registered() -> None:
@@ -467,6 +476,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
                             "label": "Savings rate",
                             "health": "at_risk",
                             "signed_gap": -2,
+                            "shortfall_to_healthy": 2,
                             "normalized_margin": -0.1333333333333333,
                             "observation": {
                                 "metric_key": "savings_rate_percent",
@@ -524,6 +534,13 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
         for item in enriched["evidence"]
         if item["locator"] == "goals.0.assessment.factors.0.signed_gap"
     )
+    shortfall = next(
+        item
+        for item in enriched["evidence"]
+        if item["locator"] == "goals.0.assessment.factors.0.shortfall_to_healthy"
+    )
+    assert shortfall["quantity"]["decimal_value"] == "2"
+    assert shortfall["derivation"]["expression"] == "max(0, -x0)"
     factor_health = next(
         item
         for item in enriched["evidence"]
@@ -585,6 +602,40 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
     handles_by_locator = {
         draft.locator: handle for draft, handle in zip(drafts, handles, strict=True)
     }
+    # The producer's exact ledger actual is not an opaque model observation.
+    # Estimated run-rates remain uncertain, including their downstream formulas.
+    actual_handle = handles_by_locator[
+        "goals.0.assessment.factors.0.observation.canonical_value"
+    ]
+    from vestry.agents.guardian import GuardianAgent
+
+    numeric_answer = AnswerAttributor.compile(
+        raw_markdown=(
+            "Savings rate: "
+            + value_anchor(actual_handle.alias, actual_handle.display_value)
+            + "."
+        ),
+        evidence=run.freeze(),
+    )
+    numeric_report = GuardianAgent().validate(numeric_answer)
+    assert ("OPAQUE_DERIVATION" in {issue.code for issue in numeric_report.issues}) == (
+        value_kind == "current_period_run_rate"
+    )
+    numeric_inputs = [
+        draft for draft in drafts if ".observation.derivation.inputs." in draft.locator
+    ]
+    assert numeric_inputs
+    assert all(
+        draft.kind
+        == ("observation" if value_kind == "current_period_run_rate" else "fact")
+        for draft in numeric_inputs
+    )
+    assert all(
+        draft.source_revision == "goal-observation:obs-1@2"
+        and draft.metadata["scope_fingerprint"]
+        == observation_scope["scope_fingerprint"]
+        for draft in numeric_inputs
+    )
     aggregate_health = handles_by_locator["goals.0.assessment.health"]
     factor_health = handles_by_locator["goals.0.assessment.factors.0.health"]
     availability = handles_by_locator[
@@ -709,7 +760,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                     "kind": "fact",
                     "label": "Goal health",
                     "locator": "goal.assessment.health",
-                    "literal": {"lexical_value": "at_risk"},
+                    "literal": {"datatype": "string", "lexical_value": "at_risk"},
                 },
             },
             {
@@ -720,7 +771,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                     "kind": "fact",
                     "label": "Goal weakest factor",
                     "locator": "goal.assessment.weakest_factor_rule_id",
-                    "literal": {"lexical_value": "factor-1"},
+                    "literal": {"datatype": "string", "lexical_value": "factor-1"},
                 },
             },
             {
@@ -731,7 +782,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                     "kind": "fact",
                     "label": "Factor health",
                     "locator": "goal.assessment.factors.0.health",
-                    "literal": {"lexical_value": "at_risk"},
+                    "literal": {"datatype": "string", "lexical_value": "at_risk"},
                 },
             },
             {
@@ -742,7 +793,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                     "kind": "fact",
                     "label": "Factor availability",
                     "locator": ("goal.assessment.factors.0.observation.availability"),
-                    "literal": {"lexical_value": "partial"},
+                    "literal": {"datatype": "string", "lexical_value": "partial"},
                 },
             },
         ],
@@ -751,12 +802,20 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
     projected = project_goal_result_for_model(output)
 
     assert projected["goal"]["lifecycle_state"] == "active"
-    assert projected["goal"]["health"]["value"] == "at_risk"
-    assert projected["goal"]["health"]["citation_marker"] == ("[cite:v2]")
-    assert projected["goal"]["weakest_factor_rule_id"]["value"] == "factor-1"
+    assert projected["goal"]["health"]["value_marker"] == value_anchor(
+        projected["goal"]["health"]["ref"], "at_risk"
+    )
+    assert projected["goal"]["health"]["ref"] == "v2"
+    assert projected["goal"]["weakest_factor_rule_id"]["value_marker"] == value_anchor(
+        projected["goal"]["weakest_factor_rule_id"]["ref"], "factor-1"
+    )
     factor = projected["goal"]["factors"][0]
-    assert factor["availability"]["value"] == "partial"
-    assert factor["health"]["value"] == "at_risk"
+    assert factor["availability"]["value_marker"] == value_anchor(
+        factor["availability"]["ref"], "partial"
+    )
+    assert factor["health"]["value_marker"] == value_anchor(
+        factor["health"]["ref"], "at_risk"
+    )
     assert factor["enabled"] is True
     assert factor["value_kind"] == "current_period_run_rate"
     assert factor["evidence"]["actual"]["value_marker"] == value_anchor(
@@ -1137,12 +1196,22 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
         factor["metric_key"] for factor in series["history_summary"]["factors"]
     ] == ["savings_rate_percent"]
     current_weakest = series["current_or_last"]["weakest_factor"]
-    assert current_weakest["factor_rule_id"]["value"] == "factor-b"
-    assert current_weakest["metric_key"]["value"] == "monthly_expense"
-    assert current_weakest["health"]["value"] == "critical"
-    assert current_weakest["availability"]["value"] == "partial"
+    assert current_weakest["factor_rule_id"]["value_marker"] == value_anchor(
+        current_weakest["factor_rule_id"]["ref"], "factor-b"
+    )
+    assert current_weakest["metric_key"]["value_marker"] == value_anchor(
+        current_weakest["metric_key"]["ref"], "monthly_expense"
+    )
+    assert current_weakest["health"]["value_marker"] == value_anchor(
+        current_weakest["health"]["ref"], "critical"
+    )
+    assert current_weakest["availability"]["value_marker"] == value_anchor(
+        current_weakest["availability"]["ref"], "partial"
+    )
     run_weakest = series["history_summary"]["health_runs"][0]["weakest_factor"]
-    assert run_weakest["factor_rule_id"]["value"] == "factor-b"
+    assert run_weakest["factor_rule_id"]["value_marker"] == value_anchor(
+        run_weakest["factor_rule_id"]["ref"], "factor-b"
+    )
     assert "monthly_expense" not in json.dumps(
         series["history_summary"]["factors"], sort_keys=True
     )
@@ -1450,7 +1519,9 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
             output=attached,
         )
     )["goal"]["funding"]
-    assert projected["include_account_balance"]["value"] == str(include_balance).lower()
+    assert projected["include_account_balance"]["value_marker"] == value_anchor(
+        projected["include_account_balance"]["ref"], str(include_balance).lower()
+    )
     amounts = projected["evidence"]
     for name, locator, expected in (
         (
@@ -2002,7 +2073,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
                     "kind": "fact",
                     "label": "Current Goal health",
                     "locator": "series.0.current_or_last_health",
-                    "literal": {"lexical_value": "at_risk"},
+                    "literal": {"datatype": "string", "lexical_value": "at_risk"},
                 },
             },
             {
@@ -2013,7 +2084,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
                     "kind": "fact",
                     "label": "Current weakest factor",
                     "locator": "series.0.weakest_factor_rule_id",
-                    "literal": {"lexical_value": "factor-1"},
+                    "literal": {"datatype": "string", "lexical_value": "factor-1"},
                 },
             },
             {
@@ -2042,8 +2113,10 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
     assert len(summary["factors"]) == 1
     assert len(summary["factors"][0]["threshold_revision_steps"]) == 1
     current = projected["series"][0]["current_or_last"]
-    assert current["health"]["citation_marker"] == "[cite:v1]"
-    assert current["weakest_factor_rule_id"]["value"] == "factor-1"
+    assert current["health"]["value_marker"] == value_anchor("v1", "at_risk")
+    assert current["weakest_factor_rule_id"]["value_marker"] == value_anchor(
+        current["weakest_factor_rule_id"]["ref"], "factor-1"
+    )
     assert "999999.123456789" not in serialized
     assert '"points"' not in serialized
     assert len(serialized) < 12_000
@@ -2220,8 +2293,10 @@ def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
         "threshold_revision_steps"
     ][0]
 
-    assert step["effective_period"]["value"] == "2026-08-01"
-    assert step["effective_period"]["citation_marker"] == ("[cite:v1]")
+    assert step["effective_period"]["value_marker"] == value_anchor(
+        step["effective_period"]["ref"], "2026-08-01"
+    )
+    assert step["effective_period"]["ref"] == "v1"
     assert "2025-09-01" not in json.dumps(step, sort_keys=True)
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from typing import Any
 
 from vestry.application.services.ledger_transaction_query_contract import (
     transaction_query_covers_match_set,
@@ -12,6 +12,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
 from vestry.attribution.contracts import (
     AUTHORING_RECORD_METADATA_KEY,
     CanonicalLiteral,
+    CanonicalLiteralDatatype,
     LiteralSemanticKey,
 )
 from vestry.attribution.financial_evidence import format_currency as _fmt_currency
@@ -133,6 +134,7 @@ def _add_scalar_evidence(
     temporal_scope: str | None = None,
     entity_scope: str | None = None,
     measure: str | None = None,
+    raw_fields: Any | None = None,
 ) -> None:
     numeric = _coerce_decimal(value)
     if numeric is None:
@@ -156,6 +158,7 @@ def _add_scalar_evidence(
             "temporal_scope": temporal_scope,
             "entity_scope": entity_scope,
             "measure": measure,
+            **({"raw_fields": raw_fields} if raw_fields is not None else {}),
         }
     )
 
@@ -165,7 +168,7 @@ def _add_literal_evidence(
     *,
     label: str,
     value: Any,
-    datatype: Literal["string", "date", "datetime", "boolean", "identifier"],
+    datatype: CanonicalLiteralDatatype,
     field_id: str,
     entity_id: str,
     locator: str,
@@ -176,7 +179,11 @@ def _add_literal_evidence(
     period_id: str | None = None,
     raw_fields: Any | None = None,
 ) -> None:
-    lexical_value = str(value or "").strip()
+    if value is None:
+        return
+    lexical_value = (
+        str(value).lower() if isinstance(value, bool) else str(value).strip()
+    )
     if not lexical_value:
         return
     rows.append(
@@ -238,11 +245,12 @@ def _with_authoring_record_field(
     field_id: str,
     collection_id: str | None = None,
     collection_label: str | None = None,
+    fields: tuple[tuple[str, str], ...] = _TRANSACTION_AUTHORING_FIELDS,
 ) -> dict[str, Any]:
     """Attach a producer-owned record schema without interpreting prose."""
 
-    field_ids = tuple(field[0] for field in _TRANSACTION_AUTHORING_FIELDS)
-    field_labels = {field[0]: field[1] for field in _TRANSACTION_AUTHORING_FIELDS}
+    field_ids = tuple(field[0] for field in fields)
+    field_labels = dict(fields)
     if not record_id or field_id not in field_labels:
         return metadata
     return {
@@ -258,6 +266,67 @@ def _with_authoring_record_field(
             "collection_label": collection_label,
         },
     }
+
+
+def _complete_record_evidence(
+    rows: list[dict[str, Any]],
+    *,
+    start: int,
+    record: dict[str, Any],
+    record_id: str,
+    entity_type: str,
+    prefix: str,
+    literal_fields: dict[str, CanonicalLiteralDatatype],
+    api_endpoint: str,
+    group: str,
+    metadata: dict[str, Any],
+) -> None:
+    """Group explicitly produced fields, adding the source-owned literal facts.
+
+    A record only declares fields actually captured in this source result.
+    Missing optional facts remain absent; no value or identity is inferred.
+    """
+    existing = {row["locator"] for row in rows[start:]}
+    for field, datatype in literal_fields.items():
+        locator = f"{prefix}.{field}"
+        if locator in existing:
+            continue
+        value: Any = record
+        for part in field.split("."):
+            if isinstance(value, dict):
+                value = value.get(part)
+            elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+                value = value[int(part)]
+            else:
+                value = None
+                break
+        _add_literal_evidence(
+            rows,
+            label=f"{record.get('name') or entity_type} {field.replace('_', ' ')}",
+            value=value,
+            datatype=datatype,
+            field_id=f"{entity_type}_{field}",
+            entity_id=f"{entity_type}:{record_id}",
+            locator=locator,
+            api_endpoint=api_endpoint,
+            calculation_method="Recorded source field",
+            group=group,
+            metadata=metadata,
+        )
+    if not record_id:
+        return
+    record_rows = rows[start:]
+    fields = tuple(
+        (row["locator"].removeprefix(f"{prefix}."), row["label"]) for row in record_rows
+    )
+    for row, (field_id, _label) in zip(record_rows, fields, strict=True):
+        row["metadata"] = _with_authoring_record_field(
+            row.get("metadata") or {},
+            schema_id=f"ledger.{entity_type}.v1",
+            record_id=record_id,
+            field_id=field_id,
+            fields=fields,
+        )
 
 
 def _metadata_with_account_identity(
@@ -592,6 +661,31 @@ def extract_transactions_query_evidence(
             entity_scope=str(query_scope.get("entity_scope") or "ledger_transactions"),
             measure="transaction_count",
         )
+    _add_scalar_evidence(
+        rows,
+        label="Returned transaction count",
+        value=payload.get("returned_count"),
+        display_value=str(payload.get("returned_count")),
+        unit="count",
+        locator="returned_count",
+        api_endpoint="tool:ledger_transactions_query",
+        calculation_method="Recorded transaction count for the returned page",
+        group="transaction_query_summary",
+        metadata=_clean_metadata(
+            {
+                "metric_type": "transaction_query_returned_count",
+                "completeness": "returned_page_only",
+                "cursor_offset": query_scope.get("cursor_offset"),
+                "source_revision": payload.get("source_revision"),
+            }
+        ),
+        temporal_scope=temporal_scope,
+        entity_scope=(
+            f"transaction_query:{payload.get('scope_fingerprint') or 'unscoped'}:"
+            f"returned_page:{query_scope.get('cursor_offset', 0)}"
+        ),
+        measure="transaction_returned_count",
+    )
     activity_date_count = payload.get("distinct_transaction_date_count")
     if _coerce_decimal(activity_date_count) is not None:
         _add_scalar_evidence(
@@ -716,6 +810,53 @@ def extract_transactions_query_evidence(
             or None,
             "collection_label": text_query or None,
         }
+        _add_literal_evidence(
+            rows,
+            label=f"{description} account name",
+            value=account_name,
+            datatype="string",
+            field_id="account_name",
+            entity_id=transaction_entity_id,
+            locator=f"items.{idx}.account_name",
+            api_endpoint="tool:ledger_transactions_query",
+            calculation_method="Canonical ledger transaction account name",
+            group="transaction_query_items",
+            metadata=metadata,
+            period_id=tx_date or None,
+            raw_fields=item,
+        )
+        for field, measure in (
+            ("installment_payment_number", "payment_number"),
+            ("installment_payments_total", "installments_total"),
+        ):
+            _add_scalar_evidence(
+                rows,
+                label=f"{description} {field.replace('_', ' ')}",
+                value=item.get(field),
+                display_value=str(item.get(field)),
+                unit="count",
+                locator=f"items.{idx}.{field}",
+                api_endpoint="tool:ledger_transactions_query",
+                calculation_method="Recorded installment period count",
+                group="transaction_query_items",
+                metadata={
+                    **metadata,
+                    "installment_plan_id": item.get("installment_plan_id"),
+                    "entity_id": (
+                        f"installment:{item['installment_plan_id']}"
+                        if item.get("installment_plan_id")
+                        else transaction_entity_id
+                    ),
+                },
+                temporal_scope=tx_date or None,
+                entity_scope=(
+                    f"installment:{item['installment_plan_id']}"
+                    if item.get("installment_plan_id")
+                    else transaction_entity_id
+                ),
+                measure=measure,
+                raw_fields=item,
+            )
         _add_literal_evidence(
             rows,
             label=f"{description} description",
@@ -1026,6 +1167,7 @@ def _append_account_read_evidence(
     api_endpoint: str,
 ) -> None:
     """One account evidence policy for ledger inventory and Quant snapshots."""
+    start = len(rows)
     name = _safe_name(account.get("name"), "Account")
     currency = str(account.get("currency_code") or "")
     account_id = str(account.get("id") or "").strip()
@@ -1078,6 +1220,32 @@ def _append_account_read_evidence(
         metadata=account_metadata,
         entity_scope=account_id or name,
         measure="installment_outstanding_amount",
+    )
+    _complete_record_evidence(
+        rows,
+        start=start,
+        record=account,
+        record_id=account_id,
+        entity_type="account",
+        prefix=locator_prefix,
+        literal_fields={
+            "name": "string",
+            "type": "string",
+            "currency_code": "string",
+            "account_role": "string",
+            "liquidity_class": "string",
+            "debt_class": "string",
+            "include_net_worth": "boolean",
+            "is_system": "boolean",
+            "system_purpose": "string",
+            "card_network": "string",
+            "card_last4": "identifier",
+            "last_activity_date": "date",
+            "opening_balance_as_of": "date",
+        },
+        api_endpoint=api_endpoint,
+        group="accounts",
+        metadata=account_metadata,
     )
 
 
@@ -1135,6 +1303,20 @@ def extract_installments_read_evidence(
 ) -> list[EvidenceObservation]:
     rows: list[dict[str, Any]] = []
     endpoint = "GET /installments"
+    for status, count in (payload.get("status_counts") or {}).items():
+        _add_scalar_evidence(
+            rows,
+            label=f"{status.replace('_', ' ').title()} installment plan count",
+            value=count,
+            display_value=str(count),
+            unit="count",
+            locator=f"status_counts.{status}",
+            api_endpoint=endpoint,
+            calculation_method="Count of returned installment plans by recorded status",
+            group="installments",
+            entity_scope=f"installments:{status}",
+            measure="installment_count",
+        )
     _add_scalar_evidence(
         rows,
         label="Installment plan count",
@@ -1149,6 +1331,7 @@ def extract_installments_read_evidence(
         measure="installment_count",
     )
     for index, plan in enumerate(payload.get("items") or []):
+        start = len(rows)
         name, plan_id = plan["name"], plan["id"]
         metadata = {
             "entity_type": "installment",
@@ -1159,7 +1342,13 @@ def extract_installments_read_evidence(
             "frequency": plan["frequency"],
             "progress_basis": plan["progress_basis"],
         }
-        for field in ("name", "status", "start_date", "next_due_date"):
+        for field in (
+            "name",
+            "status",
+            "start_date",
+            "next_due_date",
+            "last_scheduled_date",
+        ):
             _add_literal_evidence(
                 rows,
                 label=f"{name} next scheduled date"
@@ -1209,6 +1398,19 @@ def extract_installments_read_evidence(
                 measure="installment_recorded_progress_amount"
                 if field == "paid_amount"
                 else f"installment_{field}",
+                # The regular scheduled payment is a recurring rate, just like
+                # a subscription charge. Principal, remaining debt and the
+                # exceptional final payment remain amounts, not rates.
+                per_unit={
+                    "daily": "day",
+                    "weekly": "week",
+                    "monthly": "month",
+                    "quarterly": "quarter",
+                    "yearly": "year",
+                    "annual": "year",
+                }.get(plan["frequency"])
+                if field == "regular_payment_amount"
+                else None,
             )
         for field in (
             "installments_total",
@@ -1233,6 +1435,33 @@ def extract_installments_read_evidence(
                 if field == "installments_paid"
                 else field,
             )
+        _complete_record_evidence(
+            rows,
+            start=start,
+            record=plan,
+            record_id=plan_id,
+            entity_type="installment",
+            prefix=f"items.{index}",
+            literal_fields={
+                "frequency": "string",
+                "currency": "string",
+                "progress_basis": "string",
+                "account_name": "string",
+                "card_network": "string",
+                "card_last4": "identifier",
+                "auto_post": "boolean",
+                "exclude_from_budget": "boolean",
+                "exclude_from_ei": "boolean",
+                "category": "string",
+                **{
+                    f"tags.{tag_idx}": "string"
+                    for tag_idx, _tag in enumerate(plan.get("tags") or [])
+                },
+            },
+            api_endpoint=endpoint,
+            group="installments",
+            metadata=metadata,
+        )
     return _materialize_observations(rows)
 
 
@@ -1240,6 +1469,21 @@ def extract_subscriptions_read_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
     rows: list[dict[str, Any]] = []
+
+    for state, count in (payload.get("state_counts") or {}).items():
+        _add_scalar_evidence(
+            rows,
+            label=f"{state.title()} subscription count",
+            value=count,
+            display_value=str(count),
+            unit="count",
+            locator=f"state_counts.{state}",
+            api_endpoint="GET /subscriptions/read-summary",
+            calculation_method=("Count of returned subscriptions by active state"),
+            group="subscription_summary",
+            entity_scope=f"subscriptions:{state}",
+            measure="subscription_count",
+        )
 
     cadence_units = {
         "daily": "day",
@@ -1274,6 +1518,7 @@ def extract_subscriptions_read_evidence(
     for idx, subscription in enumerate(payload.get("subscriptions") or []):
         if not isinstance(subscription, dict):
             continue
+        start = len(rows)
         name = _safe_name(subscription.get("name"), "Subscription")
         currency = str(subscription.get("currency") or "")
         subscription_id = str(subscription.get("id") or "").strip()
@@ -1286,6 +1531,16 @@ def extract_subscriptions_read_evidence(
             .strip()
             .lower()
         )
+        metadata = _metadata_with_account_identity(
+            {
+                "entity_type": "subscription",
+                "source_record_key": subscription_id,
+                "source_id": subscription_id,
+                "frequency": frequency,
+                "source_url": str(subscription.get("source_url") or "").strip(),
+            },
+            subscription,
+        )
         _add_currency_evidence(
             rows,
             label=f"{name} subscription amount",
@@ -1295,20 +1550,51 @@ def extract_subscriptions_read_evidence(
             api_endpoint="GET /subscriptions/read-summary",
             calculation_method="Ledger subscription recurring amount",
             group="subscriptions",
-            metadata=_metadata_with_account_identity(
-                {
-                    "entity_type": "subscription",
-                    "source_record_key": subscription_id,
-                    "source_id": subscription_id,
-                    "frequency": frequency,
-                    "source_url": str(subscription.get("source_url") or "").strip(),
-                },
-                subscription,
-            ),
+            metadata=metadata,
             entity_scope=f"subscription:{subscription_id}",
             per_unit=cadence_units.get(frequency),
             measure="cash_flow_amount",
             metric_id="subscription_recurring_charge",
+        )
+
+        _complete_record_evidence(
+            rows,
+            start=start,
+            record=subscription,
+            record_id=subscription_id,
+            entity_type="subscription",
+            prefix=f"subscriptions.{idx}",
+            literal_fields={
+                "name": "string",
+                "active": "boolean",
+                "frequency": "string",
+                "next_due_date": "date",
+                "currency": "string",
+                "account_name": "string",
+                "card_network": "string",
+                "card_last4": "identifier",
+                "auto_post": "boolean",
+                "source_url": "string",
+                "category": "string",
+                "schedule.frequency": "string",
+                "schedule.subscription_date": "date",
+                "schedule.effective_from": "date",
+                "schedule.effective_until": "date",
+                **{
+                    f"pause_intervals.{pause_idx}.{field}": "date"
+                    for pause_idx, _pause in enumerate(
+                        subscription.get("pause_intervals") or []
+                    )
+                    for field in ("paused_from", "resumed_on")
+                },
+                **{
+                    f"tags.{tag_idx}": "string"
+                    for tag_idx, _tag in enumerate(subscription.get("tags") or [])
+                },
+            },
+            api_endpoint="GET /subscriptions/read-summary",
+            group="subscriptions",
+            metadata=metadata,
         )
 
     for idx, total in enumerate(payload.get("frequency_currency_totals") or []):
@@ -1490,6 +1776,7 @@ def extract_card_statement_read_evidence(
         "balance_correction_amount": "balance_correction_amount",
     }
     for card_index, card in enumerate(payload["cards"]):
+        start = len(rows)
         _add_scalar_evidence(
             rows,
             label=f"{card['account_name']} visible statement count",
@@ -1515,7 +1802,28 @@ def extract_card_statement_read_evidence(
             locator_prefix=f"cards.{card_index}",
             api_endpoint="tool:ledger_card_statement_read",
         )
+        _complete_record_evidence(
+            rows,
+            start=start,
+            record=card,
+            record_id=card["account_id"],
+            entity_type="account",
+            prefix=f"cards.{card_index}",
+            literal_fields={
+                "account_name": "string",
+                "card_network": "string",
+                "card_last4": "identifier",
+                "currency": "string",
+            },
+            api_endpoint="tool:ledger_card_statement_read",
+            group="card_statement_summary",
+            metadata={
+                "entity_type": "account",
+                "source_record_key": card["account_id"],
+            },
+        )
         for index, statement in enumerate(card["statements"]):
+            start = len(rows)
             metadata = _metadata_with_account_identity(
                 {
                     "entity_type": "statement",
@@ -1583,6 +1891,31 @@ def extract_card_statement_read_evidence(
                     group="card_statement",
                     metadata=metadata,
                 )
+            _complete_record_evidence(
+                rows,
+                start=start,
+                record=statement,
+                record_id=statement["id"],
+                entity_type="statement",
+                prefix=f"cards.{card_index}.statements.{index}",
+                literal_fields={
+                    "closing_date": "date",
+                    "cycle_start_date": "date",
+                    "due_date": "date",
+                    "cycle_state": "string",
+                    "obligation_state": "string",
+                    "reminder_state": "string",
+                    "reminder_reason": "string",
+                    "is_confirmed": "boolean",
+                    "carry_forward_disabled": "boolean",
+                    "payment_attribution_basis": "string",
+                    "payment_eligible": "boolean",
+                    "recommendation_allowed": "boolean",
+                },
+                api_endpoint="tool:ledger_card_statement_read",
+                group="card_statement",
+                metadata=metadata,
+            )
     return _materialize_observations(rows)
 
 
@@ -1637,9 +1970,31 @@ def extract_credit_card_payment_options_evidence(
         account_id = str(card.get("account_id") or "")
         account_name = str(card.get("account_name") or "Credit card")
         currency = str(card.get("currency") or "")
+        _complete_record_evidence(
+            rows,
+            start=len(rows),
+            record=card,
+            record_id=account_id,
+            entity_type="account",
+            prefix=f"cards.{card_idx}",
+            literal_fields={
+                "account_name": "string",
+                "card_network": "string",
+                "card_last4": "identifier",
+                "currency": "string",
+            },
+            api_endpoint="ledger_credit_card_payment_options_read",
+            group="credit_card_payment_options",
+            metadata={
+                **scope_metadata,
+                "entity_type": "account",
+                "source_record_key": account_id,
+            },
+        )
         for statement_idx, statement in enumerate(card.get("payable_statements") or []):
             if not isinstance(statement, dict):
                 continue
+            start = len(rows)
             statement_id = str(statement.get("statement_id") or "")
             metadata = _metadata_with_account_identity(
                 {
@@ -1700,10 +2055,36 @@ def extract_credit_card_payment_options_evidence(
                     entity_scope=statement_id,
                     measure=measure,
                 )
+            _complete_record_evidence(
+                rows,
+                start=start,
+                record=statement,
+                record_id=statement_id,
+                entity_type="statement",
+                prefix=prefix,
+                literal_fields={
+                    "closing_date": "date",
+                    "cycle_start_date": "date",
+                    "due_date": "date",
+                    "cycle_state": "string",
+                    "obligation_state": "string",
+                    "reminder_state": "string",
+                    "reminder_reason": "string",
+                    "is_confirmed": "boolean",
+                    "carry_forward_disabled": "boolean",
+                    "payment_attribution_basis": "string",
+                    "payment_eligible": "boolean",
+                    "recommendation_allowed": "boolean",
+                },
+                api_endpoint="ledger_credit_card_payment_options_read",
+                group="card_statement",
+                metadata=metadata,
+            )
 
     for account_idx, account in enumerate(payload.get("funding_accounts") or []):
         if not isinstance(account, dict):
             continue
+        start = len(rows)
         funding_id = str(account.get("account_id") or "")
         funding_name = str(account.get("account_name") or "Funding account")
         currency = str(account.get("currency") or "")
@@ -1727,6 +2108,26 @@ def extract_credit_card_payment_options_evidence(
             },
             entity_scope=funding_id,
             measure="account_balance",
+        )
+        _complete_record_evidence(
+            rows,
+            start=start,
+            record=account,
+            record_id=funding_id,
+            entity_type="account",
+            prefix=f"funding_accounts.{account_idx}",
+            literal_fields={
+                "account_name": "string",
+                "currency": "string",
+                "liquidity_class": "string",
+            },
+            api_endpoint="ledger_credit_card_payment_options_read",
+            group="credit_card_payment_funding",
+            metadata={
+                **scope_metadata,
+                "entity_type": "account",
+                "source_record_key": funding_id,
+            },
         )
 
     return _materialize_observations(rows)
@@ -1769,6 +2170,7 @@ def extract_upcoming_payments_read_evidence(
     for idx, obligation in enumerate(payload.get("obligations") or []):
         if not isinstance(obligation, dict):
             continue
+        start = len(rows)
         obligation_rows.append((idx, obligation))
         raw_detail = (
             obligation.get("detail_snapshot")
@@ -1967,6 +2369,34 @@ def extract_upcoming_payments_read_evidence(
                     },
                 }
             )
+        _complete_record_evidence(
+            rows,
+            start=start,
+            record=obligation,
+            record_id=occurrence_key,
+            entity_type="payment_occurrence",
+            prefix=f"obligations.{idx}",
+            literal_fields={
+                "due_date": "date",
+                "status": "string",
+                "projected_statement_date": "date",
+                "projected_payment_due_date": "date",
+                "name": "string",
+                "account_name": "string",
+                "payment_effect": "string",
+            },
+            api_endpoint="GET /ledgers/upcoming-payments",
+            group="upcoming_payments",
+            metadata={
+                "entity_type": _obligation_entity_type(source_type),
+                "source_record_key": source_record_key,
+                "source_id": source_id,
+                "source_type": source_type,
+                "occurrence_key": occurrence_key,
+                "scope_payload": canonical_scope_payload(query_scope),
+                "scope_fingerprint": scope_fingerprint,
+            },
+        )
 
     for idx, total in enumerate(payload.get("source_currency_totals") or []):
         if not isinstance(total, dict):
@@ -2172,6 +2602,7 @@ def extract_merchant_spending_summary_evidence(
         )
 
     def append_merchant(merchant: dict[str, Any], *, locator_root: str) -> None:
+        start = len(rows)
         merchant_key = str(merchant.get("merchant_key") or "").strip()
         merchant_name = _safe_name(merchant.get("merchant"), "Merchant")
         currency = str(merchant.get("currency") or "").strip()
@@ -2274,6 +2705,18 @@ def extract_merchant_spending_summary_evidence(
                 metadata=metadata,
                 period_id=temporal_scope,
             )
+        _complete_record_evidence(
+            rows,
+            start=start,
+            record=merchant,
+            record_id=f"{currency}:{merchant_key}",
+            entity_type="merchant",
+            prefix=locator_root,
+            literal_fields={"merchant": "string", "is_repeated": "boolean"},
+            api_endpoint="tool:ledger_merchant_spending_summary",
+            group="merchant_spending",
+            metadata=metadata or {},
+        )
 
     for index, merchant in enumerate(payload.get("merchants") or []):
         if not isinstance(merchant, dict):
@@ -2649,6 +3092,21 @@ def extract_budget_plan_evidence(
                     {**(base_metadata or {}), "metric_type": metric_type}
                 )
 
+            _add_literal_evidence(
+                rows,
+                label=f"Budget {collection_name} scope name",
+                value=item.get(name_key),
+                datatype="string",
+                field_id=name_key,
+                entity_id=entity_scope,
+                locator=f"{prefix}/{name_key}",
+                api_endpoint="GET /budgets/plan",
+                calculation_method="Recorded name of the resolved monthly budget scope",
+                group=f"budget_plan_{collection_name}",
+                metadata=scoped_metric_metadata(name_key),
+                period_id=month or None,
+            )
+
             for key, suffix in (("allocated_amount", "budget"), ("spent", "spent")):
                 _add_currency_evidence(
                     rows,
@@ -2933,7 +3391,7 @@ def extract_budget_history_evidence(
             rows.append(
                 {
                     "source": "ledger",
-                    "kind": "observation",
+                    "kind": "metric",
                     "label": f"Budget history: {category_name} {month_label}",
                     "numeric_value": amount,
                     "display_value": _fmt_currency(amount, currency),
@@ -3057,6 +3515,7 @@ def extract_categories_read_evidence(
         measure="category_count",
     )
     for index, category in enumerate(payload["items"]):
+        start = len(rows)
         _add_scalar_evidence(
             rows,
             label=f"{category['full_path']} transaction count",
@@ -3069,6 +3528,22 @@ def extract_categories_read_evidence(
             group="categories",
             entity_scope=category["id"],
             measure="transaction_count",
+            metadata={
+                "entity_type": "category",
+                "source_record_key": category["id"],
+                "source_revision": payload["source_revision"],
+            },
+        )
+        _complete_record_evidence(
+            rows,
+            start=start,
+            record=category,
+            record_id=category["id"],
+            entity_type="category",
+            prefix=f"items.{index}",
+            literal_fields={"name": "string", "full_path": "string"},
+            api_endpoint="GET /categories",
+            group="categories",
             metadata={
                 "entity_type": "category",
                 "source_record_key": category["id"],

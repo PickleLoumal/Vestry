@@ -95,7 +95,9 @@ def build_ledger_read_handlers(
             sort_by=effective_sort_by,
             sort_direction=str(arguments.get("sort_direction") or "desc"),
             cursor=arguments.get("cursor"),
-            limit=int(arguments.get("limit") or 50),
+            limit=(
+                int(arguments["limit"]) if arguments.get("limit") is not None else None
+            ),
             exclude_from_ei=arguments.get("exclude_from_ei"),
             exclude_from_budget=arguments.get("exclude_from_budget"),
             include_reporting_amount=arguments.get("include_reporting_amount", False),
@@ -167,9 +169,9 @@ def build_ledger_read_handlers(
         result = await read_service().card_statements(
             account_id=arguments.get("account_id")
         )
-        result = LedgerCardStatementHistoryReadResponse.model_validate(result).model_dump(
-            mode="json"
-        )
+        result = LedgerCardStatementHistoryReadResponse.model_validate(
+            result
+        ).model_dump(mode="json")
         return result
 
     async def ledger_credit_card_payment_options_read(

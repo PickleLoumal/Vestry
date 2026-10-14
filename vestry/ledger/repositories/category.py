@@ -88,7 +88,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
     """Category CRUD and lookup operations."""
 
     async def list_categories(
-        self, *, include_archived: bool = False
+        self, *, include_archived: bool = False, include_stats: bool = True
     ) -> list[dict[str, Any]]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -109,7 +109,11 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 if not is_internal_category_name(row.name)
                 and (include_archived or row.archived_at is None)
             ]
-            stats = await self._transaction_stats(session, [row.id for row in rows])
+            stats = (
+                await self._transaction_stats(session, [row.id for row in rows])
+                if include_stats
+                else {}
+            )
             row_by_id, child_ids = self._category_context(rows)
             items = [
                 self._to_category_dict(row, row_by_id, child_ids, stats.get(row.id))

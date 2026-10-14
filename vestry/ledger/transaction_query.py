@@ -48,7 +48,7 @@ class LedgerTransactionQueryRequest:
     sort_direction: SortDirection
     after_transaction_id: str | None
     expected_source_revision: str | None
-    limit: int
+    limit: int | None
     exclude_from_ei: bool | None = None
     exclude_from_budget: bool | None = None
     currencies_exclude: tuple[str, ...] = ()
@@ -236,7 +236,8 @@ def select_transaction_query_page(
             raise ValueError(
                 "transaction query cursor boundary is missing; restart pagination"
             ) from exc
-    selected = record_keys[start_index : start_index + request.limit]
+    end_index = None if request.limit is None else start_index + request.limit
+    selected = record_keys[start_index:end_index]
     next_record_id = (
         selected[-1] if start_index + len(selected) < len(record_keys) else None
     )

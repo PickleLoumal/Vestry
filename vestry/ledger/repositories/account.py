@@ -1143,6 +1143,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             identities = {
                 account.id: {
                     "id": str(account.id),
+                    "ledger_id": str(account.ledger_id),
                     "name": account.name,
                     "type": account.type,
                     "currency_code": account.currency,

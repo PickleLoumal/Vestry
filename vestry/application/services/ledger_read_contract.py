@@ -21,7 +21,10 @@ from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerpr
 from vestry.domain.financial_metrics import assert_finite_numbers
 from vestry.ledger.account_classification import DebtClass, LiquidityClass
 from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
-from vestry.presentation.schemas.installments import InstallmentListResponse
+from vestry.presentation.schemas.installments import (
+    InstallmentListResponse,
+    InstallmentResponse,
+)
 from vestry.presentation.schemas.subscriptions import SubscriptionResponse
 
 
@@ -308,6 +311,7 @@ class LedgerSubscriptionReadItem(LedgerAccountIdentitySnapshot):
     frequency: str
     next_due_date: str | None = None
     category_id: str | None = None
+    category: str | None = None
     account_id: str
     tags: list[str]
     auto_post: bool
@@ -358,6 +362,7 @@ class LedgerSubscriptionsReadResponse(BaseModel):
 
     subscriptions: list[LedgerSubscriptionReadItem]
     count: int
+    state_counts: dict[Literal["active", "paused"], int] = Field(default_factory=dict)
     active_only: bool
     as_of: str
     query_scope: LedgerSubscriptionQueryScope
@@ -378,6 +383,10 @@ class LedgerSubscriptionsReadResponse(BaseModel):
             raise ValueError("subscription response scope mismatch")
         if self.count != len(self.subscriptions):
             raise ValueError("subscription count does not match subscriptions")
+        if self.state_counts:
+            active = sum(item.active for item in self.subscriptions)
+            if self.state_counts != {"active": active, "paused": self.count - active}:
+                raise ValueError("subscription state counts do not match subscriptions")
         return self
 
 
@@ -395,9 +404,38 @@ class SubscriptionSearchResponse(LedgerSubscriptionsReadResponse):
     )
 
 
+class LedgerInstallmentReadItem(InstallmentResponse):
+    category: str | None = None
+    account_name: str = ""
+    card_network: str = "generic"
+    card_last4: str | None = None
+    last_scheduled_date: str | None = None
+
+    @model_validator(mode="after")
+    def validate_last_scheduled_date(self) -> LedgerInstallmentReadItem:
+        if self.last_scheduled_date is not None and (
+            not self.schedule or self.last_scheduled_date != self.schedule[-1].due_date
+        ):
+            raise ValueError("last scheduled date does not match canonical schedule")
+        return self
+
+
 class LedgerInstallmentsReadResponse(InstallmentListResponse):
+    items: list[LedgerInstallmentReadItem]
     active_only: bool
     query_scope: dict[str, Any]
+    status_counts: dict[
+        Literal["active", "completed", "cancelled", "needs_repair"], int
+    ] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_status_counts(self) -> LedgerInstallmentsReadResponse:
+        if self.status_counts and self.status_counts != {
+            status: sum(item.status == status for item in self.items)
+            for status in ("active", "completed", "cancelled", "needs_repair")
+        }:
+            raise ValueError("installment status counts do not match plans")
+        return self
 
 
 class LedgerCardStatementForecast(BaseModel):

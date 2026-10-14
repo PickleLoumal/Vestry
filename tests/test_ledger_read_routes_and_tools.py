@@ -17,6 +17,7 @@ from vestry.agents.ledger.evidence import extract_accounts_read_evidence
 from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint, scope_payload_with_fingerprint
 from vestry.ledger.tenancy import get_ledger_owner_user_id
@@ -170,8 +171,9 @@ def test_accounts_evidence_does_not_republish_statement_forecast() -> None:
         }
     )
 
-    labels = [fact.label for fact in evidence]
+    labels = [fact.label for fact in evidence if fact.numeric_value is not None]
     assert labels == ["Pulse CNY account balance"]
+    assert all("repayment_summary" not in fact.locator for fact in evidence)
     assert evidence[0].metadata["source_record_key"] == "account-pulse"
 
 
@@ -764,7 +766,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
         ("cash_paid_amount", "100.00 HKD"),
     ):
         cell = view[field]
-        assert cell["value_marker"] == f"[{display}](value:{cell['ref']})"
+        assert cell["value_marker"] == value_anchor(cell["ref"], display)
     assert view["paid_amount"]["ref"] != view["cash_paid_amount"]["ref"]
     cash = next(
         entry["item"]
@@ -1012,7 +1014,7 @@ async def test_statement_card_and_visible_counts_share_evidence_path(
         ],
     ]
     for cell, count, measure in cells:
-        assert cell["value_marker"] == f"[{count}](value:{cell['ref']})"
+        assert cell["value_marker"] == value_anchor(cell["ref"], str(count))
         evidence = next(
             row["item"] for row in output["evidence"] if row["model_ref"] == cell["ref"]
         )
@@ -1050,10 +1052,14 @@ async def test_card_statement_read_keeps_visible_statement_exact_evidence(monkey
     assert "reminders_enabled" not in statement
     assert "manually_closed" not in statement
     assert statement["carry_forward_disabled"]
-    assert statement["obligation_state"]["value"] == "partially_paid"
-    assert statement["reminder_state"]["value"] == "overdue"
-    assert statement["reminder_state"]["citation_marker"]
-    assert statement["cycle_start_date"] == "2026-04-18"
+    for field, value in (
+        ("obligation_state", "partially_paid"),
+        ("reminder_state", "overdue"),
+    ):
+        cell = statement[field]
+        assert cell["value_marker"] == value_anchor(cell["ref"], value)
+    date_cell = statement["cycle_start_date"]
+    assert date_cell["value_marker"] == value_anchor(date_cell["ref"], "2026-04-18")
     assert (
         "forecast" not in output["cards"][0]
         and "pending_statement" not in output["cards"][0]
@@ -1065,7 +1071,7 @@ async def test_card_statement_read_keeps_visible_statement_exact_evidence(monkey
         ("planned_payment_amount", "900.00"),
     ):
         cell = statement[field]
-        assert cell["value_marker"] == f"[{amount} HKD](value:{cell['ref']})"
+        assert cell["value_marker"] == value_anchor(cell["ref"], f"{amount} HKD")
         evidence = next(
             e["item"] for e in output["evidence"] if e["model_ref"] == cell["ref"]
         )

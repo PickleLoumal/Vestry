@@ -97,6 +97,7 @@ from vestry.orchestrator.tools.model_projection import (
     project_budget_execution_for_model,
     project_budget_plan_for_model,
     project_card_statement_for_model,
+    project_categories_read_for_model,
     project_credit_card_payment_options_for_model,
     project_goal_result_for_model,
     project_installments_for_model,
@@ -428,9 +429,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         name="ledger_transactions_query",
         description=(
             "Search ledger transactions by date, description, account, category, tags, "
-            "currency or amount. matched_count covers every match; items is one sorted "
-            "page. Summaries are the default; include_items=true adds records. period_totals/date_totals "
-            "describe that page, with completeness explicitly reported. next_cursor "
+            "currency or amount. Omit limit or pass null to read every match in one call; "
+            "a positive limit explicitly requests pagination without a maximum. "
+            "Summaries are the default; include_items=true adds records. period_totals/date_totals "
+            "describe the returned set, with completeness explicitly reported. next_cursor "
             "continues the same query when more records are needed. Amount filters "
             "and amount sorting use one original currency. include_reporting_amount "
             "adds transaction-date FX values in the ledger reporting currency. "
@@ -590,10 +592,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                     "default": "desc",
                 },
                 "limit": {
-                    "type": "integer",
+                    "type": ["integer", "null"],
                     "minimum": 1,
-                    "maximum": 100,
-                    "default": 50,
+                    "default": None,
+                    "description": "Omit or null returns all matches. A positive value requests a page of that size; there is no maximum.",
                 },
                 "cursor": {
                     "type": "string",
@@ -1731,6 +1733,7 @@ def _ledger_read_tool_def(
 
     model_projectors = {
         "ledger_transactions_query": project_transactions_query_for_model,
+        "ledger_categories_read": project_categories_read_for_model,
         "ledger_accounts_read": project_accounts_read_for_model,
         "ledger_merchant_spending_summary": (
             project_merchant_spending_summary_for_model
@@ -1796,18 +1799,20 @@ def _ledger_read_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version=(
-                "9"
+                "10"
                 if name == "ledger_transactions_query"
                 else "7"
                 if name == "ledger_upcoming_payments_read"
                 else "6"
                 if name == "ledger_credit_card_payment_options_read"
-                else "4"
+                else "5"
                 if name == "ledger_installments_read"
                 else "7"
                 if name == "ledger_card_statement_read"
                 else "5"
                 if name == "ledger_accounts_read"
+                else "4"
+                if name == "ledger_subscriptions_read"
                 else "2"
                 if name
                 in {
@@ -1906,20 +1911,20 @@ def _proposal_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version={
-                "propose_account_change": "2",
-                "propose_category_change": "3",
-                "propose_credit_card_payment": "4",
-                "propose_credit_card_statement_control": "2",
-                "propose_goal_definition_change": "2",
-                "propose_goal_lifecycle_transition": "2",
-                "propose_goal_funding_binding_change": "3",
-                "propose_goal_funds_transfer": "2",
-                "propose_goal_archive": "2",
-                "propose_installment": "5",
-                "propose_subscription_change": "6",
-                "propose_transaction": "4",
-                "propose_transactions": "6",
-            }.get(name, "1"),
+                "propose_account_change": "3",
+                "propose_category_change": "4",
+                "propose_credit_card_payment": "5",
+                "propose_credit_card_statement_control": "3",
+                "propose_goal_definition_change": "3",
+                "propose_goal_lifecycle_transition": "3",
+                "propose_goal_funding_binding_change": "4",
+                "propose_goal_funds_transfer": "3",
+                "propose_goal_archive": "3",
+                "propose_installment": "6",
+                "propose_subscription_change": "7",
+                "propose_transaction": "5",
+                "propose_transactions": "7",
+            }.get(name, "2"),
             permission_class="write",
             open_input_schema_paths=(),
             resource_claims=_write_claim(
@@ -1997,7 +2002,7 @@ def _proposal_lookup_tool_def(
         ),
         evidence=_evidence_spec_for_tool(name),
         catalog=ToolCatalogSpec(
-            contract_version="2" if name == "subscription_search" else "1"
+            contract_version="3" if name == "subscription_search" else "1"
         ),
     )
 

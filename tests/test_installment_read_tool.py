@@ -7,6 +7,7 @@ import pytest
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from tests.test_tools_registry_golden import _build_registry
 from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.run import AttributionRun
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.handlers import ledger_reads
@@ -36,6 +37,8 @@ def plan(status):
         "start_date": "2029-01-01",
         "next_due_date": "2029-01-01" if status in ("active", "needs_repair") else None,
         "account_id": "card",
+        "category_id": "cat",
+        "tags": ["Fixed Expenses"],
         "progress_basis": "historical_reported",
         "contract_version": 3,
         "status": status,
@@ -81,9 +84,21 @@ async def test_inventory_scope_and_evidence_survive_runtime(
         async def resolved_ledger_id(self):
             return "current-ledger"
 
+    class Accounts:
+        async def get_account_identities(self, account_ids):
+            assert account_ids == (["card"] if rows else [])
+            return [{"id": "card", "name": "Test Card", "card_last4": "1234"}]
+
+    class Categories:
+        async def list_categories(self, *, include_archived, include_stats):
+            assert include_archived and not include_stats
+            return [{"id": "cat", "full_path": "Shopping / Devices"}]
+
     service = LedgerReadService(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         installment_repo=Repository(),
+        account_repo=Accounts(),
+        category_repo=Categories(),
         today_provider=lambda: date(2026, 10, 4),
     )
     monkeypatch.setattr(ledger_reads, "LedgerReadService", lambda **_kwargs: service)
@@ -109,12 +124,57 @@ async def test_inventory_scope_and_evidence_survive_runtime(
     view = project_installments_for_model(result)
     assert len(view["items"]) == len(expected)
     assert view["total"]["ref"]
+    assert result["status_counts"] == {
+        status: sum(row["status"] == status for row in expected)
+        for status in ("active", "completed", "cancelled", "needs_repair")
+    }
+    for status, count in result["status_counts"].items():
+        cell = view["status_counts"][status]
+        assert cell["value_marker"] == value_anchor(cell["ref"], str(count))
+    from vestry.application.services.ledger_read_contract import (
+        LedgerInstallmentsReadResponse,
+    )
+
+    source_payload = {
+        key: result[key]
+        for key in ("items", "total", "active_only", "query_scope", "status_counts")
+    }
+    with pytest.raises(ValueError, match="status counts"):
+        LedgerInstallmentsReadResponse.model_validate(
+            {
+                **source_payload,
+                "status_counts": {
+                    **result["status_counts"],
+                    "active": len(expected) + 1,
+                },
+            }
+        )
     for row, original in zip(view["items"], expected, strict=True):
-        assert row["name"]["value"] == original["name"]
-        assert row["name"]["citation_marker"]
+        assert row["category"]["value_marker"] == value_anchor(
+            row["category"]["ref"], "Shopping / Devices"
+        )
+        assert row["tags"][0]["value_marker"] == value_anchor(
+            row["tags"][0]["ref"], "Fixed Expenses"
+        )
+        assert row["account_name"]["value_marker"] == value_anchor(
+            row["account_name"]["ref"], "Test Card"
+        )
+        if original["schedule"]:
+            assert row["last_scheduled_date"]["value_marker"] == value_anchor(
+                row["last_scheduled_date"]["ref"], original["schedule"][-1]["due_date"]
+            )
+        else:
+            assert "last_scheduled_date" not in row
+        assert row["name"]["value_marker"] == value_anchor(
+            row["name"]["ref"], original["name"]
+        )
         assert row["remaining_schedule_amount"]["value_marker"]
-        assert row["schedule_status"]["value"] == original["status"]
-        assert row["progress_basis"] == original["progress_basis"]
+        for projected, source in (
+            ("schedule_status", "status"),
+            ("progress_basis", "progress_basis"),
+        ):
+            cell = row[projected]
+            assert cell["value_marker"] == value_anchor(cell["ref"], original[source])
         assert "paid_amount" not in row
         assert "installments_paid" not in row
         assert "schedule" not in row
@@ -124,6 +184,20 @@ async def test_inventory_scope_and_evidence_survive_runtime(
             result["items"][index]["installments_paid"] == original["installments_paid"]
         )
     assert all(e.source_span_ids for e in attribution.freeze().evidence)
+    if expected and expected[0]["schedule"]:
+        with pytest.raises(ValueError, match="last scheduled date"):
+            LedgerInstallmentsReadResponse.model_validate(
+                {
+                    **source_payload,
+                    "items": [
+                        {
+                            **source_payload["items"][0],
+                            "last_scheduled_date": "2030-01-01",
+                        },
+                        *source_payload["items"][1:],
+                    ],
+                }
+            )
 
 
 def test_installment_amounts_combine_with_counts_and_final_payment():
@@ -147,23 +221,21 @@ def test_installment_amounts_combine_with_counts_and_final_payment():
     remaining = infer_formula_quantity_signature(
         "x0-x1", (signatures["installments_total"], signatures["installments_paid"])
     )
-    for field in ("fee_per_period", "regular_payment_amount"):
-        rate = signatures[field]
-        assert rate[3] is None
-        assert infer_formula_quantity_signature("x0*x1", (rate, remaining))[:4] == (
-            "currency",
-            "HKD",
-            "HKD",
-            None,
+    fee = signatures["fee_per_period"]
+    assert fee[3] is None
+    assert infer_formula_quantity_signature("x0*x1", (fee, remaining))[:4] == fee[:4]
+    rate = signatures["regular_payment_amount"]
+    assert rate[3] == "month"
+    # A plan count is not a duration. Multiplication cannot silently erase the
+    # producer cadence and turn a monthly cash flow into remaining debt.
+    assert infer_formula_quantity_signature("x0*x1", (rate, remaining))[:4] == rate[:4]
+    with pytest.raises(ValueError):
+        infer_formula_quantity_signature(
+            "x0*(x1-1)+x2", (rate, remaining, signatures["final_payment_amount"])
         )
-        assert infer_formula_quantity_signature("x0*2", (rate,))[:4] == rate[:4]
+    months = ("duration", "month", None, None, None)
     assert infer_formula_quantity_signature(
-        "x0*(x1-1)+x2",
-        (
-            signatures["regular_payment_amount"],
-            remaining,
-            signatures["final_payment_amount"],
-        ),
+        "x0*x1+x2", (rate, months, signatures["final_payment_amount"])
     )[:4] == ("currency", "HKD", "HKD", None)
 
 
