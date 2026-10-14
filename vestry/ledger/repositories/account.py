@@ -1205,6 +1205,35 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             if account_id in identities
         ]
 
+    async def get_account_balances(
+        self, account_ids: list[str]
+    ) -> list[dict[str, Any]]:
+        """Read native balances for selected accounts without overview analytics."""
+        if not account_ids:
+            return []
+        requested_ids = tuple(
+            dict.fromkeys(self._coerce_uuid(item) for item in account_ids)
+        )
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            stmt = self._scope_to_owner(
+                select(AccountModel).where(
+                    AccountModel.ledger_id == ledger_id,
+                    AccountModel.id.in_(requested_ids),
+                    self._account_visibility_predicate(include_goal_virtual=True),
+                )
+            )
+            accounts = list((await session.execute(stmt)).scalars())
+            balances = await self._balance_views_for_accounts_batch(session, accounts)
+            return [
+                {
+                    "id": str(account.id),
+                    "current_balance": balances[account.id].current_balance,
+                    "currency_code": account.currency,
+                }
+                for account in accounts
+            ]
+
     async def list_accounts(
         self,
         account_type: str | None = None,

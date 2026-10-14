@@ -238,7 +238,7 @@ class LedgerGlobalSearchRepository(LedgerRepositoryBase):
                 ledger_id=str(ledger_id),
                 market_data_provider=self._market_data_provider,
                 owner_user_id=self._owner_user_id,
-            ).list_accounts()
+            ).get_account_balances(sorted(account_ids))
             account_balances = {
                 str(account["id"]): (
                     float(account["current_balance"]),
