@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import InstallmentConfirmationModel
+from vestry.ledger.models import InstallmentConfirmationModel, InstallmentModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 
@@ -66,9 +66,13 @@ class LedgerInstallmentConfirmationRepository(LedgerRepositoryBase):
         snapshot: dict[str, Any],
     ) -> dict[str, Any]:
         ledger_id = await self._resolve_ledger_id(session)
+        installment_uuid = self._coerce_uuid(installment_id)
+        installment = await session.get(InstallmentModel, installment_uuid)
+        if installment is None or installment.ledger_id != ledger_id:
+            raise ValueError("Installment not found")
         row = InstallmentConfirmationModel(
             ledger_id=ledger_id,
-            installment_id=self._coerce_uuid(installment_id),
+            installment_id=installment_uuid,
             snapshot=snapshot,
         )
         session.add(row)
