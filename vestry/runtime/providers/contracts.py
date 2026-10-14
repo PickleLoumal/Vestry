@@ -55,7 +55,9 @@ class ProviderGenerationPolicy:
     ) -> int | None:
         # None preserves the provider's native budget. A shared small cap can
         # spend the entire completion on reasoning before any answer is written.
-        budget = max(0, int(configured)) if configured is not None else None
+        if configured is None:
+            return None
+        budget = max(0, int(configured))
         if (
             options.get("thinking") is True
             and self.thinking_output_token_floor is not None

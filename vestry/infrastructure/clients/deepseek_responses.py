@@ -138,6 +138,7 @@ class _DeepSeekStreamProtocolError(RuntimeError):
 class _AttemptObservation:
     provider_request_id: str
     provider_occurred_at: datetime
+    provider_usage: dict[str, int] | None = None
 
 
 @dataclass
@@ -1245,12 +1246,22 @@ def _normalize_reasoning_effort(value: object) -> str:
         ) from error
 
 
-def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str:
+def resolve_deepseek_reasoning_effort(
+    extra_body: Mapping[str, Any] | None,
+    *,
+    reasoning: Mapping[str, Any] | None = None,
+) -> str:
+    """Resolve the wire effort, including explicit Responses-option precedence."""
     raw_options = (extra_body or {}).get("provider_options")
     options = raw_options if isinstance(raw_options, Mapping) else {}
-    if options.get("thinking") is False:
-        return "none"
-    return _normalize_reasoning_effort(options.get("reasoning_effort"))
+    effort = (
+        "none"
+        if options.get("thinking") is False
+        else _normalize_reasoning_effort(options.get("reasoning_effort"))
+    )
+    if reasoning is not None and "effort" in reasoning:
+        return _normalize_reasoning_effort(reasoning["effort"])
+    return effort
 
 
 def _response_failure(response: Mapping[str, Any]) -> _DeepSeekResponseError:
@@ -1620,17 +1631,13 @@ class DeepSeekResponsesClient:
         metadata: Mapping[str, Any] | None,
         extra_body: Mapping[str, Any] | None,
     ) -> dict[str, Any]:
-        effort = _reasoning_effort(extra_body)
+        effort = resolve_deepseek_reasoning_effort(extra_body, reasoning=reasoning)
         body: dict[str, Any] = {
             "model": model,
             "input": [copy.deepcopy(dict(item)) for item in input_payload],
             "stream": stream,
             "reasoning": {"effort": effort},
         }
-        if reasoning is not None and "effort" in reasoning:
-            body["reasoning"] = {
-                "effort": _normalize_reasoning_effort(reasoning["effort"])
-            }
         if body["reasoning"]["effort"] == "none" and temperature is not None:
             body["temperature"] = temperature
         declarations = tool_policy.mutable_declarations()
@@ -1778,6 +1785,14 @@ class DeepSeekResponsesClient:
                     metadata=metadata,
                 )
             except BaseException as exc:
+                if (
+                    _error_usage_recorded(exc)
+                    and observation.provider_usage is not None
+                ):
+                    # Expose the already billed receipt to runtime summaries;
+                    # the adapter remains the sole durable accounting owner.
+                    exc.provider_usage = dict(observation.provider_usage)
+                    exc.provider_usage_reported = True
                 if not _error_usage_recorded(exc):
                     await _preserve_uncertain_attempt(
                         attempt,
@@ -1843,6 +1858,9 @@ class DeepSeekResponsesClient:
                 raise error
             response_body = await response.aread()
         response_payload = _decode_deepseek_response_json(response_body)
+        raw_usage = response_payload.get("usage")
+        if _has_billable_usage(raw_usage):
+            observation.provider_usage = normalized_usage_dict(raw_usage)
         provider_request_id = response_payload.get("id")
         if not isinstance(provider_request_id, str) or not provider_request_id.strip():
             provider_request_id = attempt.fallback_provider_request_id
@@ -2129,4 +2147,8 @@ class DeepSeekResponsesClient:
             self._http = None
 
 
-__all__ = ["DeepSeekHTTPError", "DeepSeekResponsesClient"]
+__all__ = [
+    "DeepSeekHTTPError",
+    "DeepSeekResponsesClient",
+    "resolve_deepseek_reasoning_effort",
+]

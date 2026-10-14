@@ -821,10 +821,8 @@ class ProviderGenerationError(RuntimeError):
         terminal_status: Literal["error", "incomplete"] = "error",
     ) -> None:
         self.finish_reason = finish_reason
-        self.retryable = (
-            terminal_status == "incomplete"
-            or finish_reason == "insufficient_system_resource"
-        )
+        # Repeating an exhausted output budget is not transient recovery.
+        self.retryable = finish_reason == "insufficient_system_resource"
         outcome = "incomplete" if terminal_status == "incomplete" else "failed"
         super().__init__(f"Provider generation {outcome}: {finish_reason}")
 
