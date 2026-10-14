@@ -3,9 +3,20 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from collections.abc import Mapping
+from functools import lru_cache
+from json.encoder import encode_basestring
+
+
+@lru_cache(maxsize=1024)
+def _ordered_keys(keys: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    # Schema keys repeat across records. Cache their encoding/order only, never
+    # mutable payloads or their hashes: every value still participates each time.
+    return tuple(
+        (key, encode_basestring(key))
+        for key in sorted(keys, key=lambda key: key.encode("utf-16-be"))
+    )
 
 
 def _ecmascript_number(value: float) -> str:
@@ -49,7 +60,7 @@ def canonical_json_string(value: object) -> str:
             raise ValueError(
                 "canonical JSON strings must contain only Unicode scalar values"
             ) from exc
-        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+        return encode_basestring(value)
     if isinstance(value, int):
         try:
             binary64_value = float(value)
@@ -71,7 +82,7 @@ def canonical_json_string(value: object) -> str:
         if any(not isinstance(key, str) for key in keys):
             raise ValueError("canonical JSON objects must use string keys")
         try:
-            ordered = sorted(keys, key=lambda key: key.encode("utf-16-be"))
+            ordered = _ordered_keys(keys)
         except UnicodeEncodeError as exc:
             raise ValueError(
                 "canonical JSON keys must contain only Unicode scalar values"
@@ -79,8 +90,8 @@ def canonical_json_string(value: object) -> str:
         return (
             "{"
             + ",".join(
-                f"{canonical_json_string(key)}:{canonical_json_string(value[key])}"
-                for key in ordered
+                f"{encoded_key}:{canonical_json_string(value[key])}"
+                for key, encoded_key in ordered
             )
             + "}"
         )
