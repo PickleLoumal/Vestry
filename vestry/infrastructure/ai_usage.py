@@ -1296,6 +1296,60 @@ async def load_ai_usage_summary(
     }
 
 
+async def load_ai_token_totals(
+    *, user_id: str, start_date: date, end_date: date
+) -> dict[str, Any]:
+    """Read the token counter without report groups, costs, or request details."""
+    start, end, _ = resolve_usage_date_bounds(start_date=start_date, end_date=end_date)
+    zone = resolve_ledger_timezone()
+    with ledger_owner_scope(user_id), ledger_database_role_scope("credit_runtime"):
+        async with session_scope() as session:
+            total_tokens = (
+                await session.execute(
+                    text("""
+                        SELECT COALESCE(SUM(total_tokens), 0)::bigint
+                        FROM ai_usage_events
+                        WHERE user_id = :user_id AND created_at >= :start
+                            AND created_at < :end
+                    """),
+                    {
+                        "user_id": user_id,
+                        "start": datetime.combine(start, time.min, zone).astimezone(
+                            UTC
+                        ),
+                        "end": datetime.combine(
+                            end + timedelta(days=1), time.min, zone
+                        ).astimezone(UTC),
+                    },
+                )
+            ).scalar_one()
+    return {
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "timezone": str(zone),
+        "total_tokens": int(total_tokens),
+    }
+
+
+async def load_ai_session_token_totals(
+    *, user_id: str, session_id: str
+) -> dict[str, int]:
+    """Sum canonical provider receipts across all runs in a user's session."""
+    with ledger_owner_scope(user_id), ledger_database_role_scope("credit_runtime"):
+        async with session_scope() as session:
+            total_tokens = (
+                await session.execute(
+                    text("""
+                        SELECT COALESCE(SUM(total_tokens), 0)::bigint
+                        FROM ai_usage_events
+                        WHERE user_id = :user_id AND session_id = :session_id
+                    """),
+                    {"user_id": user_id, "session_id": session_id},
+                )
+            ).scalar_one()
+    return {"total_tokens": int(total_tokens)}
+
+
 async def load_ai_token_activity(
     *, user_id: str, start_date: date, end_date: date
 ) -> dict[str, Any]:

@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from vestry.infrastructure.ai_usage import (
     AI_USAGE_DEFAULT_PAGE_SIZE,
     AI_USAGE_PAGE_SIZES,
+    load_ai_session_token_totals,
     load_ai_token_activity,
+    load_ai_token_totals,
     load_ai_usage_summary,
 )
 from vestry.ledger.business_date import ledger_business_date
@@ -132,6 +134,7 @@ class AiUsageRecentGroup(_UsageModel):
 
 
 class AiUsageResponse(_UsageModel):
+    monthly_token_limit: int = Field(gt=0)
     range: UsageRange | None = None
     start_date: str | None = None
     end_date: str | None = None
@@ -166,7 +169,51 @@ async def get_ai_usage(
         page=page,
         page_size=page_size,
     )
-    return AiUsageResponse.model_validate(payload)
+    from vestry.config import get_settings
+
+    return AiUsageResponse.model_validate(
+        {**payload, "monthly_token_limit": get_settings().account_monthly_token_limit}
+    )
+
+
+class AiUsageTokenTotals(_UsageModel):
+    monthly_token_limit: int = Field(gt=0)
+    start_date: date
+    end_date: date
+    timezone: str
+    total_tokens: int = Field(ge=0)
+
+
+@router.get("/tokens", response_model=AiUsageTokenTotals)
+async def get_ai_token_totals(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    start_date: Annotated[date, Query()],
+    end_date: Annotated[date, Query()],
+) -> AiUsageTokenTotals:
+    from vestry.config import get_settings
+
+    payload = await load_ai_token_totals(
+        user_id=current_user.actor, start_date=start_date, end_date=end_date
+    )
+    return AiUsageTokenTotals.model_validate(
+        {**payload, "monthly_token_limit": get_settings().account_monthly_token_limit}
+    )
+
+
+class AiSessionTokenTotals(_UsageModel):
+    total_tokens: int = Field(ge=0)
+
+
+@router.get("/sessions/{session_id}/tokens", response_model=AiSessionTokenTotals)
+async def get_ai_session_token_totals(
+    session_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> AiSessionTokenTotals:
+    return AiSessionTokenTotals.model_validate(
+        await load_ai_session_token_totals(
+            user_id=current_user.actor, session_id=session_id
+        )
+    )
 
 
 class AiReportingCurrency(_UsageModel):

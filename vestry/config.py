@@ -846,6 +846,14 @@ class Settings(BaseSettings):
             "transaction-mode pooler requires 0."
         ),
     )
+    account_monthly_token_limit: int = Field(
+        default=2_000_000_000,
+        gt=0,
+        validation_alias=AliasChoices(
+            "account_monthly_token_limit", "VESTRY_ACCOUNT_MONTHLY_TOKEN_LIMIT"
+        ),
+        description="Account AI allowance per actor-local calendar month.",
+    )
     recurring_auto_post_enabled: bool = Field(
         default=True,
         validation_alias=AliasChoices(
