@@ -1609,6 +1609,7 @@ class PostgresAutomationStore:
         *,
         user_id: str,
         automation_id: UUID,
+        run_id: UUID | None = None,
     ) -> list[AutomationRun]:
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
@@ -1616,10 +1617,12 @@ class PostgresAutomationStore:
                 SELECT *
                 FROM memory.automation_runs
                 WHERE automation_id = $1 AND user_id = $2
+                    AND ($3::uuid IS NULL OR id = $3)
                 ORDER BY created_at DESC, id DESC
                 """,
                 automation_id,
                 user_id,
+                run_id,
             )
             attempts = (
                 await conn.fetch(

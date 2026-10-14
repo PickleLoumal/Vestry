@@ -135,3 +135,18 @@ async def test_unread_old_attempt_does_not_override_the_current_attempt(projecti
     assert not runs[0].read_state.is_unread
     assert await service.unread_counts(user_id="user-1") == {}
     cursors.get_states.assert_awaited_with([SESSION_ID], user_id="user-1")
+
+
+@pytest.mark.asyncio
+async def test_notification_run_lookup_passes_exact_id_to_store(projections):
+    from uuid import uuid4
+
+    service, store, cursors = projections
+    cursors.get_states.return_value = {}
+    run_id = uuid4()
+    await service.list_runs(
+        user_id="user-1", automation_id=AUTOMATION_ID, run_id=run_id
+    )
+    store.list_runs.assert_awaited_once_with(
+        user_id="user-1", automation_id=AUTOMATION_ID, run_id=run_id
+    )

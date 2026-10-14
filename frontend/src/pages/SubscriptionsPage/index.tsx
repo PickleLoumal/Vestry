@@ -28,8 +28,8 @@ import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import type { AccountOption } from '@/components/transactions/types'
 import { Calendar03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type ReactNode, useMemo, useState } from 'react'
-import { useOutletContext } from 'react-router'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useOutletContext, useSearchParams } from 'react-router'
 
 type FilterMode = 'all' | 'active' | 'due-soon' | 'paused'
 
@@ -92,6 +92,8 @@ function filterSubscriptions(
 }
 
 export function SubscriptionsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedSubscriptionId = searchParams.get('subscription_id')
   const timezone = useProfileTimezone()
   const today = useMemo(
     () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
@@ -110,6 +112,22 @@ export function SubscriptionsPage() {
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
+  useEffect(() => {
+    if (!requestedSubscriptionId || !data) return
+    const subscription = data.items.find((item) => item.id === requestedSubscriptionId)
+    if (!subscription) return
+    setEditing(subscription)
+    setIsFormOpen(true)
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('subscription_id')
+        return next
+      },
+      { replace: true }
+    )
+  }, [requestedSubscriptionId, data, setSearchParams])
+
   const activeSubscriptions = useMemo(
     () => subscriptions.filter((subscription) => subscription.active),
     [subscriptions]
@@ -254,7 +272,9 @@ export function SubscriptionsPage() {
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">No subscriptions yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
+                  No subscriptions yet
+                </p>
                 <p className="text-[13px] tracking-[-0.01em] text-subtle">
                   Add your first recurring expense to start tracking standing charges.
                 </p>

@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import {
   getCachedSubscriptionAppStoreArtwork,
   lookupSubscriptionAppStoreArtworkCached,
@@ -18,6 +18,7 @@ import './subscription-brand.css'
 
 interface SubscriptionBrandMarkProps {
   name: string
+  fallback?: ReactNode
   sourceUrl?: string | null
   iconSource?: string | null
   iconUrl?: string | null
@@ -56,6 +57,7 @@ export function SubscriptionBrandMark({
   iconUrl: storedIconUrl,
   size = 'md',
   dimmed = false,
+  fallback,
   className,
 }: SubscriptionBrandMarkProps) {
   const tone = getBrandTone(name)
@@ -108,6 +110,8 @@ export function SubscriptionBrandMark({
       cancelled = true
     }
   }, [appStoreUrl])
+
+  if (!shouldShowIcon && fallback !== undefined) return <>{fallback}</>
 
   return (
     <span

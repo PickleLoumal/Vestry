@@ -1,3 +1,4 @@
+import NotificationsPage from '@/features/notifications/NotificationsPage'
 import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
@@ -210,6 +211,7 @@ function AppContent() {
                 <Route path="/goals/new" element={<GoalCreatePage />} />
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
                 <Route path="/plugins/*" element={<Navigate to="/chat" replace />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/memory" element={<MemoryManagerPage />} />
                 <Route
                   path="/chat"

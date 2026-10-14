@@ -195,10 +195,11 @@ export async function improveAutomationInstruction(
   return instruction
 }
 
-export async function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {
+export async function listAutomationRuns(automationId: string, runId?: string, signal?: AbortSignal): Promise<AutomationRun[]> {
   const raw = await customFetch<unknown>(
-    `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/runs`,
-    { method: 'GET' }
+    `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/runs${runId ? `?run_id=${encodeURIComponent(runId)}` : ''}`,
+    { method: 'GET' },
+    signal
   )
   const response = ListAutomationRunsAutomationsAutomationIdRunsGetResponse.parse(raw)
   for (const run of response.runs) {

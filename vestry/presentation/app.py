@@ -126,6 +126,7 @@ USER_DATA_WRITE_PREFIXES = (
     "/installments",
     "/ledgers",
     "/memory",
+    "/notifications",
     "/onboarding",
     "/provider-credentials",
     "/quant",
@@ -308,30 +309,25 @@ async def _run_recurring_auto_post_once() -> dict[str, object]:
 
 
 async def _recurring_auto_post_loop() -> None:
-    """Periodically post due subscription and installment occurrences."""
+    """Account maintenance: recurring posting and durable notification projection."""
     from vestry.desktop.business_updates import admission
+    from vestry.notifications.monitor import refresh_notifications
 
+    next_post_at = 0.0
     while True:
-        try:
-            with admission.background_activity() as admitted:
-                if not admitted:
-                    await asyncio.sleep(2)
-                    continue
-                result = await _run_recurring_auto_post_once()
-            if result.get("posted_count", 0) > 0:
-                logger.info(
-                    "recurring_auto_post_applied",
-                    posted_count=result.get("posted_count", 0),
-                )
-            if result.get("failure_count", 0) > 0:
-                logger.warning(
-                    "recurring_auto_post_completed_with_failures",
-                    failure_count=result.get("failure_count", 0),
-                )
-        except Exception as exc:
-            logger.warning("recurring_auto_post_failed", error=str(exc))
-
-        await asyncio.sleep(RECURRING_AUTO_POST_INTERVAL_SECONDS)
+        with admission.background_activity() as admitted:
+            if admitted:
+                now = asyncio.get_running_loop().time()
+                if settings.recurring_auto_post_enabled and now >= next_post_at:
+                    try:
+                        result = await _run_recurring_auto_post_once()
+                        if result.get("posted_count", 0) or result.get("failure_count", 0):
+                            logger.info("recurring_auto_post_completed", result=result)
+                    except Exception as exc:
+                        logger.warning("recurring_auto_post_failed", error=str(exc))
+                    next_post_at = now + RECURRING_AUTO_POST_INTERVAL_SECONDS
+                await refresh_notifications()
+        await asyncio.sleep(60 if admitted else 2)
 
 
 def create_app() -> FastAPI:
@@ -400,6 +396,9 @@ def create_app() -> FastAPI:
     app.include_router(mobile_sync_router, prefix="/sync", tags=["Device sync"])
     app.include_router(auth.router)
     app.include_router(ai_usage.router)
+    from vestry.presentation.routers import notifications
+
+    app.include_router(notifications.router)
     app.include_router(attribution_evaluations.router)
     app.include_router(memory.router)
     app.include_router(admin_auth.router)
@@ -504,13 +503,9 @@ def create_app() -> FastAPI:
             if automation_updates is None:
                 raise RuntimeError("Automation update transport is unavailable")
             await automation_updates.verify_transport()
-            if settings.recurring_auto_post_enabled:
-                app.state.recurring_auto_post_task = asyncio.create_task(
-                    _recurring_auto_post_loop(),
-                    name="recurring-auto-post",
-                )
-            else:
-                logger.info("recurring_auto_post_skipped", reason="disabled")
+            app.state.recurring_auto_post_task = asyncio.create_task(
+                _recurring_auto_post_loop(), name="account-maintenance",
+            )
             # VES-168: start the resident WS session-manager eviction loop.
             try:
                 from vestry.presentation.dependencies.providers import (
@@ -537,6 +532,10 @@ def create_app() -> FastAPI:
                         )
                         from vestry.automation.event_relay import AutomationEventRelay
                         from vestry.automation.scheduler import AutomationScheduler
+                        from vestry.notifications.store import NotificationStore
+                        from vestry.presentation.dependencies.providers import (
+                            get_runtime_store,
+                        )
 
                         session_manager.set_event_listener(
                             build_automation_event_listener(automation_service)
@@ -551,6 +550,7 @@ def create_app() -> FastAPI:
                             worker_id=f"api:{uuid.uuid4()}",
                             event_relay=AutomationEventRelay(
                                 service=automation_service,
+                                notification_store=NotificationStore(get_runtime_store()),
                                 market_data_provider=get_market_data_engine(),
                             ).run_once,
                             max_dispatches_per_cycle=1,

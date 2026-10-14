@@ -27,11 +27,12 @@ export function getSubscriptionsListUrl(activeOnly: boolean, asOf: string): stri
   return `/subscriptions?${params.toString()}`
 }
 
-export function useSubscriptions(activeOnly: boolean, asOf: string) {
+export function useSubscriptions(activeOnly: boolean, asOf: string, enabled = true) {
   const url = getSubscriptionsListUrl(activeOnly, asOf)
 
   return useQuery({
     queryKey: subscriptionKeys.list(activeOnly, asOf),
+    enabled,
     queryFn: () =>
       customFetch<SubscriptionListResponse>(url, {
         method: 'GET',

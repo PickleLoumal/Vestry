@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -30,7 +30,7 @@ class _ClaimedOutboxEvent:
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class AutomationEventRelay:
@@ -43,10 +43,12 @@ class AutomationEventRelay:
         worker_id: str | None = None,
         lease_duration: timedelta = timedelta(minutes=5),
         clock: Callable[[], datetime] = _utc_now,
+        notification_store=None,
     ) -> None:
         if lease_duration <= timedelta(0):
             raise ValueError("lease_duration must be positive")
         self._service = service
+        self._notification_store = notification_store
         self._market_data_provider = market_data_provider
         self._batch_size = max(1, min(batch_size, 500))
         self._worker_id = worker_id or f"automation-relay:{uuid4()}"
@@ -125,15 +127,29 @@ class AutomationEventRelay:
         )
 
     async def run_once(self) -> int:
-        now = self._clock().astimezone(timezone.utc)
+        now = self._clock().astimezone(UTC)
         claimed = await self._claim_batch(now=now)
         delivered = 0
         outcomes: list[tuple[_ClaimedOutboxEvent, Exception | None]] = []
         for item in claimed:
             try:
                 with ledger_owner_scope(item.event.user_id):
-                    event = await self._reporting_event(item.event)
-                    await self._service.ingest_event(event)
+                    from vestry.notifications.outbox import EVENT_TYPE
+
+                    if item.event.event_type == EVENT_TYPE:
+                        from vestry.notifications.store import NotificationEvent
+
+                        if self._notification_store is None:
+                            raise RuntimeError(
+                                "Notification delivery is not configured"
+                            )
+                        await self._notification_store.publish(
+                            item.event.user_id,
+                            NotificationEvent.model_validate(item.event.payload),
+                        )
+                    else:
+                        event = await self._reporting_event(item.event)
+                        await self._service.ingest_event(event)
                 delivered += 1
                 outcomes.append((item, None))
             except Exception as exc:
@@ -147,7 +163,7 @@ class AutomationEventRelay:
                 )
 
         if outcomes:
-            completed_at = self._clock().astimezone(timezone.utc)
+            completed_at = self._clock().astimezone(UTC)
             async with session_scope() as session:
                 for item, error in outcomes:
                     values: dict[str, object]
@@ -172,8 +188,7 @@ class AutomationEventRelay:
                         .where(
                             AutomationEventOutboxModel.id == item.event.id,
                             AutomationEventOutboxModel.delivered_at.is_(None),
-                            AutomationEventOutboxModel.lease_owner
-                            == self._worker_id,
+                            AutomationEventOutboxModel.lease_owner == self._worker_id,
                         )
                         .values(**values)
                     )
