@@ -18,9 +18,9 @@ import { customFetch } from '@/shared/api'
 import {
   type AiBrowserIcon,
   BookOpen02Icon,
-  BubbleChatIcon,
+  Chatting01Icon,
+  Coins01Icon,
   Globe02Icon,
-  WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -37,13 +37,13 @@ const sourceOptions: {
 }[] = [
   {
     id: 'ledger',
-    icon: WalletCardsIcon,
+    icon: Coins01Icon,
     label: fields.ledger.text,
     description: 'Use your accounts, transactions, budgets, goals and commitments.',
   },
   {
     id: 'conversations',
-    icon: BubbleChatIcon,
+    icon: Chatting01Icon,
     label: fields.conversations.text,
     description: 'Follow up on your recent questions and interests.',
   },

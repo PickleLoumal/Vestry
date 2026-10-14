@@ -39,6 +39,11 @@ ALTER TABLE memory.chat_suggestions ADD COLUMN IF NOT EXISTS preferences
     JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE memory.chat_suggestions ADD COLUMN IF NOT EXISTS manual_requested
     BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE memory.chat_suggestions ADD COLUMN IF NOT EXISTS work_fingerprint
+    TEXT NOT NULL DEFAULT '';
+ALTER TABLE memory.chat_suggestions ADD COLUMN IF NOT EXISTS work
+    JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE memory.chat_suggestions ADD COLUMN IF NOT EXISTS failure_kind TEXT;
 ALTER TABLE memory.chat_suggestions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.chat_suggestions FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
@@ -79,6 +84,12 @@ class ChatSuggestionStore:
                    FROM memory.chat_suggestions WHERE user_id = $1)
                  AND run_id IS DISTINCT FROM (
                    SELECT research #>> '{professional,attribution,run_id}'
+                   FROM memory.chat_suggestions WHERE user_id = $1)
+                 AND run_id IS DISTINCT FROM (
+                   SELECT work #>> '{life,research,attribution,run_id}'
+                   FROM memory.chat_suggestions WHERE user_id = $1)
+                 AND run_id IS DISTINCT FROM (
+                   SELECT work #>> '{professional,research,attribution,run_id}'
                    FROM memory.chat_suggestions WHERE user_id = $1)""",
             actor,
             f"chat-suggestions:{actor}",
@@ -93,7 +104,7 @@ class ChatSuggestionStore:
         if row is None:
             return None
         result = dict(row)
-        for key in ("items", "used_prompts", "research", "preferences"):
+        for key in ("items", "used_prompts", "research", "preferences", "work"):
             if isinstance(result[key], str):
                 result[key] = json.loads(result[key])
         return result
@@ -132,7 +143,8 @@ class ChatSuggestionStore:
                      due_at = COALESCE(chat_suggestions.last_started_at, $3)
                        + make_interval(hours =>
                          COALESCE(($2::jsonb->>'interval_hours')::int, 24)),
-                     last_error = NULL, updated_at = $3""",
+                     last_error = NULL, failure_kind=NULL, attempts=0,
+                     work='{}'::jsonb, work_fingerprint='', updated_at = $3""",
                 actor,
                 json.dumps(preferences),
                 now,
@@ -143,7 +155,7 @@ class ChatSuggestionStore:
             return (
                 await conn.fetchval(
                     """UPDATE memory.chat_suggestions SET manual_requested = TRUE,
-                     due_at = $2, desired_fingerprint = '', last_error = NULL
+                     due_at = $2, last_error = NULL, failure_kind=NULL, attempts=0
                    WHERE user_id = $1 AND enabled
                      AND (lease_id IS NULL OR lease_expires_at <= $2)
                    RETURNING TRUE""",
@@ -166,8 +178,14 @@ class ChatSuggestionStore:
                    ON CONFLICT (user_id) DO UPDATE SET
                      desired_fingerprint = EXCLUDED.desired_fingerprint,
                      enabled = EXCLUDED.enabled,
-                     attempts = CASE WHEN chat_suggestions.desired_fingerprint <> $2
-                                     THEN 0 ELSE chat_suggestions.attempts END,
+                     failure_kind = CASE
+                       WHEN chat_suggestions.failure_kind='input'
+                         AND chat_suggestions.desired_fingerprint <> $2 THEN NULL
+                       ELSE chat_suggestions.failure_kind END,
+                     attempts = CASE
+                       WHEN chat_suggestions.failure_kind='input'
+                         AND chat_suggestions.desired_fingerprint <> $2 THEN 0
+                       ELSE chat_suggestions.attempts END,
                      due_at = CASE WHEN chat_suggestions.manual_requested THEN $4
                        WHEN chat_suggestions.desired_fingerprint <> $2
                        OR chat_suggestions.enabled IS DISTINCT FROM $3
@@ -199,6 +217,9 @@ class ChatSuggestionStore:
                      attempts = attempts + 1, last_started_at = $3,
                      manual_requested = FALSE
                    WHERE user_id = $1 AND enabled AND due_at <= $3
+                     AND failure_kind IS DISTINCT FROM 'input'
+                     AND failure_kind IS DISTINCT FROM 'provider'
+                     AND attempts < 3
                      AND (manual_requested
                           OR COALESCE((preferences->>'interval_hours')::int, 24) > 0)
                      AND (manual_requested
@@ -236,7 +257,8 @@ class ChatSuggestionStore:
                      research = $5::jsonb, published_fingerprint = $3,
                      generated_at = $6, expires_at = $7, due_at = $7,
                      lease_id = NULL, lease_expires_at = NULL, attempts = 0,
-                     last_error = NULL, updated_at = $6
+                     last_error = NULL, failure_kind=NULL,
+                     work='{}'::jsonb, work_fingerprint='', updated_at = $6
                    WHERE user_id = $1 AND lease_id = $2 AND lease_expires_at > $6
                      AND desired_fingerprint = $3 AND enabled
                    RETURNING user_id""",
@@ -260,6 +282,7 @@ class ChatSuggestionStore:
         now: datetime,
         error: str | None = None,
         retry_after: timedelta = timedelta(0),
+        failure_kind: str | None = None,
     ) -> None:
         async with self.memory._connection() as conn, conn.transaction():
             released = await conn.fetchval(
@@ -268,15 +291,65 @@ class ChatSuggestionStore:
                      due_at = GREATEST($3, COALESCE(last_started_at, generated_at)
                                       + make_interval(hours =>
                            COALESCE((preferences->>'interval_hours')::int, 24))),
-                     last_error = $4
+                     last_error = COALESCE($4, CASE WHEN attempts >= 3 THEN
+                       'Background attempt limit reached; refresh to retry' END),
+                     failure_kind=$5
                    WHERE user_id = $1 AND lease_id = $2 RETURNING user_id""",
                 actor,
                 token,
                 now + retry_after,
                 error,
+                failure_kind,
             )
             if released is not None:
                 await self._prune_research(conn, actor, now)
+
+    async def prepare_work(
+        self, actor: str, token: UUID, fingerprint: str, *, now: datetime
+    ) -> dict:
+        async with self.memory._connection() as conn:
+            value = await conn.fetchval(
+                """UPDATE memory.chat_suggestions SET
+                   work=CASE WHEN work_fingerprint=$3 THEN work ELSE '{}'::jsonb END,
+                   work_fingerprint=$3
+                   WHERE user_id=$1 AND lease_id=$2 AND lease_expires_at>$4
+                     AND desired_fingerprint=$3 AND enabled
+                   RETURNING work""",
+                actor,
+                token,
+                fingerprint,
+                now,
+            )
+        if value is None:
+            raise RuntimeError("Suggestion lease or source version changed")
+        return json.loads(value) if isinstance(value, str) else value
+
+    async def save_work(
+        self,
+        actor: str,
+        token: UUID,
+        fingerprint: str,
+        stage: str,
+        value: dict,
+        *,
+        now: datetime,
+    ) -> None:
+        async with self.memory._connection() as conn:
+            saved = await conn.fetchval(
+                """UPDATE memory.chat_suggestions
+                   SET work=jsonb_set(work, ARRAY[$4]::text[], $5::jsonb)
+                   WHERE user_id=$1 AND lease_id=$2 AND lease_expires_at>$6
+                     AND desired_fingerprint=$3 AND work_fingerprint=$3 AND enabled
+                   RETURNING TRUE""",
+                actor,
+                token,
+                fingerprint,
+                stage,
+                json.dumps(value, ensure_ascii=False, default=str),
+                now,
+            )
+        if not saved:
+            raise RuntimeError("Suggestion lease or source version changed")
 
     async def consume(self, actor: str, selected: dict, *, now: datetime) -> bool:
         item_id = selected["id"]

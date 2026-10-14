@@ -496,7 +496,7 @@ async def test_account_switch_cancels_old_research_releases_lease_and_runs_new_o
     service.observe = AsyncMock(return_value=("v1", INPUTS, None, "UTC"))
     started = asyncio.Event()
 
-    async def blocked_research(*_args):
+    async def blocked_research(*_args, **_kwargs):
         started.set()
         await asyncio.Event().wait()
 
@@ -538,7 +538,7 @@ async def test_owner_disconnect_and_shutdown_release_real_postgres_lease(
         await store.observe(actor, "v1", enabled=True, now=utc_now())
         return "v1", INPUTS, None, "UTC"
 
-    async def generate(*_args):
+    async def generate(*_args, **_kwargs):
         started.set()
         await asyncio.Event().wait()
 
@@ -1221,8 +1221,8 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
         CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
         construction_only_proposal_service,
     )
-    from vestry.orchestrator.tools.registry import create_tool_registry
     from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
     from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 
     registry = create_tool_registry(
@@ -1254,3 +1254,158 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
         )
     assert is_tool_admitted(tools["Skill"], snapshot.request)
     assert is_tool_admitted(tools["analysis_exec"], snapshot.request)
+
+
+@pytest.mark.asyncio
+async def test_stage_recovery_survives_service_restart_and_preserves_proofs(
+    prompt_db, monkeypatch
+):
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+    from vestry.presentation.dependencies import providers
+
+    memory, store = prompt_db
+    monkeypatch.setattr(
+        providers,
+        "get_analysis_workspace_service",
+        lambda: SimpleNamespace(delete_session_data=AsyncMock()),
+    )
+    inputs = {**INPUTS, "date": "2026-10-13", "timezone": "UTC"}
+    digest = fingerprint(inputs)
+    calls = []
+
+    def service():
+        current = ChatSuggestionService(memory, None)
+        current._personal_context = AsyncMock(
+            return_value={"recently_sent_prompts": []}
+        )
+
+        async def path(_actor, _inputs, _prefs, _tz, _personal, name):
+            calls.append(name)
+            return [], {"attribution": {"run_id": name}}
+
+        current._research_path = path
+        return current
+
+    first = service()
+
+    async def interrupted_author(*_args, selection=None, save_selection=None):
+        assert selection is None
+        await save_selection({"selected": [], "judgments": {"kept": True}})
+        raise TimeoutError("author interrupted after selection")
+
+    first._compose_decisions = interrupted_author
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", digest, enabled=True, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        # Use the real current lease time for service checkpoint calls.
+        monkeypatch.setattr(
+            "vestry.application.services.chat_suggestions.utc_now", lambda: NOW
+        )
+        with pytest.raises(TimeoutError):
+            await first.generate("alice", inputs, None, "UTC", token=token)
+        async with memory._connection() as conn:
+            for run in ("life", "professional", "discard"):
+                await conn.execute(
+                    "INSERT INTO rag_tool_result_snapshots VALUES ($1,$2,$3,$4)",
+                    "alice",
+                    "chat-suggestions:alice:life",
+                    run,
+                    NOW,
+                )
+        await store.release(
+            "alice", token, now=NOW, error="timeout", failure_kind="transient"
+        )
+        async with memory._connection() as conn:
+            assert set(
+                await conn.fetch("SELECT run_id FROM rag_tool_result_snapshots")
+            ) == {
+                # asyncpg Records compare by values to tuples.
+                ("life",),
+                ("professional",),
+            }
+        await store.request_refresh("alice", now=NOW)
+        token = await store.claim("alice", now=NOW)
+        restarted = service()
+
+        async def resumed_author(*_args, selection=None, **_kwargs):
+            assert selection == {"selected": [], "judgments": {"kept": True}}
+            return [ITEM], {"selected_ids": []}
+
+        restarted._compose_decisions = resumed_author
+        items, research = await restarted.generate(
+            "alice", inputs, None, "UTC", token=token
+        )
+        assert items == [ITEM]
+        assert sorted(calls) == ["life", "professional"]
+        assert research["life"]["attribution"]["run_id"] == "life"
+        # New source invalidates stage cache, without weakening publication fencing.
+        newer = {**inputs, "ledger_revision": 2}
+        await store.release("alice", token, now=NOW)
+        await store.observe("alice", fingerprint(newer), enabled=True, now=NOW)
+        await store.request_refresh("alice", now=NOW)
+        token = await store.claim("alice", now=NOW)
+        assert (
+            await store.prepare_work("alice", token, fingerprint(newer), now=NOW) == {}
+        )
+
+
+@pytest.mark.asyncio
+async def test_failure_classification_blocks_unchanged_inputs_and_provider_failures(
+    prompt_db,
+):
+    from vestry.application.services.chat_suggestions import suggestion_failure_kind
+    from vestry.application.services.suggestion_facts import SelectionInputError
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekHTTPError
+
+    _, store = prompt_db
+    for status, expected in [
+        (402, "provider"),
+        (401, "provider"),
+        (429, "transient"),
+        (503, "transient"),
+    ]:
+        error = DeepSeekHTTPError(
+            status_code=status,
+            message="failure",
+            error_code=None,
+            provider_request_id=None,
+            retry_after_seconds=None,
+        )
+        assert suggestion_failure_kind(ExceptionGroup("paths", [error])) == expected
+    assert suggestion_failure_kind(SelectionInputError("too big")) == "input"
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        await store.release(
+            "alice", token, now=NOW, error="too big", failure_kind="input"
+        )
+        later = NOW + timedelta(days=2)
+        assert await store.claim("alice", now=later) is None
+        await store.observe("alice", "v2", enabled=True, now=later)
+        token = await store.claim("alice", now=later + timedelta(minutes=1))
+        assert token
+        await store.release(
+            "alice", token, now=later, error="no balance", failure_kind="provider"
+        )
+        await store.observe("alice", "v3", enabled=True, now=later + timedelta(days=2))
+        assert await store.claim("alice", now=later + timedelta(days=3)) is None
+        # Explicit refresh after fixing credentials/balance is authorized recovery.
+        await store.request_refresh("alice", now=later + timedelta(days=3))
+        assert await store.claim("alice", now=later + timedelta(days=3))
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_fences_late_writers_and_cannot_cross_owners(prompt_db):
+    _, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        await store.prepare_work("alice", token, "v1", now=NOW)
+        await store.observe("alice", "v2", enabled=True, now=NOW)
+        with pytest.raises(RuntimeError, match="version changed"):
+            await store.save_work("alice", token, "v1", "life", {}, now=NOW)
+    with (
+        ledger_owner_scope("bob"),
+        pytest.raises(RuntimeError, match="version changed"),
+    ):
+        await store.prepare_work("alice", token, "v2", now=NOW)
