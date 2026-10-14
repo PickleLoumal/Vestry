@@ -112,17 +112,6 @@
 - Wide spreads, stale chains, missing dividends/borrow, or incomplete contract
   specs require an incomplete result, not fabricated strikes or Greeks.
 
-## Evidence-bearing output requirements
+## Execution boundary
 
-- State the contract and market snapshot with underlying price/time, quote
-  convention, chain time, multiplier, deliverable, style, settlement, and source.
-- Present IV/realized-volatility context, term structure, skew, selected Greeks,
-  strategy legs, net premium, breakevens, max gain/loss where bounded, net
-  Greeks, and collateral assumptions.
-- Include payoff and mark-to-market scenario tables across spot, volatility, and
-  time, with fees, dividends, rates, and model assumptions.
-- Separate market observations, vendor analytics, reproduced calculations, user
-  views, and analyst interpretations. Identify unavailable inputs explicitly.
-- End with assignment, liquidity, event, gap, volatility-crush, and model risks
-  plus invalidation conditions and evidence lineage. Do not present hypothetical
-  structures as executable quotes or orders.
+Hypothetical structures are not executable quotes or orders.

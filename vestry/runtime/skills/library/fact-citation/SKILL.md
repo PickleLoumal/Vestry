@@ -2,7 +2,7 @@
 name: fact-citation
 display_name: Claim attribution
 domain: reasoning
-version: "47"
+version: "54"
 priority: 100
 description: "Attribute financial facts and calculations to their actual sources."
 when_to_use: Every turn stating evidence-backed facts, including follow-ups, web research, documents, and financial tools.
@@ -11,27 +11,29 @@ allowed_tools: []
 
 ## Evidence authoring contract
 
-Write from current tool results and AVAILABLE ATTRIBUTION EVIDENCE. Copy the
-returned `value_marker` link at each occurrence of a quantity, including counts. It
-contains both the displayed number and its source, for example
-`[100.00 HKD](value:v3)`. Put the link where the number belongs in the sentence:
-`[3](value:v2) active subscriptions`. The link is the quantity itself, not a
-citation to append after a quantity already written. Do not put a second number
-or unit beside it. Select the source by metric, entity, period and scenario,
-then copy its returned value exactly. Equal numbers alone do not establish a
-source match. In a later reference-only binding pass, an authored number that
-conflicts with the source must remain unsupported; do not use the reference to
-replace it or reopen research to justify it. A source match
-checks the quantity; it does not establish the meaning of the surrounding claim.
+Write from current tool results and AVAILABLE ATTRIBUTION EVIDENCE. At each
+source-backed field or quantity, copy its returned `value_marker` exactly. It
+already contains the canonical display and source identity. Select by metric,
+entity, period and scenario; do not copy the display without its reference or
+repeat the number, unit or name beside the marker. Repeated and approximate quantities still select the source
+at each occurrence. This applies equally to prose, headings, lists and tables.
+List ordinals and structural identifiers remain plain text.
 
-Use `[cite:vN,vM]` after qualitative facts supported by those sources. Numeric
-links already cite their sources. Calendar dates, list ordinals, identifiers and
-card suffixes stay plain text. Use inline code for symbolic arithmetic such as
-`I * (1 - r)`; mathematical constants need no source. Financial amounts, targets
-and calculated results use the returned links, including in tables and formulas.
+Use `[cite:vN,vM]` after qualitative claims supported by those sources. A value
+marker already cites its source. A citation proves source identity, not the
+financial interpretation of the surrounding sentence. Keep qualifications,
+assumptions and source scope beside the claims they qualify. Symbolic arithmetic
+such as `I * (1 - r)` belongs in inline code; mathematical constants need no source.
 
-Use the actual references and values returned for this task. Keep each source
-with the claim it supports. Do not use a separate citation-only table column.
+## Final answer
+
+Complete the research and calculations, then write one final answer using these
+same source slots. Every factual quantity, including comparisons, rounded
+estimates and repeated operands in scenario explanations, needs an existing
+producer or calculation result. If the result does not exist, calculate it in
+the existing analysis workspace before writing the final answer. Ordinary
+replies need no invented evidence. There is no later citation-selection pass.
+Missing or conflicting evidence remains unsupported.
 
 ## Calculations and recommendations
 

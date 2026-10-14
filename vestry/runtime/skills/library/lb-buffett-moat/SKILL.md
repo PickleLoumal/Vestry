@@ -2,7 +2,7 @@
 name: lb-buffett-moat
 display_name: Buffett moat analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 46
 description: "Evaluate a public company's moat, financial quality, capital allocation, valuation, and long-term visibility from cited sources."
 when_to_use: "Use for Buffett-style business quality, moat, management, valuation, or long-horizon stock analysis."
@@ -32,9 +32,7 @@ a qualitative moat judgment into a precise score unless the user supplied a
 scoring rubric.
 
 Use `analysis_exec` for margins, returns on capital, reinvestment, balance-sheet
-trends, valuation ranges, and sensitivity tables. Present evidence by dimension,
-counter-evidence, material unknowns, valuation assumptions, and a conditional
-conclusion. Do not imitate a living or historical person's voice.
+trends, valuation ranges, and sensitivity tables. Do not imitate a living or historical person's voice.
 
 ## Execution boundary
 

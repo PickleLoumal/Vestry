@@ -2,7 +2,7 @@
 name: fs-sector-overview
 display_name: Sector overview
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Create a dated, cited sector landscape with explicit universe, market structure, company comparisons, valuation context, and investment debates."
 when_to_use: "Use for sector or subsector research, industry landscapes, thematic reports, competitive maps, or a public-company universe comparison."
@@ -38,9 +38,7 @@ compatible definitions. Keep company-reported, third-party-estimated,
 user-assumed, and derived values distinct. When a denominator or universe is
 unknown, market share and aggregate totals are unavailable.
 
-Return scope and methodology, market structure and size evidence, value chain,
-drivers and risks, competitive landscape, comparable-company table, valuation
-context, bull/bear debates, catalysts, implications, and data gaps. If
+If
 requested, create a new report, workbook, CSV, or chart artifact from the same
 evidence; do not control an external application.
 

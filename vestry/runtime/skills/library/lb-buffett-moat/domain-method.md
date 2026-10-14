@@ -105,18 +105,3 @@
 - This framework is poorly suited to short horizons or businesses without an
   interpretable operating record. Do not imitate a person or attribute a
   hypothetical action to them.
-
-## Evidence-bearing output requirements
-
-- State scope, horizon, periods, currency, sector adjustment, and history
-  coverage.
-- Present moat mechanism/width/trend with evidence and counter-evidence;
-  financial quality and incremental returns; balance sheet; capital allocation;
-  owner-earnings range; valuation sensitivity; and long-term visibility.
-- Keep quality and price conclusions separate and explain how they combine in a
-  conditional assessment.
-- Show formulas, source line items, normalization, units, and fact/assumption
-  status for every derived value.
-- End with thesis, counter-thesis, minimum evidence-based horizon, monitoring and
-  invalidation conditions, unavailable data, and a source appendix. A score or
-  report layout remains supplemental to the underlying evidence.

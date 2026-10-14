@@ -71,11 +71,3 @@ A current point FX quote cannot normalize a historical series.
 Regime and lead-lag analyses are exploratory. Multiple tested lags/windows increase
 false discovery, and a structural break can invalidate the full-window coefficient.
 Do not convert historical co-movement into causal or predictive certainty.
-
-## Evidence-bearing output requirements
-
-Return the alignment scope, matrix or pair result, rolling/regime behavior,
-outliers and structural breaks, diversification implications, limitations, and
-optional scatter/heatmap derived from the same data. Every result states securities,
-source, price field, currency view, date window, frequency, missing-data rule,
-coefficient method, and observation count.

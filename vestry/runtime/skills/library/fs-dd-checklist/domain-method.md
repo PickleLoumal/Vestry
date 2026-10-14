@@ -82,13 +82,3 @@ delay, partial sampling, privilege, confidentiality, unaudited data, and
 jurisdiction gaps limit conclusions but do not by themselves prove misconduct.
 Do not declare legal, tax, regulatory, technical, or environmental compliance
 from a checklist alone.
-
-## Evidence-bearing output requirements
-
-Return scope and materiality, request tracker, document coverage map, status by
-workstream, gating queue, red-flag register, cross-workstream dependencies,
-next actions, and version change log. Every status or finding cites the target
-evidence and review date. Keep gaps, hypotheses, confirmed findings, management
-responses, and analyst conclusions visibly distinct. State incomplete coverage
-and qualifications prominently; never make a percentage-complete dashboard the
-sole diligence conclusion.

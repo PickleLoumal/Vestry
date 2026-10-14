@@ -391,27 +391,6 @@ Must have: FP&A team, full three-statement model, 5-year plan
 Frequency: Monthly financial close (< 3 business days), quarterly earnings prep
 ```
 
-### Reporting Cadence
-
-**Weekly (CFO + leadership):**
-- Cash balance (CFO checks daily, reports weekly)
-- Pipeline / sales metrics (if in a sales-led motion)
-- Any metric that changed dramatically vs. prior week
-
-**Monthly (board + leadership):**
-- Full financial dashboard (ARR, gross margin, burn, runway)
-- Budget vs actual with explanations for > 10% variances
-- Unit economics update
-- Headcount change summary
-
-**Quarterly (board + investors):**
-- Full three-statement model vs budget
-- Cohort analysis update
-- Scenario planning review and trigger assessment
-- Next quarter outlook
-
----
-
 ## 5. Budget vs Actual Analysis Framework
 
 ### The Purpose of BvA
@@ -435,15 +414,6 @@ R&D Spend            $680K     $710K   ($30K)    (4%)   Backfill hire started mo
 G&A Spend            $140K     $148K    ($8K)    (6%)   Legal fees for new customer contract
 Cash Burn (net)      $580K     $648K   ($68K)   (12%)   Driven by ARR shortfall + costs
 Runway (mo)           14.5      13.0    (1.5)     n/a   Tracking; fundraise target unchanged
-```
-
-### Variance Thresholds
-
-```
-< ±5%: Note in appendix, no explanation needed in main pack
-5-10%: One-line explanation required
-> 10%: Full paragraph: what happened, why, what changes
-> 20%: Board conversation required (model assumption was wrong, or unexpected event)
 ```
 
 ### Forecasting vs Budgeting

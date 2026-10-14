@@ -40,8 +40,7 @@ Read the one audience method that matches the request:
 5. Validate all arithmetic and repeated values before drafting narrative.
 6. Select audience-specific facts and synthesize implications using the matching
    reference, while retaining explicit gaps and diligence questions.
-7. Assemble a compact executive artifact and evidence appendix from the same
-   canonical facts and calculations.
+7. A requested artifact uses the same canonical facts and calculations.
 
 ## Formulas and decision rules
 
@@ -79,12 +78,3 @@ forward estimates, undisclosed relationships, pending divestitures, and mixed
 fiscal periods can limit a one-page comparison. Omit or label unavailable fields
 instead of estimating them from training knowledge. Compactness does not justify
 dropping dates, definitions, sources, or material risks.
-
-## Evidence-bearing output requirements
-
-Every version states company/entity, security when applicable, audience, as-of
-date, reporting currency, and source cutoff. Include the audience's required
-identity, business, financial, market or transaction context, synthesis, risks,
-questions, and evidence appendix. Every factual field carries a dated source;
-every derived metric identifies formula and inputs; every hypothesis is labeled
-as analysis. The artifact and inline answer must agree exactly on all values.

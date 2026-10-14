@@ -83,12 +83,3 @@ Use alternative entry, stop, slippage/gap, volatility, and market-regime cases t
 show how the loss budget and invalidation change. Unavailable volume, benchmark,
 fundamental, or catalyst evidence remains unassessed. A historical pass count,
 pattern label, or favorable reward/risk ratio does not establish future return.
-
-## Evidence-bearing output requirements
-
-Return stage, eight-condition table, fundamental availability, pattern and pivot,
-breakout-quality tests, entry/stop/position-size illustration, market environment,
-invalidation conditions, and monitoring checklist. State explicitly that the
-framework is descriptive and historical, not a trade guarantee. Every observed
-criterion states source, as-of date, window, benchmark, and pass/fail/unavailable
-status; every planned level is labeled as a user or scenario assumption.

@@ -68,10 +68,3 @@ dated source or clearly labeled comparative hypothesis supports the link.
 Alternative interpretations should explain what additional dated evidence would
 distinguish them. Do not extrapolate one event reaction into a price forecast or
 use incomplete consensus to manufacture a beat/miss label.
-
-## Evidence-bearing output requirements
-
-Return headline outcomes, expectation-versus-result table, operating bridge,
-guidance changes, market reaction, supported explanations and alternatives,
-risks, monitoring items, and evidence gaps. Each value states source, timestamp,
-period, accounting basis, currency, and whether it is observed or derived.

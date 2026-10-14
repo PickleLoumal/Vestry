@@ -2,7 +2,7 @@
 name: fs-gl-recon
 display_name: GL reconciliation
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Reconcile evidenced general-ledger and subledger populations, classify breaks, and produce a traceable exception report."
 when_to_use: "Use for transaction- or position-level GL-to-subledger matching, daily or month-end break analysis, and reconciliation sign-off support."
@@ -30,9 +30,7 @@ as amount, quantity, timing, GL-only, subledger-only, or duplicate-key, then add
 a separately labeled likely-cause hypothesis such as cutoff, FX, mapping,
 missing/duplicate post, fee/accrual, or data quality.
 
-Return population and control totals for both sides, matched counts and amounts,
-breaks sorted by materiality, likely-cause summary, unresolved data-quality
-issues, and the exact query scope. Do not call a hypothesis resolved, post an
+Do not call a hypothesis resolved, post an
 adjustment, or mutate the ledger. If requested, create a new break-report CSV or
 `.xlsx` artifact with both-side values and source locators.
 

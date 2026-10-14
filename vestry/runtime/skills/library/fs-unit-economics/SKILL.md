@@ -2,7 +2,7 @@
 name: fs-unit-economics
 display_name: Unit economics
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Analyze evidenced customer, cohort, retention, acquisition-cost, revenue-quality, and margin data with reproducible Python calculations."
 when_to_use: "Use for ARR bridges, cohort analysis, LTV/CAC, retention, payback, revenue quality, customer concentration, or margin waterfalls."
@@ -38,9 +38,6 @@ rate without stating the time and survival assumptions. Missing acquisition
 spend, gross margin, new-customer count, or cohort history makes the dependent
 metric unavailable.
 
-Return definitions and data quality, reconciled core metrics, ARR and customer
-bridges, absolute and indexed cohorts, segment results, concentration, margin
-waterfall, dated benchmarks, sensitivities, red flags, and diligence requests.
 If requested, create a new sourced workbook, CSV, dashboard table, or chart
 artifact without controlling an external application or private analytics
 platform.

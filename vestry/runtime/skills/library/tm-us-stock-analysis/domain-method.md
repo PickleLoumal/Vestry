@@ -101,19 +101,3 @@
 - A complete report can still be uncertain. Do not manufacture consensus,
   current technical fields, targets, probabilities, or company facts to fill a
   template.
-
-## Evidence-bearing output requirements
-
-- State ticker/listing, as-of date, currencies, periods, peer rule, benchmark,
-  accounting/price basis, and coverage.
-- Present company and industry context, what changed, financial quality,
-  balance sheet and cash flow, capital allocation, peer comparison, selected
-  valuation ranges, and technical context when requested.
-- Provide thesis and counter-thesis, scenario assumptions, catalysts, ranked
-  risks, invalidation conditions, and monitoring observations.
-- Every derived value must show formula, source inputs, period, unit/currency,
-  and reported-versus-assumed status. Every qualitative claim needs cited
-  supporting and disconfirming evidence.
-- Follow the report companion for full/comparison deliverables, but omit
-  unsupported sections rather than filling them. Close with unavailable inputs
-  and an evidence appendix that makes calculations reproducible.

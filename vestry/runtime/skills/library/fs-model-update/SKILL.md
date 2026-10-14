@@ -2,7 +2,7 @@
 name: fs-model-update
 display_name: Financial model update
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Update an evidenced financial-model analysis for new actuals, guidance, macro data, or assumptions while preserving prior-versus-current lineage."
 when_to_use: "Use after earnings, guidance changes, macro updates, transactions, or assumption revisions to refresh forecasts and valuation."
@@ -36,9 +36,7 @@ scenario outputs. Enforce all model tie-outs represented in the source model.
 Keep reported facts, prior assumptions, revised assumptions, formulas, and
 outputs separate. Every change must have a reason and an affected-output bridge.
 
-Return the update scope, source reconciliation, actual-versus-prior table,
-assumption change log, forecast bridge, valuation effect, thesis impact, risks,
-and unresolved model gaps. If requested, create a new versioned workbook or
+If requested, create a new versioned workbook or
 report artifact; never overwrite or directly operate the source workbook.
 
 ## Analysis contract

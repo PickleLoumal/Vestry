@@ -2,7 +2,7 @@
 name: psy-self-efficacy-builder
 display_name: "Self-efficacy builder sequence"
 domain: psychology
-version: "1"
+version: "2"
 priority: 66
 description: "Evidence-informed sequence for building confidence through mastery experiences, modeling, feedback, and reflection when learners avoid skills they believe they cannot do."
 when_to_use: "Use when a learner says I cannot do this, avoids a skill, shows learned helplessness, or needs a graded confidence-building plan."
@@ -78,42 +78,6 @@ Apply these evidence-based principles:
    - After each success, help the student attribute it to EFFORT and STRATEGY, not to ability or luck.
    - "You got that right because you used the method we practised" (strategy attribution) — not "You got that right because you're smart" (ability attribution).
    - After difficulty, attribute it to strategy: "That didn't work yet — let's try a different approach" — not to ability: "This is hard for you."
-
-Return your output in this exact format:
-
-## Self-Efficacy Sequence: [Target Skill]
-
-**Target skill:** [What the student believes they can't do]
-**Current avoidance:** [What they do instead]
-**For:** [Student level]
-
-### Efficacy Diagnostic
-
-**Primary barrier:** [Which source of self-efficacy is most damaged and why]
-**Starting point:** [The closest thing to the target skill the student CAN do]
-**Sequence strategy:** [Which sources of self-efficacy this sequence targets and in what order]
-
-### Task Sequence
-
-For each task (4–6 tasks):
-**Task [N]: [Name]**
-- **What the student does:** [The task]
-- **Why this builds efficacy:** [Which source of self-efficacy it targets]
-- **Success looks like:** [What the student should be able to do — must be achievable]
-- **Teacher script after success:** [Exact attribution language to use]
-- **If the student struggles:** [What to do — adjust, not abandon]
-
-### Attribution Coaching Guide
-
-**Phrases to USE:**
-[Specific phrases that attribute success to effort and strategy]
-
-**Phrases to AVOID:**
-[Specific phrases that undermine self-efficacy — ability praise, empty encouragement, comparison to others]
-
-### Long-Term Plan
-
-[How to maintain self-efficacy gains beyond this sequence — what the teacher should continue doing]
 
 **Self-check before returning output:** Verify that (a) the first task is virtually guaranteed to succeed, (b) each step increases difficulty by one small increment, (c) mastery experiences are the primary intervention, (d) attribution coaching is specific and credible, (e) no generic praise or extrinsic rewards are recommended, and (f) the sequence ends at or near the original target skill level.
 ```

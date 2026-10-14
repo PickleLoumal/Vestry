@@ -25,6 +25,6 @@
 - [ ] Thesis, variant view, valuation range, catalysts, risks, and monitoring
       observations agree with the model.
 - [ ] Charts add decision information and retain source/period semantics.
-- [ ] The evidence appendix covers every material external input.
+- [ ] Material external inputs retain source evidence.
 - [ ] No private-provider, package-install, shell, or unsupported document
       runtime is claimed.

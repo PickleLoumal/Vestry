@@ -100,19 +100,3 @@
   nor should unsupported intangibles be added to a liquidation case.
 - A statistical screen or classic heuristic is not a trade recommendation or
   guaranteed margin of safety.
-
-## Evidence-bearing output requirements
-
-- State sector fit, scope, valuation date, currency, statement periods, diluted
-  shares, and claim policy.
-- Present source current assets and liabilities, reported NCAV, recovery
-  assumptions, adjusted liquidation ranges, per-share values, dated market
-  comparison, earnings/cash-flow stability, and balance-sheet trajectory.
-- Identify every value-trap signal, catalyst or lack thereof, waiting cost,
-  realization horizon, and disconfirming evidence.
-- Show formulas, units, source line items, reported-versus-assumed status, and
-  sensitivity. If scoring is requested, show each component rather than only a
-  total.
-- End with a conditional conclusion, reconciliation exceptions, unavailable
-  inputs, and a source appendix. Keep metric evidence distinct from action or
-  position-size advice.

@@ -72,14 +72,4 @@ a permanent saving. Preserve loss, credit, and basis carryforwards across years.
 Compare baseline, timing, entity/compensation, contribution, investment-lot, and
 downside-income cases only when the sourced rules make them available. Tax law,
 facts, elections, documentation, reasonable compensation, state/local interaction,
-and future income can change the result; do not extrapolate static rates or treat
-an educational model as a filed return.
-
-## Evidence-bearing output requirements
-
-Present jurisdiction/year/status/entity scope, official-rule citations, reconciled
-income and deduction schedule, baseline liability/payment/reserve schedule, ranked
-alternatives, incremental tax and after-tax cash, multi-year/timing effects,
-implementation dates, elections/forms, required records, unresolved classifications,
-and professional-review questions. Every claimed amount traces to recorded evidence
-or a labeled assumption and formula.
+and future income can change the result; do not extrapolate static rates.

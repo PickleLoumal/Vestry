@@ -2,7 +2,7 @@
 name: mkt-sepa-strategy
 display_name: SEPA framework analysis
 domain: markets
-version: "3"
+version: "4"
 priority: 50
 description: "Apply a transparent SEPA trend framework to verified prices and cited company facts."
 when_to_use: "Use for Minervini SEPA, trend template, VCP, stage analysis, pivot, breakout, or growth-stock setup questions."

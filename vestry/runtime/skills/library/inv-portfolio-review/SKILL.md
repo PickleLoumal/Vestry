@@ -2,7 +2,7 @@
 name: inv-portfolio-review
 display_name: Portfolio review
 domain: investing
-version: "3"
+version: "5"
 priority: 58
 description: "Review an investment portfolio's performance, allocation, concentration, diversification, and rebalancing choices from explicit holdings and market evidence."
 when_to_use: "Use for portfolio performance, allocation, benchmark comparison, risk metrics, concentration, overlap, tax-lot-aware scenarios, or rebalancing analysis."
@@ -24,7 +24,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before reviewing a portfolio. It is
 mandatory and owns holdings and cash-flow scope, performance and risk formulas,
-reconciliation, optimization limits, and evidence-bearing output.
+reconciliation, optimization limits, and evidence.
 
 Confirm the valuation date, holdings and cash, quantities or weights, cost
 basis and cash flows when relevant, account tax status, reporting currency,
@@ -50,10 +50,7 @@ factor or sector exposures, income projections, fees, and rebalancing
 scenarios. Do not claim tax-lot effects, realized gains, or implementable trades
 without the exact lots, jurisdiction, restrictions, and user assumptions.
 
-Return scope and data quality, portfolio snapshot, performance scorecard,
-allocation and concentration, holdings contributions, risk and diversification,
-goal alignment, scenario-based rebalance choices, trade-offs, monitoring
-triggers, and evidence appendix. Recommendations are decision support, not
+Recommendations are decision support, not
 trade execution. Requested charts, tables, CSVs, or spreadsheets are sourced
 analysis artifacts.
 

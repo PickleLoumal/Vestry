@@ -92,11 +92,3 @@ volatility, rates, dividends, time, exercise style, assignment, and liquidity.
 Stress spot, time, and volatility separately and jointly when they change the
 decision. Do not infer dealer positioning, assignment timing, fill quality, or a
 probability of profit from payoff geometry alone.
-
-## Evidence-bearing output requirements
-
-Return the leg table, net premium, break-evens, maximum outcomes, expiry payoff
-at key prices, theoretical value/Greeks when appropriate, scenario grid, and
-tail-risk explanation. Every contract input carries source/user-assumption status,
-timestamp, currency, multiplier, and expiry. Any chart must derive from the same
-calculated grid.

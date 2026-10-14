@@ -2,7 +2,7 @@
 name: inv-stock-valuation
 display_name: Stock valuation
 domain: investing
-version: "3"
+version: "4"
 priority: 58
 description: "Value a public company with the methods appropriate to its economics, reconcile the resulting ranges, and expose assumption sensitivity."
 when_to_use: "Use for DCF, comparable-company, trading-multiple, dividend-discount, residual-income, NAV, football-field, or margin-of-safety analysis."
@@ -21,7 +21,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before valuing a stock. It is
 mandatory and owns method selection, formulas, enterprise/equity bridges,
-cross-method reconciliation, sensitivities, limitations, and evidence output.
+cross-method reconciliation, sensitivities, limitations, and evidence.
 
 Confirm the issuer/security, share class, valuation date, fiscal calendar,
 reporting currency, forecast horizon, requested methods, and peer universe. Use
@@ -49,10 +49,7 @@ measures, currency, net debt, non-operating assets, dilution, stock-based
 compensation, and corporate actions. Validate denominator signs, share basis,
 terminal-period cash flow, and `discount rate > terminal growth`.
 
-Return business and method rationale, sourced inputs, forecast assumptions,
-method-by-method valuation, enterprise-to-equity bridge, per-share range,
-sensitivity, cross-method reconciliation, current-price comparison, terminal-
-value concentration, risks, invalidation conditions, and evidence appendix. If
+If
 methods diverge, explain why instead of hiding the spread in one weighted
 number. Requested charts, CSVs, or workbooks are sourced analysis artifacts.
 

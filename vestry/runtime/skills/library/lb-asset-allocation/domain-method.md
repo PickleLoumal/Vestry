@@ -100,20 +100,3 @@
 - Stress scenarios should include correlated drawdowns, FX, rate, inflation,
   credit, liquidity, and rebalancing friction. Scenario loss is conditional,
   not a probability unless calibrated.
-- Allocation analysis cannot guarantee return, drawdown, liquidity, or tax
-  outcomes and does not authorize orders.
-
-## Evidence-bearing output requirements
-
-- State investor scope, accounts, objective, horizon, base currency, constraints,
-  history window, return basis, benchmark, and coverage.
-- Show current allocation and risk contributions, estimation assumptions, and
-  candidate weights for every applied framework.
-- For each candidate provide expected return/volatility, concentration,
-  drawdown or stress results, liquidity, turnover, costs/tax assumptions, and
-  before/after risk contributions.
-- Separate verified holdings and market observations from user views,
-  equilibrium assumptions, model estimates, and judgment.
-- Explain why a framework fits, why others were omitted, result sensitivity,
-  and invalidation conditions. Any implementation roadmap remains conditional
-  and separate from a write or trade workflow.

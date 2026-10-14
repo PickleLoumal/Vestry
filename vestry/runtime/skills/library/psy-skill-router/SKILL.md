@@ -2,7 +2,7 @@
 name: psy-skill-router
 display_name: "Psychology skill router"
 domain: psychology
-version: "1"
+version: "2"
 priority: 82
 description: "Routes psychology-related requests to the right Vestry runtime skill and enforces safety boundaries for mental health, educational psychology, trauma-informed practice, motivation, emotional literacy, wellbeing systems, and metacognition."
 when_to_use: "Use first when a request is broadly psychological and the best specialist skill is not obvious, including mental health psychoeducation, coping strategies, therapy concepts, student motivation, emotional regulation, trauma-informed practice, self-efficacy, wellbeing systems, or metacognitive learning support."
@@ -49,16 +49,6 @@ If the user asks about a student, classroom, school, parent, mentor, or learning
 - systemic wellbeing pattern -> `psy-systems-wellbeing`
 - study reflection or self-regulated learning -> `psy-metacognitive-prompts`
 
-If multiple skills apply, state the routing choice briefly and use the smallest necessary combination.
-
-## Output Expectations
-
-For psychology-related answers:
-
-- Start by naming the frame: psychoeducation, educational design, trauma-informed practice, motivation design, wellbeing systems, or metacognition.
-- Separate observations from interpretations.
-- Avoid overconfident causal claims.
-- Give practical next steps that are low-risk and reversible.
-- Include escalation criteria when mental health risk could be significant.
+If multiple skills apply, use the smallest necessary combination.
 
 Do not use marketing psychology skills for clinical, educational, or wellbeing questions.

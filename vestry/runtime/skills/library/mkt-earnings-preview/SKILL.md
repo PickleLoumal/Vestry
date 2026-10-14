@@ -2,7 +2,7 @@
 name: mkt-earnings-preview
 display_name: Earnings preview
 domain: markets
-version: "3"
+version: "4"
 priority: 50
 description: "Prepare a sourced pre-earnings briefing from issuer disclosures, filings, market history, and clearly attributed expectations."
 when_to_use: "Use before an upcoming earnings report to review the event date, company guidance, external expectations, prior results, and key watch items."

@@ -2,7 +2,7 @@
 name: fs-morning-note
 display_name: Morning note
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Produce a concise, timestamped public-markets morning note from cited overnight events, canonical market reads, and traceable calculations."
 when_to_use: "Use for a pre-market briefing, coverage-universe overnight summary, earnings quick take, catalyst calendar, or documented trade-watch list."
@@ -32,10 +32,7 @@ comparisons, price moves, sector-relative performance, and ranked materiality.
 Never infer a live pre-market price, consensus value, rating change, or event
 time from stale or undated material.
 
-Lead with the most consequential supported development. Then provide concise
-company and sector items, today's dated catalysts, evidenced quick-take tables,
-and watch items with the condition that would confirm or refute each view.
-Separate source facts from interpretation. If there is no material supported
+If there is no material supported
 development, say so. This Skill creates the note; it does not send email,
 publish to Slack, or update a research system.
 

@@ -2,7 +2,7 @@
 name: office-dcf-valuation
 display_name: DCF valuation
 domain: finance
-version: "3"
+version: "4"
 priority: 56
 description: "Build an evidence-backed discounted-cash-flow valuation with reproducible projections, enterprise-to-equity bridge, sensitivities, and optional spreadsheet artifact."
 when_to_use: "Use for DCF valuation, WACC, terminal value, implied per-share value, scenario analysis, or a sourced valuation workbook."
@@ -46,9 +46,7 @@ apply industry defaults, extrapolate missing history, or hide terminal-value
 concentration. If a required input is unavailable, omit the unsupported method
 or present an explicitly assumption-driven range.
 
-Return the valuation summary, historical drivers, assumptions, projected free
-cash flow, WACC, terminal value, enterprise-to-equity bridge, per-share value,
-sensitivity tables, reconciliation checks, risks, and evidence appendix. For a
+For a
 requested workbook, generate one sourced `.xlsx` through `$VESTRY_OUTPUTS_DIR` using
 installed Python libraries, include inputs/formulas/checks/sensitivities,
 validate it in the same execution, and expose it with `$VESTRY_RESULTS_PATH`.

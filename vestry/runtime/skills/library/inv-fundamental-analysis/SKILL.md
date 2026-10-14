@@ -2,7 +2,7 @@
 name: inv-fundamental-analysis
 display_name: Fundamental analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 80
 description: "Build a cited public-company fundamental assessment from filings, issuer materials, canonical prices, and reproducible financial analysis."
 when_to_use: "Use for a deep fundamental review of financial statements, business quality, growth, returns on capital, capital allocation, valuation, or investment risks."
@@ -21,7 +21,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before performing this analysis. It is
 mandatory and owns the business-quality, financial, peer, valuation-context,
-reconciliation, scenario, and evidence-output methodology.
+reconciliation, scenario, and evidence methodology.
 
 Confirm the issuer/security, reporting currency, as-of date, fiscal periods,
 horizon, and decision question. Use `web_search` for exact filings, issuer
@@ -58,13 +58,7 @@ peer comparisons, valuation ranges, and bear/base/bull sensitivities. Align
 fiscal calendars, units, currency, share counts, price dates, and metric
 definitions before comparing scopes.
 
-## Output
-
-Return an executive view, business and industry context, statement analysis,
-quality-of-earnings assessment, balance-sheet and liquidity review, growth and
-capital-allocation record, competitive position, valuation range, thesis and
-counter-thesis, catalysts, risks, monitoring KPIs, and an evidence appendix.
-State which observations are unavailable and how that limits confidence. For a
+For a
 requested chart, table, or report file, create it only with `$VESTRY_OUTPUTS_DIR` in
 the analysis workspace, validate its numbers in the same execution, and expose
 it with `$VESTRY_RESULTS_PATH`.

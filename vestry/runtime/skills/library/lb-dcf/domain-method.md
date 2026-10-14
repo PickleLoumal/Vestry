@@ -91,17 +91,3 @@
   does not reduce business uncertainty.
 - Current price and consensus are external comparisons, not targets used to
   reverse-engineer assumptions.
-
-## Evidence-bearing output requirements
-
-- State valuation date, currency, FCFF/FCFE choice, timing convention, forecast
-  horizon, and diluted-share basis.
-- Show normalized history, operating assumptions by scenario, WACC/cost-of-
-  equity build, forecasts, present values, terminal calculation, enterprise-to-
-  equity bridge, and per-share ranges.
-- Include terminal-value share, WACC/g and operating sensitivities, margin of
-  safety, failure conditions, and unavailable inputs.
-- Tag every input as reported fact, sourced benchmark, user assumption, or model
-  assumption and map every derived value to its formula and evidence.
-- Present a conditional range and what would move it; tables, charts, and
-  artifacts must reconcile to the same model.

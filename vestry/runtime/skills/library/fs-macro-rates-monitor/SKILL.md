@@ -2,7 +2,7 @@
 name: fs-macro-rates-monitor
 display_name: Macro and rates monitor
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Build a dated macro and rates assessment from canonical macro context, public primary sources, market histories, and traceable Python calculations."
 when_to_use: "Use for macro-cycle monitoring, inflation and labor context, policy outlook, government-curve shape, real-rate decomposition, or financial-conditions assessment."
@@ -43,11 +43,7 @@ expectations, and model interpretation. Do not infer a central-bank path from
 one curve point or translate an instrument price into a rate without an
 evidenced contract conversion.
 
-Report data availability and cut-off first, then the macro observation table,
-policy facts, curve and inflation measures, historical comparison, overall
-regime assessment, and material conflicting signals. Tie every claim to its
-country, period, unit, source, and retrieval or release time. Narrow the
-narrative when the frontier is partial; do not manufacture a complete dashboard.
+Do not manufacture missing dashboard observations.
 
 ## Analysis contract
 

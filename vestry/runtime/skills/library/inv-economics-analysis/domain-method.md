@@ -101,20 +101,4 @@
 - Market prices embed expectations and premia; they are not unbiased forecasts.
   Survey thresholds and composite indices depend on methodology and coverage.
 - Shocks, revisions, structural breaks, and nonlinear policy responses can
-  invalidate historical sensitivities. Confidence must fall when signals
-  conflict or release coverage is incomplete.
-
-## Evidence-bearing output requirements
-
-- State geography, as-of date, vintage, horizon, frequency conventions, and
-  comparison basis before the assessment.
-- Present a compact dashboard of growth, inflation, labor, policy, curves, real
-  yields, credit, and leading indicators with value, unit, reference period,
-  release date, revision status, and direction.
-- Separate published observations, market-implied measures, sourced forecasts,
-  user assumptions, derived quantities, and interpretation.
-- Show each scenario's assumptions, transmission chain, asset or sector
-  sensitivities, contradictions, and invalidation conditions.
-- End with risks, next releases, unavailable series, and an evidence appendix.
-  Avoid unsupported probabilities, fixed dated thresholds, or unconditional
-  allocation instructions.
+  invalidate historical sensitivities.

@@ -2,7 +2,7 @@
 name: mkt-saas-valuation-compression
 display_name: SaaS valuation compression
 domain: markets
-version: "3"
+version: "4"
 priority: 50
 description: "Analyze changes in SaaS valuation multiples across dated financing or market observations using cited inputs."
 when_to_use: "Use for ARR-multiple compression or expansion, round-to-round SaaS valuation comparisons, and evidence-based attribution of multiple changes."
@@ -40,9 +40,7 @@ and sensitivities. Reconcile currency, valuation definition, ARR period, diluted
 ownership, and transaction date. A requested chart is generated with installed
 Python libraries through `$VESTRY_OUTPUTS_DIR` and exposed via `$VESTRY_RESULTS_PATH`.
 
-Return a one-sentence finding, an observation table, the arithmetic
-decomposition, evidence for and against each proposed driver, comparable
-context, forward conditions, uncertainty, and a source appendix. Correlation
+Correlation
 with rates or narrative changes is not causal proof.
 
 ## Analysis contract

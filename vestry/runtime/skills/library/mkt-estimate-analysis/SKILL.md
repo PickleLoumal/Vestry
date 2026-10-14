@@ -2,7 +2,7 @@
 name: mkt-estimate-analysis
 display_name: Estimate analysis
 domain: markets
-version: "3"
+version: "4"
 priority: 50
 description: "Analyze attributed analyst or management estimates, ranges, and revisions without direct provider access."
 when_to_use: "Use for EPS or revenue estimates, revision momentum, forecast ranges, or expectation comparisons for a public company."

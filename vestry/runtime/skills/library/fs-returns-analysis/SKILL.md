@@ -2,7 +2,7 @@
 name: fs-returns-analysis
 display_name: Returns analysis
 domain: finance
-version: "3"
+version: "5"
 priority: 52
 description: "Calculate evidence-backed PE deal returns, cash-flow waterfalls, scenarios, sensitivities, and value-creation attribution in Python."
 when_to_use: "Use for IRR or MOIC analysis, entry and exit sensitivities, leverage and hold-period cases, returns exhibits, or deal stress tests."
@@ -43,9 +43,7 @@ returns only through a reconciled waterfall whose components tie to total
 equity value creation; avoid heuristic attribution that double-counts growth,
 multiple change, or debt paydown.
 
-Return input and tie-out checks, base-case waterfall, dated cash flows, gross
-and net results, scenarios, sensitivities, key drivers, downside cases, and
-missing terms. If requested, create a new sourced workbook, CSV, or chart
+If requested, create a new sourced workbook, CSV, or chart
 artifact without overwriting a supplied model.
 
 ## Analysis contract

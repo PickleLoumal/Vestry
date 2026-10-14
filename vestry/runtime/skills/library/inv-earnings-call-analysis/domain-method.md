@@ -98,18 +98,6 @@
 - Incomplete transcripts, unavailable consensus, or absent prior calls require
   narrower conclusions rather than model-generated substitutes.
 
-## Evidence-bearing output requirements
+## Valuation boundary
 
-- Begin with call metadata, source completeness, fiscal period, and expectation
-  snapshot time.
-- Provide an executive readout, ranked themes, tone assessment, guidance table,
-  Q&A findings, prior-call changes, thesis implications, catalysts, risks, and
-  monitoring items.
-- Every qualitative conclusion must cite attributable text or a reconciled
-  numeric observation. Every derived quantity must show metric definition,
-  formula, period, currency/unit, and source inputs.
-- Separate facts, management claims, expectation comparisons, user assumptions,
-  and analyst interpretation. Label unavailable evidence explicitly.
-- Include a compact evidence appendix mapping each material claim to speaker or
-  document, section, date, and reported-versus-derived status; do not output a
-  recommendation or price target unsupported by a separate valuation method.
+A recommendation or price target requires a separate suitable valuation method.

@@ -2,7 +2,7 @@
 name: pf-risk-management-specialist
 display_name: Risk management specialist
 domain: personal_finance
-version: "3"
+version: "5"
 priority: 72
 description: "Structure ISO 14971 medical-device risk analysis from user-provided lifecycle evidence."
 when_to_use: "Use for ISO 14971, medical-device hazard analysis, FMEA, risk controls, residual risk, benefit-risk, or post-market review."

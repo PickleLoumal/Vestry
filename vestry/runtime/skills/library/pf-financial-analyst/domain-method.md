@@ -23,9 +23,12 @@ facts, use canonical reads before transaction-level reconstruction.
 - A forecast is a driver-based scenario, not a reported fact; a model output is
   not evidence of causation.
 
-## Ordered analysis workflow
+## Method selection
 
-- Build horizontal changes and common-size statements before interpreting ratios.
+Select methods that address the question and fit the subject. For statement
+analysis, normalize horizontal changes and common-size statements before
+interpreting ratios. Relevant dimensions include:
+
 - Profitability: gross, operating, and net margin; ROA and ROE using average balance
   sheet denominators where available; ROIC with an explicit invested-capital basis.
 - Liquidity: current ratio, quick ratio, working capital, and cash conversion cycle.
@@ -34,7 +37,7 @@ facts, use canonical reads before transaction-level reconstruction.
 - Leverage and coverage: debt/equity, net debt, debt/EBITDA, interest coverage, and
   fixed-charge coverage, each with a stated debt and earnings definition.
 - Cash quality: CFO/net income, free cash flow, accruals, capitalized versus expensed
-costs, and the reconciliation from earnings to operating cash.
+  costs, and the reconciliation from earnings to operating cash.
 
 Normalize periods, currency, units, accounting scope, one-time items, and denominator
 definitions before calculating. Diagnose statement relationships and cash quality,
@@ -55,7 +58,8 @@ variance = actual - plan
 NPV = sum(cash_flow_t / (1 + discount_rate)^t)
 ```
 
-State every numerator, denominator, sign, and period basis. IRR is the discount
+Define each numerator, denominator, sign, and period basis in the calculation.
+IRR is the discount
 rate that sets NPV to zero and may be ambiguous for non-conventional cash flows.
 For budgets, `variance = actual - plan`; decompose revenue into price, volume, and
 mix where the data permits, and costs into rate, usage, timing, and scope. The
@@ -63,7 +67,7 @@ component bridge must reconcile to the total variance.
 
 ## Validation and reconciliation
 
-- Recompute every displayed ratio from the displayed inputs; never average ratios
+- Recompute every reported ratio from its source inputs; never average ratios
   from incomparable periods or accounting bases.
 - Confirm the balance sheet balances, cash-flow roll-forward closes, and valuation
   bridge uses the same share count, debt, cash, currency, and date.
@@ -84,11 +88,3 @@ Change coherent driver sets rather than isolated output cells. Negative or volat
 cash flow, accounting changes, partial periods, thin market evidence, or non-
 conventional cash flows can make a standard ratio, DCF, or IRR unsuitable. Treat
 correlation and modeled sensitivity as conditional evidence, not causal proof.
-
-## Evidence-bearing output requirements
-
-Provide entity/scope/date/currency/basis, normalized source tables, calculations,
-bridges, assumptions, scenarios, checks, and evidence gaps. Finish with the decision
-implication, the two or three governing drivers, and a sensitivity that can change
-the conclusion. Every observation names its source/date and every derived result
-identifies its formula and input set.

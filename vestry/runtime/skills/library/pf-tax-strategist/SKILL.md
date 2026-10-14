@@ -2,7 +2,7 @@
 name: pf-tax-strategist
 display_name: Tax strategist
 domain: personal_finance
-version: "3"
+version: "6"
 priority: 80
 description: "Compare tax-efficient entity, compensation, deduction, investment, and timing strategies using current official rules and reproducible scenarios."
 when_to_use: "Use for entity structure, owner compensation, quarterly estimates, deduction strategy, capital gains and losses, retirement contributions, year-end planning, or audit-readiness decisions."
@@ -50,12 +50,9 @@ and uncertainty. Do not assume eligibility, invent a reasonable salary,
 recommend aggressive classification, or state that a strategy guarantees a
 filing outcome, savings amount, or audit result.
 
-Return the fact pattern and gaps, current-state estimate, ranked lawful
-strategies, scenario comparison, payment and implementation calendar,
-documentation requirements, risks and reversal costs, professional-review
-questions, and source appendix. For audit readiness, produce an evidence and
-records checklist—not an audit-risk score. The result is educational planning,
-not a return, legal opinion, or substitute for a qualified adviser. Requested
+For audit readiness, produce an evidence and
+records checklist—not an audit-risk score. This skill does not file returns or
+establish legal clearance. Requested
 schedules, CSVs, or spreadsheets are sourced analysis artifacts.
 
 ## Analysis contract

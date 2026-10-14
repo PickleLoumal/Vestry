@@ -2,7 +2,7 @@
 name: fs-catalyst-calendar
 display_name: Catalyst calendar
 domain: finance
-version: "3"
+version: "4"
 priority: 52
 description: "Build a sourced, time-zone-aware calendar of company, industry, regulatory, and macro catalysts for a defined coverage universe."
 when_to_use: "Use for upcoming catalysts, earnings and conference calendars, regulatory decisions, product milestones, macro events, or weekly event previews."
@@ -34,9 +34,7 @@ data.
 
 Use `analysis_exec` to normalize timestamps, de-duplicate events, group by
 company/week/type, rank transparent impact factors, calculate intervals, and
-produce the calendar and weekly preview. Return a dated calendar table,
-high-impact watchlist, this-week/next-week preview, uncertainties, and source
-appendix. When requested, generate a CSV, spreadsheet, chart, or `.ics` file in
+produce the calendar and weekly preview. When requested, generate a CSV, spreadsheet, chart, or `.ics` file in
 the owned analysis workspace. An `.ics` artifact is the portable calendar
 output; the Skill does not perform external calendar writes.
 

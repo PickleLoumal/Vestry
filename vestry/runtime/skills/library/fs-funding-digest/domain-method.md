@@ -84,13 +84,3 @@ entity changes, undisclosed extensions, secondary components, and structured
 securities can distort comparisons. Trend statements need a comparable prior
 period and coverage method; otherwise describe the current observed population
 without claiming market acceleration or slowdown.
-
-## Evidence-bearing output requirements
-
-Return the coverage rule and cutoff, verified event table, original and any
-normalized amounts, notable transactions, status-separated aggregates, trend
-interpretation, unresolved candidates, and source appendix. Each event row
-includes legal entity, event/security type, announced and closed dates, amount,
-currency, valuation basis, investors, status, and primary source. Separate
-reported terms, press estimates, rumors, and analysis, and state incomplete
-coverage beside headline totals.

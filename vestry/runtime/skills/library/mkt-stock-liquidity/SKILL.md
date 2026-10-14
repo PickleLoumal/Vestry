@@ -2,7 +2,7 @@
 name: mkt-stock-liquidity
 display_name: Stock liquidity analysis
 domain: markets
-version: "3"
+version: "5"
 priority: 50
 description: "Assess stock liquidity from cited spread, volume, turnover, and market-depth observations when available."
 when_to_use: "Use for bid-ask spread, average volume, turnover, slippage, market impact, or trading-liquidity questions."

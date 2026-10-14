@@ -80,10 +80,3 @@ Dealer direction is a scenario unless directly evidenced.
 An options-hedging scenario is conditional on the stated dealer-position and
 volatility assumptions. A convergence scenario must show the assumed NAV path,
 price path, transaction costs, liquidity, and timing; it is not a forecast.
-
-## Evidence-bearing output requirements
-
-Return the aligned observations, premium/discount, exact change decomposition,
-historical or peer context when valid, competing explanations, availability and
-lag caveats, and source evidence. Every price, NAV, FX observation, and options
-input carries share class, currency, source, timestamp, and selected session.

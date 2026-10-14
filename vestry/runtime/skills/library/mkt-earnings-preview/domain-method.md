@@ -67,11 +67,3 @@ State the exact assumptions behind each case and show sensitivity to the two or
 three variables with the largest earnings impact. Do not predict a stock move
 from an earnings case; prior event reactions may illustrate volatility but do
 not establish direction.
-
-## Evidence-bearing output requirements
-
-Return event facts, expectation and guidance tables, historical track record,
-key KPI watchlist, explicit scenarios, likely interpretation pivots, evidence
-gaps, and a concise checklist for the release. Every number states period,
-basis, currency, source or assumption status, and timestamp; derived comparisons
-identify their displayed inputs and formula.

@@ -14,8 +14,7 @@
    diluted shares, and common price dates.
 7. Separate reported fact, management claim, outside expectation, user
    assumption, and derived conclusion.
-8. Publish the headline, material drivers, revised scenarios, thesis impact,
-   valuation, risks, monitoring observations, and evidence appendix.
+
 
 If a pre-event expectation, transcript, or comparable period is unavailable,
 omit the unsupported comparison and state the gap. Do not install packages, use

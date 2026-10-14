@@ -81,14 +81,4 @@ strategies cannot be summed.
 Test income, timing, entity/compensation, rate/limit, investment-lot, and
 documentation cases that can alter the ranking. A deferral can reverse later;
 future rules, taxpayer facts, reasonable-compensation standards, market exposure,
-and administrative cost remain uncertain. Educational strategy comparison is not
-a return, filing position, or guaranteed authority outcome.
-
-## Evidence-bearing output requirements
-
-Deliver jurisdiction/year/entity scope, sourced baseline schedule, strategy
-eligibility, ranked incremental tax and after-tax cash table, multi-year present-
-value and timing effects, sensitivity cases, recommended sequence, implementation
-calendar, elections/forms, record checklist, unresolved facts, and professional-
-review items. Every rule and amount carries source/date or labeled assumption and
-every derived result names its formula and baseline.
+and administrative cost remain uncertain.

@@ -2,7 +2,7 @@
 name: fs-competitive-analysis
 display_name: Competitive analysis
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Build a sourced competitive landscape, peer benchmark, strategic synthesis, and optional presentation artifact."
 when_to_use: "Use for competitive landscapes, peer comparisons, market positioning, strategic reviews, industry maps, or an investment-oriented competitor deck."
@@ -67,9 +67,7 @@ definition-compatible metrics and identify estimates explicitly. Missing data is
 
 ## Deliverable quality
 
-The narrative must lead with conclusions, not generic section labels. Every
-number carries source, period, unit, and currency. Show actual values alongside
-ratings. Keep a metric identical wherever it repeats. For an optional `.pptx`,
+For an optional `.pptx`,
 `.xlsx`, or chart artifact, use only installed Python libraries inside the
 analysis workspace via `$VESTRY_OUTPUTS_DIR`; validate formulas, source tables,
 clipping, overlap, contrast, and chart/data equality in the same execution, then

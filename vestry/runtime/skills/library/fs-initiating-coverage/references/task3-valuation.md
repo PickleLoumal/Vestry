@@ -21,7 +21,3 @@ growth, and margins. Calculate peer statistics and implied ranges in
 Use SOTP, precedent transactions, or asset value only when segment or transaction
 observations are cited and comparable. Never manufacture an undisclosed deal
 value or a forward estimate.
-
-Present method ranges, weighting rationale, current canonical price, key
-assumptions, and the evidence that would move the range. A price target is an
-assumption-dependent conclusion, not a canonical fact.

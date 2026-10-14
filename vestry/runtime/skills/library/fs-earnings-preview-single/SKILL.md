@@ -2,7 +2,7 @@
 name: fs-earnings-preview-single
 display_name: Earnings preview
 domain: finance
-version: "3"
+version: "5"
 priority: 64
 description: "Prepare a sourced pre-earnings briefing for one public company using filings, investor materials, consensus evidence, and canonical price history."
 when_to_use: "Use for an upcoming earnings preview, expectations check, KPI watchlist, guidance bridge, or pre-results risk brief."
@@ -38,10 +38,7 @@ adjusted metrics, and common price dates. Never fabricate a missing estimate,
 transcript quote, peer, or KPI. Quotes must remain short and verbatim from their
 cited source.
 
-The briefing should state: event scope; prior-quarter baseline; management
-guidance; cited consensus expectations; three to five decision-relevant KPIs;
-bull/base/bear thresholds; valuation and price context; material risks; and an
-evidence appendix. A requested chart or report file is created through
+A requested chart or report file is created through
 `$VESTRY_OUTPUTS_DIR` and exposed with `$VESTRY_RESULTS_PATH`.
 
 ## Analysis contract

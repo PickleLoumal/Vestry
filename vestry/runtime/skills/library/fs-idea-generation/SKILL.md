@@ -2,7 +2,7 @@
 name: fs-idea-generation
 display_name: Investment idea generation
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Source and rank long, short, thematic, or event-driven public-market research candidates from a cited universe and reproducible screens."
 when_to_use: "Use for idea sourcing, candidate screens, thematic sweeps, watchlist prioritization, or a documented research funnel."
@@ -37,9 +37,7 @@ peers, test sensitivities, and produce a reproducible funnel from universe to
 shortlist. Missing factors remain missing rather than silently failing or
 passing. Separate measured screen results from the model's qualitative thesis.
 
-Return the universe and methodology, attrition by rule, shortlist comparison,
-one-line hypothesis, catalysts, disconfirming evidence, risks, crowding/data
-gaps, and the next diligence step for each candidate. A candidate is a research
+A candidate is a research
 lead, not an investment recommendation.
 
 ## Analysis contract

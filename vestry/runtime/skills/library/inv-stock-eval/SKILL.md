@@ -2,7 +2,7 @@
 name: inv-stock-eval
 display_name: Stock evaluation
 domain: investing
-version: "3"
+version: "4"
 priority: 80
 description: "Evaluate a public company across business quality, financial strength, valuation, management, catalysts, and risks using cited evidence and reproducible analysis."
 when_to_use: "Use for a comprehensive stock review, fundamental quality, financial ratios, ROIC versus WACC, valuation, management assessment, or bull/base/bear thesis."
@@ -49,11 +49,7 @@ cannot replace the underlying evidence.
 
 Assess the business model, moat evidence, industry structure, segment and
 customer concentration, capital allocation, guidance accuracy, governance,
-catalysts, and thesis-breaking risks. Return an executive thesis, business and
-industry review, financial trend table, quality and capital-efficiency
-analysis, valuation range, management assessment, bull/base/bear cases,
-catalysts, risks, monitoring triggers, data limitations, and evidence appendix.
-A requested chart, table, CSV, or spreadsheet is a sourced analysis artifact.
+catalysts, and thesis-breaking risks. A requested chart, table, CSV, or spreadsheet is a sourced analysis artifact.
 
 ## Analysis contract
 

@@ -2,7 +2,7 @@
 name: data-sec-edgar
 display_name: SEC filing research
 domain: markets
-version: "4"
+version: "5"
 priority: 44
 description: "Research SEC filings and issuer financial disclosures through cited public sources."
 when_to_use: "Use for 10-K, 10-Q, 8-K, proxy, insider filing, or US issuer disclosure questions."

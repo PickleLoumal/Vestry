@@ -36,8 +36,4 @@ are framework assumptions. State them rather than embedding them as product
 truth. If volume or event timing is unavailable, mark the corresponding
 criterion unavailable.
 
-## Output
-
-Report pivot derivation, current relationship, volume evidence, invalidation
-scenario, known event timing, and pass/fail/unavailable criteria. Do not
-translate the assessment into an executable trade.
+Do not translate the assessment into an executable trade.

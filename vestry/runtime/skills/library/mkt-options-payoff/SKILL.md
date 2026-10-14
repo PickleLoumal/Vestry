@@ -2,7 +2,7 @@
 name: mkt-options-payoff
 display_name: Options payoff analysis
 domain: markets
-version: "3"
+version: "4"
 priority: 50
 description: "Calculate options strategy payoff and theoretical sensitivity from explicit, evidenced contract inputs."
 when_to_use: "Use when the user describes an options position or asks for payoff, break-even, max gain/loss, Greeks, or a payoff chart."

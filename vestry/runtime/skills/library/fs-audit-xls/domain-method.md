@@ -81,12 +81,9 @@ Macros, external links, volatile functions, unsupported formulas, stale cached
 values, protected content, and missing precedent ranges limit what can be
 proven; identify the limitation instead of reconstructing the missing model.
 
-## Evidence-bearing output requirements
+## Audit findings
 
-Return model type and scope, overall status, and a findings table containing
-sheet, cell or range, severity, category, observed formula/value, expected
-invariant, quantified impact, evidence, and suggested repair. Group downstream
-symptoms under the first owning defect where possible. Include checks executed,
-checks not executable, calculation assumptions, and the source workbook
-identity. Any corrected artifact must be a distinct copy with a change log and
-the post-repair results of the same checks.
+A finding identifies the source workbook, sheet and cell/range, observed defect,
+expected invariant, impact and repair. Group downstream symptoms under the owning
+defect. Distinguish executed checks from checks that could not run. A corrected
+artifact is a separate copy with a change log and results from the same checks.

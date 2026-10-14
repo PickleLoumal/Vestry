@@ -2,9 +2,9 @@
 name: pf-tax-planning
 display_name: Tax planning
 domain: personal_finance
-version: "3"
+version: "6"
 priority: 72
-description: "Build an educational, jurisdiction-specific tax planning model from current official rules and explicit income, expense, entity, and timing evidence."
+description: "Build a jurisdiction-specific tax planning model from current official rules and explicit income, expense, entity, and timing evidence."
 when_to_use: "Use for estimated taxes, withholding or reserves, deductions, retirement contributions, entity-election illustrations, year-end timing, or tax payment planning."
 allowed_tools:
   - quant_get_balance
@@ -50,12 +50,8 @@ rule and tax year in the assumptions. Do not reuse stale limits, assume a
 deduction is eligible, classify workers, or promise savings or penalty
 avoidance from incomplete facts.
 
-Return scope and missing facts, current-year projection, payment/reserve
-calendar, candidate deductions with substantiation questions, retirement and
-entity scenarios when requested, year-end choices, deadlines, risks, questions
-for a qualified tax professional, and source appendix. Label the result as
-educational planning rather than a return, filing instruction, or legal
-opinion. A requested schedule, CSV, or spreadsheet is a sourced artifact.
+This skill models tax scenarios; it does not file returns or establish legal
+clearance. A requested schedule, CSV, or spreadsheet is a sourced artifact.
 
 ## Analysis contract
 

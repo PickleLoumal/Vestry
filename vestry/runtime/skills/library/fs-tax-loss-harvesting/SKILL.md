@@ -2,7 +2,7 @@
 name: fs-tax-loss-harvesting
 display_name: Tax-loss harvesting
 domain: finance
-version: "4"
+version: "5"
 priority: 80
 description: "Identify evidence-backed tax-loss harvesting candidates, model tax and exposure trade-offs, and document wash-sale review windows without executing trades."
 when_to_use: "Use for unrealized-loss review, gain/loss budgeting, wash-sale screening, replacement-exposure analysis, or year-round tax-aware portfolio planning."
@@ -41,9 +41,7 @@ exposure and tracking risk when sufficient data exist. Estimated tax benefit
 must show the rate and offset assumptions; keep deferred tax, economic loss,
 fees, spread, and future basis effects separate.
 
-Return data completeness, candidate lots, gain/loss budget, wash-sale review
-flags, illustrative replacement analysis, estimated benefit and costs,
-calendar windows, and questions for a qualified tax professional. This Skill
+This Skill
 does not execute trades or determine legal tax treatment. If requested, create
 a new CSV or workbook artifact for review.
 

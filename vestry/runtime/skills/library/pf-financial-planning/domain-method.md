@@ -26,7 +26,7 @@ actuals, commitments, planned amounts, and assumptions.
    both scopes with opposite signs and only once in the combined view.
 3. Normalize irregular annual or quarterly obligations into the periods when they
    are actually payable; do not smooth them out of the cash-floor calculation.
-4. Compare plan with actual using amount and percentage variances, preserving
+4. Where a plan exists, compare it with actuals on a matched basis, preserving
    uncategorized or unplanned items.
 
 Select the measures the question requires. Household measures may include
@@ -64,11 +64,12 @@ below the minimum cash floor rather than dividing by a changing average burn.
 
 ## Scenario interpretation and limitations
 
-For every target, state the amount, deadline, existing dedicated balance, required
-periodic contribution, funding source, and priority relative to other targets.
-Compute the gap from the current baseline, not from gross income. Model base,
-downside, and upside cases by changing explicit drivers such as income, collection
-timing, inflation, interest rate, large expenses, hiring, owner draw, or goal date.
+For a target funding calculation, establish the amount, deadline, dedicated
+balance, required periodic contribution, funding source, and priority relative to
+other targets. Compute the gap from the current baseline, not from gross income.
+Where uncertainty can change the choice, model cases by changing explicit drivers
+such as income, collection timing, inflation, interest rate, large expenses,
+hiring, owner draw, or goal date.
 If two goals compete for the same cash, show the allocation trade-off rather than
 funding both independently.
 
@@ -76,10 +77,3 @@ A scenario changes explicit drivers and preserves every cash/transfer relationsh
 Historical averages do not guarantee future income, inflation, collections, or
 returns. Tax effects require current jurisdiction-specific evidence; missing timing
 or rule inputs remain assumptions or unavailable.
-
-## Evidence-bearing output requirements
-
-Report scope/date/currency, baseline, cash schedule, reserve and target definitions,
-first cash-floor breach or target gap, scenario assumptions, key drivers, chosen
-actions, owner, timing, and review measures. Every observed amount identifies its
-source and period; every derived amount identifies formula, inputs, and scenario.

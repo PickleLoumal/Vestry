@@ -2,7 +2,7 @@
 name: fs-financial-plan
 display_name: Financial plan
 domain: finance
-version: "4"
+version: "5"
 priority: 80
 description: "Build an evidence-backed household financial plan from canonical ledger, budget, goal, and market reads with transparent Python projections."
 when_to_use: "Use for comprehensive planning, retirement or education funding, cash-flow projections, goal trade-offs, insurance gaps, and plan reviews."
@@ -55,10 +55,7 @@ versus after-tax, and current versus future currency values distinct. No
 probability of success, sustainable spending claim, or recommendation is valid
 without its assumptions and calculation basis.
 
-Return scope and data completeness first, then current position, base plan,
-goal results, explicit alternative scenarios, major risks, prioritized actions,
-and items requiring a licensed tax, legal, insurance, or investment
-professional. If requested, generate a sourced Markdown, HTML, table, or chart
+If requested, generate a sourced Markdown, HTML, table, or chart
 artifact without controlling an external application.
 
 ## Analysis contract

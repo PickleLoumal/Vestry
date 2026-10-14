@@ -103,16 +103,6 @@
   gamma exposure require stronger data than ordinary OHLCV and must be labeled
   unavailable when absent.
 
-## Evidence-bearing output requirements
+## Execution boundary
 
-- State security, venue, currency, as-of time, frequency, adjustment basis,
-  history window, benchmark, and all indicator parameters.
-- Present trend and volatility regime, momentum, volume, key zones, relative
-  strength, multi-timeframe agreement/conflict, and any pattern hypothesis.
-- For each setup show entry condition, invalidation, target method, risk/reward,
-  horizon, and the bar/date evidence; do not output an order.
-- Separate observed bars, derived indicators, pattern hypotheses, and analyst
-  judgment. Identify missing warm-up or unsupported specialized data.
-- Charts and tables must share source values, dates, units, and adjustment
-  basis. End with sensitivity, gap/liquidity/event risks, monitoring conditions,
-  and reproducible evidence lineage.
+A technical setup is analysis, not an order.

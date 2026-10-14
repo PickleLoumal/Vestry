@@ -2,7 +2,7 @@
 name: inv-sector-analysis
 display_name: Sector analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 58
 description: "Compare market sectors on performance, breadth, fundamentals, valuation, macro sensitivity, and catalysts using aligned evidence."
 when_to_use: "Use for sector rankings, rotation analysis, cyclical-versus-defensive positioning, sector valuation, leaders and laggards, or sector implementation choices."
@@ -33,10 +33,7 @@ cap-weighting, dividends, currency, price calendars, fiscal periods, and
 reported versus forward measures. Treat traditional cycle-sector mappings as
 hypotheses to test against current evidence, not deterministic rules.
 
-Return the regime and scope, ranked sector dashboard, performance and breadth,
-fundamentals and valuation, macro sensitivities, constituent concentration,
-leaders and laggards, catalysts, risks, favored/neutral/underweight scenarios,
-implementation trade-offs, invalidation signals, and evidence appendix. Do not
+Do not
 invent current sector weights, consensus forecasts, or stock picks when the
 required evidence is unavailable. Requested charts, tables, CSVs, or
 spreadsheets are sourced analysis artifacts.

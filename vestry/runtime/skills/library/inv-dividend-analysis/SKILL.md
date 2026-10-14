@@ -2,7 +2,7 @@
 name: inv-dividend-analysis
 display_name: Dividend analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 58
 description: "Evaluate dividend safety, growth, yield, stress resilience, and portfolio income from cited company and market evidence."
 when_to_use: "Use for dividend safety, payout coverage, dividend growth, yield context, income projections, peer comparisons, or yield-trap analysis."
@@ -21,7 +21,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before performing this analysis. It is
 mandatory and owns payout definitions, growth and income calculations,
-reconciliation, stress interpretation, limitations, and evidence output.
+reconciliation, stress interpretation, limitations, and evidence.
 
 Define the company or portfolio, security type, reporting currency, valuation
 date, income horizon, and whether the request concerns a regular dividend,
@@ -47,9 +47,6 @@ label them explicitly as user/model assumptions. If a composite score is
 requested, disclose its weights and components; never present it as a
 canonical fact.
 
-Return an executive assessment, payout and balance-sheet support, dividend
-history and growth, yield context, stress results, yield-trap evidence, peer
-comparison, income projections when requested, risks, and monitoring triggers.
 State unavailable inputs and narrow the conclusion instead of converting
 missing facts to zero. A requested table, chart, CSV, or spreadsheet is a
 sourced analysis artifact, not an external-app workflow.

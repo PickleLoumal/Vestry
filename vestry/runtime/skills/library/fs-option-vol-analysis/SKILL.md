@@ -2,7 +2,7 @@
 name: fs-option-vol-analysis
 display_name: Option volatility analysis
 domain: finance
-version: "3"
+version: "4"
 priority: 52
 description: "Analyze an evidence-backed option volatility surface, realized volatility, skew, term structure, and scenario Greeks in Python."
 when_to_use: "Use for implied-versus-realized volatility, volatility surfaces, skew, term structure, option Greeks, or volatility strategy analysis."
@@ -29,9 +29,7 @@ structure, scenario P&L, and charts. Reconcile timestamps, bid/ask convention,
 calendar, day count, dividends, rates, corporate actions, and American-versus-
 European exercise. A model price is not an executable quote.
 
-Return data quality, surface observations, implied-versus-realized comparison,
-scenario sensitivities, liquidity caveats, model limitations, and the exact
-evidence that would change the view. This is analytical education, not a trade
+This is analytical education, not a trade
 or suitability recommendation.
 
 ## Analysis contract

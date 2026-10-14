@@ -2,7 +2,7 @@
 name: fs-3-statement-model
 display_name: Three-statement model
 domain: finance
-version: "3"
+version: "5"
 priority: 80
 description: "Build an evidence-backed integrated income statement, balance sheet, and cash-flow model with transparent assumptions."
 when_to_use: "Use for integrated financial projections, three-statement models, working-capital schedules, debt schedules, or forecast balance-sheet analysis."

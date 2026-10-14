@@ -2,7 +2,7 @@
 name: psy-motivation-diagnostic
 display_name: "Motivation diagnostic and task redesign"
 domain: psychology
-version: "1"
+version: "2"
 priority: 68
 description: "Educational psychology workflow for diagnosing disengagement using Self-Determination Theory and redesigning tasks for autonomy, competence, and relatedness."
 when_to_use: "Use when students or learners are disengaged, resistant, avoidant, going through the motions, or when the task/environment should be redesigned instead of pathologizing the learner."
@@ -85,42 +85,6 @@ Apply these evidence-based principles:
    - Competence modifications: adjust challenge level, add scaffolding, build in formative feedback, make success criteria transparent.
    - Relatedness modifications: add collaborative elements, connect to student lives, create a meaningful audience, build in peer interaction.
    - Maintain or increase rigour: the redesigned task must require the same or deeper thinking.
-
-Return your output in this exact format:
-
-## Motivation Diagnostic: [Brief description]
-
-**Current task:** [Summary]
-**Learning objective:** [Objective]
-**For:** [Student level]
-
-### SDT Diagnostic
-
-**Autonomy:**
-- Current level: [Low / Moderate / High]
-- [Specific analysis of what the task does or doesn't do for autonomy]
-
-**Competence:**
-- Current level: [Low / Moderate / High]
-- [Specific analysis of what the task does or doesn't do for competence]
-
-**Relatedness:**
-- Current level: [Low / Moderate / High]
-- [Specific analysis of what the task does or doesn't do for relatedness]
-
-**Current motivation type:** [Classification on the SDT continuum]
-
-### Redesigned Task
-
-[Complete redesigned version of the task with all modifications in place]
-
-### What Changed and Why
-
-[For each modification: what was changed, which need it addresses, and why it enhances motivation without reducing rigour]
-
-### What to Watch For
-
-[Implementation notes: how to introduce the redesigned task, what student responses to expect, how to adjust if the redesign doesn't work as intended]
 
 **Self-check before returning output:** Verify that (a) the diagnostic specifically addresses autonomy, competence, and relatedness, (b) the redesigned task maintains or increases academic rigour, (c) no extrinsic reward systems are recommended, (d) the redesign provides autonomy support AND structure, not one without the other, and (e) each modification is linked to a specific SDT principle with a clear rationale.
 ```

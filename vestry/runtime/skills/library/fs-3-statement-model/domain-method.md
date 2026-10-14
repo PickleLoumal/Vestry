@@ -106,13 +106,6 @@ capacity, zero or negative growth, covenant breaches, acquisitions, disposals,
 and circular interest explicitly. Missing source inputs remain assumptions or
 unavailable fields; they are never filled with generic industry defaults.
 
-## Evidence-bearing output requirements
+## Workbook integrity
 
-Deliver the historical baseline, assumptions, driver schedules, three
-statements, scenarios, and a check summary. Every output must retain period,
-unit, currency, precision, and reported/assumed/derived status. A workbook must
-preserve the source template where applicable, contain live formulas for
-projections and linkages, identify source observations and assumptions, and
-show checks beside the model. The narrative must state the principal drivers,
-failed or waived reconciliations, sensitivities, and evidence gaps rather than
-presenting a balanced-looking model without its audit trail.
+A requested workbook preserves the supplied source template where applicable.

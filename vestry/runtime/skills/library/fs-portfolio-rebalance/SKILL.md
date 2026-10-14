@@ -2,7 +2,7 @@
 name: fs-portfolio-rebalance
 display_name: Portfolio rebalance
 domain: finance
-version: "4"
+version: "5"
 priority: 80
 description: "Analyze evidenced portfolio drift and produce a tax- and constraint-aware illustrative rebalance without executing trades."
 when_to_use: "Use for allocation drift, rebalance sizing, cash-flow-aware trade illustrations, asset-location review, or before-and-after exposure analysis."
@@ -41,9 +41,7 @@ pre/post allocation, concentration, realized gain/loss, fees, and residual
 drift. Preserve whole-share, fractional-share, and currency rules. Do not
 fabricate lots, prices, correlations, or wash-sale clearance.
 
-Return data completeness, drift table, constraint summary, proposed trade
-illustration, tax and wash-sale review items, before/after allocation, costs,
-residual exceptions, and assumptions. Vestry has no securities-trading write
+Vestry has no securities-trading write
 tool: do not place trades or describe the illustration as executed. If
 requested, create a new CSV or workbook artifact for review.
 

@@ -2,7 +2,7 @@
 name: fs-comps-analysis
 display_name: Comparable companies analysis
 domain: finance
-version: "3"
+version: "5"
 priority: 80
 description: "Build a sourced comparable-company valuation using reconciled operating metrics, canonical prices, and transparent peer selection."
 when_to_use: "Use for trading comps, peer multiples, valuation benchmarking, implied valuation, or comparable-company analysis."
@@ -37,8 +37,7 @@ share counts, and units before comparison.
 
 Use `analysis_exec` for enterprise-value bridges, operating metrics, multiples,
 percentiles, regression or growth/margin normalization, implied valuation
-ranges, and sensitivities. Show subject-versus-peer tables, central tendency,
-outliers, and the effect of peer removal. Do not invent forward estimates or use
+ranges, and sensitivities. Do not invent forward estimates or use
 uncited terminal defaults.
 
 For a requested spreadsheet, create a sourced `.xlsx` through

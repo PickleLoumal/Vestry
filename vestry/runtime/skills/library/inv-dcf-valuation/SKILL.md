@@ -2,7 +2,7 @@
 name: inv-dcf-valuation
 display_name: DCF valuation
 domain: investing
-version: "3"
+version: "4"
 priority: 58
 description: "Build an evidence-backed discounted-cash-flow valuation with explicit assumptions, scenarios, sensitivities, and enterprise-to-equity reconciliation."
 when_to_use: "Use for intrinsic value, DCF, WACC, terminal value, margin of safety, or bear/base/bull cash-flow valuation of a public company."
@@ -21,7 +21,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before constructing or interpreting a
 DCF. It is mandatory and owns cash-flow definitions, forecast ordering,
-formulas, reconciliation, sensitivities, limitations, and output evidence.
+formulas, reconciliation, sensitivities, limitations, and evidence.
 
 Confirm issuer/security, valuation date, reporting currency, forecast horizon,
 cash-flow definition, and whether the user supplied any assumptions. Use
@@ -57,13 +57,7 @@ and discount timing reconcile. Flag negative or unstable cash flow, cyclically
 elevated margins, high terminal-value dependence, and material sensitivity to
 small assumption changes. A DCF is a range, not a precision claim.
 
-## Output
-
-Return source-period base metrics; historical drivers; assumption ledger with
-fact/benchmark/user/model provenance; bear/base/bull projections; WACC build;
-discounted cash flows; terminal-value calculation; enterprise-to-equity bridge;
-per-share values; probability-weighted range; sensitivity tables; current-price
-comparison; failure conditions; and the facts that remain unavailable. Do not
+Do not
 produce a value from incomplete debt, cash, share-count, or currency evidence
 without labeling the result as an assumption-only illustration.
 

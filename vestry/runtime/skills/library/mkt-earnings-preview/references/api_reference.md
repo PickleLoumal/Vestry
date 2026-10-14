@@ -53,14 +53,4 @@ event_return = event_window_end / event_window_start - 1
 
 Use `analysis_exec` under its tool contract. Handle zero or sign-changing denominators explicitly and preserve the comparison periods.
 
-## Output structure
-
-- confirmed timing and reporting scope;
-- management guidance;
-- separately attributed external expectations;
-- comparable historical performance;
-- pre-event price context;
-- watch metrics and scenario assumptions; and
-- explicit unavailable fields.
-
 Historical reactions describe observations, not a forecast of the next event.

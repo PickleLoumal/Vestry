@@ -2,7 +2,7 @@
 name: pf-cfo-advisor
 display_name: CFO advisor
 domain: personal_finance
-version: "3"
+version: "5"
 priority: 80
 description: "Support startup cash, runway, unit-economics, planning, fundraising, and board-finance decisions from verified inputs."
 when_to_use: "Use for startup CFO questions, burn and runway, unit economics, forecasts, fundraising scenarios, or board financial packages."
@@ -32,8 +32,7 @@ table, fundraising terms, and management targets when they are absent. Use
 Use `analysis_exec` for cash forecasts, scenario runway, LTV/CAC, contribution
 margin, break-even, dilution, fundraising, and board tables. Do not redefine
 canonical household balances or stable product metrics. Separate actuals, plan,
-assumptions, and scenario outputs, with a decision-oriented summary and material
-risks. No shell scripts or bundled calculators are part of this workflow.
+assumptions, and scenario outputs. No shell scripts or bundled calculators are part of this workflow.
 
 ## Analysis contract
 

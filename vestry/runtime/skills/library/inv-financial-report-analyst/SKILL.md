@@ -2,7 +2,7 @@
 name: inv-financial-report-analyst
 display_name: Financial report analyst
 domain: investing
-version: "4"
+version: "5"
 priority: 58
 description: "Extract cited financial, accounting, risk, governance, and investment insights from company filings and issuer reports."
 when_to_use: "Use to analyze or compare a 10-K, 10-Q, 8-K, proxy, annual report, earnings release, investor presentation, or a specific filing section."
@@ -20,7 +20,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before analyzing any filing. It is
 mandatory and owns filing orientation, statement and footnote analysis,
-formulas, cross-statement reconciliation, limitations, and evidence output.
+formulas, cross-statement reconciliation, limitations, and evidence.
 
 Confirm issuer, form or document type, reporting period, filing/publication date,
 currency, requested sections, and whether a prior-period comparison is required.
@@ -57,14 +57,7 @@ cash conversion, leverage, coverage, dilution, non-GAAP bridges, segment tables,
 and comparable-period scoring. Align fiscal periods, units, currency, definitions,
 and sign conventions. Never infer a missing line item from a summary feed.
 
-## Output
-
-Return an executive assessment; document identity and evidence scope; financial
-health dashboard; revenue, margin, balance-sheet, liquidity, and cash-flow
-analysis; accounting-quality findings; management-language changes; new or
-elevated risks; red flags with severity and exact location; positives and watch
-items; and the questions the next filing must resolve. If evidence is incomplete,
-state what is unavailable and reduce confidence rather than filling gaps.
+Do not fill gaps in incomplete filings with invented observations.
 
 A requested table or report file may be created only in the analysis workspace
 with `$VESTRY_OUTPUTS_DIR`, validated against the same inputs, and exposed with
