@@ -3,6 +3,7 @@ import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
 import { DesktopBackendBridge } from '@/components/desktop/DesktopBackendBridge'
+import { DesktopBackupNotifications } from '@/components/desktop/DesktopBackupNotifications'
 import { DesktopMenuBarBridge } from '@/components/desktop/DesktopMenuBarBridge'
 import { DesktopUpdateProgress } from '@/components/desktop/DesktopUpdateProgress'
 import { DevProfiler } from '@/components/dev/PerformanceMonitor'
@@ -274,6 +275,7 @@ function App() {
           <AutomationUpdatesBridge />
           <BetaFeedbackProvider>
             <Toaster />
+            <DesktopBackupNotifications />
             <UserDataCacheBoundary>
               <ChatStreamProvider>
                 <AppContent />

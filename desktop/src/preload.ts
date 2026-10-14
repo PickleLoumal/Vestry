@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { DesktopBackupResult, DesktopBackupStatus } from '../../packages/runtime-contracts/src/desktop-backup'
 import type { DiagnosticUser } from '../../packages/telemetry/sentry'
 import type { MenuBarSnapshot } from './menu-bar-content'
 import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
@@ -37,10 +38,7 @@ export interface DesktopPerformanceSnapshot {
   }>
 }
 
-export interface DesktopBackupResult {
-  status: 'saved' | 'restored' | 'cancelled'
-  filename?: string
-}
+export type { DesktopBackupResult } from '../../packages/runtime-contracts/src/desktop-backup'
 
 export interface DesktopMenuBarPreferences {
   supported: boolean
@@ -122,6 +120,15 @@ const api = {
 
   restoreDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
     ipcRenderer.invoke('data-backup:restore', passphrase),
+
+  getBackupStatus: (): Promise<DesktopBackupStatus> => ipcRenderer.invoke('data-backup:status:get'),
+  acknowledgeBackupStatus: (operationId: string): Promise<void> =>
+    ipcRenderer.invoke('data-backup:status:ack', operationId),
+  onBackupStatus: (callback: (status: DesktopBackupStatus) => void): (() => void) => {
+    const handler = (_event: unknown, status: DesktopBackupStatus) => callback(status)
+    ipcRenderer.on('data-backup:status', handler)
+    return () => ipcRenderer.removeListener('data-backup:status', handler)
+  },
 
   getNavigationState: (): Promise<DesktopNavigationState> =>
     ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.getState),

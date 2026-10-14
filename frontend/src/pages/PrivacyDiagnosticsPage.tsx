@@ -41,7 +41,6 @@ export function PrivacyDiagnosticsPage() {
   const [backupMode, setBackupMode] = useState<BackupMode | null>(null)
   const [backupPassphrase, setBackupPassphrase] = useState('')
   const [backupPassphraseConfirmation, setBackupPassphraseConfirmation] = useState('')
-  const [backupBusy, setBackupBusy] = useState(false)
 
   async function refreshQueue() {
     if (!me?.id) return
@@ -92,30 +91,23 @@ export function PrivacyDiagnosticsPage() {
       return
     }
 
-    setBackupBusy(true)
+    const mode = backupMode
+    const passphrase = backupPassphrase
+    setBackupMode(null)
+    setBackupPassphrase('')
+    setBackupPassphraseConfirmation('')
     try {
-      const result =
-        backupMode === 'export'
-          ? await window.vestryDesktop.exportDataBackup(backupPassphrase)
-          : await window.vestryDesktop.restoreDataBackup(backupPassphrase)
-      if (result.status === 'saved') {
-        toast.success('Encrypted backup exported', {
-          icon: toastIcons.download,
-          description: result.filename,
-        })
-      } else if (result.status === 'restored') {
-        toast.success('Backup restored', { icon: toastIcons.restore, description: result.filename })
-      }
-      if (result.status !== 'cancelled') setBackupMode(null)
+      if (mode === 'export') await window.vestryDesktop.exportDataBackup(passphrase)
+      else await window.vestryDesktop.restoreDataBackup(passphrase)
     } catch (error) {
+      // Accepted operations report completion/failure through the global bridge.
+      // Rejections here mean the operation could not start (for example, busy).
       toast.error(
-        backupMode === 'export' ? 'Could not export backup' : 'Could not restore backup',
+        mode === 'export' ? 'Could not export backup' : 'Could not restore backup',
         {
           description: error instanceof Error ? error.message : 'Please try again.',
         }
       )
-    } finally {
-      setBackupBusy(false)
     }
   }
 
@@ -198,7 +190,11 @@ export function PrivacyDiagnosticsPage() {
       <Dialog
         open={backupMode !== null}
         onOpenChange={(open) => {
-          if (!open && !backupBusy) setBackupMode(null)
+          if (!open) {
+            setBackupMode(null)
+            setBackupPassphrase('')
+            setBackupPassphraseConfirmation('')
+          }
         }}
       >
         <DialogContent
@@ -228,7 +224,6 @@ export function PrivacyDiagnosticsPage() {
                     maxLength={256}
                     autoComplete="new-password"
                     value={backupPassphrase}
-                    disabled={backupBusy}
                     onChange={(event) => setBackupPassphrase(event.target.value)}
                   />
                 </label>
@@ -244,7 +239,6 @@ export function PrivacyDiagnosticsPage() {
                       maxLength={256}
                       autoComplete="new-password"
                       value={backupPassphraseConfirmation}
-                      disabled={backupBusy}
                       onChange={(event) => setBackupPassphraseConfirmation(event.target.value)}
                     />
                   </label>
@@ -255,12 +249,15 @@ export function PrivacyDiagnosticsPage() {
               <Button
                 type="button"
                 variant="outline"
-                disabled={backupBusy}
-                onClick={() => setBackupMode(null)}
+                onClick={() => {
+                  setBackupMode(null)
+                  setBackupPassphrase('')
+                  setBackupPassphraseConfirmation('')
+                }}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={backupBusy}>
+              <Button type="submit">
                 {backupMode === 'export' ? 'Choose location' : 'Choose backup'}
               </Button>
             </DialogFooter>

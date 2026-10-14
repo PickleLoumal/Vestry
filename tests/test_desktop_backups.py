@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import io
 import json
 import tarfile
 from pathlib import Path
@@ -9,6 +10,113 @@ import pytest
 
 from vestry.desktop import backups
 from vestry.desktop.embedded_pg import PostgresRuntime
+
+
+def test_export_cli_streams_progress_before_final_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime = _fake_postgres_runtime(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    passphrase = "correct horse battery staple"
+    stopped: list[bool] = []
+
+    class PostgresProbe:
+        def stop(self) -> None:
+            stopped.append(True)
+
+    monkeypatch.setattr(
+        backups, "_run_with_postgres", lambda _home: (PostgresProbe(), runtime)
+    )
+    monkeypatch.setattr(
+        backups.sys, "stdin", io.StringIO(json.dumps({"passphrase": passphrase}))
+    )
+    destination = tmp_path / "export.vestrybackup"
+    assert (
+        backups.main(
+            [
+                "export",
+                "--home",
+                str(home),
+                "--app-version",
+                "1.2.3",
+                "--output",
+                str(destination),
+            ]
+        )
+        == 0
+    )
+    output = capsys.readouterr().out
+    messages = [json.loads(line) for line in output.splitlines()]
+    assert [message["stage"] for message in messages[:-1]] == [
+        "snapshot",
+        "encrypting",
+        "verifying",
+    ]
+    assert all(message["event"] == "backup-progress" for message in messages[:-1])
+    assert messages[-1] == {"ok": True, "path": str(destination)}
+    assert passphrase not in output
+    assert stopped == [True]
+    backups.verify_encrypted_backup(destination, passphrase=passphrase)
+
+
+@pytest.mark.parametrize("fail_restore", [False, True])
+def test_restore_reports_safety_snapshot_and_rollback_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_restore: bool
+) -> None:
+    runtime = _fake_postgres_runtime(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    credentials = home / "provider_credential_key"
+    credentials.write_text("backup credentials")
+    source = tmp_path / "export.vestrybackup"
+    backups.export_encrypted_backup(
+        home,
+        runtime,
+        source,
+        passphrase="correct horse battery staple",
+        app_version="1.2.3",
+    )
+    credentials.write_text("current credentials")
+    stages: list[str] = []
+    database_restores: list[Path] = []
+
+    def restore_databases(
+        extracted: Path, _postgres: object, _runtime: PostgresRuntime
+    ) -> None:
+        database_restores.append(extracted)
+        if fail_restore and len(database_restores) == 1:
+            raise backups.DesktopBackupError("restore failed")
+
+    monkeypatch.setattr(backups, "_restore_databases", restore_databases)
+    kwargs = {
+        "passphrase": "correct horse battery staple",
+        "app_version": "1.2.3",
+        "on_progress": stages.append,
+    }
+    if fail_restore:
+        with pytest.raises(backups.DesktopBackupError, match="restore failed"):
+            backups.restore_encrypted_backup(home, object(), runtime, source, **kwargs)  # type: ignore[arg-type]
+        assert stages == [
+            "verifying",
+            "safety-snapshot",
+            "restoring-databases",
+            "rolling-back",
+        ]
+        assert credentials.read_text() == "current credentials"
+        assert len(database_restores) == 2
+    else:
+        recovery = backups.restore_encrypted_backup(
+            home, object(), runtime, source, **kwargs
+        )  # type: ignore[arg-type]
+        assert stages == [
+            "verifying",
+            "safety-snapshot",
+            "restoring-databases",
+            "restoring-files",
+        ]
+        assert credentials.read_text() == "backup credentials"
+        assert backups.verify_snapshot(recovery)["reason"] == "pre-restore"
 
 
 def _fake_postgres_runtime(tmp_path: Path) -> PostgresRuntime:
@@ -310,6 +418,8 @@ def test_migration_backup_only_runs_when_an_existing_install_is_behind(
         )
         == created
     )
+
+
 def test_local_snapshot_retention_keeps_the_newest_files(tmp_path: Path) -> None:
     backup_root = tmp_path / "backups"
     backup_root.mkdir()

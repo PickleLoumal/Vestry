@@ -1,4 +1,3 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -7,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const setTelemetryPreferences = vi.hoisted(() => vi.fn())
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
-const exportDataBackup = vi.hoisted(() => vi.fn())
 
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
   AccountsWorkspaceHeader: () => null,
@@ -37,7 +35,6 @@ describe('PrivacyDiagnosticsPage', () => {
     setTelemetryPreferences.mockReset()
     toast.error.mockReset()
     toast.success.mockReset()
-    exportDataBackup.mockReset()
     window.vestryDesktop = undefined
   })
 
@@ -107,39 +104,55 @@ describe('PrivacyDiagnosticsPage', () => {
     expect(screen.queryByText('AI and embedding providers')).not.toBeInTheDocument()
   })
 
-  it('exports a password-encrypted desktop backup', async () => {
-    exportDataBackup.mockResolvedValueOnce({
-      status: 'saved',
-      filename: 'Vestry-backup.vestrybackup',
-    })
-    window.vestryDesktop = {
-      exportDataBackup,
-      restoreDataBackup: vi.fn(),
-    } as never
-    render(
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}
-      >
-        <MemoryRouter>
-          <PrivacyDiagnosticsPage />
-        </MemoryRouter>
-      </QueryClientProvider>
-    )
+  it.each(['export', 'restore'] as const)(
+    'closes the %s dialog while the backup runs in the background',
+    async (mode) => {
+      let finish: (value: { status: 'saved' | 'restored' }) => void = () => undefined
+      const operation = vi.fn(
+        () =>
+          new Promise<{ status: 'saved' | 'restored' }>((resolve) => {
+            finish = resolve
+          })
+      )
+      window.vestryDesktop = {
+        exportDataBackup: operation,
+        restoreDataBackup: operation,
+      } as never
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}
+        >
+          <MemoryRouter>
+            <PrivacyDiagnosticsPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Export backup' }))
-    await userEvent.type(screen.getByLabelText('Passphrase'), 'correct horse battery staple')
-    await userEvent.type(
-      screen.getByLabelText('Confirm passphrase'),
-      'correct horse battery staple'
-    )
-    await userEvent.click(screen.getByRole('button', { name: 'Choose location' }))
+      await userEvent.click(
+        screen.getByRole('button', { name: mode === 'export' ? 'Export backup' : 'Restore backup' })
+      )
+      await userEvent.type(screen.getByLabelText('Passphrase'), 'correct horse battery staple')
+      if (mode === 'export')
+        await userEvent.type(
+          screen.getByLabelText('Confirm passphrase'),
+          'correct horse battery staple'
+        )
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: mode === 'export' ? 'Choose location' : 'Choose backup',
+        })
+      )
 
-    await waitFor(() =>
-      expect(exportDataBackup).toHaveBeenCalledWith('correct horse battery staple')
-    )
-    expect(toast.success).toHaveBeenCalledWith('Encrypted backup exported', {
-      icon: toastIcons.download,
-      description: 'Vestry-backup.vestrybackup',
-    })
-  })
+      await waitFor(() => expect(operation).toHaveBeenCalledWith('correct horse battery staple'))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      // Other settings are interactive while the IPC promise is still pending.
+      await userEvent.click(screen.getByRole('switch', { name: 'Share product analytics' }))
+      expect(setTelemetryPreferences).toHaveBeenCalled()
+      await userEvent.click(screen.getByRole('button', { name: 'Export backup' }))
+      expect(screen.getByLabelText('Passphrase')).toHaveValue('')
+      expect(screen.getByLabelText('Confirm passphrase')).toHaveValue('')
+      finish({ status: mode === 'export' ? 'saved' : 'restored' })
+      expect(toast.success).not.toHaveBeenCalled()
+    }
+  )
 })
