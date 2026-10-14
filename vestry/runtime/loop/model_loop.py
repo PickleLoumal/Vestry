@@ -3678,7 +3678,18 @@ class ModelToolLoop:
                                 else None
                             ),
                             run_id=(metadata or {}).get("run_id"),
-                            runtime_metadata=pending_runtime_metadata or None,
+                            runtime_metadata={
+                                **pending_runtime_metadata,
+                                "pending_tool_contracts": {
+                                    tool.tool_ref: tool.contract_digest
+                                    for tool in self._execution_snapshot.tool_defs
+                                    if tool.tool_ref
+                                    in {
+                                        call.tool_ref
+                                        for call in (snapshot_call, *deferred_calls)
+                                    }
+                                },
+                            },
                             loop_state=loop_state,
                             item_id=snapshot_call.item_id,
                             output_index=snapshot_call.output_index,

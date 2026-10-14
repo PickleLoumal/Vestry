@@ -1165,7 +1165,23 @@ class TurnCoordinator:
             request_metadata,
             request_ctx=tool_pool_request_from_payload(pending.tool_pool_request),
         )
-        if pending.tool_snapshot_id != tool_registry.snapshot_id:
+        contracts = (pending.runtime_metadata or {}).get("pending_tool_contracts")
+        if isinstance(contracts, Mapping):
+            for tool_ref in {
+                pending.tool_ref,
+                *(call.tool_ref for call in pending.deferred_calls),
+            }:
+                current = tool_registry.get_tool_def_by_ref(tool_ref)
+                if (
+                    current is None
+                    or contracts.get(tool_ref) != current.contract_digest
+                ):
+                    raise RuntimeError(
+                        f"Pending capability {tool_ref!r} has changed "
+                        "its execution contract"
+                    )
+        elif pending.tool_snapshot_id != tool_registry.snapshot_id:
+            # Historical continuations contain only the full snapshot identity.
             raise RuntimeError(
                 "Pending tool permission belongs to a different execution snapshot"
             )
@@ -1349,6 +1365,18 @@ class TurnCoordinator:
                         **turn_context.to_resume_snapshot(),
                         "intent_lease_id": _intent_lease_id,
                         "tool_runtime_state": tool_runtime_state.to_dict(),
+                        "pending_tool_contracts": {
+                            tool_ref: tool_registry.get_tool_def_by_ref(
+                                tool_ref
+                            ).contract_digest
+                            for tool_ref in {
+                                str(next_request["tool_ref"]),
+                                *(
+                                    call.tool_ref
+                                    for call in resumed_batch.deferred_calls
+                                ),
+                            }
+                        },
                     },
                     loop_state=loop_state,
                     item_id=(
