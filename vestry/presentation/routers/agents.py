@@ -55,7 +55,11 @@ from vestry.application.services.posthoc_verification import (
     PostHocInteractionNotFound,
     PostHocVerificationService,
 )
-from vestry.application.services.proposal_models import document_to_proposal_group_api
+from vestry.application.services.proposal_models import (
+    ProposalApprovalPreferences,
+    ProposalApprovalPreferenceUpdate,
+    document_to_proposal_group_api,
+)
 from vestry.application.services.proposals import (
     ProposalService,
     ProposalVersionConflictError,
@@ -1434,6 +1438,31 @@ async def _execute_ws_request(
 # Proposal-group endpoints below are the sole approval surface.
 
 
+@router.get(
+    "/proposal-approval-preferences", response_model=ProposalApprovalPreferences
+)
+async def get_proposal_approval_preferences(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
+) -> ProposalApprovalPreferences:
+    return await proposal_service.get_approval_preferences(actor=current_user.actor)
+
+
+@router.put(
+    "/proposal-approval-preferences", response_model=ProposalApprovalPreferences
+)
+async def set_proposal_approval_preferences(
+    body: ProposalApprovalPreferenceUpdate,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
+) -> ProposalApprovalPreferences:
+    # Authenticated UI setting only. There is deliberately no model-callable
+    # tool that can grant itself automatic proposal approval.
+    return await proposal_service.set_approval_mode(
+        actor=current_user.actor, mode=body.mode
+    )
+
+
 @router.post(
     "/sessions/{session_id}/attachments",
     response_model=ChatAttachmentReferenceModel,
@@ -1618,7 +1647,7 @@ async def get_proposal_group(
         group_id,
         actor=current_user.actor,
     )
-    if doc is None or doc.actor != current_user.actor:
+    if doc is None:
         raise HTTPException(status_code=404, detail="Proposal group not found")
     return ProposalGroupResponse(
         proposal_group=document_to_proposal_group_api(doc),
@@ -1641,8 +1670,6 @@ async def approve_all_proposal_group(
             actor=current_user.actor,
             expected_version=body.expected_version,
         )
-        if doc.actor != current_user.actor:
-            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,
@@ -1695,8 +1722,6 @@ async def reject_all_proposal_group(
             actor=current_user.actor,
             expected_version=body.expected_version,
         )
-        if doc.actor != current_user.actor:
-            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,
@@ -1733,8 +1758,6 @@ async def approve_proposal_group_item(
             patch=body.patch,
             supersede_pending_siblings=body.supersede_pending_siblings,
         )
-        if doc.actor != current_user.actor:
-            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,
@@ -1791,8 +1814,6 @@ async def reject_proposal_group_item(
             actor=current_user.actor,
             expected_version=body.expected_version,
         )
-        if doc.actor != current_user.actor:
-            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,
@@ -1828,8 +1849,6 @@ async def edit_proposal_group_item(
             patch=body.patch,
             expected_version=body.expected_version,
         )
-        if doc.actor != current_user.actor:
-            raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
             status_code=409,

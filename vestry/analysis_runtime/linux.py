@@ -41,7 +41,7 @@ class ResolvedBubblewrap:
     mount_proc: bool
 
 
-def bubblewrap_policy_sha256(*, mount_proc: bool) -> str:
+def bubblewrap_policy_sha256(*, mount_proc: bool, network: bool = False) -> str:
     policy_document = {
         "capabilities": "drop all before generated command",
         "filesystem": "empty root with platform runtime roots read-only",
@@ -51,6 +51,8 @@ def bubblewrap_policy_sha256(*, mount_proc: bool) -> str:
         "version": "vestry-bubblewrap-v6",
         "writable": ["work", "outputs", "home", "tmp", "/tmp"],
     }
+    if network:
+        policy_document["namespaces"] = ["user", "pid", "ipc"]
     return hashlib.sha256(
         json.dumps(
             policy_document,
@@ -214,7 +216,7 @@ def build_bubblewrap_launch(
         (
             "--unshare-user",
             "--unshare-pid",
-            "--unshare-net",
+            *(() if layout.network else ("--unshare-net",)),
             "--unshare-ipc",
         )
     )
@@ -233,7 +235,9 @@ def build_bubblewrap_launch(
     return SandboxLaunch(
         argv=tuple(argv),
         env=sterile_environment(layout=layout),
-        sandbox_policy_sha256=bubblewrap_policy_sha256(mount_proc=mount_proc),
+        sandbox_policy_sha256=bubblewrap_policy_sha256(
+            mount_proc=mount_proc, network=layout.network
+        ),
     )
 
 

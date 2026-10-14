@@ -2486,6 +2486,23 @@ class GoalFundingOccurrenceBindingModel(Base):
 # --- Approval-gated proposal groups -------------------------------------------
 
 
+class ProposalApprovalPreferencesORM(Base):
+    __tablename__ = "proposal_approval_preferences"
+    __table_args__ = (
+        CheckConstraint(
+            "mode IN ('manual', 'approve_for_me', 'unlimited')",
+            name="ck_proposal_approval_mode"
+        ),
+    )
+
+    actor: Mapped[str] = mapped_column(String(256), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    grant_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
 class ProposalGroupORM(Base):
     __tablename__ = "proposal_groups"
 
@@ -2519,6 +2536,11 @@ class ProposalGroupORM(Base):
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+    approval_grant: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    automatic_approval_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     items: Mapped[list[ProposalItemORM]] = relationship(
         "ProposalItemORM",

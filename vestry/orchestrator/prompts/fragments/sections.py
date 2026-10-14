@@ -8,10 +8,14 @@ _UNIFIED = get_prompt("strategist/unified-system-v1")
 
 
 def date_fragment(i: SystemPromptInputs) -> str | None:
-    return get_date_header(i.environment.date_iso if i.environment is not None else None)
+    return get_date_header(
+        i.environment.date_iso if i.environment is not None else None
+    )
 
 
-def identity_fragment(_i: SystemPromptInputs) -> str | None:
+def identity_fragment(i: SystemPromptInputs) -> str | None:
+    if i.permissions is not None and i.permissions.unlimited:
+        return get_prompt("strategist/unlimited-system-v1")
     return _UNIFIED
 
 
@@ -32,21 +36,48 @@ def genui_fragment(_i: SystemPromptInputs) -> str | None:
 
 
 def skill_fragment(i: SystemPromptInputs) -> str | None:
+    if i.permissions is not None and i.permissions.unlimited:
+        from vestry.runtime.skills.catalog_formatter import skill_runtime_section
+
+        return skill_runtime_section(catalog_markdown="", skill_tool_available=False)
     return i.skill_runtime_section or None
-
-
-
-
-
-
 
 
 def account_schema_fragment(i: SystemPromptInputs) -> str | None:
     if not i.account_schema:
         return None
     joined = "\n".join(i.account_schema[:120])
+    schema = ""
+    if i.permissions is not None and i.permissions.unlimited:
+        from sqlalchemy import CheckConstraint
+
+        from vestry.ledger.models import Base
+
+        tables = (
+            "accounts",
+            "categories",
+            "transactions",
+            "journal_entries",
+            "postings",
+        )
+        schema_lines = []
+        for name in tables:
+            table = Base.metadata.tables[name]
+            columns = ", ".join(
+                f"{column.name}: {column.type}"
+                for column in table.columns
+            )
+            schema_lines.append(f"{name}({columns})")
+            checks = sorted(
+                str(constraint.sqltext)
+                for constraint in table.constraints
+                if isinstance(constraint, CheckConstraint)
+            )
+            schema_lines.extend(f"  CHECK ({check})" for check in checks)
+        schema = "\nSQL columns (from application models):\n" + "\n".join(schema_lines)
+
     return (
         "## Bookkeeping Schema Context\n\n"
         "Known ledger accounts and categories:\n"
-        f"{joined}\n"
+        f"{joined}\n{schema}"
     )

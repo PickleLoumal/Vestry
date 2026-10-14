@@ -489,6 +489,7 @@ def build_runtime_tool_handlers(
     snapshot_user_id: str | None = None,
     snapshot_ledger_id: str | None = None,
     tool_snapshot_id: str | None = None,
+    unlimited: bool = False,
 ) -> dict[str, RuntimeToolHandler]:
     """Bind raw tool handlers to one run's canonical evidence ledger.
 
@@ -680,6 +681,7 @@ def build_runtime_tool_handlers(
                 tool_ref=tool_def.tool_ref,
                 tool_snapshot_id=tool_snapshot_id,
                 ledger_id=snapshot_ledger_id,
+                unlimited=unlimited,
             )
             executed_now = False
             source_snapshot_arguments = dict(arguments)

@@ -1,0 +1,227 @@
+/* Codex 26.928.20755: composerPermissions/ghost -> q5/Tfi -> Efi/Yfi.
+ * Resolved source utilities and Electron default theme are scoped here so
+ * Vestry's Tailwind sizes, font and popover defaults cannot alter the component.
+ * See ChatApprovalModeControl.provenance.md for the source chain. */
+.codex-approval {
+  --approval-text: #0d0d0d;
+  --approval-tertiary: #8f8f8f;
+  --approval-surface: rgb(255 255 255 / 90%);
+  --approval-hover: #0000000d;
+  --approval-border: #0000001a;
+  --approval-radius: 16px;
+  --approval-row-radius: 12px;
+  color: var(--approval-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 430;
+  letter-spacing: normal;
+  -webkit-app-region: no-drag;
+}
+
+:where(.dark, [data-theme="dark"]) .codex-approval {
+  --approval-text: var(--foreground);
+  --approval-tertiary: var(--subtle);
+  --approval-surface: var(--popover);
+  --approval-hover: var(--accent);
+  --approval-border: var(--border);
+}
+
+.codex-approval-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--approval-tertiary);
+  line-height: 18px;
+  white-space: nowrap;
+  user-select: none;
+  cursor: pointer;
+}
+
+.codex-approval-trigger:not(:disabled):hover,
+.codex-approval-trigger[aria-busy="true"]:hover,
+.codex-approval-trigger[data-state="open"] {
+  background: var(--approval-hover);
+}
+
+.codex-approval-trigger:focus {
+  outline: none;
+}
+.codex-approval-trigger:focus-visible {
+  box-shadow: 0 0 0 2px #3a83f7;
+}
+.codex-approval-trigger:disabled {
+  cursor: default;
+}
+/* Saving locks interaction without flashing the committed mode as unavailable. */
+.codex-approval-trigger:disabled:not([aria-busy="true"]) {
+  opacity: 0.4;
+}
+.codex-approval-trigger > svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.codex-approval-leading > svg image {
+  filter: brightness(0);
+}
+:where(.dark, [data-theme="dark"]) .codex-approval-leading > svg image {
+  filter: brightness(0) invert(1);
+}
+.codex-approval-trigger > span {
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+
+.codex-approval-beta {
+  position: relative;
+  top: -0.7em;
+  margin-left: 3px;
+  color: var(--subtle);
+  font-size: 8px;
+  font-weight: 500;
+  line-height: 0;
+  vertical-align: baseline;
+}
+
+@container composer-footer (width <= 475px) {
+  .codex-approval-trigger > span {
+    display: none;
+  }
+}
+
+.codex-approval-menu {
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: min(var(--radix-dropdown-menu-content-available-width), calc(100vw - 16px));
+  max-height: min(var(--radix-dropdown-menu-content-available-height), calc(100vh - 16px));
+  margin: 1px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: var(--approval-radius);
+  background: var(--approval-surface);
+  box-shadow: 0 0 0 .5px var(--approval-border), 0 8px 16px -4px #0000001f;
+  backdrop-filter: blur(8px);
+  outline: none;
+  user-select: none;
+}
+
+.codex-approval-title {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 5px 8px;
+  color: var(--approval-tertiary);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.codex-approval-item {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 8px;
+  border-radius: var(--approval-row-radius);
+  color: var(--approval-text);
+  font-size: 13px;
+  line-height: calc(1.25 / 0.875);
+  cursor: pointer;
+  outline: none;
+}
+
+.codex-approval-item:not([data-disabled]):hover,
+.codex-approval-item:not([data-disabled]):focus,
+.codex-approval-menu[aria-busy="true"] .codex-approval-item:hover,
+.codex-approval-menu[aria-busy="true"] .codex-approval-item:focus {
+  background: var(--approval-hover);
+}
+.codex-approval-item[data-disabled] {
+  cursor: default;
+}
+.codex-approval-menu:not([aria-busy="true"]) .codex-approval-item[data-disabled] {
+  opacity: 0.5;
+}
+.codex-approval-trigger[data-mode="unlimited"],
+.codex-approval-item[data-mode="unlimited"] {
+  color: var(--orange-ink);
+}
+.codex-approval-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+}
+.codex-approval-leading {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+.codex-approval-leading > svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.codex-approval-icon {
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+.codex-approval-leading > .codex-approval-icon {
+  opacity: 1;
+}
+.codex-approval-item:not([data-disabled]):hover .codex-approval-icon,
+.codex-approval-item:not([data-disabled]):focus .codex-approval-icon,
+.codex-approval-menu[aria-busy="true"] .codex-approval-item:hover .codex-approval-icon,
+.codex-approval-menu[aria-busy="true"] .codex-approval-item:focus .codex-approval-icon {
+  opacity: 1;
+}
+.codex-approval-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.codex-approval-copy > span {
+  min-width: 0;
+  white-space: normal;
+}
+.codex-approval-description {
+  color: var(--approval-tertiary);
+  font-size: 12px;
+  line-height: calc(7 / 6);
+}
+.codex-approval-item[data-mode="unlimited"] .codex-approval-description {
+  color: var(--orange-ink);
+}
+.codex-approval-check {
+  width: 16px;
+  height: 16px;
+}
+
+@supports (corner-shape: superellipse(1.5)) {
+  .codex-approval {
+    --approval-radius: 20px;
+    --approval-row-radius: 15px;
+  }
+  .codex-approval-menu,
+  .codex-approval-item {
+    corner-shape: superellipse(1.5);
+  }
+}

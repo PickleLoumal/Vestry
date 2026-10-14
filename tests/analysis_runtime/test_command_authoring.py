@@ -32,7 +32,7 @@ from vestry.orchestrator.tools.analysis_workspace import _prepare_analysis_exec
 
 
 def _calculation_context(
-    amount="42.10", previous="51.20", *, per_unit=None, periods=None
+    amount="42.10", previous="51.20", *, per_unit=None, periods=None, unlimited=False
 ):
     payload = {"current": amount, "previous": previous}
     snapshot = ToolResultSnapshot.capture(
@@ -88,6 +88,7 @@ def _calculation_context(
             user_id="user",
             session_id="chat",
             ledger_id="ledger",
+            unlimited=unlimited,
         ),
         source_snapshot_resolver=resolve,
     )
@@ -128,12 +129,16 @@ def _mean_recipe():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("unlimited", [False, True])
 async def test_inline_simulation_constant_and_dependent_result_keep_assumption_identity(
     runtime,
+    unlimited,
 ):
     result = await _execute_calculation(
         runtime,
-        _calculation_context(amount="47330.06", previous="35360.40"),
+        _calculation_context(
+            amount="47330.06", previous="35360.40", unlimited=unlimited
+        ),
         [
             {
                 "key": "cut_scenario",
@@ -206,7 +211,7 @@ async def test_published_analysis_example_executes_without_parameter_repairs(run
 
     tool, _ = make_analysis_tool_defs(runtime)
     example, _ = json.JSONDecoder().raw_decode(
-        tool.description_builder.split("actual tool refs): ", 1)[1]
+        tool.render_description().split("actual tool refs): ", 1)[1]
     )
     prepared = await _prepare_analysis_exec(example, _calculation_context())
     result = await runtime.analysis_exec(prepared.handler_arguments["request"])

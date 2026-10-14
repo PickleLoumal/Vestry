@@ -86,8 +86,8 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "64"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "45"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "69"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "48"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -102,6 +102,11 @@ class _AnalysisToolModel(BaseModel):
 
 class AnalysisToolOutput(_AnalysisToolModel):
     """Canonical result exposed to snapshots, evidence, artifacts, and the model."""
+
+    ledger_results: tuple[dict[str, Any], ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    unlimited: bool = Field(default=False, exclude_if=lambda value: not value)
 
     schema_version: Literal[2] = 2
     status: Literal["running", "succeeded", "failed", "cancelled"]
@@ -592,6 +597,7 @@ async def _prepare_analysis_exec(
         data_files[data_file.source_id] = data_file
         snapshot_inputs.append(snapshot_input)
     request = AnalysisExecRequest(
+        unlimited=context.invocation.unlimited,
         workspace_scope=_workspace_scope_from_context(context),
         command=str(command),
         shell=str(arguments.get("shell") or DEFAULT_ANALYSIS_SHELL),
@@ -721,8 +727,13 @@ def _tool_output(
         for artifact in result.artifacts
     )
     output = AnalysisToolOutput(
+        ledger_results=result.ledger_results,
+        unlimited=result.unlimited,
         status=result.status,
-        error=result.status in {"failed", "cancelled"},
+        # A command can fail after its database transaction committed. The
+        # tool still returned usable facts: retain process status/diagnostics,
+        # but let that committed result pass the ordinary proof pipeline.
+        error=result.status in {"failed", "cancelled"} and not result.ledger_results,
         workspace_id=result.workspace_id,
         workspace_scope=result.workspace_scope,
         session_id=result.session_id,
@@ -760,8 +771,13 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
     producer_payload = dict(payload)
     producer_payload.pop("evidence", None)
     output = AnalysisToolOutput.model_validate(producer_payload, strict=False)
+    from vestry.orchestrator.tools.ledger_execution_evidence import (
+        extract_ledger_execution_evidence,
+    )
+
+    ledger_observations = extract_ledger_execution_evidence(payload)
     if output.status != "succeeded" or output.receipt is None:
-        return []
+        return ledger_observations
     receipt = output.receipt
     receipt_metadata = {
         "provenance_kind": "execution_receipt",
@@ -906,7 +922,7 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 },
             )
         )
-    return observations
+    return [*observations, *ledger_observations]
 
 
 def _validate_tool_output(value: Any) -> dict[str, Any]:
@@ -1004,7 +1020,16 @@ def _model_projection(value: Any) -> Any:
                 projected["answer_token"] = artifact_anchor(artifact_id)
                 projected["render_contract"] = BLOCK_ANCHOR_RENDER_CONTRACT
             projected_artifacts.append(projected)
+    from vestry.orchestrator.tools.ledger_execution_evidence import (
+        project_ledger_execution_results,
+    )
+
     return {
+        **(
+            {"ledger_results": project_ledger_execution_results(value)}
+            if value.get("ledger_results")
+            else {}
+        ),
         "status": value.get("status"),
         **(
             {"session_id": value.get("session_id")}
@@ -1028,9 +1053,17 @@ def _model_projection(value: Any) -> Any:
 
 
 def _analysis_result_is_empty(value: Any) -> bool:
-    if not isinstance(value, Mapping) or value.get("status") != "succeeded":
+    if not isinstance(value, Mapping):
         return True
-    return not value.get("values") and not value.get("_artifacts")
+    if value.get("ledger_results"):
+        return False
+    if value.get("status") != "succeeded":
+        return True
+    return (
+        not value.get("values")
+        and not value.get("_artifacts")
+        and not value.get("ledger_results")
+    )
 
 
 def _result_spec(tool_name: str) -> ToolResultSpec:
@@ -1317,7 +1350,7 @@ def make_analysis_tool_defs(
     )
     evidence_spec = ToolEvidenceSpec(
         extractors=(_analysis_evidence,),
-        source_override="calc",
+        source_override=None,
         default_summary="Analysis command completed.",
         requires_evidence=True,
         is_empty_result=_analysis_result_is_empty,
@@ -1326,8 +1359,43 @@ def make_analysis_tool_defs(
         name="analysis_exec",
         input_schema=_exec_schema(),
         handler=execute,
-        description_builder=(
-            "Publish source calculations with values, or run installed languages and "
+        description_builder=lambda context: (
+            "Run code and installed CLIs in the persistent workspace. In Unlimited, "
+            "`from ledger_client import describe; describe(operation)` returns the "
+            "executable JSON row schema (or all schemas when omitted), supported "
+            "entry kinds, canonical tags and currency precision without database I/O. "
+            "for transaction batches use `from ledger_client import create_transactions; "
+            "create_transactions(ledger_id, rows)` with canonical fields type, "
+            "source_account_id, destination_account_id, category_id, amount, currency, "
+            "date, description, tags. It owns Journal semantics and category history. "
+            "The same ledger_client exposes create_accounts(ledger_id, rows) with "
+            "name, currency_code, account_type, opening_balance, opening_balance_as_of; "
+            "create_categories(ledger_id, rows) with name, category_type, parent_id; "
+            "reconcile_balances(ledger_id, rows) with account_id, target_balance, "
+            "currency, date, idempotency_key; correct_balances(ledger_id, rows) posts "
+            "signed difference_amount changes through the same reconciliation owner. "
+            "Transaction import_source retains external_id and the optional "
+            "destination_external_id for a merged transfer. All calls return committed, operation, "
+            "row_count, totals and source_revision. Account/category/correction calls "
+            "also return rows with IDs for the next call in the same program. "
+            "Canonical writes return ledger_state counts captured after the write "
+            "in its transaction, including system accounts and source-record coverage. "
+            "For arbitrary SQL use `from ledger_client import execute; execute([sql, ...], include_rows=False)` "
+            "in a Python program. Ordered SQL statements commit in one transaction; "
+            "the final result set returns automatically with bound ledger evidence, "
+            "row count and currency totals. No post-write query or binding call is needed. "
+            "Direct CLI/stdout output is diagnostic, not an evidence source. "
+            "Use typed ledger/quant reads for financial amounts, billing cadence "
+            "and account identity; SQL result types alone do not define these semantics. "
+            "Batch dependent SQL and code in one command. "
+            "Use analysis_write only if the command returns a running session. "
+            "Never print connection credentials. For financial calculations, use values "
+            "with expressions over actual vN evidence refs from ledger/quant reads "
+            '(for example {"values":[{"key":"difference","expression":"v1-v2"}]}). '
+            "These retain source bindings and published evidence; stdout is diagnostic, "
+            "not a replacement for cited values. "
+            if getattr(context, "unlimited", False)
+            else "Publish source calculations with values, or run installed languages and "
             "CLIs with cmd in the Chat session's persistent analysis workspace. "
             "The host "
             "reads bound source values and computes exact Decimal results. Stdout/stderr "

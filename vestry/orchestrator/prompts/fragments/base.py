@@ -11,6 +11,7 @@ class PermissionSummary:
 
     ask_gated_tools: tuple[str, ...] = ()
     has_propose_tools: bool = False
+    unlimited: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -49,6 +49,15 @@ export const ProposalGroupPayloadSchema = z.object({
   approved_at: z.string().nullable().optional(),
   executed_at: z.string().nullable().optional(),
   expires_at: z.string().nullable().optional(),
+  approval_grant: z
+    .object({
+      mode: z.enum(['manual', 'approve_for_me', 'unlimited']),
+      grant_id: z.string().nullable(),
+      updated_at: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+  automatic_approval_error: z.string().nullable().optional(),
   items: z.array(ProposalItemPayloadSchema).min(1),
 })
 

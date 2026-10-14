@@ -145,11 +145,16 @@ def build_seatbelt_launch(
         "TMP_DIR": layout.tmp_dir.resolve(strict=True),
     }
     policy = _BASE_POLICY
+    if layout.network:
+        policy += "\n(allow network*)"
     for index, root in enumerate(layout.read_only_roots):
         name = f"READ_ROOT_{index}"
         parameters[name] = root.resolve(strict=True)
         policy += f'\n(allow file-read* file-test-existence (subpath (param "{name}")))'
-        policy += f'\n(allow file-read-metadata file-test-existence (path-ancestors (param "{name}")))'
+        policy += (
+            '\n(allow file-read-metadata file-test-existence '
+            f'(path-ancestors (param "{name}")))'
+        )
     args = [str(sandbox_executable), "-p", policy]
     args.extend(f"-D{name}={path}" for name, path in parameters.items())
     shell_flag = "-lc" if command.login else "-c"

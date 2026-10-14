@@ -155,6 +155,44 @@ def test_analysis_model_projection_marks_incremental_output_as_diagnostic() -> N
     assert projector({"status": "running", "session_id": 123})["session_id"] == 123
 
 
+def test_failed_command_retains_committed_database_facts():
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tool_outcome import ToolOutcome
+
+    execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
+    result = _failed_result("command_execution_failed").model_copy(
+        update={
+            "ledger_results": (
+                {
+                    "source_revision": "committed",
+                    "row_count": 1,
+                    "include_rows": True,
+                    "rows": [
+                        {
+                            "id": "record-1",
+                            "amount": "12.00",
+                            "currency": "HKD",
+                            "name": "Recorded",
+                        }
+                    ],
+                },
+            )
+        }
+    )
+    payload = _tool_output(result, chat_session_id="chat")
+    # The process failed; the host's committed source result is still usable.
+    assert payload["status"] == "failed" and payload["exit_code"] == 1
+    assert ToolOutcome.from_handler_output(
+        tool_name="analysis_exec", output=payload
+    ).succeeded
+    attached = attach_tool_evidence("analysis_exec", payload, execute.evidence)
+    assert {item["locator"] for item in attached["evidence"]} >= {
+        "ledger_results.0.rows.0.amount",
+        "ledger_results.0.rows.0.name",
+    }
+    assert not execute.evidence.is_empty_result(payload)
+
+
 def test_analysis_model_projection_exposes_structured_output_validation_error() -> None:
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     projector = execute.results.model_projector

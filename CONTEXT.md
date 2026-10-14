@@ -65,6 +65,21 @@ ranking; the client does not issue one request per domain or re-rank results.
 The command palette consumes the grouped `/search/global` contract and uses
 server results with client-side filtering disabled.
 
+## Unlimited database mode
+
+The user's saved approval preference has three modes: manual proposal review,
+automatic proposal approval, and Unlimited direct SQL. At Chat turn admission,
+Unlimited uses the existing `analysis_exec` / `analysis_write` coding runtime.
+The admitted turn supplies database credentials only to its child process environment;
+Python/CLIs connect directly to Ledger and Runtime PostgreSQL and execute arbitrary
+SQL with the configured database privileges. One program can read, mutate and commit.
+There is no SQL-specific tool, proposal lifecycle, approval or SQL retry wrapper.
+The mode-specific system prompt excludes proposal workflows. Command results refresh
+live data, including partial writes before failure. Manual modes keep their existing
+proposal and analysis contracts.
+Unlimited retains the shared fact-citation protocol, typed read evidence and
+deterministic answer verification; removing proposal workflows does not remove evidence.
+
 ## Attributed tool run
 
 An Attributed tool run owns tool calls, evidence aliases, formula derivations,

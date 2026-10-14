@@ -43,6 +43,7 @@ from vestry.analysis_runtime.contracts import (
     analysis_workspace_manifest_sha256,
     sha256_hex,
 )
+from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
 from vestry.analysis_runtime.sandbox import (
     ResolvedNativeSandbox,
     SandboxCommand,
@@ -152,6 +153,7 @@ class _ManagedExecution(ProcessSession):
     data_files: tuple[AnalysisDataBinding, ...]
     workspace_input_files: tuple[AnalysisWorkspaceFile, ...]
     sandbox_policy_sha256: str
+    ledger_bridge: LedgerExecutionBridge | None = None
     result: AnalysisExecutionResult | None = None
     forced_error: AnalysisExecutionErrorCode | None = None
     monitor_task: asyncio.Task[None] | None = None
@@ -166,9 +168,13 @@ class AnalysisWorkspaceService:
         *,
         execution_policy: AnalysisExecutionPolicy,
         read_roots: Callable[[], tuple[Path, ...]] | None = None,
+        database_environment: Callable[[], dict[str, str]] | None = None,
+        ledger_execute_operation=None,
     ) -> None:
         self.root = root
         self._read_roots = read_roots
+        self._database_environment = database_environment
+        self._ledger_execute_operation = ledger_execute_operation
         self.execution_policy = execution_policy
         self.sandbox: ResolvedNativeSandbox | None = None
         self._lifecycle_lock = asyncio.Lock()
@@ -204,6 +210,7 @@ class AnalysisWorkspaceService:
             request.workspace_scope.workspace_id,
             asyncio.Lock(),
         )
+        ledger_bridge = None
         try:
             async with workspace_lock:
                 active_session_id = self.active_workspaces.get(
@@ -231,6 +238,27 @@ class AnalysisWorkspaceService:
                 )
                 shell = _resolve_shell(request.shell)
                 workdir = self._workdir(layout, request.workdir)
+                environment = {}
+                read_roots = self._read_roots() if self._read_roots else ()
+                if request.unlimited:
+                    if self._database_environment is None:
+                        raise AnalysisRuntimePreparationError(
+                            "Database environment is unavailable"
+                        )
+                    environment = self._database_environment()
+                    source_root = Path(__file__).resolve().parents[1]
+                    environment["VESTRY_SOURCE_DIR"] = str(source_root)
+                    read_roots = (*read_roots, source_root)
+                    ledger_bridge = LedgerExecutionBridge(
+                        environment,
+                        execute_operation=self._ledger_execute_operation,
+                    )
+                    environment["VESTRY_LEDGER_PORT"] = await ledger_bridge.start()
+                    environment["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+                    if psql := environment.get("VESTRY_PSQL"):
+                        # The desktop already ships PostgreSQL's CLI and libraries.
+                        # Expose that installation to the existing command process.
+                        read_roots = (*read_roots, Path(psql).resolve().parent.parent)
                 sandbox_layout = SandboxLayout(
                     work_dir=layout.work_dir,
                     data_dir=layout.data_dir,
@@ -238,7 +266,8 @@ class AnalysisWorkspaceService:
                     home_dir=layout.home_dir,
                     tmp_dir=layout.tmp_dir,
                     results_path=layout.results_path,
-                    read_only_roots=self._read_roots() if self._read_roots else (),
+                    read_only_roots=read_roots,
+                    network=request.unlimited,
                 )
                 launch = sandbox.builder(
                     sandbox_layout,
@@ -268,6 +297,7 @@ class AnalysisWorkspaceService:
                     launcher_argv=launch.argv,
                     environment={
                         **launch.env,
+                        **environment,
                         "VESTRY_INPUTS_JSON": canonical_json_bytes(
                             {
                                 name: str(layout.data_dir / path)
@@ -277,12 +307,17 @@ class AnalysisWorkspaceService:
                     },
                     cwd=workdir,
                 )
+                execution.ledger_bridge = ledger_bridge
                 self.executions[execution.session_id] = execution
                 self.active_workspaces[request.workspace_scope.workspace_id] = (
                     execution.session_id
                 )
-        except (AnalysisWorkspaceError, OSError, ValueError) as exc:
-            raise AnalysisRuntimePreparationError(str(exc)) from exc
+        except BaseException as exc:
+            if ledger_bridge is not None:
+                await ledger_bridge.close()
+            if isinstance(exc, (AnalysisWorkspaceError, OSError, ValueError)):
+                raise AnalysisRuntimePreparationError(str(exc)) from exc
+            raise
 
         execution.monitor_task = asyncio.create_task(
             self._monitor(execution),
@@ -678,6 +713,11 @@ class AnalysisWorkspaceService:
                     error_code=execution.forced_error,
                 )
             assert result is not None
+            if execution.ledger_bridge is not None:
+                await execution.ledger_bridge.close()
+                result = result.model_copy(
+                    update={"ledger_results": tuple(execution.ledger_bridge.results)}
+                )
             execution.result = result
             await asyncio.to_thread(self.store.persist_terminal, result)
         except Exception as exc:
@@ -711,6 +751,8 @@ class AnalysisWorkspaceService:
                     execution.result,
                 )
         finally:
+            if execution.ledger_bridge is not None:
+                await execution.ledger_bridge.close()
             execution.done.set()
             # Wake an input operation waiting on pipe backpressure before its
             # descriptor is closed. Output tasks have already relinquished it.
@@ -864,6 +906,10 @@ class AnalysisWorkspaceService:
     ) -> AnalysisExecutionResult:
         request = execution.request
         return AnalysisExecutionResult(
+            ledger_results=tuple(execution.ledger_bridge.results)
+            if execution.ledger_bridge is not None and status != "running"
+            else (),
+            unlimited=request.unlimited,
             workspace_id=request.workspace_scope.workspace_id,
             workspace_scope=request.workspace_scope,
             session_id=execution.session_id,

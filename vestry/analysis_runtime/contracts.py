@@ -1027,6 +1027,10 @@ class AnalysisExecutionReceipt(AnalysisContract):
 
 
 class AnalysisExecutionResult(AnalysisContract):
+    ledger_results: tuple[dict[str, JsonValue], ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    unlimited: bool = Field(default=False, exclude_if=lambda value: not value)
     workspace_id: str = Field(min_length=1, max_length=128)
     workspace_scope: AnalysisWorkspaceScope
     session_id: int = Field(ge=1)
@@ -1141,6 +1145,8 @@ class AnalysisExecutionResult(AnalysisContract):
 
 
 class AnalysisExecRequest(AnalysisContract):
+    # Set by the admitted turn, never by generated command arguments.
+    unlimited: bool = False
     workspace_scope: AnalysisWorkspaceScope
     command: str = Field(min_length=1, max_length=1024 * 1024)
     shell: str = Field(default=DEFAULT_ANALYSIS_SHELL, min_length=1, max_length=1024)

@@ -63,6 +63,7 @@ class ToolPoolRequest:
     automation_id: str | None = None
     automation_user_id: str | None = None
     automation_grants: tuple[Mapping[str, Any], ...] = ()
+    unlimited: bool = False
 
     def __post_init__(self) -> None:
         frozen_grants: list[Mapping[str, Any]] = []
@@ -93,6 +94,7 @@ class ToolPoolRequest:
                 self.automation_id,
                 self.automation_user_id,
                 grants,
+                self.unlimited,
             )
         )
 
@@ -333,6 +335,9 @@ def is_tool_admitted(
     """Return whether the request policy admits a capability for execution."""
 
     if tool_def.is_native and not request.allow_native_tools:
+        return False
+
+    if request.unlimited and tool_def.display.interaction_kind == "proposal":
         return False
 
     # Background prompt research uses the canonical discovery/execution path,
@@ -668,6 +673,7 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
 
 def _request_manifest(request: ToolPoolRequest) -> dict[str, Any]:
     return {
+        **({"unlimited": True} if request.unlimited else {}),
         "provider": request.provider,
         "model": request.model,
         "provider_tool_variant": request.provider_tool_variant,
@@ -704,8 +710,10 @@ def tool_pool_request_from_payload(payload: Mapping[str, Any]) -> ToolPoolReques
             "automation_grants",
         }
     )
-    if frozenset(payload) != required_keys:
+    if frozenset(payload) - {"unlimited"} != required_keys:
         raise ValueError("tool-pool request payload has an invalid field set")
+    if not isinstance(payload.get("unlimited", False), bool):
+        raise ValueError("tool-pool request unlimited must be boolean")
 
     def _optional_string(key: str) -> str | None:
         value = payload[key]
@@ -740,6 +748,7 @@ def tool_pool_request_from_payload(payload: Mapping[str, Any]) -> ToolPoolReques
         automation_id=_optional_string("automation_id"),
         automation_user_id=_optional_string("automation_user_id"),
         automation_grants=tuple(raw_grants),
+        unlimited=payload.get("unlimited", False),
     )
 
 
