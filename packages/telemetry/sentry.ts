@@ -43,10 +43,15 @@ export async function requestBodyDiagnostics(body: unknown): Promise<{
   attachments: DiagnosticAttachment[]
 }> {
   const attachments: DiagnosticAttachment[] = []
+  let remainingBytes = DIAGNOSTIC_MAX_BYTES
   async function value(input: unknown) {
     if (typeof Blob !== 'undefined' && input instanceof Blob) {
       const name = 'name' in input ? String(input.name) : 'request-body'
       const filename = `request-${attachments.length}-${name}`
+      if (input.size > remainingBytes) {
+        return { filename: name, content_type: input.type, bytes: input.size, diagnostic_truncated: true }
+      }
+      remainingBytes -= input.size
       const attachment = {
         filename,
         data: new Uint8Array(await input.arrayBuffer()),
@@ -59,13 +64,21 @@ export async function requestBodyDiagnostics(body: unknown): Promise<{
   }
   if (typeof FormData !== 'undefined' && body instanceof FormData) {
     const entries = []
-    for (const [key, input] of body.entries()) entries.push([key, await value(input)])
-    return { body: entries, attachments }
+    for (const [key, input] of body.entries()) {
+      if (entries.length >= DIAGNOSTIC_MAX_ENTRIES) { entries.push(['diagnostic_truncated', true]); break }
+      entries.push([key, await value(input)])
+    }
+    return { body: diagnosticValue(entries), attachments }
   }
   if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-    return { body: Array.from(body.entries()), attachments }
+    const entries = []
+    for (const entry of body.entries()) {
+      if (entries.length >= DIAGNOSTIC_MAX_ENTRIES) { entries.push(['diagnostic_truncated', 'true']); break }
+      entries.push(entry)
+    }
+    return { body: diagnosticValue(entries), attachments }
   }
-  return { body: await value(body), attachments }
+  return { body: diagnosticValue(await value(body)), attachments }
 }
 
 const httpCodes: Record<number, string> = {
@@ -141,40 +154,97 @@ function diagnose(value: unknown): RecordValue {
   return {}
 }
 
+// Budgets apply before serialization/encoding, including shared subgraphs.
+export const DIAGNOSTIC_MAX_BYTES = 256 * 1024
+const DIAGNOSTIC_MAX_NODES = 2048
+const DIAGNOSTIC_MAX_CHARS = 64 * 1024
+const DIAGNOSTIC_MAX_STRING = 16 * 1024
+const DIAGNOSTIC_MAX_ENTRIES = 128
+const TRUNCATED = '[Diagnostic truncated]'
+
 export function diagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
-  if (value === null || typeof value !== 'object') {
-    return typeof value === 'bigint' ? String(value) : value
+  let nodes = DIAGNOSTIC_MAX_NODES
+  let chars = DIAGNOSTIC_MAX_CHARS
+  const text = (value: string) => {
+    const limit = Math.min(chars, DIAGNOSTIC_MAX_STRING)
+    const result = value.slice(0, limit)
+    chars -= result.length
+    return result.length === value.length ? result : result + TRUNCATED
   }
-  if (value instanceof Date) return value.toISOString()
-  if (seen.has(value)) return '[Circular]'
-  seen.add(value)
-  const result =
-    value instanceof Map
-      ? diagnosticValue(Array.from(value.entries()), seen)
-      : value instanceof Set
-        ? diagnosticValue(Array.from(value.values()), seen)
-        : Array.isArray(value)
-          ? value.map((entry) => diagnosticValue(entry, seen))
-          : Object.fromEntries(
-              Object.getOwnPropertyNames(value).map((key) => [
-                key,
-                diagnosticValue((value as RecordValue)[key], seen),
-              ])
-            )
-  seen.delete(value)
-  return result
+  const visit = (value: unknown, depth: number): unknown => {
+    if (--nodes < 0 || depth > 16 || chars <= 0) return TRUNCATED
+    if (typeof value === 'string') return text(value)
+    if (typeof value === 'bigint') return text(String(value))
+    if (value === null || typeof value !== 'object') return value
+    if (seen.has(value)) return '[Circular]'
+    seen.add(value)
+    try {
+      if (value instanceof Date) return Number.isNaN(value.getTime()) ? '[Invalid Date]' : value.toISOString()
+      if (Array.isArray(value) || value instanceof Map || value instanceof Set) {
+        const result: unknown[] = []
+        const values = value instanceof Map ? value.entries() : value.values()
+        for (const entry of values) {
+          if (result.length >= DIAGNOSTIC_MAX_ENTRIES || nodes <= 0 || chars <= 0) {
+            result.push(TRUNCATED)
+            break
+          }
+          result.push(visit(entry, depth + 1))
+        }
+        return result
+      }
+      const result: RecordValue = {}
+      let count = 0
+      const copy = (key: string) => {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key)
+        if (!descriptor) return
+        const name = text(key)
+        Object.defineProperty(result, name, { enumerable: true, configurable: true, writable: true,
+          value: 'value' in descriptor ? visit(descriptor.value, depth + 1) : '[Accessor]' })
+        count += 1
+      }
+      // Error identity/cause survives even if its payload consumes the budget.
+      if (value instanceof Error) {
+        for (const key of ['name', 'message', 'stack', 'status', 'code', 'provider', 'model', 'cause', 'errors']) copy(key)
+        result.name ??= value instanceof AggregateError ? 'AggregateError' : 'Error'
+      }
+      for (const key in value) {
+        if (!Object.prototype.hasOwnProperty.call(value, key) || Object.prototype.hasOwnProperty.call(result, key)) continue
+        if (count >= DIAGNOSTIC_MAX_ENTRIES || nodes <= 0 || chars <= 0) {
+          result.__diagnostic_truncated__ = true
+          break
+        }
+        copy(key)
+      }
+      return result
+    } catch {
+      // A hostile accessor/proxy must not cause another global reporting error.
+      return '[Diagnostic unreadable]'
+    } finally {
+      seen.delete(value)
+    }
+  }
+  return visit(value, 0)
 }
 
 export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
+  try {
+    return enrichBoundedSentryEvent(event, hint)
+  } catch {
+    event.contexts = { diagnostic_failure: { reason: 'diagnostic_enrichment_failed' } }
+    return event
+  }
+}
+
+function enrichBoundedSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
   // Restore per-capture data before SDK depth/breadth normalization loses it.
   event.contexts = {
-    ...record(event.contexts),
+    ...record(diagnosticValue(event.contexts)),
     ...record(diagnosticValue(record(hint.captureContext).contexts)),
   }
   const exceptions: RecordValue[] = []
   const seen = new Set<unknown>()
   function visit(value: unknown, path: string) {
-    if (value === undefined || value === null || seen.has(value)) return
+    if (value === undefined || value === null || seen.has(value) || seen.size >= 32) return
     seen.add(value)
     if (typeof value !== 'object') {
       exceptions.push({ path, type: typeof value, message: String(value) })
@@ -193,13 +263,13 @@ export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): Re
     exceptions.push({
       ...record(diagnosticValue(properties)),
       path,
-      type: value instanceof Error ? value.name : value.constructor?.name,
+      type: typeof error.name === 'string' ? error.name : value.constructor?.name,
       api_error: diagnosticValue(error.body),
       validation_issues: diagnosticValue(record(error.zodError).issues),
       ...diagnose(error),
     })
   }
-  visit(hint.originalException, 'exception')
+  visit(diagnosticValue(hint.originalException), 'exception')
   const diagnosis = exceptions.find((entry) => entry.error_code)
   const tags = { ...record(event.tags) }
   if (diagnosis) {
@@ -220,9 +290,17 @@ export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): Re
       exception_details: { exceptions },
     }
   }
+  event.contexts = diagnosticValue(event.contexts)
   if (event.type !== 'transaction') {
-    const data = JSON.stringify(event.contexts)
-    const bytes = new TextEncoder().encode(data).length
+    let data = JSON.stringify(event.contexts)
+    let bytes = new TextEncoder().encode(data).length
+    if (bytes > DIAGNOSTIC_MAX_BYTES) {
+      // Encoding is already bounded by node/character limits; never attach an
+      // oversized diagnostic just because it was removed from event.contexts.
+      event.contexts = { diagnostic_truncation: { reason: 'byte_budget', bytes } }
+      data = JSON.stringify(event.contexts)
+      bytes = data.length
+    }
     if (bytes > 16384) {
       const filename = 'vestry-diagnostics.json'
       hint.attachments = [
@@ -231,11 +309,9 @@ export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): Re
       ]
       const contexts = record(event.contexts)
       contexts.diagnostic_attachment = { filename, bytes }
-      if (bytes > 512 * 1024) {
-        for (const key of Object.keys(contexts)) {
-          if (!['trace', 'run', 'diagnostic_attachment'].includes(key)) {
-            contexts[key] = { attachment: filename }
-          }
+      for (const key of Object.keys(contexts)) {
+        if (!['trace', 'run', 'diagnostic_attachment'].includes(key)) {
+          contexts[key] = { attachment: filename }
         }
       }
     }
