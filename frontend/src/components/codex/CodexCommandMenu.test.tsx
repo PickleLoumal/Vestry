@@ -26,29 +26,28 @@ describe('CodexCommandMenu', () => {
       </CodexCommandMenu>
     )
 
-    expect(screen.getByRole('listbox', { name: 'Commands' })).toHaveClass(
-      'rounded-2xl',
-      'border-zinc-900/[0.08]',
-      'p-1'
-    )
-    expect(screen.getByRole('option', { name: /Cloud for Vestry/ })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    )
-    expect(screen.getByRole('option', { name: /Cloud for Vestry/ })).toHaveClass(
-      'rounded-xl',
-      'px-2',
-      'py-1',
-      'text-[14px]',
-      'bg-zinc-100/90'
-    )
-    expect(screen.getByText('Run this chat in the cloud')).toHaveClass(
-      'tracking-normal',
-      'text-inherit'
-    )
-    expect(screen.getByText('Run this chat in the cloud')).toHaveClass('text-[12px]', 'leading-4')
-    expect(screen.getByText('Run this chat in the cloud')).not.toHaveClass('ml-auto', 'text-right')
+    expect(screen.getByRole('listbox', { name: 'Commands' })).toHaveClass('codex-command-menu')
+    const selected = screen.getByRole('option', { name: /Cloud for Vestry/ })
+    expect(selected).toHaveAttribute('aria-selected', 'true')
+    expect(selected).toHaveAttribute('tabindex', '-1')
+    expect(selected).toHaveClass('codex-command-menu-item')
+    expect(screen.getByText('Run this chat in the cloud')).toHaveClass('codex-command-menu-detail')
     expect(screen.getByRole('option', { name: 'New chat' })).toBeDisabled()
+  })
+
+  it('scrolls keyboard selection into view but leaves pointer selection at its current position', () => {
+    const scroll = vi.fn()
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+    try {
+      const view = render(<CodexCommandMenuItem icon={null} title="Account" selected scrollSelectedIntoView={false} />)
+      expect(scroll).not.toHaveBeenCalled()
+      view.rerender(<CodexCommandMenuItem icon={null} title="Account" selected scrollSelectedIntoView />)
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original)
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
   })
 
   it('keeps composer focus on pointer selection and still invokes the item', () => {

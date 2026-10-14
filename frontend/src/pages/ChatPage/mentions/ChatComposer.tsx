@@ -293,7 +293,7 @@ export function ChatComposer({
           ErrorBoundary={LexicalErrorBoundary}
         />
         <HistoryPlugin />
-        <AutoFocusPlugin />
+        {placeholderVariant !== 'welcome' ? <AutoFocusPlugin /> : null}
         <ChangeBridge onChange={onPayloadChange} />
         <ExternalTextSyncPlugin input={input} mentions={mentions} />
         <FocusRequestPlugin focusKey={focusKey} />

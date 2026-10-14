@@ -4,7 +4,9 @@ import {
   accountPreviewQueryKey,
   fetchAccountPreview,
 } from '@/components/accounts/accountPreviewApi'
+import { CodexAttachmentIcon } from '@/components/codex/CodexAttachmentIcon'
 import {
+  CODEX_COMMAND_MENU_MAX_HEIGHT_PX,
   CodexCommandMenu,
   CodexCommandMenuItem,
   CodexCommandMenuList,
@@ -12,7 +14,7 @@ import {
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { VESTRY_PLUGINS, type VestryPlugin } from '@/pages/PluginsPage/catalog'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
-import { Attachment01Icon, SchoolTieIcon } from '@hugeicons/core-free-icons'
+import { SchoolTieIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useQueryClient } from '@tanstack/react-query'
@@ -26,7 +28,7 @@ import {
   KEY_DOWN_COMMAND,
   type NodeKey,
 } from 'lexical'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { $createAccountMentionNode } from './AccountMentionNode'
 import { type ChatMention, mentionFromAccount, mentionFromPlugin } from './types'
 
@@ -45,6 +47,13 @@ type MentionCandidate =
   | { kind: 'add-mission' }
   | { kind: 'plugin'; plugin: VestryPlugin }
   | { kind: 'account'; account: AccountResponse }
+
+const candidateKey = (candidate: MentionCandidate) =>
+  candidate.kind === 'account'
+    ? `account:${candidate.account.id}`
+    : candidate.kind === 'plugin'
+      ? `plugin:${candidate.plugin.id}`
+      : candidate.kind
 
 /** Gap between caret line and the mention menu (matches former mt-2 / mb-2). */
 const MENTION_MENU_GAP_PX = 8
@@ -72,13 +81,13 @@ function accountMenuIdentity(account: AccountResponse) {
 
   return (
     <>
-      <span className="vestry-type-normal text-foreground">{name}</span>
+      <span>{name}</span>
       <VestryAccountLast4 cardLast4={last4} className="ml-1.5 whitespace-nowrap" />
     </>
   )
 }
 
-function handleMentionMenuKeyDown({
+export function handleMentionMenuKeyDown({
   event,
   candidates,
   activeIndex,
@@ -93,13 +102,17 @@ function handleMentionMenuKeyDown({
   dismiss: () => void
   select: (candidate: MentionCandidate) => void
 }): boolean {
+  if (event.isComposing || event.keyCode === 229) return false
   if (event.key === 'Escape') {
     event.preventDefault()
+    event.stopPropagation()
     dismiss()
     return true
   }
+  if (candidates.length === 0) return false
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
+    event.stopPropagation()
     const direction = event.key === 'ArrowDown' ? 1 : -1
     setActiveIndex((current) => {
       const start = current < 0 ? (direction > 0 ? -1 : 0) : current
@@ -107,7 +120,8 @@ function handleMentionMenuKeyDown({
     })
     return true
   }
-  if (event.key !== 'Enter' || event.metaKey || event.ctrlKey || event.shiftKey) return false
+  if (event.key !== 'Enter' || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+    return false
 
   event.preventDefault()
   event.stopPropagation()
@@ -125,6 +139,17 @@ function findMentionTrigger(
     startOffset: textBeforeCaret.length - (match[2]?.length ?? 0) - 1,
     query: match[2] ?? '',
   }
+}
+
+// biome-ignore lint/style/useNamingConvention: Reads Lexical editor state.
+function $readTypedMentionTrigger(): TypedTriggerState | null {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
+  const node = selection.anchor.getNode()
+  if (!$isTextNode(node)) return null
+  const endOffset = selection.anchor.offset
+  const match = findMentionTrigger(node.getTextContent().slice(0, endOffset))
+  return match ? { kind: 'typed', nodeKey: node.getKey(), endOffset, ...match } : null
 }
 
 // Lexical helper naming convention uses a `$` prefix for editor-state mutations.
@@ -188,15 +213,35 @@ export function ChatMentionPlugin({
 }) {
   const [editor] = useLexicalComposerContext()
   const queryClient = useQueryClient()
-  const { data: accountsRes } = useListAccountsAccountsGet()
+  const {
+    data: accountsRes,
+    isLoading: accountsLoading,
+    isError: accountsError,
+  } = useListAccountsAccountsGet()
   const accounts = accountsRes?.data ?? []
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
   const triggerRef = useRef(trigger)
   triggerRef.current = trigger
+  const dismissedTrigger = useRef<string | null>(null)
+  const dismissMenu = useCallback(() => {
+    const current = triggerRef.current
+    dismissedTrigger.current = current?.kind === 'typed' ? JSON.stringify(current) : null
+    setTrigger(null)
+  }, [])
   const handledRequest = useRef(0)
   const [activeIndex, setActiveIndex] = useState(-1)
+  const [navigationOrigin, setNavigationOrigin] = useState<'keyboard' | 'pointer'>('keyboard')
+  const menuId = useId()
+  const menuRef = useRef<HTMLDivElement>(null)
+  const previousCandidates = useRef<MentionCandidate[]>([])
+
   /** Menu bounds relative to the Lexical composer's `relative` wrapper. */
-  const [menuPosition, setMenuPosition] = useState({ left: 0, top: 0, width: 0 })
+  const [menuPosition, setMenuPosition] = useState({
+    left: 0,
+    top: 0,
+    width: 0,
+    maxHeight: CODEX_COMMAND_MENU_MAX_HEIGHT_PX,
+  })
 
   useEffect(() => {
     if (disabled || openRequestKey <= 0 || handledRequest.current === openRequestKey) return
@@ -205,7 +250,9 @@ export function ChatMentionPlugin({
       setTrigger(null)
       return
     }
+    dismissedTrigger.current = null
     editor.focus(() => {
+      setNavigationOrigin('keyboard')
       setTrigger({ kind: 'manual', query: '' })
       setActiveIndex(0)
     })
@@ -218,7 +265,11 @@ export function ChatMentionPlugin({
   const accountCandidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''
     return accounts
-      .filter((account) => account.name.toLowerCase().includes(needle))
+      .filter((account) =>
+        `${account.name} ${account.card_last4 ?? ''} ${account.currency_code}`
+          .toLowerCase()
+          .includes(needle)
+      )
       .sort((a, b) => {
         const byActivity = compareLastActivityDesc(a, b)
         if (byActivity !== 0) return byActivity
@@ -254,8 +305,71 @@ export function ChatMentionPlugin({
   const manualCandidateCount = trigger?.kind === 'manual' ? 1 + Number(Boolean(onEnableMission)) : 0
 
   useLayoutEffect(() => {
+    if (!trigger) {
+      previousCandidates.current = []
+      return
+    }
+    const previous = previousCandidates.current[activeIndex]
+    previousCandidates.current = candidates
+    if (previous) {
+      const index = candidates.findIndex(
+        (candidate) => candidateKey(candidate) === candidateKey(previous)
+      )
+      setActiveIndex(index >= 0 ? index : candidates.length ? 0 : -1)
+    } else if (activeIndex >= candidates.length) setActiveIndex(candidates.length ? 0 : -1)
+  }, [activeIndex, candidates, trigger])
+
+  useEffect(() => {
+    if (disabled) setTrigger(null)
+  }, [disabled])
+
+  useEffect(() => {
+    const root = editor.getRootElement()
+    if (!root || !trigger || disabled) return
+    const attributes = [
+      'aria-controls',
+      'aria-expanded',
+      'aria-activedescendant',
+      'aria-autocomplete',
+    ]
+    const previous = attributes.map((name) => root.getAttribute(name))
+    root.setAttribute('aria-controls', menuId)
+    root.setAttribute('aria-expanded', 'true')
+    root.setAttribute('aria-autocomplete', 'list')
+    if (activeIndex >= 0 && activeIndex < candidates.length) {
+      root.setAttribute('aria-activedescendant', `${menuId}-option-${activeIndex}`)
+    } else root.removeAttribute('aria-activedescendant')
+    return () =>
+      attributes.forEach((name, index) => {
+        const value = previous[index]
+        if (value == null) root.removeAttribute(name)
+        else root.setAttribute(name, value)
+      })
+  }, [activeIndex, candidates.length, disabled, editor, menuId, trigger])
+
+  useEffect(() => {
+    if (!trigger) return
+    const dismissOutside = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      const root = editor.getRootElement()
+      const shell = root?.closest('[data-chat-input-mode]')
+      const toggle = shell?.querySelector('[data-mention-trigger]')
+      if (menuRef.current?.contains(target) || root?.contains(target) || toggle?.contains(target))
+        return
+      dismissMenu()
+    }
+    document.addEventListener('pointerdown', dismissOutside, true)
+    document.addEventListener('focusin', dismissOutside)
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true)
+      document.removeEventListener('focusin', dismissOutside)
+    }
+  }, [dismissMenu, editor, trigger])
+
+  useLayoutEffect(() => {
     if (!trigger || disabled) {
-      setMenuPosition({ left: 0, top: 0, width: 0 })
+      setMenuPosition({ left: 0, top: 0, width: 0, maxHeight: CODEX_COMMAND_MENU_MAX_HEIGHT_PX })
       return
     }
 
@@ -267,6 +381,12 @@ export function ChatMentionPlugin({
 
       const containerRect = container.getBoundingClientRect()
       const shellRect = composerShell.getBoundingClientRect()
+      const viewport = window.visualViewport
+      const viewportTop = viewport?.offsetTop ?? 0
+      const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight)
+      const availableHeight = dropUp
+        ? shellRect.top - viewportTop
+        : viewportBottom - shellRect.bottom
       const next = {
         left: shellRect.left - containerRect.left,
         top:
@@ -274,9 +394,16 @@ export function ChatMentionPlugin({
           containerRect.top +
           (dropUp ? -MENTION_MENU_GAP_PX : MENTION_MENU_GAP_PX),
         width: shellRect.width,
+        maxHeight: Math.max(
+          0,
+          Math.min(CODEX_COMMAND_MENU_MAX_HEIGHT_PX, availableHeight - MENTION_MENU_GAP_PX * 2)
+        ),
       }
       setMenuPosition((current) =>
-        current.left === next.left && current.top === next.top && current.width === next.width
+        current.left === next.left &&
+        current.top === next.top &&
+        current.width === next.width &&
+        current.maxHeight === next.maxHeight
           ? current
           : next
       )
@@ -284,10 +411,19 @@ export function ChatMentionPlugin({
 
     measureMenuPosition()
     const root = editor.getRootElement()
-    root?.addEventListener('scroll', measureMenuPosition, { passive: true })
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureMenuPosition)
+    const shell = root?.closest('[data-chat-input-mode]')
+    if (shell) observer?.observe(shell)
+    window.addEventListener('scroll', measureMenuPosition, true)
+    window.visualViewport?.addEventListener('resize', measureMenuPosition)
+    window.visualViewport?.addEventListener('scroll', measureMenuPosition)
     window.addEventListener('resize', measureMenuPosition)
     return () => {
-      root?.removeEventListener('scroll', measureMenuPosition)
+      observer?.disconnect()
+      window.removeEventListener('scroll', measureMenuPosition, true)
+      window.visualViewport?.removeEventListener('resize', measureMenuPosition)
+      window.visualViewport?.removeEventListener('scroll', measureMenuPosition)
       window.removeEventListener('resize', measureMenuPosition)
     }
   }, [editor, disabled, dropUp, trigger])
@@ -299,31 +435,18 @@ export function ChatMentionPlugin({
         return
       }
       editorState.read(() => {
-        const selection = $getSelection()
-        if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
+        const next = $readTypedMentionTrigger()
+        if (!next) {
           setTrigger(null)
           return
         }
-        const anchor = selection.anchor
-        const node = anchor.getNode()
-        if (!$isTextNode(node)) {
-          setTrigger(null)
-          return
-        }
-        const before = node.getTextContent().slice(0, anchor.offset)
-        const match = findMentionTrigger(before)
-        if (!match) {
-          setTrigger(null)
-          return
-        }
-        setTrigger({
-          kind: 'typed',
-          nodeKey: node.getKey(),
-          startOffset: match.startOffset,
-          endOffset: anchor.offset,
-          query: match.query,
-        })
-        setActiveIndex(0)
+        const identity = JSON.stringify(next)
+        const previous = triggerRef.current
+        if (JSON.stringify(previous) === identity || dismissedTrigger.current === identity) return
+        dismissedTrigger.current = null
+        setTrigger(next)
+        if (previous?.kind !== 'typed' || previous.startOffset !== next.startOffset) setActiveIndex(0)
+        setNavigationOrigin('keyboard')
       })
     })
   }, [disabled, editor])
@@ -376,24 +499,29 @@ export function ChatMentionPlugin({
     return editor.registerCommand<KeyboardEvent>(
       KEY_DOWN_COMMAND,
       (event) => {
-        if (!trigger || candidates.length === 0) return false
+        if (!trigger) return false
+        if (event.isComposing || editor.isComposing() || event.keyCode === 229) return false
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') setNavigationOrigin('keyboard')
         return handleMentionMenuKeyDown({
           event,
           candidates,
           activeIndex,
           setActiveIndex,
-          dismiss: () => setTrigger(null),
+          dismiss: dismissMenu,
           select: insertCandidate,
         })
       },
       CHAT_MENTION_KEY_COMMAND_PRIORITY
     )
-  }, [activeIndex, candidates, editor, insertCandidate, trigger])
+  }, [activeIndex, candidates, dismissMenu, editor, insertCandidate, trigger])
 
-  if (!trigger || candidates.length === 0) return null
+  if (!trigger || disabled) return null
 
   return (
     <CodexCommandMenu
+      ref={menuRef}
+      id={menuId}
+      maxHeight={menuPosition.maxHeight}
       aria-label="Mention"
       className="absolute z-50"
       style={{
@@ -406,23 +534,18 @@ export function ChatMentionPlugin({
       <CodexCommandMenuList>
         {trigger.kind === 'manual' ? (
           <section aria-label="Add">
-            <div className="sticky top-0 z-10 bg-background px-2 py-1 text-[14px] leading-5 text-subtle">
-              Add
-            </div>
+            <div className="codex-command-menu-heading">Add</div>
             <CodexCommandMenuItem
-              icon={
-                <HugeiconsIcon
-                  icon={Attachment01Icon}
-                  size={17}
-                  strokeWidth={1.7}
-                  className="shrink-0 text-foreground"
-                  aria-hidden
-                />
-              }
+              icon={<CodexAttachmentIcon />}
               title="Files and folders"
               selected={activeIndex === 0}
+              scrollSelectedIntoView={navigationOrigin === 'keyboard'}
               data-mention-row="add-files"
-              onMouseEnter={() => setActiveIndex(0)}
+              id={`${menuId}-option-0`}
+              onMouseMove={() => {
+                setNavigationOrigin('pointer')
+                setActiveIndex(0)
+              }}
               onClick={() => insertCandidate({ kind: 'add-files' })}
             />
             {onEnableMission ? (
@@ -439,8 +562,13 @@ export function ChatMentionPlugin({
                 title="Mission"
                 description="Set a financial mission to keep pursuing"
                 selected={activeIndex === 1}
+                scrollSelectedIntoView={navigationOrigin === 'keyboard'}
                 data-mention-row="add-mission"
-                onMouseEnter={() => setActiveIndex(1)}
+                id={`${menuId}-option-1`}
+                onMouseMove={() => {
+                  setNavigationOrigin('pointer')
+                  setActiveIndex(1)
+                }}
                 onClick={() => insertCandidate({ kind: 'add-mission' })}
               />
             ) : null}
@@ -448,9 +576,7 @@ export function ChatMentionPlugin({
         ) : null}
         {pluginCandidates.length > 0 ? (
           <section aria-label="Plugins">
-            <div className="sticky top-0 z-10 bg-background px-2 pb-1 pt-2 text-[14px] leading-5 text-subtle">
-              Plugins
-            </div>
+            <div className="codex-command-menu-heading">Plugins</div>
             {pluginCandidates.map((plugin, pluginIndex) => {
               const index = manualCandidateCount + pluginIndex
               return (
@@ -461,15 +587,20 @@ export function ChatMentionPlugin({
                       src={plugin.logo}
                       alt=""
                       aria-hidden="true"
-                      className="size-4 rounded-[4px] object-contain"
+                      className="size-4 rounded-[2px] object-contain"
                     />
                   }
                   title={plugin.name}
                   description={plugin.description}
                   descriptionClassName="tracking-normal"
                   selected={index === activeIndex}
+                  scrollSelectedIntoView={navigationOrigin === 'keyboard'}
                   data-mention-row={`plugin:${plugin.id}`}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  id={`${menuId}-option-${index}`}
+                  onMouseMove={() => {
+                    setNavigationOrigin('pointer')
+                    setActiveIndex(index)
+                  }}
                   onClick={() => insertPlugin(plugin)}
                 />
               )
@@ -478,9 +609,7 @@ export function ChatMentionPlugin({
         ) : null}
         {accountCandidates.length > 0 ? (
           <section aria-label="Accounts">
-            <div className="sticky top-0 z-10 bg-background px-2 pb-1 pt-2 text-[14px] leading-5 text-subtle">
-              Accounts
-            </div>
+            <div className="codex-command-menu-heading">Accounts</div>
             {accountCandidates.map((account, accountIndex) => {
               const index = manualCandidateCount + pluginCandidates.length + accountIndex
               return (
@@ -500,21 +629,34 @@ export function ChatMentionPlugin({
                         amount={account.current_balance}
                         currency={account.currency_code}
                         options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                        className="vestry-type-normal text-foreground"
+                        className="text-inherit"
                       />
                     </span>
                   }
                   descriptionPosition="trailing"
-                  className="text-foreground"
-                  descriptionClassName="text-[14px] tracking-normal text-foreground"
+                  descriptionClassName="text-inherit"
                   selected={index === activeIndex}
+                  scrollSelectedIntoView={navigationOrigin === 'keyboard'}
                   data-mention-row={`account:${account.id}`}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  id={`${menuId}-option-${index}`}
+                  onMouseMove={() => {
+                    setNavigationOrigin('pointer')
+                    setActiveIndex(index)
+                  }}
                   onClick={() => insertAccount(account)}
                 />
               )
             })}
           </section>
+        ) : null}
+        {accountsLoading || accountsError || candidates.length === 0 ? (
+          <output className="codex-command-menu-empty">
+            {accountsLoading
+              ? 'Loading accounts…'
+              : accountsError
+                ? 'Could not load accounts'
+                : 'No results'}
+          </output>
         ) : null}
       </CodexCommandMenuList>
     </CodexCommandMenu>

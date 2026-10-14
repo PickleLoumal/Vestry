@@ -152,7 +152,6 @@ function SteerComposerPreview() {
                 onModelChange={setModel}
                 dropUp
                 composerPlaceholderVariant="followUp"
-                agentActivityState="solving"
               />
             </div>
           </div>

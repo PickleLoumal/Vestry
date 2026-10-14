@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   VestrySelectionPill,
   type VestrySelectionPillSize,
@@ -11,7 +12,8 @@ import {
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
 import { useGetProviderCredentialStatusProviderCredentialsGet } from '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
-import { useState } from 'react'
+import { cn } from '@/lib/utils'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import {
   CHAT_MODEL_PROVIDERS,
@@ -36,6 +38,8 @@ type ChatModelEffortPickerProps = {
   ariaLabel?: string
   disabled?: boolean
   pillSize?: VestrySelectionPillSize
+  /** Only the chat composer owns the window-level keyboard shortcut. */
+  enableShortcut?: boolean
 }
 
 /**
@@ -51,9 +55,27 @@ export function ChatModelEffortPicker({
   ariaLabel = 'Select model',
   disabled = false,
   pillSize = 'default',
+  enableShortcut = false,
 }: ChatModelEffortPickerProps) {
   const [open, setOpen] = useState(false)
   const [cascade, setCascade] = useState<'model' | 'effort' | null>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!enableShortcut || disabled) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented || event.isComposing || event.repeat ||
+        !event.ctrlKey || !event.shiftKey || event.metaKey || event.altKey ||
+        event.key.toLowerCase() !== 'm'
+      ) return
+      event.preventDefault()
+      triggerRef.current?.focus()
+      triggerRef.current?.click()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [disabled, enableShortcut])
 
   // Catalog presence is not availability: the runtime binds the actor's
   // stored credentials with no env fallback, so a provider without a stored
@@ -83,17 +105,32 @@ export function ChatModelEffortPicker({
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
-        <VestrySelectionPill
-          label={currentProvider.label}
-          meta={showEffortBadge ? effortLabel : undefined}
-          open={open}
-          size={pillSize}
-          aria-label={ariaLabel}
-          disabled={disabled}
-          className={className}
-        />
-      </PopoverTrigger>
+      <Tooltip triggerPopupOpen={open}>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <VestrySelectionPill
+              ref={triggerRef}
+              label={currentProvider.label}
+              meta={showEffortBadge ? effortLabel : undefined}
+              open={open}
+              size={pillSize}
+              aria-label={ariaLabel}
+              aria-keyshortcuts={enableShortcut ? 'Control+Shift+M' : undefined}
+              disabled={disabled}
+              className={cn(
+                'hover:bg-control-hover [&>span:first-child]:text-foreground',
+                open && 'bg-control-hover',
+                className
+              )}
+            />
+          </PopoverTrigger>
+        </TooltipTrigger>
+        {!open && (
+          <TooltipContent side="top" className="mb-0.5" shortcut={enableShortcut ? '⌃⇧M' : undefined}>
+            Select model and effort
+          </TooltipContent>
+        )}
+      </Tooltip>
       <VestrySelectionMenuContent
         align="end"
         side={dropUp ? 'top' : 'bottom'}

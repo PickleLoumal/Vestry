@@ -1,3 +1,4 @@
+import './CodexCommandMenu.css'
 import { cn } from '@/lib/utils'
 import {
   type CSSProperties,
@@ -33,10 +34,7 @@ export const CodexCommandMenu = forwardRef<HTMLDivElement, CodexCommandMenuProps
         ref={ref}
         role="listbox"
         tabIndex={-1}
-        className={cn(
-          'relative flex w-full flex-col overflow-hidden rounded-2xl border border-foreground/[0.08] bg-background p-1 text-sm text-foreground backdrop-blur-sm',
-          className
-        )}
+        className={cn('relative codex-command-menu', className)}
         style={menuStyle}
         {...props}
       />
@@ -48,14 +46,7 @@ CodexCommandMenu.displayName = 'CodexCommandMenu'
 
 export const CodexCommandMenuList = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'>>(
   ({ className, ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn(
-        'flex max-h-[var(--codex-command-menu-max-height)] flex-col overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-        className
-      )}
-      {...props}
-    />
+    <div ref={ref} className={cn('codex-command-menu-list', className)} {...props} />
   )
 )
 
@@ -73,6 +64,7 @@ export type CodexCommandMenuItemProps = Omit<
   descriptionPosition?: 'adjacent' | 'trailing'
   secondaryContent?: ReactNode
   selected?: boolean
+  scrollSelectedIntoView?: boolean
 }
 
 export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMenuItemProps>(
@@ -87,6 +79,7 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
       descriptionPosition = 'adjacent',
       secondaryContent,
       selected = false,
+      scrollSelectedIntoView = true,
       disabled = false,
       onMouseDown,
       ...props
@@ -97,8 +90,9 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
     useImperativeHandle(ref, () => itemRef.current as HTMLButtonElement)
 
     useEffect(() => {
-      if (selected) itemRef.current?.scrollIntoView?.({ block: 'nearest' })
-    }, [selected])
+      if (selected && scrollSelectedIntoView)
+        itemRef.current?.scrollIntoView?.({ block: 'nearest' })
+    }, [selected, scrollSelectedIntoView])
 
     const preventComposerBlur = (event: MouseEvent<HTMLButtonElement>) => {
       event.preventDefault()
@@ -112,21 +106,16 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
         // biome-ignore lint/a11y/useSemanticElements: command suggestions must remain buttons while exposing listbox selection state.
         role="option"
         aria-selected={selected}
+        tabIndex={-1}
         disabled={disabled}
         onMouseDown={preventComposerBlur}
-        className={cn(
-          'flex min-h-7 w-full shrink-0 cursor-default flex-col overflow-hidden rounded-xl px-2 py-1 text-left text-[14px] font-normal leading-5 text-foreground opacity-75 outline-none',
-          'hover:bg-muted/90 hover:text-foreground hover:opacity-100 focus-visible:bg-muted/90 focus-visible:text-foreground focus-visible:opacity-100',
-          selected && 'bg-muted/90 text-foreground opacity-100',
-          disabled && 'pointer-events-none opacity-25',
-          className
-        )}
+        className={cn('codex-command-menu-item', className)}
         {...props}
       >
-        <span className="flex w-full min-w-0 items-center gap-2">
+        <span data-menu-row-content="" className="flex w-full min-w-0 items-center gap-1.5">
           <span
             className={cn(
-              'flex size-4 shrink-0 items-center justify-center [&_svg]:size-4 [&_svg]:stroke-[1.65]',
+              'flex size-4 shrink-0 items-center justify-center [&_svg]:size-4',
               iconClassName
             )}
             aria-hidden
@@ -136,14 +125,18 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
           <span className="min-w-0 flex-1">
             <span className="flex w-full min-w-0 items-center gap-2">
               <span
-                className={cn('min-w-0 truncate', description != null && 'max-w-[60%] flex-none')}
+                className={cn(
+                  'min-w-0 truncate',
+                  description != null && descriptionPosition === 'adjacent' && 'shrink-0'
+                )}
               >
                 {title}
               </span>
               {description != null ? (
                 <span
+                  data-position={descriptionPosition}
                   className={cn(
-                    'min-w-0 truncate text-[12px] leading-4 text-subtle',
+                    'codex-command-menu-detail',
                     descriptionPosition === 'trailing' && 'ml-auto flex-1 text-right',
                     descriptionClassName
                   )}

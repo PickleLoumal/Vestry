@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -23,6 +23,44 @@ vi.mock('@/shared/api/generated/endpoints/provider-credentials/provider-credenti
 }))
 
 describe('ChatModelEffortPicker', () => {
+  it('opens the composer picker with Control+Shift+M and restores focus on Escape', async () => {
+    const user = userEvent.setup()
+    const onModelChange = vi.fn()
+    render(
+      <MemoryRouter>
+        <input aria-label="Draft" />
+        <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} enableShortcut />
+        <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} ariaLabel="Settings model" />
+      </MemoryRouter>
+    )
+    const trigger = screen.getByRole('button', { name: 'Select model' })
+    await user.hover(trigger)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('⌃⇧M')
+    await user.click(screen.getByRole('textbox', { name: 'Draft' }))
+    await user.keyboard('{Control>}{Shift>}M{/Shift}{/Control}')
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Settings model' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(onModelChange).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).toHaveFocus()
+  })
+
+  it.each([
+    { enableShortcut: false, disabled: false, isComposing: false },
+    { enableShortcut: true, disabled: true, isComposing: false },
+    { enableShortcut: true, disabled: false, isComposing: true },
+  ])('ignores the shortcut when unavailable or composing: %j', ({ isComposing, ...props }) => {
+    render(
+      <MemoryRouter>
+        <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={vi.fn()} {...props} />
+      </MemoryRouter>
+    )
+    fireEvent.keyDown(window, { key: 'M', ctrlKey: true, shiftKey: true, isComposing })
+    expect(screen.getByRole('button', { name: 'Select model' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('keeps a hidden active model labeled correctly while excluding it from future choices', async () => {
     const user = userEvent.setup()
     render(
