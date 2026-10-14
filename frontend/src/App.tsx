@@ -2,7 +2,7 @@ import NotificationsPage from '@/features/notifications/NotificationsPage'
 import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
-import { DesktopBackendRecovery } from '@/components/desktop/DesktopBackendRecovery'
+import { DesktopBackendBridge } from '@/components/desktop/DesktopBackendBridge'
 import { DesktopMenuBarBridge } from '@/components/desktop/DesktopMenuBarBridge'
 import { DesktopUpdateProgress } from '@/components/desktop/DesktopUpdateProgress'
 import { DevProfiler } from '@/components/dev/PerformanceMonitor'
@@ -269,7 +269,7 @@ function App() {
       <BrowserRouter>
         <DesktopNavigationBridge />
         <DesktopUpdateProgress />
-        <DesktopBackendRecovery />
+        <DesktopBackendBridge />
         <UserAuthProvider>
           <AutomationUpdatesBridge />
           <BetaFeedbackProvider>

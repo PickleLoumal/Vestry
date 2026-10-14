@@ -1,3 +1,4 @@
+import { installRendererRecovery } from './renderer-recovery'
 import { randomBytes } from 'node:crypto'
 import { BusinessUpdates } from './business-updates'
 import * as fs from 'node:fs'
@@ -238,6 +239,7 @@ let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
 let manualUpdateCheck: (() => void) | null = null
 let shuttingDown = false
+let quittingRequested = false
 let pendingNavigationPath: string | null = null
 let desktopUpdateStatus: DesktopUpdateStatus = { phase: 'idle', sequence: 0 }
 
@@ -348,8 +350,13 @@ function createWindow(): BrowserWindow {
     win.once('ready-to-show', () => win.show())
   }
 
-  // External links open in the system browser, never in-app.
+  // Reuse the secured app window factory for same-app source links.
   win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isTrustedAppNavigationUrl(url)) {
+      const child = createWindow()
+      void child.loadURL(url)
+      return { action: 'deny' }
+    }
     openExternalSafely(url)
     return { action: 'deny' }
   })
@@ -368,12 +375,16 @@ function createWindow(): BrowserWindow {
   }
   win.webContents.on('did-navigate', publishNavigationState)
   win.webContents.on('did-navigate-in-page', publishNavigationState)
-  win.webContents.on('render-process-gone', (_event, details) => {
-    Sentry.captureMessage('Renderer process exited', {
-      level: 'error',
-      tags: { reason: details.reason, exit_code: String(details.exitCode) },
-      contexts: { renderer: { url: win.webContents.getURL() }, backend: { ...sidecar?.getStatus() } },
-    })
+  installRendererRecovery(win.webContents, {
+    canReload: () => !quittingRequested && !shuttingDown && !win.isDestroyed() &&
+      isTrustedAppNavigationUrl(win.webContents.getURL()),
+    report: (details) => {
+      Sentry.captureMessage('Renderer process exited', {
+        level: 'error',
+        tags: { reason: details.reason, exit_code: String(details.exitCode) },
+        contexts: { renderer: { url: win.webContents.getURL() }, backend: { ...sidecar?.getStatus() } },
+      })
+    },
   })
 
   return win
@@ -554,11 +565,6 @@ function registerIpc(): void {
     }
   })
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
-  registerTrustedIpcHandler('backend:restart', async () => {
-    assertRuntimeAvailable()
-    if (!sidecar) return null
-    await sidecar.restart(sidecarEnvironment())
-    return sidecar.getStatus()
   })
 
   registerTrustedIpcHandler('data-backup:export', async (_event, rawPassphrase: unknown) => {
@@ -1216,6 +1222,8 @@ app.on('window-all-closed', () => {
   // macOS convention: keep the app (and local services) alive in the Dock.
   if (process.platform !== 'darwin') app.quit()
 })
+
+app.on('before-quit', () => { quittingRequested = true })
 
 app.on('will-quit', (event) => {
   if (shuttingDown || !sidecar) return

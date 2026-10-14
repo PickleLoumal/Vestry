@@ -117,8 +117,6 @@ const api = {
   setThemeSource: (theme: 'light' | 'dark' | 'system'): Promise<void> =>
     ipcRenderer.invoke('appearance:set-theme', theme),
 
-  restartBackend: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:restart'),
-
   exportDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
     ipcRenderer.invoke('data-backup:export', passphrase),
 

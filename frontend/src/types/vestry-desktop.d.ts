@@ -152,7 +152,6 @@ export interface VestryDesktopApi {
   onNavigate(callback: (path: string) => void): () => void
   onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>
-  restartBackend(): Promise<DesktopBackendStatus | null>
   exportDataBackup(passphrase: string): Promise<DesktopBackupResult>
   restoreDataBackup(passphrase: string): Promise<DesktopBackupResult>
   pickChatImages(): Promise<DesktopChatImage[]>
