@@ -439,6 +439,7 @@ def test_project_model_output_interaction_ref_keeps_anchor_not_rich_card() -> No
 
     assert project_model_output(output, "interaction_ref") == {
         "summary": "Prepared transaction proposal",
+        "proposal_state": {"group_id": "pg-1"},
         "answer_part": {"type": "proposal_ref", "group_id": "pg-1"},
         "answer_token": "[proposal:pg-1]",
         "render_contract": "Place the token exactly once.",
@@ -908,10 +909,14 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     category = prepared.model_output["categories"][0]["metrics"]["budget"]
     assert category.get("per_unit") is None
     assert "planned_monthly_spending" not in prepared.model_output["totals"]
+    category_name = prepared.model_output["categories"][0]["name"]
+    assert category_name["value_marker"] == value_anchor(
+        category_name["ref"], "Shopping"
+    )
     assert prepared.model_output["categories"] == [
         {
             "category_id": "cat-shopping",
-            "name": "Shopping",
+            "name": category_name,
             "metrics": {
                 "budget": prepared.model_output["categories"][0]["metrics"]["budget"]
             },
@@ -1371,6 +1376,8 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
 
     item = projected["merchants"][0]
     for cell in (
+        item["merchant"],
+        item["is_repeated"],
         item["rank"],
         item["total_amount"],
         item["transaction_count"],
@@ -1382,11 +1389,13 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
             cell["ref"], source_values[cell["ref"]]
         )
         assert "display_value" not in cell
-        assert "value" not in cell
         assert "formula_value" not in cell
         assert "decimal_value" not in cell
-    assert item["first_transaction_date"]["citation_marker"].startswith("[cite:v")
-    assert item["last_transaction_date"]["citation_marker"].startswith("[cite:v")
+    for cell in (item["first_transaction_date"], item["last_transaction_date"]):
+        assert cell["value_marker"] == value_anchor(
+            cell["ref"], source_values[cell["ref"]]
+        )
+        assert cell["citation_marker"] == f"[cite:{cell['ref']}]"
     assert projected["currency_totals"][0]["amount"]["value_marker"] == value_anchor(
         projected["currency_totals"][0]["amount"]["ref"],
         source_values[projected["currency_totals"][0]["amount"]["ref"]],
@@ -1478,6 +1487,7 @@ def test_account_definition_survives_tool_projection_and_history_rehydration():
             "ledger_accounts_read",
             {
                 "count": 1,
+                "query_scope": {"ledger_id": "ledger-1", "as_of": "2026-10-14"},
                 "accounts": [
                     {
                         "id": "card-1",
@@ -1495,7 +1505,10 @@ def test_account_definition_survives_tool_projection_and_history_rehydration():
         for e in output["evidence"]
         if e["item"]["locator"].endswith(".current_balance")
     )
-    cell = project_accounts_read_for_model(output)["accounts"][0]["current_balance"]
+    projected = project_accounts_read_for_model(output)
+    assert projected["query_scope"] == output["query_scope"]
+    cell = projected["accounts"][0]["current_balance"]
+    assert cell["ref"] == entry["model_ref"]
     assert cell["definition"] == entry["item"]["metadata"]["calculation_method"]
     assert (
         "positive is overpayment, negative is accounting liability"
@@ -1518,3 +1531,39 @@ def test_account_definition_survives_tool_projection_and_history_rehydration():
     )
     assert restored == cell
     assert project_model_output(restored, "full") == restored
+
+
+def test_account_snapshot_keeps_scope_and_canonical_balance_reference():
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_account_snapshot_for_model,
+    )
+
+    output = _materialize_model_evidence(
+        tool_name="quant_account_snapshot",
+        output=_attach_evidence(
+            "quant_account_snapshot",
+            {
+                "availability": "available",
+                "query_scope": {"ledger_id": "ledger-1", "as_of": "2026-10-14"},
+                "account": {
+                    "id": "card-1",
+                    "name": "Card",
+                    "type": "credit_card",
+                    "currency_code": "HKD",
+                    "current_balance": "-100",
+                },
+            },
+        ),
+    )
+    projected = project_account_snapshot_for_model(output)
+    assert projected["query_scope"] == output["query_scope"]
+    entry = next(
+        e
+        for e in output["evidence"]
+        if e["item"]["locator"] == "account.current_balance"
+    )
+    assert projected["account"]["current_balance"]["ref"] == entry["model_ref"]
+    assert projected["account"]["current_balance"]["value_marker"] == value_anchor(
+        entry["model_ref"], entry["item"]["display_value"]
+    )

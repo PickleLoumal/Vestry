@@ -227,18 +227,19 @@ def _materialize_attributed_output(
 ) -> dict[str, Any]:
     """Materialize and validate one result in the run's sole transaction."""
 
+    if not drafts:
+        return {**output, "evidence": []}
     with attribution_run.transaction():
         handles = attribution_run.ingest_tool_result(
             call_id=call_id,
             tool_name=tool_name,
             drafts=drafts,
         )
-        snapshot = attribution_run.freeze()
-        items_by_id = {item.evidence_id: item for item in snapshot.evidence}
-        references = EvidenceAuthoringResolver.from_snapshot(snapshot)
         materialized: list[dict[str, Any]] = []
         for handle in handles:
-            model_reference = references.reference_for_evidence_id(handle.evidence_id)
+            model_reference = attribution_run.reference_for_evidence_id(
+                handle.evidence_id
+            )
             if model_reference is None:
                 raise ValueError(
                     "Materialized evidence lacks a run-local model reference"
@@ -246,7 +247,7 @@ def _materialize_attributed_output(
             model_visible = MaterializedToolEvidence(
                 model_ref=model_reference,
                 handle=handle,
-                item=items_by_id[handle.evidence_id],
+                item=attribution_run.evidence_for_id(handle.evidence_id),
             ).model_dump(mode="json")
             item_payload = model_visible.get("item")
             if isinstance(item_payload, dict):
@@ -266,7 +267,9 @@ def _materialize_attributed_output(
         enriched = dict(output)
         enriched["evidence"] = materialized
         raw_artifacts = enriched.get("_artifacts")
-        if isinstance(raw_artifacts, list):
+        if isinstance(raw_artifacts, list) and raw_artifacts:
+            snapshot = attribution_run.freeze()
+            items_by_id = {item.evidence_id: item for item in snapshot.evidence}
             span_by_id = {span.span_id: span for span in snapshot.evidence_spans}
             current_source_ids = {
                 span_by_id[span_id].source_id

@@ -127,12 +127,13 @@ dependencies, or Generation-time proof identity. A later Attributed tool run
 may expose a synthesis alias for that same evidence, but the alias is only a
 model-facing handle and does not create a new evidence record or proof.
 
-Tool projections share one evidence cell contract: a qualitative item has
-`ref`, `value`, and `citation_marker`; a typed quantity has `ref`, `value_marker`,
-and its canonical quantity identity. The complete `value_marker` link carries
+Tool projections share one evidence cell contract: a narrative/quote item has
+`ref`, `value`, and `citation_marker`; a typed literal field or quantity has
+`ref`, `value_marker`, and its canonical typed identity. The complete `value_marker` link carries
 the producer-owned display and reference in one occurrence. The model projection
 does not repeat it as `display_value` or a raw numeric value. Reference-only
-markers remain readable on historical paths. Formulas resolve references to exact host-owned Decimals.
+markers retain `value` when line breaks prevent an inline label, including on
+historical paths. Formulas resolve references to exact host-owned Decimals.
 Quantitative cells and calculation operands do not repeat raw numeric values.
 Published analysis outputs use these same references; command-local recipe keys
 do not become public aliases.

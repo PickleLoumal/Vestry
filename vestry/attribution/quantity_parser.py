@@ -26,7 +26,7 @@ _SUFFIX = (
     r"个百分点|個百分點|百分点|百分點|%|(?:months?|years?|days?|weeks?|"
     r"transactions?|records?|items?|entry|entries|"
     r"payments?|invoices?|charges?|orders?|accounts?)(?![A-Za-z])|"
-    r"个月|個月|年|天|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張"
+    r"个月|個月|年|天|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張|期"
 )
 _VISIBLE_QUANTITY_RE = re.compile(
     # Chinese financial prose commonly joins the label and number without a
@@ -53,7 +53,8 @@ _CALENDAR_TOKEN_RE = re.compile(
     rf"|\d{{4}}[/\u2010\u2011-](?:0?[1-9]|1[0-2])"
     rf"(?:[/\u2010\u2011-](?:0?[1-9]|[12]\d|3[01]))?"
     rf"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{{2,4}})?"
-    rf"|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+    rf"|(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])"
+    rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}|元|圓))"
     rf"|{_MONTH_NAME}\s+(?:{_MONTH_DAY}"
     rf",?\s+)?(?:19|20)\d{{2}}"
     rf"|(?:19|20)\d{{2}}\s+{_MONTH_NAME}"
@@ -106,9 +107,12 @@ _UUID_TOKEN_RE = re.compile(
 )
 _ORDINAL_TOKEN_RE = re.compile(
     r"第\s*\d+(?:\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*\d+)*"
-    r"|(?:方案|组合|步驟|步骤|(?:option|scenario|step)\s+)\s*\d+(?![\d.])"
-    rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}))"
-    r"|^[ \t]*\d+\s*[·:\uFF1A](?=\s*[^\d\s])"
+    r"|(?:方案|组合|步驟|步骤|档位?|檔位?|(?:option|scenario|step|tier)\s+)\s*\d+(?![\d.])"
+    rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}))",
+    re.IGNORECASE,
+)
+_LINE_ORDINAL_TOKEN_RE = re.compile(
+    r"^[ \t]*\d+\s*[·:\uFF1A](?=\s*[^\d\s])"
     rf"|^[ \t]*[\uFF08(]\d+[\uFF09)](?=\s*\S)"
     rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}))",
     re.MULTILINE | re.IGNORECASE,
@@ -126,6 +130,10 @@ _CARD_LAST4_TOKEN_RE = re.compile(
 )
 _UNIT_ALIASES = {
     "scalar": "1",
+    "quarter": "quarter",
+    "quarters": "quarter",
+    "季": "quarter",
+    "季度": "quarter",
     "%": "percent",
     "percent": "percent",
     "pct": "percent",
@@ -206,6 +214,7 @@ _COUNT_UNITS = frozenset(
         "戶",
         "张",
         "張",
+        "期",
     }
 )
 
@@ -230,6 +239,10 @@ _ADJACENT_UNIT_RE = re.compile(
 _PREFIX_CURRENCY_RE = re.compile(
     rf"(?<![A-Za-z0-9])(?P<currency>{_CURRENCY})[ \t]*$", re.IGNORECASE
 )
+_MASKED_ENTITY_NAME_RE = re.compile(
+    r"(?P<name>.+) \((?:(?P<network>[a-z]+) )?…(?P<last4>[0-9]{4})\)"
+)
+_IDENTIFIER_MASK = r"(?:…|\.{3}|[•·]|[•·*]{2,})"
 
 
 def parse_currency_prefix(text: str) -> tuple[str | None, int]:
@@ -255,16 +268,113 @@ def parse_adjacent_quantity_unit(text: str) -> tuple[str | None, str | None, int
 
 def source_entity_names(items: Iterable[EvidenceItem]) -> tuple[str, ...]:
     """Use source identities, not brand patterns, to recognize digits in names."""
-    return tuple(
-        sorted(
-            {
-                value
-                for item in items
-                for key in ("name", "account_name", "merchant_name", "category_name")
-                if isinstance(value := item.metadata.get(key), str)
+    names: set[str] = set()
+    for item in items:
+        literal = item.literal
+        if (
+            literal is not None
+            and literal.datatype == "string"
+            and (
+                literal.semantic_key.field_id == "name"
+                or literal.semantic_key.field_id.endswith("_name")
+            )
+        ):
+            name = literal.lexical_value
+            if any(char.isdigit() for char in name) and any(
+                char.isalpha() for char in name
+            ):
+                names.add(name)
+                # A Latin product label can precede a CJK record descriptor.
+                # Recognize that source-owned token sequence, not a brand list.
+                prefix = re.match(
+                    r"[A-Za-z][A-Za-z0-9 ._-]*[0-9](?=\s*[^\x00-\x7f])", name
+                )
+                if prefix:
+                    names.add(prefix[0].rstrip())
+        for key in ("name", "account_name", "merchant_name", "category_name"):
+            value = item.metadata.get(key)
+            if (
+                isinstance(value, str)
                 and any(char.isdigit() for char in value)
                 and any(char.isalpha() for char in value)
-            }
+            ):
+                names.add(value)
+        account_name = item.metadata.get("account_name")
+        last4 = item.metadata.get("card_last4")
+        if (
+            isinstance(account_name, str)
+            and account_name.strip()
+            and isinstance(last4, str)
+            and re.fullmatch(r"[0-9]{4}", last4)
+        ):
+            names.add(f"{account_name.strip()} (…{last4})")
+            network = item.metadata.get("card_network")
+            if isinstance(network, str):
+                network = network.strip().lower()
+                if network != "generic" and re.fullmatch(r"[a-z]+", network):
+                    names.add(f"{account_name.strip()} ({network} …{last4})")
+    return tuple(sorted(names))
+
+
+def source_entity_spans(
+    text: str, entity_names: tuple[str, ...]
+) -> tuple[tuple[int, int], ...]:
+    """Locate known names, including source-backed account identifiers."""
+    spans: list[tuple[int, int]] = []
+    for name in entity_names:
+        masked = _MASKED_ENTITY_NAME_RE.fullmatch(name)
+        if masked is None:
+            pattern = re.escape(name)
+        else:
+            prefix = re.escape(masked["name"])
+            suffix = masked["last4"]
+            identifier = rf"(?:{_IDENTIFIER_MASK}[ \t]*)?{suffix}"
+            if network := masked["network"]:
+                identifier = (
+                    rf"(?i:{re.escape(network)})[ \t]+"
+                    rf"(?:{_IDENTIFIER_MASK}[ \t]*)?{suffix}"
+                )
+            pattern = (
+                rf"(?<![A-Za-z0-9_]){prefix}[ \t]*"
+                rf"(?:\({identifier}\)|\uFF08{identifier}\uFF09)"
+            )
+        spans.extend(
+            (match.start(), match.end()) for match in re.finditer(pattern, text)
+        )
+    return tuple(spans)
+
+
+def cited_literal_integer_spans(
+    text: str, literal_texts: Iterable[str]
+) -> tuple[tuple[int, int], ...]:
+    """Locate integer characters in an explicitly cited exact source field.
+
+    This is lexical coverage, not quantity evidence. Units, signs, decimals,
+    scales and arithmetic stay under the normal financial quantity rules.
+    Callers supply only literals bound to this same claim.
+    """
+    literal_spans = tuple(
+        (match.start(), match.end())
+        for literal in set(literal_texts)
+        if literal
+        for match in re.finditer(re.escape(literal), text)
+    )
+    if not literal_spans:
+        return ()
+    return tuple(
+        (quantity.start, quantity.end)
+        for quantity in parse_visible_quantities(text)
+        if quantity.unit is None
+        and re.fullmatch(r"[0-9]+", quantity.surface)
+        and not text[: quantity.start]
+        .rstrip()
+        .endswith(("+", "-", "*", "/", "=", "\u00d7", "\u00f7", "^", "\u2212"))
+        and not text[quantity.end :]
+        .lstrip()
+        .startswith(("+", "-", "*", "/", "=", "\u00d7", "\u00f7", "^", "\u2212"))
+        and any(
+            left <= quantity.start and quantity.end <= right
+            for left, right in literal_spans
         )
     )
 
@@ -274,6 +384,7 @@ def parse_visible_quantities(
     *,
     entity_names: tuple[str, ...] = (),
     in_code: bool = False,
+    at_line_start: bool = True,
 ) -> tuple[ParsedVisibleQuantity, ...]:
     quantities: list[ParsedVisibleQuantity] = []
     non_quantity_spans = tuple(
@@ -284,16 +395,14 @@ def parse_visible_quantities(
             _CLOCK_TOKEN_RE,
             _CARD_LAST4_TOKEN_RE,
             _ORDINAL_TOKEN_RE,
+            _LINE_ORDINAL_TOKEN_RE,
             _UUID_TOKEN_RE,
             _EXPORT_DATE_RANGE_RE,
         )
         for match in pattern.finditer(text)
+        if pattern is not _LINE_ORDINAL_TOKEN_RE or at_line_start or match.start() > 0
     )
-    entity_spans = tuple(
-        (match.start(), match.end())
-        for name in entity_names
-        for match in re.finditer(re.escape(name), text)
-    )
+    entity_spans = source_entity_spans(text, entity_names)
     for match in _VISIBLE_QUANTITY_RE.finditer(text):
         if any(
             match.start() < protected_end and match.end() > protected_start
@@ -353,6 +462,36 @@ def parse_visible_quantities(
     return tuple(quantities)
 
 
+def parse_count_value_label(
+    text: str,
+) -> tuple[ParsedVisibleQuantity, str, str] | None:
+    """Parse one explicit count label, retaining its ordinal/classifier text.
+
+    Bare-prose scanning intentionally excludes structural ordinals. A selected
+    count identity may use that syntax, but never arbitrary surrounding prose.
+    """
+    ordinal = re.match(r"^[ \t]*第[ \t]*", text)
+    offset = ordinal.end() if ordinal is not None else 0
+    value_text = text[offset:]
+    match = _VISIBLE_QUANTITY_RE.fullmatch(value_text)
+    parsed = parse_visible_quantities(value_text)
+    if match is None or len(parsed) != 1:
+        return None
+    quantity = parsed[0]
+    if (
+        normalize_visible_unit(quantity.unit) not in {None, "count"}
+        or quantity.scale != 1
+        or re.fullmatch(r"[0-9]+", match.group("number")) is None
+        or quantity.decimal_value != quantity.decimal_value.to_integral_value()
+    ):
+        return None
+    return (
+        quantity,
+        text[: offset + match.start("number")],
+        text[offset + match.end("number") :],
+    )
+
+
 def normalize_visible_unit(unit: str | None) -> str | None:
     if unit is None:
         return None
@@ -367,8 +506,11 @@ def normalize_visible_unit(unit: str | None) -> str | None:
 
 __all__ = [
     "ParsedVisibleQuantity",
+    "cited_literal_integer_spans",
     "normalize_visible_unit",
     "parse_adjacent_quantity_unit",
+    "parse_count_value_label",
     "parse_visible_quantities",
     "source_entity_names",
+    "source_entity_spans",
 ]

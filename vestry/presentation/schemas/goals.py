@@ -565,6 +565,7 @@ class GoalFactorAssessmentResponse(BaseModel):
     label: str
     health: GoalHealth
     signed_gap: GoalDecimal | None = None
+    shortfall_to_healthy: GoalDecimal | None = None
     normalized_margin: GoalDecimal | None = None
     observation: GoalFactorObservationResponse
 

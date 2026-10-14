@@ -2174,6 +2174,13 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             "closed_period_actual": "Closed-period actual",
             "as_of_position": "As-of position",
         }[value_kind]
+        # GoalAssessmentService reads these actuals from the ledger's posted
+        # cash-flow/position snapshot. "Observation" is the domain object's
+        # name, not an assertion that its measured inputs lack provenance.
+        # A run-rate still carries estimation uncertainty through its formulas.
+        input_kind = (
+            "observation" if value_kind == "current_period_run_rate" else "metric"
+        )
         producer_derivation = observation.get("derivation")
         executable_derivation: dict[str, Any] | None = None
         if isinstance(producer_derivation, dict):
@@ -2220,7 +2227,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         {
                             "source": "ledger",
                             "source_revision": observation.get("source_revision"),
-                            "kind": "observation",
+                            "kind": input_kind,
                             "label": (
                                 f"{title} {factor.get('label')} "
                                 f"derivation input: {input_name}"
@@ -2305,7 +2312,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             {
                 "source": "calc" if executable_derivation else "ledger",
                 "source_revision": observation.get("source_revision"),
-                "kind": "derived" if executable_derivation else "observation",
+                "kind": "derived" if executable_derivation else input_kind,
                 "label": f"{title} {factor.get('label')} {actual_label}",
                 "numeric_value": actual,
                 "display_value": display(actual, unit_name, currency),
@@ -2371,6 +2378,26 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             {"locator": actual_locator},
                             {"locator": healthy_locator},
                         ),
+                    },
+                }
+            )
+
+        shortfall = _coerce_decimal(assessment.get("shortfall_to_healthy"))
+        if shortfall is not None and gap is not None and evaluator_version:
+            # Signed margin and a positive funding shortfall are distinct facts.
+            # Publish the service-owned shortfall with its executable derivation.
+            rows.append(
+                {
+                    **rows[-1],
+                    "label": f"{title} {factor.get('label')} shortfall to healthy",
+                    "numeric_value": shortfall,
+                    "display_value": display(shortfall, gap_unit, currency),
+                    "locator": f"{assessment_locator}.shortfall_to_healthy",
+                    "metric_id": f"{factor.get('metric_key')}_shortfall",
+                    "derivation": {
+                        "expression": "max(0, -x0)",
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": ({"locator": gap_locator},),
                     },
                 }
             )
@@ -2869,6 +2896,39 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             continue
         title = str(definition.get("title") or "Goal").strip()
         revision_id = str(definition.get("id") or "")
+        definition_metadata = {
+            **query_scope_metadata,
+            "goal_id": goal_id,
+            "definition_revision_id": revision_id,
+            "source_record_key": goal_id,
+        }
+        for field, datatype in (
+            ("title", "string"),
+            ("purpose", "string"),
+            ("priority", "string"),
+            ("effective_from", "date"),
+        ):
+            append_state_literal(
+                label=f"{title} {field.replace('_', ' ')}",
+                lexical_value=definition.get(field),
+                datatype=datatype,
+                field_id=f"goal_definition_{field}",
+                locator=f"{goal_locator}.definition.{field}",
+                source_revision=revision_id or None,
+                entity_id=f"goal:{goal_id}",
+                period_id=definition.get("effective_from"),
+                metadata=definition_metadata,
+            )
+        append_state_literal(
+            label=f"{title} lifecycle state",
+            lexical_value=raw_goal.get("lifecycle_state"),
+            field_id="goal_lifecycle_state",
+            locator=f"{goal_locator}.lifecycle_state",
+            source_revision=None,
+            entity_id=f"goal:{goal_id}",
+            period_id=str(query_scope.get("as_of") or "").strip() or None,
+            metadata=definition_metadata,
+        )
         assessment = raw_goal.get("assessment")
         assessment_rows = (
             assessment.get("factors")

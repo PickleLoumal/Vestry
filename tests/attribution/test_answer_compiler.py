@@ -879,6 +879,26 @@ def test_resolved_decimal_derivation_compiles_and_validates_as_verified() -> Non
     assert joint_report.checked_formula_count == 1
     assert joint_report.is_valid is True, joint_report.issues
 
+    # A wrong label in one sentence must not invalidate the same source's
+    # canonical quantity when another sentence derives a correct result.
+    mislabeled = AnswerAttributor.compile(
+        raw_markdown=(
+            f"Assets: [HKD 101.00](value:{handles[0].alias}).\n\n"
+            f"Net worth: {annotated_value_1}.\n\n"
+            f"Assets: {annotated_value_2}."
+        ),
+        evidence=snapshot,
+    )
+    label_report = GuardianAgent().validate(mislabeled)
+    codes = {issue.code for issue in label_report.issues}
+    assert "VALUE_LABEL_MISMATCH" in codes
+    assert "OPAQUE_DERIVATION" not in codes
+    assert label_report.is_valid, label_report.issues
+    from vestry.runtime.loop.execution import _answer_with_validation_issues
+
+    published = _answer_with_validation_issues(mislabeled, label_report.issues)
+    assert published.attribution.assessments[-1].status == "verified_direct"
+
 
 def test_cross_turn_calculation_import_brings_formula_dependency_closure() -> None:
     origin = AttributionRun.open(run_id="run-origin", session_id="session-a")
@@ -1633,9 +1653,29 @@ def test_date_column_does_not_hide_invalid_dates_or_unattributed_amounts() -> No
     )
 
 
+def test_rank_column_does_not_exempt_financial_values_or_prose():
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            "| 排序 | 内容 |\n|---|---|\n| 1 | 档 1 |\n| 50 HKD | 档 100 HKD |"
+        ),
+        evidence=AttributionRun.open(run_id="rank", session_id="s").freeze(),
+    )
+    leaks = [
+        i.message
+        for i in GuardianAgent().validate(answer).issues
+        if i.code == "BARE_QUANTITY"
+    ]
+    assert len(leaks) == 2
+    assert any("50 HKD" in text for text in leaks)
+    assert any("100 HKD" in text for text in leaks)
+
+
 def test_markdown_library_preserves_alignment_tasks_and_math():
     answer = AnswerAttributor.compile(
-        raw_markdown="##### Detail\n\n- [x] Checked\n- [ ] Pending\n\n| Left | Right |\n| :--- | ---: |\n| a | b |\n\n$$\nx+y\n$$",
+        raw_markdown=(
+            "##### Detail\n\n- [x] Checked\n- [ ] Pending\n\n"
+            "| Left | Right |\n| :--- | ---: |\n| a | b |\n\n$$\nx+y\n$$"
+        ),
         evidence=AttributionRun.open(
             run_id="markdown-library", session_id="markdown-library"
         ).freeze(),
@@ -1648,3 +1688,82 @@ def test_markdown_library_preserves_alignment_tasks_and_math():
     assert math.type == "math_block"
     assert math.value.strip() == "x+y"
     assert "<input" not in answer.document.plain_text
+
+
+@pytest.mark.parametrize(
+    ("label", "bound"),
+    [
+        ("15 笔", True),
+        ("15 筆", True),
+        ("15 transactions", True),
+        ("15 records", True),
+        ("15", True),
+        ("14 笔", False),
+        ("-15 笔", False),
+        ("15 HKD", False),
+        ("15%", False),
+        ("15 months", False),
+    ],
+)
+def test_explicit_count_classifier_uses_typed_canonical_unit(label, bound):
+    run = AttributionRun.open(run_id="typed-count", session_id="typed-count-session")
+    (handle,) = run.ingest_tool_result(
+        call_id="count-source",
+        tool_name="ledger",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Matched transaction count",
+                display_value="15",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("15"),
+                    dimension="count",
+                    canonical_unit="count",
+                    measure="transaction_count",
+                    temporal_scope="2026-09",
+                    entity_scope="ledger:example",
+                ),
+                source_revision="count-source-v1",
+                locator="matched_count",
+            ),
+        ),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Count [{label}](value:{handle.alias}).",
+        evidence=run.freeze(),
+    )
+    report = GuardianAgent().validate(answer)
+    assert report.checked_mention_count == int(bound)
+    assert (
+        "VALUE_LABEL_MISMATCH" not in {issue.code for issue in report.issues}
+    ) == bound
+    if bound:
+        assert answer.attribution.evidence[0].quantity.temporal_scope == "2026-09"
+        assert answer.attribution.evidence[0].quantity.entity_scope == "ledger:example"
+
+
+def test_count_classifier_does_not_promote_an_untyped_scalar_to_count():
+    from vestry.attribution.compiler import value_label_matches
+
+    run = AttributionRun.open(run_id="scalar-count", session_id="scalar-count-session")
+    run.ingest_tool_result(
+        call_id="scalar-source",
+        tool_name="ledger",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Unqualified scalar",
+                display_value="15",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("15"),
+                    dimension="scalar",
+                    canonical_unit="1",
+                ),
+                source_revision="scalar-source-v1",
+                locator="scalar",
+            ),
+        ),
+    )
+    assert not value_label_matches("15 笔", run.freeze().evidence[0])

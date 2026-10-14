@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import EvidenceItem
 from vestry.attribution.references import (
     MODEL_EVIDENCE_REFERENCE_RE,
@@ -334,19 +335,31 @@ def _project_model_evidence(
     if (
         isinstance(reference, str)
         and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference)
-        and "value_marker" in output
+        and (
+            "value_marker" in output
+            or (
+                canonical_evidence is not None
+                and reference in canonical_evidence
+                and output.get("citation_marker") == f"[cite:{reference}]"
+            )
+        )
     ):
         if canonical_evidence is not None and reference in canonical_evidence:
             cell = model_evidence_cell(
                 reference, canonical_evidence[reference].model_dump(mode="json")
             )
+            for key in ("value_marker", "citation_marker", "value"):
+                output.pop(key, None)
             output.update(cell)
             output.pop("display_value", None)
         # Retained tool history uses the same display contract as fresh output.
-        # Only authoring cells lose copies; business payloads keep their values.
-        output.pop("formula_value", None)
-        output.pop("value", None)
-        output.pop("calculation", None)
+        # Inline labels already carry their display; reference-only markers
+        # retain multiline source text so the model can still select it.
+        if "value_marker" in output:
+            output.pop("formula_value", None)
+            if output["value_marker"] != value_anchor(reference):
+                output.pop("value", None)
+            output.pop("calculation", None)
     evidence = output.get("evidence")
     if not isinstance(evidence, list):
         return output
@@ -413,6 +426,13 @@ def project_model_output(
             for key in ("summary", "answer_part", "answer_token", "render_contract")
             if key in output
         }
+        group = output.get("proposal_group")
+        if isinstance(group, dict):
+            projected["proposal_state"] = {
+                key: group[key]
+                for key in ("group_id", "status", "version", "automatic_approval_error")
+                if key in group
+            }
         if output.get("evidence"):
             projected["evidence"] = output["evidence"]
         return _project_model_evidence(projected, canonical_evidence)

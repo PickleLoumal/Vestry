@@ -18,7 +18,10 @@ from vestry.agents.quant.balance_evidence import (
     extract_balance_evidence,
 )
 from vestry.agents.quant.evidence import extract_quant_evidence
-from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.attribution.tool_evidence import (
+    EvidenceObservation,
+    observation_to_evidence,
+)
 from vestry.market.evidence import (
     extract_fx_rate_evidence,
     extract_macro_evidence,
@@ -243,6 +246,10 @@ def test_budget_history_evidence_exposes_raw_monthly_amounts() -> None:
     assert {row.temporal_scope for row in rows} == {"2026-05", "2026-06"}
     assert all(
         row.metadata["metric_type"] == "budget_category_monthly_amount" for row in rows
+    )
+    assert all(
+        observation_to_evidence(row, source_revision="ledger-snapshot").kind == "fact"
+        for row in rows
     )
 
 

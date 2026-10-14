@@ -962,6 +962,43 @@ def test_raw_rate_cadence_is_interpreted_only_by_explicit_source_copy():
     assert signatures[1][3] is None
 
 
+@pytest.mark.parametrize("is_text", [True, False])
+def test_user_comparison_uses_converted_peer_cadence_not_all_source_periods(is_text):
+    quantities = tuple(
+        CanonicalQuantity(
+            decimal_value=Decimal(value),
+            dimension="currency",
+            canonical_unit="HKD",
+            currency="HKD",
+            per_unit=period,
+        )
+        for value, period in (("100", "month"), ("1200", "year"), ("200", None))
+    )
+    expression = "x0+x1/12-x2"
+    signatures = contextual_quantity_signatures(
+        expression,
+        quantities,
+        (False, False, is_text),
+        output_currency="HKD",
+        output_per_unit="month",
+    )
+    if is_text:
+        assert infer_formula_quantity_signature(expression, signatures)[3] == "month"
+    else:
+        with pytest.raises(ValueError, match="different identities"):
+            infer_formula_quantity_signature(expression, signatures)
+    assert quantities[2].per_unit is None
+
+
+def test_shortfall_zero_clamp_preserves_currency_and_rejects_measured_zero_mismatch():
+    money = ("currency", "HKD", "HKD", None, None)
+    assert infer_formula_quantity_signature("max(0, -x0)", (money,)) == money
+    with pytest.raises(ValueError, match="same quantity identity"):
+        infer_formula_quantity_signature(
+            "max(x1, -x0)", (money, ("currency", "USD", "USD", None, None))
+        )
+
+
 def test_observed_cashflow_extrema_use_every_source():
     inputs = tuple(Decimal(x) for x in ("18000", "24000", "17000"))
     for expression, expected in [
@@ -1034,3 +1071,23 @@ def test_extrema_do_not_compare_unconverted_percentage_scales(function, other):
         infer_formula_quantity_signature(f"{function}(x0,x1*100)", (percent, ratio))[:4]
         == percent[:4]
     )
+
+
+@pytest.mark.parametrize("operator", ["+", "-"])
+def test_two_thousand_source_formula_preserves_order_and_identity(operator):
+    values = tuple(Decimal(i) for i in range(1, 2001))
+    expression = operator.join(f"x{i}" for i in range(len(values)))
+    expected = values[0]
+    for value in values[1:]:
+        expected = expected + value if operator == "+" else expected - value
+    result, used, additive = evaluate_decimal_expression(expression, values)
+    assert result == expected
+    assert used == set(range(2000))
+    assert additive
+    assert infer_formula_quantity_signature(expression, (EXPENSE,) * 2000) == EXPENSE
+    with pytest.raises(ValueError):
+        infer_formula_quantity_signature(
+            expression,
+            (EXPENSE,) * 1999
+            + (("currency", "USD", "USD", "month", "cash_flow_amount"),),
+        )

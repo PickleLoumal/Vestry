@@ -456,3 +456,65 @@ def test_fx_prefix_can_name_the_source_currency(prefix, valid):
     ) == int(valid)
     if valid:
         assert "7.846420 HKD/USD" in answer.document.plain_text
+
+
+@pytest.mark.parametrize("label", ["29,513.65 HKD/月", "**29,513.65 HKD/月**"])
+def test_explicit_postfix_value_slot_owns_its_single_matching_label(snapshot, label):
+    answer, issues = compile_draft(f"收入 {label} [value:v1]。", snapshot)
+    assert answer.document.plain_text.count("29,513.65") == 1
+    assert not {i.code for i in issues}
+    assert not GuardianAgent().validate(answer).issues
+    node = next(
+        n
+        for b in answer.document.blocks
+        for n in b.inlines
+        if n.type == "evidence_value"
+    )
+    assert node.evidence_id == snapshot.evidence[0].evidence_id
+    assert ("strong" in node.marks) == label.startswith("**")
+
+
+@pytest.mark.parametrize(
+    "label", ["29,999 HKD/月", "29,513.65 USD/月", "29,513.65 HKD/年"]
+)
+def test_explicit_postfix_value_slot_does_not_overwrite_conflicting_label(
+    snapshot, label
+):
+    answer, issues = compile_draft(f"收入 {label} [value:v1]。", snapshot)
+    assert label in answer.document.plain_text
+    assert not any(
+        n.type == "evidence_value" for b in answer.document.blocks for n in b.inlines
+    )
+    assert "VALUE_LABEL_MISMATCH" in {i.code for i in issues}
+    assert "BARE_QUANTITY" in {i.code for i in GuardianAgent().validate(answer).issues}
+
+
+def test_postfix_slots_do_not_bind_quantities_across_prose_or_punctuation(snapshot):
+    answer, _ = compile_draft("目标 10 HKD。收入 [value:v1]。", snapshot)
+    assert "10 HKD" in answer.document.plain_text
+    assert "BARE_QUANTITY" in {i.code for i in GuardianAgent().validate(answer).issues}
+
+
+def test_postfix_count_slot_preserves_its_classifier():
+    run = AttributionRun.open(run_id="counts", session_id="placement")
+    run.ingest_tool_result(
+        call_id="counts",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Active count",
+                display_value="19",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(19), dimension="count", canonical_unit="count"
+                ),
+                source_revision="counts-v1",
+                locator="state_counts.active",
+            )
+        ],
+    )
+    answer, issues = compile_draft("共 19 项 [value:v1]。", run.freeze())
+    assert answer.document.plain_text == "共 19 项。"
+    assert not issues
+    assert not GuardianAgent().validate(answer).issues

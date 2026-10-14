@@ -62,11 +62,11 @@ class ToolEvidenceConfig:
 TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "propose_credit_card_statement_control": ToolEvidenceConfig(
         extractors=(extract_credit_card_proposal_evidence,),
-        summary="Statement control proposal and current ledger facts; awaiting approval",
+        summary="Statement control proposal and captured ledger facts",
     ),
     "propose_credit_card_payment": ToolEvidenceConfig(
         extractors=(extract_credit_card_proposal_evidence,),
-        summary="Prepared statement-payment proposal; awaiting approval",
+        summary="Statement-payment proposal and captured ledger facts",
     ),
     "bookkeeping_suggest_defaults": ToolEvidenceConfig(
         extractors=(extract_bookkeeping_defaults_evidence,),

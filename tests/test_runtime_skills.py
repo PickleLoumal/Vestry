@@ -96,7 +96,7 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
     assert "`value_marker`" in section
-    assert "[100.00 HKD](value:v3)" in section
+    assert "copy its returned `value_marker` exactly" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     assert "`resource` (string, optional)" in section
@@ -165,6 +165,18 @@ def test_skill_runtime_section_ignores_empty_recommendations() -> None:
         recommended_ids=[],
     )
     assert "Recommended for this turn" not in section
+
+
+def test_always_loaded_evidence_protocol_owns_single_final_authoring() -> None:
+    protocol = SkillRegistry.default().load_body("fact-citation")
+    assert protocol
+    assert "publish_answer" not in protocol
+    assert "one final answer" in protocol
+    assert "checks the complete answer before presenting it" in protocol
+    assert "reference-only binding pass" in protocol
+    assert "Ordinary replies need no invented evidence" in protocol
+    section = skill_runtime_section(catalog_markdown="", skill_tool_available=False)
+    assert section.count(protocol) == 1
 
 
 def test_empty_skill_body_has_no_metadata_fallback(
@@ -350,7 +362,7 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "46"),
+        ("fact-citation", "50"),
         ("goal-builder", "11"),
         ("pf-savings-goals", "16"),
         ("mkt-market-data", "8"),

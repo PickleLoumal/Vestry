@@ -723,8 +723,11 @@ export const attributedAnswerDisplayText = (answer: AttributedAnswer): string =>
 }
 
 /** Project only bound value leaves; raw quotations and proof offsets stay unchanged. */
-export const attributedAnswerDisplaySpans = (answer: AttributedAnswer): Map<string, string> => {
-  const evidence = new Map(answer.attribution.evidence.map((item) => [item.evidence_id, item]))
+export const attributedAnswerDisplaySpans = (
+  answer: AttributedAnswer,
+  evidenceIndex?: ReadonlyMap<string, EvidenceItem>,
+): Map<string, string> => {
+  const evidence = evidenceIndex ?? new Map(answer.attribution.evidence.map((item) => [item.evidence_id, item]))
   const containers = new Map<string, InlineNode[]>()
   walkBlocks(answer.document.blocks, (block) => {
     for (const container of blockInlineContainers(block))
@@ -876,7 +879,7 @@ const blockInlineContainers = (
   return []
 }
 
-const inlineText = (inline: InlineNode, evidenceIndex: Map<string, EvidenceItem>): string => {
+const inlineText = (inline: InlineNode, evidenceIndex: ReadonlyMap<string, EvidenceItem>): string => {
   if (inline.type === 'text' || inline.type === 'link') return inline.text
   if (inline.type === 'evidence_value')
     return evidenceIndex.get(inline.evidence_id)?.display_value ?? ''
@@ -902,7 +905,8 @@ const tableClaimContexts = (
         const headers = block.header.map((cell) => visible(cell.inlines))
         for (const row of block.rows) {
           const axes = row.filter((cell) =>
-            !cell.inlines.some((node) => node.type === 'evidence_value'))
+            !cell.inlines.some((node) =>
+              node.type === 'evidence_value' && evidence.get(node.evidence_id)?.quantity != null))
           row.forEach((cell, index) => {
             const column = headers[index] ?? ''
             const context = [

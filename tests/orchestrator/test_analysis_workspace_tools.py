@@ -523,7 +523,16 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     projected = project_tool_model_output(
         {
-            "values": [{"key": "total", "value": "42", "label": "Total"}],
+            "values": [
+                {
+                    "key": "total",
+                    "value": "42",
+                    "label": "Total",
+                    "unit": "scalar",
+                    "kind": "derived",
+                    "scenario_id": "stale-recipe-scope",
+                }
+            ],
             "evidence": [
                 {
                     "model_ref": "v1",
@@ -534,7 +543,10 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
                             "decimal_value": "42",
                             "dimension": "currency",
                             "canonical_unit": "HKD",
+                            "per_unit": "month",
+                            "temporal_scope": "2026-09",
                         },
+                        "metadata": {"analysis_value_kind": "simulation"},
                     },
                 }
             ],
@@ -548,4 +560,10 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
     assert "formula_value" not in projected["values"][0]
     assert "decimal_value" not in projected["values"][0]
     assert projected["values"][0]["key"] == "total"
+    assert projected["values"][0]["unit"] == "HKD"
+    assert projected["values"][0]["per_unit"] == "month"
+    assert projected["values"][0]["temporal_scope"] == "2026-09"
+    assert projected["values"][0]["analysis_value_kind"] == "simulation"
+    assert projected["values"][0]["kind"] == "simulation"
+    assert "scenario_id" not in projected["values"][0]
     assert "evidence" not in projected

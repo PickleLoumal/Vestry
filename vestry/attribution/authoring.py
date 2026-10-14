@@ -619,6 +619,15 @@ def _sanitize_clause_sequence(
     text: str,
     sanitize_clause: Callable[[str], str | None],
 ) -> str:
+    # Removing a private clause must not merge previously separate Markdown
+    # containers. Paragraph separators are structural, including when an entire
+    # private paragraph disappears between two legitimate answer paragraphs.
+    paragraphs = re.split(r"(\n[ \t]*\n+)", text)
+    if len(paragraphs) > 1:
+        return "".join(
+            part if index % 2 else _sanitize_clause_sequence(part, sanitize_clause)
+            for index, part in enumerate(paragraphs)
+        )
     parts = _split_authoring_clauses(text)
     cleaned = tuple(sanitize_clause(clause) for clause, _ in parts)
     if all(clause is not None for clause in cleaned):

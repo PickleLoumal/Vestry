@@ -259,6 +259,7 @@ async def test_current_portfolio_uses_signed_gap_and_source_identity() -> None:
     factor = assessment["factors"][0]
     assert assessment["health"] == "healthy"
     assert factor["signed_gap"] == Decimal("10")
+    assert factor["shortfall_to_healthy"] == Decimal("0")
     assert factor["normalized_margin"] == Decimal("1") / Decimal("3")
     assert factor["observation"]["source_revision"].startswith(
         "ledger-goal-observation@4:"

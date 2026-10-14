@@ -1015,6 +1015,27 @@ async def test_explicit_compound_unit_has_the_same_quantity_contract(runtime, un
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("declaration", "expected_period"),
+    [({"unit": "HKD"}, None), ({"currency": "HKD"}, "month"), ({}, "month")],
+)
+async def test_declared_total_retains_its_time_contract(
+    runtime, declaration, expected_period
+):
+    result = await _execute_calculation(
+        runtime,
+        _calculation_context(per_unit="month"),
+        {"key": "cash", "expression": "(current - previous) * 12", **declaration},
+    )
+    assert result.status == "succeeded", result.error_message
+    assert not result.value_errors
+    assert result.values[0].value == "-109.20"
+    assert result.values[0].currency == "HKD"
+    assert result.values[0].per_unit == expected_period
+    assert result.receipt is not None
+
+
+@pytest.mark.asyncio
 async def test_annual_output_requires_the_actual_calendar_conversion(runtime):
     recipe = {"key": "net", "unit": "HKD/year", "expression": "current - previous"}
     rejected = await _execute_calculation(
@@ -1646,7 +1667,11 @@ async def test_tool_preparation_to_native_execution_preserves_selection(
         attribution_run=run,
         evidence_resolver=EvidenceAuthoringResolver.from_snapshot(run.freeze()),
         invocation=SimpleNamespace(
-            actor_id="user", user_id="user", session_id="chat", ledger_id="ledger"
+            actor_id="user",
+            user_id="user",
+            session_id="chat",
+            ledger_id="ledger",
+            unlimited=False,
         ),
         source_snapshot_resolver=resolve,
     )
@@ -1680,6 +1705,14 @@ async def test_tool_preparation_to_native_execution_preserves_selection(
         assert json.loads(data_file.content())["anchor"]["metadata"] == {
             "calculation_method": "posted amount"
         }
+        projected = json.loads(data_file.content())
+        if selection != "value":
+            assert set(projected["fields"]) == {"items.0.amount", "items.0.fee"}
+            assert all(
+                field["quantity"]["currency"] == "HKD"
+                for field in projected["fields"].values()
+            )
+            assert all("ref" not in field for field in projected["fields"].values())
     assert (
         run.freeze()
         .evidence[0]
@@ -1733,8 +1766,7 @@ async def test_scenario_parameters_replay_through_the_canonical_source_proof(run
                 {
                     "key": "inline_amount",
                     "kind": "simulation",
-                    "currency": "HKD",
-                    "per_unit": None,
+                    "unit": "HKD",
                     "expression": "income * days / 30",
                 },
             ]

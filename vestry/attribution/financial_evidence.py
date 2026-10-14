@@ -109,15 +109,6 @@ def _financial_observation_contract(value: Mapping[str, Any]) -> dict[str, Any]:
     )
     if metric_id:
         row["metric_id"] = str(metric_id)
-    entity_id = (
-        row.get("entity_id")
-        or metadata.get("entity_id")
-        or metadata.get("category_id")
-        or metadata.get("account_id")
-        or metadata.get("source_record_key")
-    )
-    if entity_id:
-        row["entity_id"] = str(entity_id)
     period_id = (
         row.get("period_id")
         or row.get("temporal_scope")

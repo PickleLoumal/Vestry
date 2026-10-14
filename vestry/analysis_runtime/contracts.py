@@ -386,6 +386,10 @@ def _materialize_analysis_value(
     if isinstance(unit, str) and is_supported_currency(unit):
         currency = normalize_currency_code(unit)
         result["currency"] = currency
+        # The authored unit is complete: HKD is a total, HKD/month a rate.
+        # Keep that distinction after lowering the currency numerator; legacy
+        # currency-only recipes still inherit cadence from their operands.
+        result.setdefault("per_unit", None)
         result.pop("unit")
     elif unit == "currency" and result.get("currency"):
         result.pop("unit")

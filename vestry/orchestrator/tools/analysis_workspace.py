@@ -385,6 +385,24 @@ def _project_data_file(
             exclude_none=True,
         ),
     }
+    if requested.selection != "value":
+        # Record/result programs need the identity and units of every field,
+        # not only the anchor used to select the file. Receipts stay host-side.
+        payload["fields"] = {
+            item.locator: {
+                **(
+                    {"quantity": item.quantity.model_dump(mode="json")}
+                    if item.quantity
+                    else {}
+                ),
+                **(
+                    {"literal": item.literal.model_dump(mode="json")}
+                    if item.literal
+                    else {}
+                ),
+            }
+            for item in selected.evidence_closure
+        }
     identity = hashlib.sha256(
         canonical_json_bytes(
             {
@@ -952,10 +970,21 @@ def _model_projection(value: Any) -> Any:
                 else ""
             )
             if reference:
-                projected.pop("value")
+                # Keep only recipe identity. Canonical materialization owns the
+                # quantity, including the absence of optional scope fields.
+                projected = {
+                    "key": item["key"],
+                    "label": projected["label"],
+                }
                 projected["evidence_ref"] = reference
                 cell = model_evidence_cell(reference, materialized["item"])
-                projected["value_marker"] = cell["value_marker"]
+                # The materialized quantity owns units and source scope. Recipe
+                # fields can omit inferred units or still say "derived" when
+                # their dependencies include a simulation. Expose the same
+                # canonical authoring cell as the evidence catalog.
+                projected.update(cell)
+                if kind := cell.get("analysis_value_kind"):
+                    projected["kind"] = kind
                 if "is_partial" in cell:
                     projected["is_partial"] = materialized["item"]["metadata"][
                         "is_partial"

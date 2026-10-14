@@ -642,9 +642,13 @@ def _semantic_quantity_key(
         return None
     entity_id = (
         value.entity_id
+        # The producer's subject is authoritative. Account/category metadata
+        # can describe a relationship without being the measured entity.
+        or value.entity_scope
         or metadata.get("entity_id")
         or metadata.get("category_id")
         or metadata.get("account_id")
+        or metadata.get("source_record_key")
         or entity_scope
     )
     period_id = value.period_id or metadata.get("period_id") or temporal_scope

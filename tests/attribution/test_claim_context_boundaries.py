@@ -27,6 +27,19 @@ from vestry.attribution.run import AttributionRun
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_literal_table_context_matches_shared_consumer_fixture():
+    fixture = Path(__file__).parents[1] / "fixtures/typed_table_claim_context.json"
+    payload = json.loads(fixture.read_text())
+    answer = AnswerAttributor.compile(
+        raw_markdown=payload["raw_markdown"],
+        evidence=AttributionRunSnapshot.model_validate_json(
+            json.dumps(payload["snapshot"])
+        ),
+    )
+    assert answer.model_dump(mode="json") == payload["answer"]
+    assert not GuardianAgent().validate(answer).issues
+
+
 def _saved_case(name: str):
     payload = json.loads((FIXTURES / f"october02_{name}.json").read_text())
     markdown = payload["raw_markdown_excerpt"]
@@ -77,9 +90,14 @@ def test_saved_history_table_passes_column_and_row_scope_to_semantic_evaluation(
     assert all("row: 2026-07 净现金流" in r.claim.claim_text for r in requests)
     assert historical.evidence[0].metadata["scope_payload"]["as_of"] == "2026-10-02"
     assert historical.evidence[0].evidence_id != current.evidence[0].evidence_id
-    # The compiler preserves numeric proof; it does not guess whether the
-    # author's historical wording is semantically justified.
-    assert all(a.status == "verified_derived" for a in answer.attribution.assessments)
+    # Exact bindings and formula provenance survive, while the historical
+    # qualifiers remain explicitly pending semantic verification.
+    assert all(a.status == "unverifiable" for a in answer.attribution.assessments)
+    assert all(
+        a.reason_codes == ("VALUE_BINDINGS_CHECKED", "SEMANTIC_CHECK_PENDING")
+        for a in answer.attribution.assessments
+    )
+    assert all(edge.formula_id for edge in answer.attribution.edges)
     assert all(span.quote == "7,370.80 HKD" for span in answer.attribution.answer_spans)
     assert not GuardianAgent().validate(answer).issues
     assert AttributedAnswer.model_validate_json(answer.model_dump_json()) == answer
@@ -300,7 +318,17 @@ def test_value_markers_inside_inline_code_bind_to_the_same_source(legacy_marker)
 
 
 @pytest.mark.parametrize(
-    "prefix", ["(1)", "\uff082\uff09", "方案 1", "组合 2", "Option 3", "1 · 单笔达标"]
+    "prefix",
+    [
+        "(1)",
+        "\uff082\uff09",
+        "方案 1",
+        "组合 2",
+        "Option 3",
+        "档 2",
+        "Tier 3",
+        "1 · 单笔达标",
+    ],
 )
 def test_list_prefix_is_not_a_financial_quantity(prefix):
     from vestry.attribution.quantity_parser import parse_visible_quantities

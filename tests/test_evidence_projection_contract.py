@@ -17,6 +17,147 @@ from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
 from vestry.orchestrator.tool_result_store import prepare_tool_result
 
 
+def test_category_facts_keep_distinct_identity_for_duplicate_leaf_names():
+    from tests.test_tool_result_projection import _materialize_model_evidence
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+
+    tool = next(
+        tool
+        for tool in _build_registry().tool_defs
+        if tool.name == "ledger_categories_read"
+    )
+    source = {
+        "ledger_id": "ledger-1",
+        "total": 2,
+        "include_archived": False,
+        "source_revision": "revision-1",
+        "availability": "available",
+        "items": [
+            {
+                "id": key,
+                "name": "Other",
+                "full_path": f"{parent} / Other",
+                "type": "expense",
+                "parent_id": parent,
+                "depth": 1,
+                "is_leaf": True,
+                "is_budgetable": True,
+                "transaction_count": 2,
+                "notes": None,
+                "icon_key": None,
+                "color": None,
+                "sort_order": 0,
+                "archived_at": None,
+                "created_at": None,
+                "last_applied_at": None,
+            }
+            for key, parent in (("cat-a", "Dining"), ("cat-b", "Travel"))
+        ],
+    }
+    source = tool.results.validate_output(source)
+    attached = attach_tool_evidence(tool.name, source, tool.evidence)
+    materialized = _materialize_model_evidence(tool_name=tool.name, output=attached)
+    projected = project_tool_model_output(materialized, tool)
+    canonical_by_ref = {
+        row["model_ref"]: row["item"] for row in materialized["evidence"]
+    }
+    for index, item in enumerate(projected["items"]):
+        assert item["id"] == source["items"][index]["id"]
+        for field in ("name", "full_path", "transaction_count"):
+            cell = item[field]
+            evidence = canonical_by_ref[cell["ref"]]
+            assert evidence["locator"] == f"items.{index}.{field}"
+            assert evidence["metadata"]["authoring_record"]["record_id"] == item["id"]
+            assert cell["value_marker"] == value_anchor(
+                cell["ref"], evidence["display_value"]
+            )
+    assert projected["items"][0]["name"]["ref"] != projected["items"][1]["name"]["ref"]
+
+
+def test_upcoming_occurrence_context_is_lossless_and_keeps_independent_sources():
+    from copy import deepcopy
+
+    from tests.test_tool_result_projection import _materialize_model_evidence
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.attribution.references import model_evidence_cell
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_upcoming_payments_for_model,
+    )
+
+    tool = next(
+        tool
+        for tool in _build_registry().tool_defs
+        if tool.name == "ledger_upcoming_payments_read"
+    )
+    # Equal amounts and labels do not identify a plan; changed source detail
+    # also stays separate even when the canonical source ID is unchanged.
+    obligations = [
+        {
+            "source_type": "subscription",
+            "source_id": source_id,
+            "occurrence_key": f"{source_id}:{due_date}",
+            "name": "Shared label",
+            "account_id": "shared-account",
+            "account_name": "Shared account",
+            "currency": "HKD",
+            "amount": "100.00",
+            "payment_effect": "debt_charge",
+            "due_date": due_date,
+            "status": "upcoming",
+            "detail_snapshot": {"frequency": "monthly", "auto_post": auto_post},
+        }
+        for source_id, due_date, auto_post in (
+            ("sub-a", "2026-10-20", False),
+            ("sub-a", "2026-11-20", False),
+            ("sub-b", "2026-11-20", False),
+            ("sub-a", "2026-12-20", True),
+        )
+    ]
+    source = {
+        "tool_name": tool.name,
+        "obligations": obligations,
+        "count": len(obligations),
+        "query_scope": {"as_of": "2026-10-13", "horizon_date": "2026-12-31"},
+    }
+    attached = attach_tool_evidence(tool.name, source, tool.evidence)
+    materialized = _materialize_model_evidence(tool_name=tool.name, output=attached)
+    captured = deepcopy(materialized)
+    projected = project_upcoming_payments_for_model(materialized)
+    groups = projected["scheduled_debt_charges"]["obligations"]
+    assert len(groups) == 3
+    assert materialized == captured
+    assert "_source_position" not in json.dumps(projected)
+    indexed = {
+        row["item"]["locator"]: model_evidence_cell(row["model_ref"], row["item"])
+        for row in materialized["evidence"]
+    }
+    positions = {row["occurrence_key"]: i for i, row in enumerate(obligations)}
+    refs = set()
+    for group in groups:
+        first = positions[group["occurrences"][0]["occurrence_key"]]
+        assert group["name"] == indexed[f"obligations.{first}.name"]
+        shared = group.get("shared_occurrence_field_attributes", {})
+        for occurrence in group["occurrences"]:
+            position = positions[occurrence["occurrence_key"]]
+            for field, source_field in (
+                ("amount", "amount"),
+                ("scheduled_charge_date", "due_date"),
+                ("status", "status"),
+            ):
+                restored = {
+                    **shared.get(field, {}),
+                    **occurrence[field],
+                }
+                assert restored == indexed[f"obligations.{position}.{source_field}"]
+                assert restored["ref"] not in refs
+                refs.add(restored["ref"])
+    assert "shared_occurrence_field_attributes" in groups[0]
+    assert "shared_occurrence_field_attributes" not in groups[1]
+
+
 def _result():
     run = AttributionRun.open(run_id="projection", session_id="session")
     handles = run.ingest_tool_result(
@@ -67,6 +208,55 @@ def _result():
         ],
     }
     return snapshot, output
+
+
+def test_subscription_search_nested_schedule_and_pause_fields_keep_source_refs():
+    from copy import deepcopy
+
+    from tests.test_tool_result_projection import _materialize_model_evidence
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_subscriptions_for_model,
+    )
+
+    source = {
+        "count": 1,
+        "subscriptions": [
+            {
+                "id": "paused-sub",
+                "name": "Membership",
+                "amount": "100.00",
+                "currency": "HKD",
+                "active": False,
+                "schedule": {"frequency": "monthly", "effective_from": "2026-08-01"},
+                "pause_intervals": [{"paused_from": "2026-09-01", "resumed_on": None}],
+                "tags": ["Fixed expenses"],
+            }
+        ],
+    }
+    before = deepcopy(source)
+    attached = _attach_evidence("subscription_search", source)
+    materialized = _materialize_model_evidence(
+        tool_name="subscription_search", output=attached
+    )
+    row = project_subscriptions_for_model(materialized)["subscriptions"][0]
+    by_ref = {item["model_ref"]: item["item"] for item in materialized["evidence"]}
+    cells = {
+        "schedule.frequency": row["schedule"]["frequency"],
+        "schedule.effective_from": row["schedule"]["effective_from"],
+        "pause_intervals.0.paused_from": row["pause_intervals"][0]["paused_from"],
+        "tags.0": row["tags"][0],
+    }
+    assert row["frequency"] == row["schedule"]["frequency"]
+    assert row["pause_intervals"][0]["resumed_on"] is None
+    assert source == before
+    for path, cell in cells.items():
+        evidence = by_ref[cell["ref"]]
+        assert evidence["locator"] == f"subscriptions.0.{path}"
+        assert evidence["metadata"]["authoring_record"]["record_id"] == "paused-sub"
+        assert cell["value_marker"] == value_anchor(
+            cell["ref"], evidence["display_value"]
+        )
 
 
 @pytest.mark.parametrize("view", ["full", "analysis", "evidence_only"])

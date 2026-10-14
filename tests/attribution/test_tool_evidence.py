@@ -19,6 +19,7 @@ from vestry.attribution.contracts import (
     EvidenceDerivationInput,
     EvidenceDraft,
 )
+from vestry.attribution.financial_evidence import materialize_financial_observations
 from vestry.attribution.run import (
     AttributionRun,
     DerivationResolutionError,
@@ -924,6 +925,36 @@ def test_calculation_does_not_invent_ledger_subject(entity_scope) -> None:
     assert result.metadata["scope_payload"] == source_scope
     assert result.metadata["scope_fingerprint"] == scope_fingerprint(source_scope)
     assert result.derivation.expression == "x0 / x1"
+
+
+@pytest.mark.parametrize("financial_adapter", [False, True])
+def test_related_account_and_category_do_not_replace_the_measured_entity(
+    financial_adapter,
+):
+    keys = []
+    for entity in ("subscription:alpha", "subscription:beta"):
+        source = {
+            "source": "ledger",
+            "kind": "metric",
+            "label": "Recurring charge",
+            "numeric_value": Decimal("120"),
+            "display_value": "120.00 HKD",
+            "unit": "currency",
+            "currency": "HKD",
+            "locator": "amount",
+            "measure": "cash_flow_amount",
+            "entity_scope": entity,
+            "metadata": {"account_id": "shared-card", "category_id": "shared-category"},
+        }
+        observation = (
+            materialize_financial_observations([source])[0]
+            if financial_adapter
+            else EvidenceObservation(**source)
+        )
+        item = observation_to_evidence(observation, source_revision="source")
+        assert item.quantity.semantic_key.entity_id == entity
+        keys.append(item.quantity.semantic_key)
+    assert keys[0] != keys[1]
 
 
 def test_attachment_owns_tool_identity_and_evidence() -> None:
