@@ -18,7 +18,7 @@ import secrets
 import socket
 import sys
 import time
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -101,90 +101,120 @@ class MobileListenerBoundary:
 
 def install_mobile_listener(app) -> None:
     directory = access_directory()
-    if directory is None or not (directory / "listener.json").exists():
+    if directory is None:
         return
-    config = json.loads((directory / "listener.json").read_text())
     original = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(application):
-        import uvicorn
+        async with original(application), AsyncExitStack() as stack:
+            lock = asyncio.Lock()
+            started = False
 
-        async with original(application):
-
-            class AttachedServer(uvicorn.Server):
-                @contextmanager
-                def capture_signals(self):
-                    # Electron's primary Uvicorn server owns process signals.
-                    yield
-
-            server = AttachedServer(
-                uvicorn.Config(
-                    MobileListenerBoundary(application),
-                    host=config["host"],
-                    port=config["port"],
-                    lifespan="off",
-                    ssl_certfile=str(directory / "certificate.pem"),
-                    ssl_keyfile=str(directory / "private-key.pem"),
-                    access_log=False,
-                    log_config=None,
-                )
-            )
-            # Own the socket here: binding failure must not let Uvicorn's
-            # sys.exit terminate Electron's healthy loopback service.
-            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                listener.bind((config["host"], config["port"]))
-            except OSError:
-                listener.close()
-                from vestry.logging import get_logger
-
-                get_logger(__name__).exception("mobile_listener_unavailable")
-                yield
-                return
-            listener.listen(128)
-            listener.setblocking(False)
-            task = asyncio.create_task(server.serve(sockets=[listener]))
-            advertisement = None
-            try:
-                if sys.platform == "darwin":
-                    from cryptography import x509
-                    from cryptography.hazmat.primitives import hashes
-
-                    from vestry.desktop.bonjour import (
-                        BonjourAdvertisement,
-                        service_name,
-                    )
-
-                    certificate = x509.load_pem_x509_certificate(
-                        (directory / "certificate.pem").read_bytes()
-                    )
-                    try:
-                        advertisement = BonjourAdvertisement(
-                            name=service_name(
-                                certificate.fingerprint(hashes.SHA256()).hex()
-                            ),
-                            port=config["port"],
+            async def ensure_mobile_listener():
+                nonlocal started
+                async with lock:
+                    if not started:
+                        await stack.enter_async_context(
+                            _mobile_listener(application, directory)
                         )
-                    except OSError:
-                        from vestry.logging import get_logger
+                        started = True
 
-                        get_logger(__name__).exception("mobile_bonjour_unavailable")
-                yield
-            finally:
-                if advertisement is not None:
-                    advertisement.close()
-                server.should_exit = True
+            application.state.ensure_mobile_listener = ensure_mobile_listener
+            application.state.mobile_pairing_lock = asyncio.Lock()
+            application.state.mobile_pairings = {}
+            if (directory / "listener.json").exists():
                 try:
-                    async with asyncio.timeout(10):
-                        await task
-                except TimeoutError:
-                    task.cancel()
-                    await asyncio.gather(task, return_exceptions=True)
-                listener.close()
+                    await ensure_mobile_listener()
+                except (OSError, RuntimeError, TimeoutError):
+                    from vestry.logging import get_logger
+
+                    get_logger(__name__).exception("mobile_listener_unavailable")
+            yield
 
     app.router.lifespan_context = lifespan
+
+
+@asynccontextmanager
+async def _mobile_listener(application, directory):
+    import uvicorn
+
+    config = json.loads((directory / "listener.json").read_text())
+
+    class AttachedServer(uvicorn.Server):
+        @contextmanager
+        def capture_signals(self):
+            # Electron's primary Uvicorn server owns process signals.
+            yield
+
+    server = AttachedServer(
+        uvicorn.Config(
+            MobileListenerBoundary(application),
+            host=config["host"],
+            port=config["port"],
+            lifespan="off",
+            ssl_certfile=str(directory / "certificate.pem"),
+            ssl_keyfile=str(directory / "private-key.pem"),
+            access_log=False,
+            log_config=None,
+        )
+    )
+    # Own the socket here: binding failure must not let Uvicorn's
+    # sys.exit terminate Electron's healthy loopback service.
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        listener.bind((config["host"], config["port"]))
+    except OSError:
+        listener.close()
+        from vestry.logging import get_logger
+
+        get_logger(__name__).exception("mobile_listener_unavailable")
+        raise RuntimeError("Mobile connection port is unavailable") from None
+    listener.listen(128)
+    listener.setblocking(False)
+    task = asyncio.create_task(server.serve(sockets=[listener]))
+    advertisement = None
+    try:
+        if sys.platform == "darwin":
+            from cryptography import x509
+            from cryptography.hazmat.primitives import hashes
+
+            from vestry.desktop.bonjour import (
+                BonjourAdvertisement,
+                service_name,
+            )
+
+            certificate = x509.load_pem_x509_certificate(
+                (directory / "certificate.pem").read_bytes()
+            )
+            try:
+                advertisement = BonjourAdvertisement(
+                    name=service_name(certificate.fingerprint(hashes.SHA256()).hex()),
+                    port=config["port"],
+                )
+            except OSError:
+                from vestry.logging import get_logger
+
+                get_logger(__name__).exception("mobile_bonjour_unavailable")
+        async with asyncio.timeout(5):
+            while not server.started:
+                if task.done():
+                    await task
+                    raise RuntimeError("Mobile listener could not start")
+                await asyncio.sleep(0.02)
+        yield
+    finally:
+        if advertisement is not None:
+            advertisement.close()
+        server.should_exit = True
+        try:
+            async with asyncio.timeout(10):
+                await task
+        except TimeoutError:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        listener.close()
 
 
 def _write_private(path: Path, content: str) -> None:
@@ -264,8 +294,10 @@ def issue_pairing(
     }
 
 
-def write_pairing_qr(pairing: dict, output: Path) -> None:
+def pairing_qr_png(pairing: dict) -> bytes:
     """Encode the existing binding locally; never send device grants to a QR service."""
+    import io
+
     import qrcode
 
     qr = qrcode.QRCode(
@@ -276,9 +308,15 @@ def write_pairing_qr(pairing: dict, output: Path) -> None:
     qr.add_data(json.dumps(pairing, ensure_ascii=True, separators=(",", ":")))
     qr.make(fit=True)
     image = qr.make_image(fill_color="black", back_color="white")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def write_pairing_qr(pairing: dict, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(output, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as handle:
-        image.save(handle, format="PNG")
+        handle.write(pairing_qr_png(pairing))
 
 
 def main() -> None:

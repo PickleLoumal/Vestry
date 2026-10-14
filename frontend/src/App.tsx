@@ -23,6 +23,8 @@ import { SettingsLayout } from './components/layout/SettingsLayout'
 import { SettingsShortcut } from './components/layout/SettingsShortcut'
 import { useMarketData } from './hooks'
 
+const MobilePage = lazy(() => import('./pages/MobilePage'))
+
 const LandingPage = lazy(() =>
   import('./pages/landing').then((module) => ({ default: module.LandingPage }))
 )
@@ -214,6 +216,7 @@ function AppContent() {
                 <Route path="/plugins/*" element={<Navigate to="/chat" replace />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/memory" element={<MemoryManagerPage />} />
+                <Route path="/mobile" element={<MobilePage />} />
                 <Route
                   path="/chat"
                   element={
