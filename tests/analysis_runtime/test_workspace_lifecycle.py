@@ -565,3 +565,121 @@ async def test_session_deletion_removes_the_prepared_workspace_set(
         assert not (tmp_path / scope.workspace_id).exists()
     finally:
         await service.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("upgrade", [False, True])
+async def test_published_artifact_survives_scratch_gc_and_is_deleted_with_session(
+    tmp_path,
+    native_sandbox,
+    upgrade,
+) -> None:
+    service = AnalysisWorkspaceService(tmp_path, execution_policy=_POLICY)
+    await service.initialize(native_sandbox)
+    scope = _scope("published")
+    try:
+        result = await service.analysis_exec(
+            AnalysisExecRequest(
+                workspace_scope=scope,
+                command="""python - <<'SCRIPT'
+import json, os
+from pathlib import Path
+(Path(os.environ['VESTRY_OUTPUTS_DIR']) / 'report.csv').write_text('amount\\n42\\n')
+Path(os.environ['VESTRY_RESULTS_PATH']).write_text(json.dumps({'artifacts': [
+    {'artifact_id': 'report', 'relative_path': 'report.csv', 'mime_type': 'text/csv'}
+]}))
+SCRIPT""",
+                yield_time_ms=30_000,
+            )
+        )
+        assert result.status == "succeeded"
+        if upgrade:
+            import shutil
+
+            shutil.rmtree(tmp_path / scope.session_scope_id / "artifacts")
+            (tmp_path / ".published-artifacts-v1").unlink()
+            service.store.migrate_published_artifacts()
+            service.store.migrate_published_artifacts()
+        execution_root = tmp_path / scope.workspace_id
+        expired = time.time() - _POLICY.workspace_ttl_seconds - 60
+        os.utime(execution_root, (expired, expired))
+        assert service.store.prune_expired() == (scope.workspace_id,)
+        # Recreate the store: recovery must not depend on an in-memory result.
+        store = AnalysisWorkspaceStore(tmp_path, policy=_POLICY)
+        catalog = store.published_artifacts(scope.session_scope_id)
+        assert [item.artifact.artifact_id for item in catalog] == ["report"]
+        artifact, handle = store.resolve_artifact(
+            scope.workspace_id,
+            result.execution_id,
+            "report",
+            expected_session_scope_id=scope.session_scope_id,
+        )
+        with handle:
+            assert handle.read() == b"amount\n42\n"
+        assert artifact.sha256 == result.artifacts[0].sha256
+        with pytest.raises(FileNotFoundError):
+            store.resolve_artifact(
+                scope.workspace_id,
+                result.execution_id,
+                "report",
+                expected_session_scope_id="another-session",
+            )
+        store.delete_workspaces(store.workspaces_for_session(scope.session_scope_id))
+        assert store.published_artifacts(scope.session_scope_id) == ()
+    finally:
+        await service.aclose()
+
+
+def test_attachment_download_opens_a_file_without_base64_buffer(tmp_path, monkeypatch):
+    store = AnalysisWorkspaceStore(tmp_path, policy=_POLICY)
+    store.stage_session_data_file(
+        "download",
+        source_id="attachment:report",
+        relative_path="attachments/report.csv",
+        media_type="text/csv",
+        handle=BytesIO(b"amount\n42\n"),
+        metadata={"name": "report.csv"},
+    )
+    store.commit_staged_session_data_files(
+        "download", source_ids=frozenset({"attachment:report"})
+    )
+
+    def reject_buffer(*_args, **_kwargs):
+        raise AssertionError("download must not construct an inline base64 file")
+
+    monkeypatch.setattr(AnalysisDataFile, "from_bytes", reject_buffer)
+    binding, handle = store.open_session_data_file("download", "attachment:report")
+    with handle:
+        assert handle.read(7) == b"amount\n"
+        assert handle.read() == b"42\n"
+    assert binding.byte_length == 10
+
+
+def test_workspace_hashes_reuse_unchanged_files_and_detect_same_size_edits(
+    tmp_path, monkeypatch
+):
+    from vestry.analysis_runtime import workspace_store
+
+    store = AnalysisWorkspaceStore(tmp_path, policy=_POLICY)
+    work = tmp_path / "work"
+    work.mkdir()
+    path = work / "data.csv"
+    path.write_bytes(b"42")
+    original = workspace_store._file_identity
+    reads = []
+
+    def count_read(path):
+        reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(workspace_store, "_file_identity", count_read)
+    first = store.workspace_files(work)
+    assert store.workspace_files(work) == first
+    assert len(reads) == 1
+    old = path.stat()
+    path.write_bytes(b"84")
+    os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+    assert store.workspace_files(work)[0].sha256 != first[0].sha256
+    assert len(reads) == 2
+    path.unlink()
+    assert store.workspace_files(work) == ()

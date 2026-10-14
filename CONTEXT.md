@@ -80,7 +80,12 @@ result. These files contain producer primitives and records, not the model's
 display/evidence cells. Names never select data by display-label matching. Files persist across
 commands; the name map is rebuilt from each invocation's inputs and participates
 in the request hash. The default working directory is already the writable
-workspace; scratch files use the private `TMPDIR`.
+workspace; scratch files use the private `TMPDIR`. Published artifacts are copied
+atomically into the owner/session's durable artifact directory before completion
+is returned. Their receipt and download identity survive execution-workspace TTL
+cleanup and are removed with the session. The session artifact catalog owns the
+UI file list (committed uploads and published outputs); proposal spreadsheets
+remain projections of canonical proposal groups.
 
 Execution semantics follow pinned Codex source, audited in
 `artifacts/analysis-command-ablation-20260928/REPORT.md`. Non-interactive commands

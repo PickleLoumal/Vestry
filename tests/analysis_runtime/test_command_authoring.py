@@ -1276,7 +1276,9 @@ async def test_large_batch_diagnostics_preserve_computed_results(runtime):
 @pytest.fixture
 async def runtime(tmp_path):
     service = AnalysisWorkspaceService(
-        tmp_path / "runtime", execution_policy=AnalysisExecutionPolicy()
+        tmp_path / "runtime",
+        execution_policy=AnalysisExecutionPolicy(),
+        database_environment=lambda: {},
     )
     await service.initialize(resolve_native_analysis_sandbox())
     try:
@@ -1432,14 +1434,14 @@ async def test_polling_does_not_erase_persisted_command_transcript(runtime):
     )
     # Wait for the producer's first chunk, not a scheduling assumption that a
     # subprocess always starts within the first 250 ms on a busy desktop.
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(10):
         while "before-yield" not in running.stdout.text:
             assert running.status == "running"
             running = await runtime.analysis_write(
                 AnalysisWriteRequest(
                     session_scope_id="session",
                     session_id=running.session_id,
-                    yield_time_ms=250,
+                    yield_time_ms=5000,
                 )
             )
     result = await runtime.analysis_write(

@@ -31,6 +31,7 @@ from vestry.analysis_runtime.contracts import (
     AnalysisExecutionReceipt,
     AnalysisExecutionResult,
     AnalysisStatus,
+    AnalysisStoredArtifact,
     AnalysisValue,
     AnalysisWorkspaceFile,
     AnalysisWriteRequest,
@@ -182,6 +183,7 @@ class AnalysisWorkspaceService:
             if self.closed:
                 raise AnalysisServiceClosedError("analysis service is closed")
             if self.sandbox is None:
+                await asyncio.to_thread(self.store.migrate_published_artifacts)
                 await asyncio.to_thread(self.store.prune_expired)
                 self.sandbox = sandbox
 
@@ -433,6 +435,34 @@ class AnalysisWorkspaceService:
         self._require_initialized()
         return await asyncio.to_thread(
             self.store.session_data_binding,
+            analysis_session_scope_id(owner_id=owner_id, session_id=session_id),
+            source_id,
+        )
+
+    async def session_file_catalog(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+    ) -> tuple[tuple[AnalysisDataBinding, ...], tuple[AnalysisStoredArtifact, ...]]:
+        self._require_initialized()
+        scope = analysis_session_scope_id(owner_id=owner_id, session_id=session_id)
+        bindings, artifacts = await asyncio.gather(
+            asyncio.to_thread(self.store.session_data_bindings, scope),
+            asyncio.to_thread(self.store.published_artifacts, scope),
+        )
+        return bindings, artifacts
+
+    async def open_session_data_file(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        source_id: str,
+    ) -> tuple[AnalysisDataBinding, BinaryIO] | None:
+        self._require_initialized()
+        return await asyncio.to_thread(
+            self.store.open_session_data_file,
             analysis_session_scope_id(owner_id=owner_id, session_id=session_id),
             source_id,
         )

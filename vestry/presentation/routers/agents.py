@@ -13,7 +13,7 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
-import io
+import hashlib
 import json
 import time
 import uuid
@@ -1482,6 +1482,63 @@ async def upload_chat_attachment(
     )
 
 
+@router.get(
+    "/sessions/{session_id}/artifacts",
+    response_model=list[ChatAttachmentReferenceModel],
+)
+async def list_chat_artifacts(
+    session_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    workspace_service: Annotated[
+        AnalysisWorkspaceService, Depends(get_analysis_workspace_service)
+    ],
+) -> list[ChatAttachmentReferenceModel]:
+    """List committed uploads and published outputs from the owned session catalog."""
+    bindings, artifacts = await workspace_service.session_file_catalog(
+        owner_id=current_user.actor,
+        session_id=session_id,
+    )
+    files = [
+        ChatAttachmentReferenceModel(
+            id=binding.source_id.removeprefix("attachment:"),
+            name=str(binding.metadata["name"]),
+            mediaType=binding.media_type,
+            sourceId=binding.source_id,
+            relativePath=binding.relative_path,
+            sha256=binding.sha256,
+            byteLength=binding.byte_length,
+            contentHref=_chat_attachment_content_href(
+                session_id, binding.source_id.removeprefix("attachment:")
+            ),
+        )
+        for binding in bindings
+        if binding.source_id.startswith("attachment:")
+    ]
+    for stored in artifacts:
+        artifact = stored.artifact
+        identity = hashlib.sha256(
+            f"{stored.workspace_id}:{stored.execution_id}:{artifact.artifact_id}".encode()
+        ).hexdigest()
+        files.append(
+            ChatAttachmentReferenceModel(
+                id=identity,
+                name=PurePosixPath(artifact.relative_path).name,
+                mediaType=artifact.mime_type,
+                sourceId=f"artifact:{identity}",
+                relativePath=artifact.relative_path,
+                sha256=artifact.sha256,
+                byteLength=artifact.byte_length,
+                contentHref=(
+                    f"/agents/sessions/{quote(session_id, safe='')}/analysis-artifacts/"
+                    f"{quote(stored.workspace_id, safe='')}/"
+                    f"{quote(stored.execution_id, safe='')}/"
+                    f"{quote(artifact.artifact_id, safe='')}"
+                ),
+            )
+        )
+    return files
+
+
 @router.delete(
     "/sessions/{session_id}/attachments/{attachment_id}",
     status_code=204,
@@ -1520,16 +1577,17 @@ async def read_chat_attachment_content(
 ) -> StreamingResponse:
     """Stream an owned staged or committed attachment by immutable identity."""
 
-    data_file = await workspace_service.session_data_file(
+    opened = await workspace_service.open_session_data_file(
         owner_id=current_user.actor,
         session_id=session_id,
         source_id=f"attachment:{attachment_id}",
     )
-    if data_file is None:
+    if opened is None:
         raise HTTPException(status_code=404, detail="Chat attachment not found")
+    data_file, handle = opened
     filename = str(data_file.metadata.get("name") or attachment_id)
     return StreamingResponse(
-        _stream_analysis_artifact(io.BytesIO(data_file.content())),
+        _stream_analysis_artifact(handle),
         media_type=data_file.media_type,
         headers={
             "ETag": f'"{data_file.sha256}"',

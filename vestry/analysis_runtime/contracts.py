@@ -851,6 +851,14 @@ class AnalysisArtifact(AnalysisArtifactRegistration):
     byte_length: int = Field(ge=0)
 
 
+class AnalysisStoredArtifact(AnalysisContract):
+    """A published file, owned by a session independently of its scratch workspace."""
+
+    workspace_id: str
+    execution_id: str
+    artifact: AnalysisArtifact
+
+
 class AnalysisStructuredOutput(AnalysisContract):
     """Optional structured values and artifacts emitted by the program."""
 
