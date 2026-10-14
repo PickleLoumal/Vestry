@@ -101,7 +101,7 @@ def build_report(
     ]
     sorted_cash_flow_models = sorted(cash_flow_models, key=lambda x: x.period)
     net_worth_model = None
-    if net_worth:
+    if net_worth and net_worth.get("net_worth") is not None:
         net_worth_currency = str(net_worth["reporting_currency"])
         if net_worth_currency != reporting_currency:
             raise RuntimeError("net worth reporting currency changed")

@@ -78,6 +78,10 @@ async def test_net_worth_includes_only_active_goal_funding_system_accounts(
         def scalars():
             return _Scalars()
 
+        @staticmethod
+        def all():
+            return []
+
     class _Session:
         async def execute(self, statement):
             statements.append(str(statement))
@@ -112,16 +116,9 @@ async def test_net_worth_includes_only_active_goal_funding_system_accounts(
 
     result = await repo.get_net_worth()
 
-    assert result["net_worth"] == 0
-    assert set(result["financial_structure"]) == {
-        "cash_assets",
-        "liquidity_coverage",
-        "mortgage_debt",
-        "other_debt",
-        "installment_commitments",
-        "liquid_assets",
-    }
-    assert len(statements) == 1
+    assert result["net_worth"] is None
+    assert result["coverage"]["availability"] == "unavailable"
+    assert len(statements) == 2
     sql = statements[0]
     assert "accounts.is_system IS false" in sql
     assert "accounts.system_purpose =" in sql
@@ -1290,7 +1287,8 @@ async def test_transfer_fee_respects_budget_exclusion_without_leaking_principal(
 
 
 @pytest.mark.asyncio
-async def test_category_month_matrix_rollup_and_series(monkeypatch):
+@pytest.mark.parametrize("missing_cash", [False, True])
+async def test_category_month_matrix_rollup_and_series(monkeypatch, missing_cash):
     repo = LedgerAnalyticsRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
@@ -1423,7 +1421,7 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
             as_of: {
                 "financial_structure": {
                     "liquid_assets": (
-                        8000.0
+                        None if missing_cash else 8000.0
                         if f"{as_of.year}-{as_of.month:02d}" == last_key
                         else 10000.0
                     )
@@ -1479,8 +1477,8 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
 
     # cash_series uses the actual position at each month endpoint.
     cash_by_month = dict(zip(result["months"], result["cash_series"], strict=True))
-    assert cash_by_month[this_key] == 10000.0
-    assert cash_by_month[last_key] == 8000.0
+    assert cash_by_month[this_key] == (None if missing_cash else 10000.0)
+    assert cash_by_month[last_key] == (None if missing_cash else 8000.0)
 
     # Trailing burn (window=3): every month is income-stable, so net burn is 0.
     assert result["burn_series"] == [0.0, 0.0, 0.0]
@@ -1490,7 +1488,7 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
     gross_by_month = dict(
         zip(result["months"], result["zero_income_coverage_series"], strict=True)
     )
-    assert gross_by_month[this_key] == 120.0
+    assert gross_by_month[this_key] == (None if missing_cash else 120.0)
     assert gross_by_month[last_key] is None  # no spend in that window
 
     assert all(v is None for v in result["survival_runway_series"])

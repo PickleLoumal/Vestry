@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 from pydantic import Field, model_validator
@@ -50,6 +51,22 @@ class QuantCashFlowSummary(StrictFinancialModel):
     )
 
 
+class QuantPositionCoverage(StrictFinancialModel):
+    availability: Literal["available", "unavailable"]
+    reason: (
+        Literal[
+            "installment_history_incomplete",
+            "account_history_incomplete",
+            "no_covered_positions",
+        ]
+        | None
+    )
+    as_of: date = Field(strict=False)
+    covered_from: date | None = Field(strict=False)
+    missing_account_ids: list[str]
+    missing_installment_ids: list[str]
+
+
 class QuantBalance(StrictFinancialModel):
     total_assets: FiniteNumber | None
     total_liabilities: FiniteNumber | None
@@ -58,6 +75,7 @@ class QuantBalance(StrictFinancialModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     assets_breakdown: list[AssetBreakdownItem] = Field(default_factory=list)
     financial_structure: FinancialStructure | None = None
+    coverage: QuantPositionCoverage | None = None
 
 
 class QuantBreakdownFilters(StrictFinancialModel):

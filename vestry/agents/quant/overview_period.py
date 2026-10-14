@@ -46,7 +46,7 @@ class OverviewPositionPoint:
     """Actual end-of-day ledger position at one date."""
 
     date: date
-    net_worth: float
+    net_worth: float | None
     liquid_assets: float | None
 
 
@@ -222,7 +222,9 @@ class QuantOverviewPeriodReader:
         positions = tuple(
             OverviewPositionPoint(
                 date=as_of,
-                net_worth=float(position["net_worth"]),
+                net_worth=float(position["net_worth"])
+                if position["net_worth"] is not None
+                else None,
                 liquid_assets=(
                     float(liquid_assets)
                     if (

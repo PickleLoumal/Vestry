@@ -67,7 +67,9 @@ async def quant_position(
         structure = position.get("financial_structure") or {}
         return QuantPositionResponse(
             as_of=as_of,
-            net_worth=float(position["net_worth"]),
+            net_worth=float(position["net_worth"])
+            if position["net_worth"] is not None
+            else None,
             liquid_assets=(
                 float(structure["liquid_assets"])
                 if structure.get("liquid_assets") is not None

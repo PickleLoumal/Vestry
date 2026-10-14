@@ -117,7 +117,9 @@ def test_compute_contractual_remaining_amount_never_goes_negative() -> None:
 
 
 @pytest.mark.asyncio
-async def test_historical_exposure_reconstructs_paid_count_from_payment_events() -> None:
+async def test_historical_exposure_reconstructs_paid_count_from_payment_events() -> (
+    None
+):
     installment = InstallmentModel(
         id=uuid.uuid4(),
         ledger_id=uuid.uuid4(),
@@ -146,11 +148,13 @@ async def test_historical_exposure_reconstructs_paid_count_from_payment_events()
     payment_events = [
         SimpleNamespace(
             installment_id=installment.id,
+            transaction_id=uuid.UUID(int=2),
             payment_number=2,
             payment_date=date(2026, 2, 1),
         ),
         SimpleNamespace(
             installment_id=installment.id,
+            transaction_id=uuid.UUID(int=3),
             payment_number=3,
             payment_date=date(2026, 3, 1),
         ),
@@ -173,7 +177,22 @@ async def test_historical_exposure_reconstructs_paid_count_from_payment_events()
     class _Session:
         def __init__(self):
             self._results = iter(
-                [_Result([installment]), _Result(payment_events)]
+                [
+                    _Result([installment]),
+                    _Result(payment_events),
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                id=p.transaction_id,
+                                date=p.payment_date,
+                                source_type="installment",
+                                source_id=str(installment.id),
+                                entry_kind="installment_charge",
+                            )
+                            for p in payment_events
+                        ]
+                    ),
+                ]
             )
 
         async def execute(self, _statement):
@@ -188,3 +207,71 @@ async def test_historical_exposure_reconstructs_paid_count_from_payment_events()
 
     assert len(exposures) == 1
     assert exposures[0].contractual_remaining_amount == Decimal("500.00")
+
+
+@pytest.mark.parametrize("linked_source", [True, False])
+async def test_late_recorded_plan_does_not_backdate_unattributed_progress(
+    linked_source,
+):
+    from vestry.ledger.services.installment_exposure import (
+        load_installment_exposure_series,
+    )
+
+    plan = SimpleNamespace(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="Imported plan",
+        account_id=uuid.uuid4(),
+        currency="HKD",
+        start_date=date(2026, 3, 1),
+        created_at=datetime(2026, 10, 1, tzinfo=UTC),
+        total_amount=Decimal("600"),
+        installments_total=6,
+        installments_paid=3,
+        installment_amount=Decimal("100"),
+        schedule_snapshot=None,
+        source_transaction_id=uuid.UUID(int=1) if linked_source else None,
+    )
+    charges = [
+        SimpleNamespace(
+            id=uuid.UUID(int=i),
+            date=day,
+            source_type="installment",
+            source_id=str(plan.id),
+            entry_kind="installment_charge",
+        )
+        for i, day in [(2, date(2026, 4, 1)), (3, date(2026, 5, 1))]
+    ]
+    if linked_source:
+        charges.append(
+            SimpleNamespace(
+                id=uuid.UUID(int=1),
+                date=date(2026, 3, 1),
+                source_type="csv:fixture",
+                source_id=None,
+                entry_kind="expense",
+            )
+        )
+    payments = [
+        SimpleNamespace(installment_id=plan.id, transaction_id=uuid.UUID(int=2))
+    ]
+
+    class Session:
+        def __init__(self):
+            self.rows = iter(([plan], payments, charges))
+
+        async def execute(self, _statement):
+            values = next(self.rows)
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: values))
+
+    dates = (date(2026, 2, 28), date(2026, 3, 31), date(2026, 10, 2))
+    result = await load_installment_exposure_series(
+        session=Session(), ledger_id=plan.ledger_id, as_of_dates=dates
+    )
+    assert result[dates[0]] == []
+    march = result[dates[1]][0]
+    assert march.history_available is linked_source
+    assert march.contractual_remaining_amount == Decimal(
+        "500" if linked_source else "600"
+    )
+    assert result[dates[2]][0].contractual_remaining_amount == Decimal("300")

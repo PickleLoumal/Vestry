@@ -12,7 +12,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from vestry.application.services.ledger_history_action import (
+    LedgerHistoryProposalRequest,
+    LedgerHistoryReadRequest,
+    LedgerHistoryReadResult,
+    propose_ledger_history,
+    read_ledger_history,
+)
+from vestry.application.services.ledger_history_repair import LedgerRepairConflict
 from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.application.services.proposal_models import GroupedProposalToolResult
+from vestry.application.services.proposals import ProposalService
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
@@ -24,6 +34,7 @@ from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
     get_market_data_engine,
+    get_proposal_service,
 )
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.ledger_reads import (
@@ -37,6 +48,50 @@ from vestry.presentation.schemas.ledgers import (
 )
 
 router = APIRouter()
+
+
+@router.post("/history/preview", response_model=LedgerHistoryReadResult)
+async def preview_ledger_history(
+    request: LedgerHistoryReadRequest,
+    session_id: UUID = Query(...),
+    current_user: CurrentUser = Depends(get_current_user),
+    market_data_provider: Any = Depends(get_market_data_engine),
+) -> LedgerHistoryReadResult:
+    try:
+        with ledger_owner_scope(current_user.actor):
+            result = await read_ledger_history(
+                request,
+                owner=current_user.actor,
+                session_id=str(session_id),
+                market_data_provider=market_data_provider,
+            )
+        return LedgerHistoryReadResult.model_validate(result)
+    except LedgerRepairConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/history/proposals", response_model=GroupedProposalToolResult)
+async def propose_ledger_history_repair(
+    request: LedgerHistoryProposalRequest,
+    session_id: UUID = Query(...),
+    current_user: CurrentUser = Depends(get_current_user),
+    proposal_service: ProposalService = Depends(get_proposal_service),
+) -> GroupedProposalToolResult:
+    try:
+        with ledger_owner_scope(current_user.actor):
+            result = await propose_ledger_history(
+                request,
+                owner=current_user.actor,
+                session_id=str(session_id),
+                proposal_service=proposal_service,
+            )
+        return GroupedProposalToolResult.model_validate(result)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

@@ -208,6 +208,7 @@ async def quant_get_balance_impl(
         "net_worth": net_worth.get("net_worth"),
         "liquid_assets": financial_structure.get("liquid_assets"),
         "currency": currency,
+        "coverage": net_worth.get("coverage"),
     }
     if isinstance(raw_financial_structure, dict):
         balance_summary["financial_structure"] = financial_structure

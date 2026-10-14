@@ -26,6 +26,7 @@ from vestry.ledger.currencies import (
 )
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
+    AccountBalanceObservationModel,
     AccountModel,
     AccountReconciliationModel,
     CreditCardProfileModel,
@@ -303,6 +304,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         return union_all(
             posting_ids,
             statement_ids,
+            select(AccountBalanceObservationModel.id).where(
+                AccountBalanceObservationModel.account_id == account_id
+            ),
             select(AccountReconciliationModel.id).where(
                 AccountReconciliationModel.account_id == account_id
             ),
@@ -472,9 +476,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 opening_balance=normalized_opening_balance,
                 opening_balance_as_of=effective_opening_date,
                 opening_balance_recorded_at=(
-                    datetime.now(UTC)
-                    if effective_opening_date is not None
-                    else None
+                    datetime.now(UTC) if effective_opening_date is not None else None
                 ),
                 include_in_net_worth=include_net_worth,
                 notes=notes,
@@ -640,6 +642,46 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 statement_summary=statement_summaries.get(account.id),
                 last_activity_date=activity_by_id.get(account.id),
                 managed_by_goal_id=managed_goal_ids.get(account.id),
+            )
+
+    async def get_balance_history(
+        self,
+        account_id: str,
+        *,
+        months: int | None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> dict[str, Any] | None:
+        from vestry.ledger.services.account_balance_history import (
+            read_account_balance_history,
+        )
+
+        async with session_scope() as session:
+            account = await session.scalar(
+                self._scope_to_owner(
+                    select(AccountModel).where(
+                        AccountModel.id == self._coerce_uuid(account_id)
+                    )
+                )
+            )
+            if account is None:
+                return None
+            if self._ledger_id and str(account.ledger_id) != str(self._ledger_id):
+                return None
+            end = end_date or ledger_business_date()
+            start = start_date
+            if start is None and months is not None:
+                year, month = _month_with_delta(end.year, end.month, -months)
+                start = _day_in_month(year, month, end.day)
+            return await read_account_balance_history(
+                session=session,
+                account=account,
+                start=start,
+                end=end,
+                fx=LedgerFxService(
+                    market_data_provider=self._market_data_provider,
+                    ledger_id=self._ledger_id,
+                ),
             )
 
     async def get_activity_summary(self, account_id: str) -> dict[str, Any]:

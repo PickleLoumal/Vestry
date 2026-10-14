@@ -1056,6 +1056,10 @@ class TransactionSourceIdentityModel(Base):
     __tablename__ = "transaction_source_identities"
     __table_args__ = (
         CheckConstraint(
+            "record_kind IN ('transaction', 'balance_adjustment')",
+            name="ck_transaction_source_record_kind",
+        ),
+        CheckConstraint(
             "btrim(provider) <> ''",
             name="ck_transaction_source_provider",
         ),
@@ -1119,6 +1123,9 @@ class TransactionSourceIdentityModel(Base):
         UUID(as_uuid=True), nullable=False, index=True
     )
     provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    record_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="transaction", server_default="transaction"
+    )
     source_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True, index=True
     )
@@ -1172,6 +1179,47 @@ class CurrentTransactionModel(Base):
     exclude_from_ei: Mapped[bool] = mapped_column(Boolean, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
+    )
+
+
+class AccountBalanceObservationModel(Base):
+    """Dated posted-balance evidence, independent of the technical opening basis."""
+
+    __tablename__ = "account_balance_observations"
+    __table_args__ = (
+        UniqueConstraint("ledger_id", "source_ref", "account_id"),
+        ForeignKeyConstraint(
+            ["ledger_id", "account_id"], ["accounts.ledger_id", "accounts.id"]
+        ),
+        CheckConstraint(
+            "source IN ('opening', 'history_repair', "
+            "'historical_import', 'reconciliation')"
+        ),
+        Index(
+            "ix_balance_observation_account_date",
+            "ledger_id",
+            "account_id",
+            text("as_of DESC"),
+            text("recorded_at DESC"),
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ledgers.id", ondelete="CASCADE"), nullable=False
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    as_of: Mapped[date] = mapped_column(Date, nullable=False)
+    balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    details: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
 
 

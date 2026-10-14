@@ -41,6 +41,10 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
+from vestry.ledger.services.historical_import import (
+    apply_backfill_basis,
+    capture_backfill_basis,
+)
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 from vestry.logging import get_logger
 from vestry.market.tools import MarketDataProvider
@@ -110,9 +114,14 @@ def _source_identity_from_payload(
         return None
     return {
         "provider": provider or "external",
-        "source_account_id": source_account_id,
+        "source_account_id": (
+            uuid.UUID(payload["source_identity_account_id"])
+            if payload.get("source_identity_account_id")
+            else source_account_id
+        ),
         "entity_id": entity_id,
         "external_id": external_id,
+        "record_kind": str(payload.get("source_record_kind") or "transaction"),
     }
 
 
@@ -159,6 +168,117 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 ledger_id=resolved_ledger_id,
                 payload=payload,
             )
+
+    async def create_many(self, payloads: list[dict[str, Any]], *, session, ledger_id):
+        """Create a batch through the same Journal semantics in one unit of work.
+
+        Resolve each distinct account/category basis once. Flush all journal rows
+        before publishing their current projection; database triggers capture the
+        category ancestry. No per-record refresh or evidence repair is needed.
+        """
+        payloads = [import_write_payload(payload) for payload in payloads]
+        # These existing contracts own replay/backfill semantics. Keep them on
+        # their canonical implementation, within the same caller-owned commit.
+        if any(
+            p.get("idempotency_key")
+            or p.get("import_balance_effect")
+            or p.get("source_type")
+            for p in payloads
+        ):
+            ids = []
+            for payload in payloads:
+                response = await self.create(
+                    payload, session=session, ledger_id=ledger_id
+                )
+                ids.append(self._coerce_uuid(response["transaction"]["id"]))
+        else:
+            cache: dict = {}
+            prepared = [
+                await self._normalize_payload(
+                    session=session, ledger_id=ledger_id, payload=p, _lookup_cache=cache
+                )
+                for p in payloads
+            ]
+            aggregates = [
+                TransactionAggregateModel(id=uuid.uuid4(), ledger_id=ledger_id)
+                for _ in prepared
+            ]
+            session.add_all(aggregates)
+            ids = [aggregate.id for aggregate in aggregates]
+            await session.flush()
+            journals = []
+            for aggregate, normalized in zip(aggregates, prepared, strict=True):
+                journals.append(
+                    await self._add_journal_revision(
+                        session=session,
+                        aggregate=aggregate,
+                        normalized=normalized,
+                        supersedes_journal_entry_id=None,
+                        flush=False,
+                    )
+                )
+            # Keep the same FK/trigger visibility order as single creation,
+            # with one flush per table layer rather than per transaction.
+            await session.flush(journals)
+            await session.flush()
+        if not ids:
+            return []
+        rows = list(
+            (
+                await session.execute(
+                    select(CurrentTransactionModel).where(
+                        CurrentTransactionModel.id.in_(ids)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_id = {row.id: row for row in rows}
+        if len(by_id) != len(ids):
+            raise RuntimeError("created batch has missing current Journal revisions")
+        if not any(
+            p.get("idempotency_key")
+            or p.get("import_balance_effect")
+            or p.get("source_type")
+            for p in payloads
+        ):
+            accounts = {
+                key: value
+                for group in cache.get("accounts", {}).values()
+                for key, value in group.items()
+            }
+            fx_rows = (
+                list(
+                    (
+                        await session.execute(
+                            select(FxExecutionContextModel).where(
+                                FxExecutionContextModel.journal_entry_id.in_(
+                                    [r.journal_entry_id for r in rows]
+                                )
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                if any(p["journal_spec"].fx_execution is not None for p in prepared)
+                else []
+            )
+            basis = {
+                "accounts": accounts,
+                "fx": {row.journal_entry_id: row for row in fx_rows},
+            }
+            for row in rows:
+                response = await self._build_response(session, row, _read_basis=basis)
+                await self._record_automation_event(
+                    session,
+                    event_type="ledger.transaction.created",
+                    transaction=response["transaction"],
+                    flush=False,
+                )
+            await session.flush()
+        return [by_id[identity] for identity in ids]
 
     async def _create_transaction_idempotently(
         self,
@@ -556,6 +676,118 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 expected_journal_entry_id=expected_journal_entry_id,
             )
 
+    async def void_many(
+        self, *, expected_revisions: dict[str, str], session, ledger_id
+    ) -> None:
+        """Batch the ordinary void writer's reads, locks and final flush.
+
+        The same per-transaction guards, status transitions and outbox events
+        remain authoritative. This is an internal UoW API, not a new agent tool.
+        """
+        if not expected_revisions:
+            return
+        ids = [self._coerce_uuid(value) for value in expected_revisions]
+        aggregates = list(
+            (
+                await session.scalars(
+                    select(TransactionAggregateModel)
+                    .where(
+                        TransactionAggregateModel.ledger_id == ledger_id,
+                        TransactionAggregateModel.id.in_(ids),
+                    )
+                    .order_by(TransactionAggregateModel.id)
+                    .with_for_update()
+                )
+            ).all()
+        )
+        if len(aggregates) != len(ids):
+            raise ValueError("A transaction in the void batch is missing")
+        currents = list(
+            (
+                await session.scalars(
+                    select(CurrentTransactionModel)
+                    .where(
+                        CurrentTransactionModel.ledger_id == ledger_id,
+                        CurrentTransactionModel.id.in_(ids),
+                    )
+                    .execution_options(populate_existing=True)
+                )
+            ).all()
+        )
+        accounts = await lock_ledger_accounts_for_write(
+            session,
+            ledger_id=ledger_id,
+            account_ids=[
+                aid
+                for c in currents
+                for aid in (c.account_id, c.counter_account_id)
+                if aid
+            ],
+        )
+        journals = list(
+            (
+                await session.scalars(
+                    select(JournalEntryModel).where(
+                        JournalEntryModel.ledger_id == ledger_id,
+                        JournalEntryModel.id.in_(
+                            [c.journal_entry_id for c in currents]
+                        ),
+                    )
+                )
+            ).all()
+        )
+        fx = list(
+            (
+                await session.scalars(
+                    select(FxExecutionContextModel).where(
+                        FxExecutionContextModel.ledger_id == ledger_id,
+                        FxExecutionContextModel.journal_entry_id.in_(
+                            [j.id for j in journals]
+                        ),
+                    )
+                )
+            ).all()
+        )
+        protected = set(
+            (
+                await session.scalars(
+                    select(InstallmentModel.source_transaction_id).where(
+                        InstallmentModel.ledger_id == ledger_id,
+                        InstallmentModel.source_transaction_id.in_(ids),
+                    )
+                )
+            ).all()
+        )
+        batch = {
+            "aggregates": {a.id: a for a in aggregates},
+            "currents": {c.id: c for c in currents},
+            "journals": {j.id: j for j in journals},
+            "protected": protected,
+            "accounts": accounts,
+            "fx": {f.journal_entry_id: f for f in fx},
+        }
+        with session.no_autoflush:
+            for tid, revision in sorted(expected_revisions.items()):
+                if not await self._void_in_session(
+                    session=session,
+                    ledger_id=ledger_id,
+                    transaction_id=tid,
+                    expected_journal_entry_id=revision,
+                    _batch=batch,
+                ):
+                    raise ValueError("Transaction changed; review the void batch again")
+            await session.execute(
+                update(AccountReconciliationModel)
+                .where(
+                    AccountReconciliationModel.ledger_id == ledger_id,
+                    AccountReconciliationModel.correction_transaction_id.in_(
+                        [c.id for c in currents if c.entry_kind == "reconciliation"]
+                    ),
+                )
+                .values(status="voided")
+            )
+        await session.flush()
+
     async def void_installment_transactions(
         self,
         *,
@@ -629,15 +861,24 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         transaction_id: str,
         expected_journal_entry_id: str | None = None,
         installment_id: str | None = None,
+        _batch: dict | None = None,
     ) -> bool:
-        aggregate = await session.get(
-            TransactionAggregateModel,
-            self._coerce_uuid(transaction_id),
-            with_for_update=True,
+        aggregate = (
+            _batch["aggregates"].get(self._coerce_uuid(transaction_id))
+            if _batch is not None
+            else await session.get(
+                TransactionAggregateModel,
+                self._coerce_uuid(transaction_id),
+                with_for_update=True,
+            )
         )
         if aggregate is None or aggregate.ledger_id != ledger_id:
             return False
-        current = await self._load_current_transaction(session, aggregate.id)
+        current = (
+            _batch["currents"].get(aggregate.id)
+            if _batch is not None
+            else await self._load_current_transaction(session, aggregate.id)
+        )
         if current is None:
             if expected_journal_entry_id is not None:
                 previous = await session.get(
@@ -664,19 +905,21 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 "Transaction revision conflict; "
                 "review the computer version before deleting"
             )
-        await lock_ledger_accounts_for_write(
-            session,
-            ledger_id=ledger_id,
-            account_ids=[
-                account_id
-                for account_id in (current.account_id, current.counter_account_id)
-                if account_id is not None
-            ],
-        )
+        if _batch is None:
+            await lock_ledger_accounts_for_write(
+                session,
+                ledger_id=ledger_id,
+                account_ids=[
+                    account_id
+                    for account_id in (current.account_id, current.counter_account_id)
+                    if account_id is not None
+                ],
+            )
         await self._assert_not_installment_contract_source(
             session=session,
             ledger_id=ledger_id,
             transaction_id=aggregate.id,
+            protected_ids=_batch["protected"] if _batch is not None else None,
         )
         if installment_id is None:
             self._assert_transaction_user_deletable(current)
@@ -695,16 +938,20 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
             if source is None:
                 raise ValueError("Transaction was not generated by this installment")
-        journal = await session.get(JournalEntryModel, current.journal_entry_id)
+        journal = (
+            _batch["journals"].get(current.journal_entry_id)
+            if _batch is not None
+            else await session.get(JournalEntryModel, current.journal_entry_id)
+        )
         if journal is None:
             raise RuntimeError("current transaction journal is missing")
-        response = await self._build_response(session, current)
+        response = await self._build_response(session, current, _read_basis=_batch)
         journal.status = "voided"
         journal.status_changed_at = datetime.now(UTC)
         journal.status_change_reason = "transaction_deleted"
         # Keep subscription occurrence bindings and source identities: deleting a
         # posted charge must not make the scheduler post that occurrence again.
-        if current.entry_kind == "reconciliation":
+        if current.entry_kind == "reconciliation" and _batch is None:
             await session.execute(
                 update(AccountReconciliationModel)
                 .where(
@@ -718,8 +965,10 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             session,
             event_type="ledger.transaction.deleted",
             transaction=response["transaction"],
+            flush=_batch is None,
         )
-        await session.flush()
+        if _batch is None:
+            await session.flush()
         return True
 
     async def get(
@@ -975,6 +1224,12 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             payload=payload,
         )
 
+        backfill = []
+        if payload.get("import_balance_effect") == "backfill":
+            if not str(payload.get("source_type", "")).startswith("csv:"):
+                raise ValueError("Backfill requires an import source")
+            backfill = await capture_backfill_basis(session, ledger_id, normalized)
+
         transaction_row = TransactionAggregateModel(
             ledger_id=ledger_id,
             idempotency_key=payload.get("idempotency_key"),
@@ -996,6 +1251,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         )
         await session.flush()
 
+        await apply_backfill_basis(session, ledger_id, backfill, transaction_row.id)
         current = await self._load_current_transaction(session, transaction_row.id)
         if current is None:
             raise RuntimeError("created transaction has no current Journal revision")
@@ -1015,9 +1271,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         normalized: dict[str, Any],
         supersedes_journal_entry_id,
         mutation_fingerprint: str | None = None,
+        flush: bool = True,
     ) -> JournalEntryModel:
         spec = normalized["journal_spec"]
         journal = JournalEntryModel(
+            id=uuid.uuid4(),
             ledger_id=aggregate.ledger_id,
             # Match snapshot/status-change system time. PostgreSQL now() is
             # transaction-start time and can predate a snapshot in this UoW.
@@ -1036,7 +1294,8 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             supersedes_journal_entry_id=supersedes_journal_entry_id,
         )
         session.add(journal)
-        await session.flush()
+        if flush:
+            await session.flush()
         for posting in spec.postings:
             session.add(
                 PostingModel(
@@ -1087,6 +1346,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         )
         if desired is None:
             return
+        if desired["source_account_id"] not in {
+            source_account_id,
+            self._coerce_uuid(payload.get("destination_account_id")),
+        }:
+            raise ValueError("Source identity account must belong to the transaction")
         session.add(
             TransactionSourceIdentityModel(
                 ledger_id=aggregate.ledger_id,
@@ -1095,6 +1359,23 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 **desired,
             )
         )
+        destination_external_id = payload.get("destination_source_occurrence_id")
+        if destination_external_id is not None:
+            destination_id = self._coerce_uuid(payload.get("destination_account_id"))
+            if destination_id is None:
+                raise ValueError("A destination source requires a transfer destination")
+            session.add(
+                TransactionSourceIdentityModel(
+                    ledger_id=aggregate.ledger_id,
+                    transaction_id=aggregate.id,
+                    is_primary=False,
+                    **{
+                        **desired,
+                        "source_account_id": destination_id,
+                        "external_id": str(destination_external_id),
+                    },
+                )
+            )
 
     async def _assert_primary_source_identity_unchanged(
         self,
@@ -1147,6 +1428,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         *,
         event_type: str,
         transaction: dict[str, Any],
+        flush: bool = True,
     ) -> None:
         transaction_id = str(transaction.get("id") or "").strip()
         if not transaction_id:
@@ -1169,7 +1451,8 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 occurred_at=datetime.now(UTC),
             )
         )
-        await session.flush()
+        if flush:
+            await session.flush()
 
     async def _normalize_payload(
         self,
@@ -1178,6 +1461,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         ledger_id,
         payload: dict[str, Any],
         previous_category_id: str | None = None,
+        _lookup_cache: dict | None = None,
     ) -> dict[str, Any]:
         transaction_type = self._normalize_transaction_type(
             payload.get("transaction_type") or payload.get("type")
@@ -1215,14 +1499,24 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     "Credit-card payment destination must match its statement"
                 )
 
-        account_rows = await self._load_account_rows(
-            session=session,
-            ledger_id=ledger_id,
-            transaction_type=transaction_type,
-            account_ids=[
-                value for value in (account_id, counter_account_id) if value is not None
-            ],
+        account_cache = (
+            _lookup_cache.setdefault("accounts", {})
+            if _lookup_cache is not None
+            else {}
         )
+        account_key = (transaction_type, account_id, counter_account_id)
+        if account_key not in account_cache:
+            account_cache[account_key] = await self._load_account_rows(
+                session=session,
+                ledger_id=ledger_id,
+                transaction_type=transaction_type,
+                account_ids=[
+                    value
+                    for value in (account_id, counter_account_id)
+                    if value is not None
+                ],
+            )
+        account_rows = account_cache[account_key]
         source_row = account_rows[account_id]
         destination_row = (
             account_rows.get(counter_account_id)
@@ -1240,16 +1534,28 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 "Goal savings accounts must be moved through the Goal funds API"
             )
 
-        category_id = await self._resolve_category_id(
-            session=session,
-            ledger_id=ledger_id,
-            transaction_type=transaction_type,
-            category_id=payload.get("category_id"),
-            allow_archived=bool(
-                previous_category_id
-                and str(payload.get("category_id")) == previous_category_id
-            ),
+        category_cache = (
+            _lookup_cache.setdefault("categories", {})
+            if _lookup_cache is not None
+            else {}
         )
+        category_key = (
+            transaction_type,
+            str(payload.get("category_id") or ""),
+            previous_category_id,
+        )
+        if category_key not in category_cache:
+            category_cache[category_key] = await self._resolve_category_id(
+                session=session,
+                ledger_id=ledger_id,
+                transaction_type=transaction_type,
+                category_id=payload.get("category_id"),
+                allow_archived=bool(
+                    previous_category_id
+                    and str(payload.get("category_id")) == previous_category_id
+                ),
+            )
+        category_id = category_cache[category_key]
         fx_fee_category_id = None
         if payload.get("fx_fee_amount") is not None:
             fx_fee_category_id = await self._ensure_named_category(
@@ -1698,17 +2004,24 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         session,
         ledger_id,
         transaction_id,
+        protected_ids: set | None = None,
     ) -> None:
         # Contract evidence remains immutable after completion or cancellation,
         # so intentionally do not filter by installment status here.
-        installment_id = await session.scalar(
-            select(InstallmentModel.id)
-            .where(
-                InstallmentModel.ledger_id == ledger_id,
-                InstallmentModel.source_transaction_id == transaction_id,
-            )
-            .limit(1)
+        installment_id = (
+            transaction_id
+            if protected_ids is not None and transaction_id in protected_ids
+            else None
         )
+        if protected_ids is None:
+            installment_id = await session.scalar(
+                select(InstallmentModel.id)
+                .where(
+                    InstallmentModel.ledger_id == ledger_id,
+                    InstallmentModel.source_transaction_id == transaction_id,
+                )
+                .limit(1)
+            )
         if installment_id is not None:
             raise ValueError(
                 "This transaction is immutable source evidence for an installment "
@@ -1900,18 +2213,25 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         self,
         session,
         tx_row: CurrentTransactionModel,
+        *,
+        _read_basis: dict | None = None,
     ) -> dict[str, Any]:
-        source_account = await session.get(AccountModel, tx_row.account_id)
-        destination_account = (
-            await session.get(AccountModel, tx_row.counter_account_id)
-            if tx_row.counter_account_id is not None
-            else None
-        )
-        fx_row = await session.scalar(
-            select(FxExecutionContextModel).where(
-                FxExecutionContextModel.journal_entry_id == tx_row.journal_entry_id
+        if _read_basis is not None:
+            source_account = _read_basis["accounts"].get(tx_row.account_id)
+            destination_account = _read_basis["accounts"].get(tx_row.counter_account_id)
+            fx_row = _read_basis["fx"].get(tx_row.journal_entry_id)
+        else:
+            source_account = await session.get(AccountModel, tx_row.account_id)
+            destination_account = (
+                await session.get(AccountModel, tx_row.counter_account_id)
+                if tx_row.counter_account_id is not None
+                else None
             )
-        )
+            fx_row = await session.scalar(
+                select(FxExecutionContextModel).where(
+                    FxExecutionContextModel.journal_entry_id == tx_row.journal_entry_id
+                )
+            )
 
         category_snapshot = tx_row.category_snapshot or {}
         category_name = category_snapshot.get("name")

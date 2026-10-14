@@ -33,6 +33,35 @@ def test_source_identity_is_stable_scoped_and_not_a_reserved_domain():
         )
 
 
+def test_merged_transfer_keeps_both_source_occurrences():
+    payload = import_write_payload(
+        {
+            "type": "transfer",
+            "source_account_id": "source-account",
+            "destination_account_id": "destination-account",
+            "import_source": {
+                "provider": "bank",
+                "external_id": "outgoing-id",
+                "destination_external_id": " incoming-id ",
+            },
+        }
+    )
+    assert payload["source_occurrence_id"] == "outgoing-id"
+    assert payload["destination_source_occurrence_id"] == "incoming-id"
+    with pytest.raises(ValueError, match="transfer destination"):
+        import_write_payload(
+            {
+                "type": "expense",
+                "source_account_id": "source-account",
+                "import_source": {
+                    "provider": "bank",
+                    "external_id": "outgoing-id",
+                    "destination_external_id": "incoming-id",
+                },
+            }
+        )
+
+
 @pytest.mark.parametrize(
     "kind,entry_kind", [("income", "income"), ("expense", "adjustment")]
 )

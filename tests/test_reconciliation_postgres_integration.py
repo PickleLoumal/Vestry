@@ -69,10 +69,12 @@ async def test_delete_reconciliation_reverses_only_its_balance_and_preserves_his
                     reconciliations = AccountReconciliationService(
                         ledger_id=str(ledger_id),
                         owner_user_id=owner,
+                        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                     )
                     transactions = LedgerTransactionModule(
                         ledger_id=str(ledger_id),
                         owner_user_id=owner,
+                        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                     )
                     request = {
                         "account_id": str(account.id),

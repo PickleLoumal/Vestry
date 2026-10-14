@@ -326,6 +326,8 @@ def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -
     )
     parameters = tool["parameters"]
 
+    assert parameters["required"] == ["items"]
+    parameters = parameters["properties"]["items"]["items"]
     assert set(parameters["required"]) == {"account_id", "target_balance", "date"}
     assert parameters["properties"]["target_balance"]["type"] == "string"
     assert "currency" not in parameters["properties"]
@@ -350,8 +352,9 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
         def __init__(self, *, owner_user_id: str | None = None) -> None:
             owners.append(owner_user_id)
 
-        async def get_target_balance_snapshot(self, *, account_id: str):
+        async def get_target_balance_snapshot(self, *, account_id: str, as_of):
             assert account_id == "account-1"
+            assert as_of.isoformat() == "2026-08-09"
             return TargetBalanceSnapshot(
                 ledger_id="ledger-1",
                 account_id="account-1",
@@ -410,6 +413,125 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
         "group_id": group["group_id"],
     }
     assert result["answer_token"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("automatic", [False, True])
+async def test_reconciliation_batch_reuses_group_and_approval_mode(
+    monkeypatch, automatic
+):
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.application.services.reconciliation import TargetBalanceSnapshot
+    from vestry.orchestrator.tool_result_store import project_model_output
+
+    snapshot = AsyncMock(
+        side_effect=lambda *, account_id, **_kwargs: TargetBalanceSnapshot(
+            ledger_id="ledger-1",
+            account_id=account_id,
+            account_name=account_id,
+            account_type="asset",
+            currency="KWD",
+            current_balance="90.123",
+            source_revision=("a" if account_id == "first" else "b") * 64,
+        )
+    )
+    monkeypatch.setattr(
+        ledger_tools,
+        "AccountReconciliationService",
+        lambda **_kwargs: SimpleNamespace(get_target_balance_snapshot=snapshot),
+    )
+    execute = AsyncMock(return_value={"saved": True})
+    store = InMemoryProposalStore()
+    service = ProposalService(
+        store=store, executors={"reconcile_account_balance": execute}
+    )
+    if automatic:
+        await service.set_approval_mode(actor="owner", mode="approve_for_me")
+    _, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    result = await handlers["propose_account_reconciliation"](
+        {
+            "items": [
+                {"account_id": account, "target_balance": target, "date": "2026-10-13"}
+                for account, target in [("first", "100.123"), ("second", "-20.456")]
+            ]
+        },
+        session_id="chat",
+        actor="owner",
+    )
+    group = result["proposal_group"]
+    assert len(await store.get_session_summary("chat", actor="owner")) == 1
+    assert len(group["items"]) == 2
+    assert group["status"] == ("approved" if automatic else "pending")
+    payloads = [item["current_revision"]["payload"] for item in group["items"]]
+    assert [p["target_balance"] for p in payloads] == ["100.123", "-20.456"]
+    assert len({p["idempotency_key"] for p in payloads}) == 2
+    assert [p["expected_source_revision"] for p in payloads] == ["a" * 64, "b" * 64]
+    if not automatic:
+        execute.assert_not_awaited()
+        await service.approve_all(group["group_id"], actor="owner", expected_version=1)
+    assert execute.await_count == 2
+    await service.approve_all(group["group_id"], actor="owner", expected_version=2)
+    assert execute.await_count == 2
+    projected = project_model_output(result, "interaction_ref")
+    assert projected["answer_token"] == result["answer_token"]
+    assert projected["proposal_state"]["status"] == group["status"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["invalid_second", "duplicate", "empty", "mixed"])
+async def test_invalid_reconciliation_batch_does_not_persist_or_auto_execute(
+    monkeypatch, case
+):
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.application.services.reconciliation import TargetBalanceSnapshot
+
+    snapshot = AsyncMock(
+        return_value=TargetBalanceSnapshot(
+            ledger_id="ledger-1",
+            account_id="first",
+            account_name="First",
+            account_type="asset",
+            currency="HKD",
+            current_balance="90.12",
+            source_revision="a" * 64,
+        )
+    )
+    monkeypatch.setattr(
+        ledger_tools,
+        "AccountReconciliationService",
+        lambda **_kwargs: SimpleNamespace(get_target_balance_snapshot=snapshot),
+    )
+    execute = AsyncMock()
+    store = InMemoryProposalStore()
+    service = ProposalService(
+        store=store, executors={"reconcile_account_balance": execute}
+    )
+    await service.set_approval_mode(actor="owner", mode="approve_for_me")
+    _, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    first = {"account_id": "first", "target_balance": "100.00", "date": "2026-10-13"}
+    arguments = {
+        "items": [first, {**first, "account_id": "second", "target_balance": "NaN"}]
+    }
+    if case == "duplicate":
+        arguments = {"items": [first, first]}
+    elif case == "empty":
+        arguments = {"items": []}
+    elif case == "mixed":
+        arguments = {"items": [first], **first}
+    with pytest.raises(ValueError):
+        await handlers["propose_account_reconciliation"](
+            arguments, session_id="chat", actor="owner"
+        )
+    assert await store.get_session_summary("chat", actor="owner") == []
+    execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio

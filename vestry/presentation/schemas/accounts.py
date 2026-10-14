@@ -650,3 +650,15 @@ class AccountActivitySummaryResponse(BaseModel):
     inflow: float
     outflow: float
     month_change_percent: float | None
+
+
+class AccountBalanceHistoryPoint(BaseModel):
+    date: date
+    balance: float | None
+
+
+class AccountBalanceHistoryResponse(BaseModel):
+    account_id: str
+    currency: str
+    covered_from: date | None
+    points: list[AccountBalanceHistoryPoint]
