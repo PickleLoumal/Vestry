@@ -24,7 +24,7 @@ import {
 } from './model'
 import { registerLedgerEditor } from './pendingEdits'
 
-type Props = ProposalSource
+type Props = ProposalSource & { active?: boolean }
 
 function uniqueLabels(options: { id: string; label: string }[]) {
   const unique = [...new Map(options.map((option) => [option.id, option])).values()]
@@ -372,6 +372,7 @@ function WorkbookPanel({
           sheets={sheets}
           lookup={lookup}
           editable={editable && !saving}
+          active={props.active}
           onReady={(value) => {
             handle.current = value
           }}

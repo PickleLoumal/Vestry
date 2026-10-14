@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import path from 'node:path'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
@@ -14,6 +15,19 @@ import {
 
 const apiProxyTarget = process.env.VESTRY_ADMIN_PROXY_TARGET || 'http://127.0.0.1:8000'
 const desktopStartupTokenFile = process.env.VESTRY_DESKTOP_STARTUP_TOKEN_FILE?.trim()
+
+// Vite hashes the patches directory's mtime, which does not change when an
+// existing patch is edited. Include its contents in the optimizer identity so
+// Electron cannot combine new application/Worker code with an old engine.
+const dependencyPatches = readdirSync(path.resolve(__dirname, 'patches'))
+  .filter((name) => name.endsWith('.patch'))
+  .sort()
+  .map((name) => path.resolve(__dirname, 'patches', name))
+const dependencyPatchHash = createHash('sha256')
+for (const patch of dependencyPatches) {
+  dependencyPatchHash.update(path.basename(patch)).update(readFileSync(patch))
+}
+const dependencyPatchRevision = dependencyPatchHash.digest('hex')
 
 function readDesktopStartupToken(): string {
   if (!desktopStartupTokenFile) return ''
@@ -83,6 +97,27 @@ const sentryPlugin =
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'desktop-optimizer-isolation',
+      config(config, { command }) {
+        if (command !== 'serve' || process.env.VITE_VESTRY_RUNTIME_MODE !== 'local_app') return
+        // Concurrent desktop renderers must never replace each other's module
+        // graph. Keep disk caching across restarts, but give each port one owner.
+        const port = config.server?.port ?? 5173
+        return {
+          cacheDir: `.cache/node_modules/.vite-desktop-${port}`,
+          server: { strictPort: true },
+        }
+      },
+    },
+    {
+      name: `patched-dependencies-${dependencyPatchRevision}`,
+      configResolved(config) {
+        // Use Vite's config restart/full-reload lifecycle, including disposal of
+        // old Workers, rather than hot-swapping one half of the renderer.
+        config.configFileDependencies.push(...dependencyPatches)
+      },
+    },
     react(),
     {
       name: 'changelog-bootstrap',
@@ -110,9 +145,10 @@ export default defineConfig({
   // short-lived web, Vitest, or Storybook Vite processes in this worktree.
   cacheDir:
     process.env.VITE_VESTRY_RUNTIME_MODE === 'local_app'
-      ? 'node_modules/.vite-desktop'
-      : 'node_modules/.vite',
+      ? '.cache/node_modules/.vite-desktop'
+      : '.cache/node_modules/.vite',
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': path.resolve(__dirname, './src'),
       '@vestry/runtime-contracts': path.resolve(
