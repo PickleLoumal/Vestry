@@ -28,8 +28,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type FileContents, parseDiffFromFile } from '@pierre/diffs'
 import { MultiFileDiff, WorkerPoolContextProvider, useWorkerPool } from '@pierre/diffs/react'
-import type { WorkerInitializationRenderOptions, WorkerPoolOptions } from '@pierre/diffs/worker'
-import DiffWorker from '@pierre/diffs/worker/worker.js?worker'
+import { MEMORY_DIFF_WORKER_POOL_OPTIONS as DREAM_DIFF_WORKER_POOL_OPTIONS, MEMORY_DIFF_HIGHLIGHTER_OPTIONS as DREAM_DIFF_HIGHLIGHTER_OPTIONS } from './memoryDiffWorkers'
 import { formatDistanceToNow, parseISO } from 'date-fns'
 import { useTheme } from 'next-themes'
 import { type ReactNode, memo, useEffect, useMemo, useState } from 'react'
@@ -44,19 +43,6 @@ interface DreamProfileDiffViewProps {
 }
 
 type DiffStyle = 'split' | 'unified'
-
-const TOOLBAR_TOOLTIP_CLASS_NAME =
-  'mb-0.5 rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]'
-
-const DREAM_DIFF_WORKER_POOL_OPTIONS: WorkerPoolOptions = {
-  workerFactory: () => new DiffWorker(),
-  poolSize: 1,
-}
-
-const DREAM_DIFF_HIGHLIGHTER_OPTIONS: WorkerInitializationRenderOptions = {
-  langs: ['markdown'],
-  lineDiffType: 'word-alt',
-}
 
 function snapshotDocument(snapshot: DreamProfileSnapshotResponse): string {
   const title = snapshot.title.trim()
@@ -121,7 +107,7 @@ function ToolbarButton({
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="top" className={TOOLBAR_TOOLTIP_CLASS_NAME}>
+      <TooltipContent side="top" className="mb-0.5">
         {label}
       </TooltipContent>
     </Tooltip>
@@ -167,7 +153,7 @@ function DiffOptionsMenu({
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent side="top" className={TOOLBAR_TOOLTIP_CLASS_NAME}>
+        <TooltipContent side="top" className="mb-0.5">
           Diff options
         </TooltipContent>
       </Tooltip>

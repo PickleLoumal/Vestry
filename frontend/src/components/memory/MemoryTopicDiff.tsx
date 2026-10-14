@@ -6,6 +6,7 @@ import { Copy01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import { FileDiff } from '@pierre/diffs/react'
+import { useCallback, useState } from 'react'
 import { useTheme } from 'next-themes'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -13,8 +14,32 @@ import { toast } from 'sonner'
 export function MemoryTopicDiff({
   change,
   fileDiff,
-}: { change: WikiTopicChange; fileDiff: FileDiffMetadata }) {
+  expanded = false,
+  waitForRender = false,
+}: {
+  change: WikiTopicChange
+  fileDiff: FileDiffMetadata
+  expanded?: boolean
+  waitForRender?: boolean
+}) {
   const { resolvedTheme } = useTheme()
+  const themeType = resolvedTheme === 'dark' ? 'dark' : 'light'
+  const [presented, setPresented] = useState<{ fileDiff: FileDiffMetadata; theme: string } | null>(
+    null
+  )
+  const onPostRender = useCallback(
+    (_node: HTMLElement, instance: { fileDiff?: FileDiffMetadata }, phase: string) => {
+      if (phase === 'unmount' || instance.fileDiff !== fileDiff) return
+      setPresented((current) =>
+        current?.fileDiff === fileDiff && current.theme === themeType
+          ? current
+          : { fileDiff, theme: themeType }
+      )
+    },
+    [fileDiff, themeType]
+  )
+  const pending =
+    waitForRender && (presented?.fileDiff !== fileDiff || presented.theme !== themeType)
   const counts = countDiffLines(fileDiff)
   const copy = async () => {
     try {
@@ -25,7 +50,10 @@ export function MemoryTopicDiff({
     }
   }
   return (
-    <div className="overflow-hidden rounded-xl border border-border-soft">
+    <div
+      className="overflow-hidden rounded-xl border border-border-soft"
+      data-notification-detail-loading={pending ? true : undefined}
+    >
       <header className="flex min-h-10 items-center justify-between gap-3 border-b border-border-soft bg-muted/50 px-3 py-1">
         <div className="flex min-w-0 items-center gap-2 text-sm">
           {change.kind === 'deleted' ? (
@@ -50,12 +78,17 @@ export function MemoryTopicDiff({
           <HugeiconsIcon icon={Copy01Icon} size={15} strokeWidth={1.7} aria-hidden />
         </Button>
       </header>
-      <div className="max-h-96 overflow-auto bg-background">
+      <div
+        className={
+          expanded ? 'overflow-auto bg-background' : 'max-h-96 overflow-auto bg-background'
+        }
+      >
         <FileDiff
           fileDiff={fileDiff}
           style={MEMORY_DIFF_STYLE}
           options={{
-            themeType: resolvedTheme === 'dark' ? 'dark' : 'light',
+            themeType,
+            onPostRender: waitForRender ? onPostRender : undefined,
             diffStyle: 'unified',
             diffIndicators: 'bars',
             disableFileHeader: true,
