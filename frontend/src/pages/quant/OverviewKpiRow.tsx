@@ -947,7 +947,9 @@ export function OverviewKpiRow({
       momCash: period?.liquid_assets ? periodComparison(period.liquid_assets) : ({ mode: 'dash' } as const),
       momIncome: period ? periodComparison(period.income) : ({ mode: 'dash' } as const),
       momExpense: period ? periodComparison(period.expense, true) : ({ mode: 'dash' } as const),
-      netWorthTrend: period?.positions.map((point) => point.net_worth) ?? [],
+      netWorthTrend: period?.positions.some((point) => point.net_worth == null)
+        ? []
+        : (period?.positions.map((point) => point.net_worth as number) ?? []),
       cashTrend: period?.positions.some((point) => point.liquid_assets == null)
         ? []
         : (period?.positions.map((point) => point.liquid_assets as number) ?? []),
@@ -960,7 +962,7 @@ export function OverviewKpiRow({
     return (
       <div
         className={cn(
-          'grid items-start gap-3 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] sm:grid-cols-2 xl:grid-cols-4',
+          'grid grid-cols-2 items-start gap-2 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] xl:grid-cols-4',
           cardGridClassName,
           className
         )}
@@ -1023,7 +1025,7 @@ export function OverviewKpiRow({
   return (
     <div
       className={cn(
-        'grid items-start gap-3 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] sm:grid-cols-2 xl:grid-cols-4',
+        'grid grid-cols-2 items-start gap-2 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] xl:grid-cols-4',
         cardGridClassName,
         className
       )}

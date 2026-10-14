@@ -238,5 +238,10 @@ export function useAnimatedYDomains({
     tweenOnTargetChange,
   ]);
 
+  // Live series and their scale must describe the same data in the first
+  // committed frame. State is only authoritative while a domain tween runs.
+  if (chartPhase === "revealing" || (chartPhase === "ready" && !tweenOnTargetChange)) {
+    return targetByAxis;
+  }
   return animatedByAxis;
 }

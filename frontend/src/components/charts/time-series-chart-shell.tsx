@@ -12,7 +12,9 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
+  useState,
 } from "react";
 import {
   DEFAULT_ANIMATION_EASING,
@@ -202,10 +204,18 @@ export interface TimeSeriesChartInnerProps {
 
 export function TimeSeriesChartInner(props: TimeSeriesChartInnerProps) {
   const { width, height } = props;
-  if (width < 10 || height < 10) {
-    return null;
+  const measurable = width >= 10 && height >= 10;
+  const [lastSize, setLastSize] = useState<{ width: number; height: number } | null>(
+    () => measurable ? { width, height } : null
+  );
+  // display:none produces a zero ResizeObserver measurement, not a new chart.
+  // Retain the core (including reveal/domain state) until a real size returns.
+  if (measurable && (lastSize?.width !== width || lastSize?.height !== height)) {
+    setLastSize({ width, height });
   }
-  return <TimeSeriesChartCore {...props} />;
+  const size = measurable ? { width, height } : lastSize;
+  if (!size) return null;
+  return <TimeSeriesChartCore {...props} width={size.width} height={size.height} />;
 }
 
 const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
@@ -221,7 +231,7 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
   children,
   containerRef,
   lines,
-  clipPathId,
+  clipPathId: clipPathPrefix,
   composedBarDataKeys,
   composedBarSize,
   composedMaxBarSize,
@@ -240,6 +250,8 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
   onPhaseChange,
   dateFormatter,
 }: TimeSeriesChartInnerProps) {
+  const instanceId = useId();
+  const clipPathId = `${clipPathPrefix}-${instanceId}`;
   const staticPreview = useStaticChartPreview();
   const innerWidth = width - margin.left - margin.right;
   const innerHeight = height - margin.top - margin.bottom;
@@ -274,6 +286,7 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
     isLoaded,
     notifyLoadingPulseComplete,
     notifyRevealConcealComplete,
+    notifyRevealComplete,
     notifyYDomainTweenComplete,
   } = useChartPhaseOrchestrator({
     animationDuration,
@@ -540,7 +553,6 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
 
   const useClipReveal =
     !staticPreview &&
-    renderData.length > 1 &&
     innerWidth > 0 &&
     animationDuration > 0;
   const isRevealAnimating = chartPhase === "revealing";
@@ -598,7 +610,7 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
               height={innerHeight + 20}
               mode={isRevealConcealing ? "conceal" : "reveal"}
               onComplete={
-                isRevealConcealing ? notifyRevealConcealComplete : undefined
+                isRevealConcealing ? notifyRevealConcealComplete : notifyRevealComplete
               }
               padding={revealClipPadding}
               revealEpoch={isRevealConcealing ? concealEpoch : revealEpoch}
@@ -623,11 +635,10 @@ const TimeSeriesChartCore = memo(function TimeSeriesChartCore({
           />
 
           {clipExcludedChildren}
-          {useClipReveal ? (
-            <g clipPath={`url(#${clipPathId})`}>{preOverlayChildren}</g>
-          ) : (
-            preOverlayChildren
-          )}
+          {/* Keep the series parent stable when empty/single-point data disables clipping. */}
+          <g clipPath={useClipReveal ? `url(#${clipPathId})` : undefined}>
+            {preOverlayChildren}
+          </g>
           {postOverlayChildren}
         </g>
       </svg>

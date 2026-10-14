@@ -31,15 +31,26 @@ export function useChartPhaseOrchestrator({
   const [chartPhase, setChartPhase] = useState<ChartPhase>(() =>
     resolveRestingChartPhase(chartStatus)
   );
-  const [plotData, setPlotData] = useState<Record<string, unknown>[]>(() =>
-    chartStatus === "loading" ? skeletonData : targetData
-  );
+  // Data is derived in the same render as the caller's x-domain. Mirroring
+  // targetData through an effect briefly filters the old series by the new
+  // range, producing an empty frame followed by a second domain update.
+  const plotData = chartPhase === "loading" || chartPhase === "exiting"
+    ? skeletonData
+    : targetData;
   const [revealEpoch, setRevealEpoch] = useState(0);
   const [concealEpoch, setConcealEpoch] = useState(0);
   const [isLoaded, setIsLoaded] = useState(() => chartStatus === "ready");
   const prevStatusRef = useRef(chartStatus);
   const phaseRef = useRef(chartPhase);
   phaseRef.current = chartPhase;
+
+  // Phase and replay identity must be committed together. Advancing identity
+  // in a later effect mounts the clip once, then immediately replaces it.
+  const beginReveal = useCallback(() => {
+    setRevealEpoch((epoch) => epoch + 1);
+    setChartPhase("revealing");
+    setIsLoaded(false);
+  }, []);
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: status transition branches for animation durations
   useEffect(() => {
@@ -53,8 +64,7 @@ export function useChartPhaseOrchestrator({
       setIsLoaded(false);
       if (animationDuration <= 0) {
         if (yDomainTweenDuration <= 0) {
-          setPlotData(targetData);
-          setChartPhase("revealing");
+          beginReveal();
         } else {
           setChartPhase("gridTweenReady");
         }
@@ -68,7 +78,6 @@ export function useChartPhaseOrchestrator({
       setIsLoaded(false);
       if (animationDuration <= 0) {
         if (yDomainTweenDuration <= 0) {
-          setPlotData(skeletonData);
           setChartPhase("loading");
         } else {
           setChartPhase("gridTweenLoading");
@@ -79,50 +88,28 @@ export function useChartPhaseOrchestrator({
       }
     }
   }, [
+    beginReveal,
     animationDuration,
     chartStatus,
-    skeletonData,
-    targetData,
     yDomainTweenDuration,
   ]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: revealSignature replays enter
-  useEffect(() => {
-    if (skipEnterReveal) {
-      return;
+  const [revealRequest, setRevealRequest] = useState<{
+    signature: string; duration: number; skip: boolean;
+  } | null>(null);
+  // Adjust this component's state before React commits its children. An effect
+  // would commit the new data with a fully open old clip, then reset it later.
+  if (
+    revealRequest?.signature !== revealSignature ||
+    revealRequest?.duration !== animationDuration ||
+    revealRequest?.skip !== skipEnterReveal
+  ) {
+    setRevealRequest({ signature: revealSignature, duration: animationDuration, skip: skipEnterReveal });
+    if (!skipEnterReveal && chartStatus === "ready" &&
+      (chartPhase === "ready" || chartPhase === "revealing")) {
+      beginReveal();
     }
-    if (chartStatus !== "ready") {
-      return;
-    }
-    if (phaseRef.current !== "ready") {
-      return;
-    }
-
-    setChartPhase("revealing");
-    setIsLoaded(false);
-  }, [animationDuration, chartStatus, revealSignature, skipEnterReveal]);
-
-  useEffect(() => {
-    switch (chartPhase) {
-      case "loading":
-        if (chartStatus === "loading") {
-          setPlotData(skeletonData);
-        }
-        break;
-      case "exiting":
-        setPlotData(skeletonData);
-        break;
-      case "exitingReady":
-      case "gridTweenLoading":
-      case "gridTweenReady":
-      case "revealing":
-      case "ready":
-        setPlotData(targetData);
-        break;
-      default:
-        break;
-    }
-  }, [chartPhase, chartStatus, skeletonData, targetData]);
+  }
 
   /** Loading pulse exit finished — tween grid to ready spacing next. */
   const notifyLoadingPulseComplete = useCallback(() => {
@@ -147,28 +134,21 @@ export function useChartPhaseOrchestrator({
       return;
     }
     if (phaseRef.current === "gridTweenReady") {
-      setChartPhase("revealing");
+      beginReveal();
     }
+  }, [beginReveal]);
+
+  const notifyRevealComplete = useCallback(() => {
+    if (phaseRef.current !== "revealing") return;
+    setChartPhase("ready");
+    setIsLoaded(true);
   }, []);
 
   useEffect(() => {
-    if (chartPhase !== "revealing") {
-      return;
+    if (chartPhase === "revealing" && animationDuration <= 0) {
+      notifyRevealComplete();
     }
-
-    setRevealEpoch((epoch) => epoch + 1);
-    if (animationDuration <= 0) {
-      setChartPhase("ready");
-      setIsLoaded(true);
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      setChartPhase("ready");
-      setIsLoaded(true);
-    }, animationDuration);
-    return () => window.clearTimeout(timer);
-  }, [animationDuration, chartPhase]);
+  }, [animationDuration, chartPhase, notifyRevealComplete]);
 
   return {
     chartPhase,
@@ -178,6 +158,7 @@ export function useChartPhaseOrchestrator({
     isLoaded,
     notifyLoadingPulseComplete,
     notifyRevealConcealComplete,
+    notifyRevealComplete,
     notifyYDomainTweenComplete,
   };
 }
