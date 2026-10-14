@@ -19,7 +19,7 @@ import { useCategories } from '@/features/categories/hooks'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
-import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
+import { useGetAllAccountsTransactionsAccountsAllGet } from '@/shared/api/generated/endpoints/transactions/transactions'
 import type {
   GlobalSearchItem,
   GlobalSearchResponse,
@@ -204,10 +204,10 @@ export function AppGlobalSearch({
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null)
   const debouncedQuery = useDebouncedValue(query.trim(), 180)
   const categoriesQuery = useCategories()
-  const accountsQuery = useListAccountsAccountsGet(undefined, { query: { enabled: open } })
+  const accountsQuery = useGetAllAccountsTransactionsAccountsAllGet({ query: { enabled: open } })
   const accountsById = useMemo(
-    () => new Map((accountsQuery.data?.data ?? []).map((account) => [account.id, account])),
-    [accountsQuery.data?.data]
+    () => new Map((accountsQuery.data?.accounts ?? []).map((account) => [account.id, account])),
+    [accountsQuery.data?.accounts]
   )
   const searchQuery = useQuery({
     queryKey: ['global-search', me?.id, debouncedQuery],

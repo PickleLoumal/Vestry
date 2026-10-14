@@ -104,9 +104,11 @@ export function ArchivedChatsPage() {
           const toastId = toast.success('Chat restored', {
             icon: toastIcons.restore,
             duration: 5_000,
-            action: (
+            cancel: (
               <Button
                 size="xs"
+                variant="secondary"
+                className="ml-auto"
                 onClick={() => {
                   toast.dismiss(toastId)
                   setStorageItem(
@@ -119,11 +121,9 @@ export function ArchivedChatsPage() {
                 View
               </Button>
             ),
-            cancel: (
+            action: (
               <Button
                 size="xs"
-                variant="outline"
-                className="ml-auto"
                 onClick={async () => {
                   if (undoing) return
                   undoing = true

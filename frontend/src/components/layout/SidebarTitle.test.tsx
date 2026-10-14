@@ -55,3 +55,33 @@ it('rechecks changed text even when the viewport width stays the same', () => {
   )
   expect(onOverflowChange).toHaveBeenLastCalledWith(true)
 })
+
+it('observes all marquee layers and ignores hidden row measurements', () => {
+  const observed = new Set<Element>()
+  let notifyResize: () => void = () => {}
+  let width = 180
+  let visible = true
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { notifyResize = callback }
+    observe(element: Element) { observed.add(element) }
+    disconnect() { observed.clear() }
+  })
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(240)
+  const { container, unmount } = render(<SidebarTitle>A complete long chat title</SidebarTitle>)
+  const viewport = container.querySelector('[data-marquee-text]') as HTMLElement
+  const track = container.querySelector('.sidebar-title-track') as HTMLElement
+  const content = container.querySelector('[data-marquee-content]') as HTMLElement
+  Object.defineProperty(viewport, 'checkVisibility', { value: () => visible })
+  const clip = container.querySelector('.sidebar-title-clip') as HTMLElement
+  expect(observed).toEqual(new Set([viewport, track, content]))
+  expect(clip.style.getPropertyValue('--marquee-scroll-distance')).toBe('60px')
+  act(() => { width = 124; notifyResize() })
+  expect(clip.style.getPropertyValue('--marquee-scroll-distance')).toBe('116px')
+  act(() => { visible = false; width = 0; notifyResize() })
+  expect(clip.style.getPropertyValue('--marquee-scroll-distance')).toBe('116px')
+  act(() => { visible = true; width = 300; notifyResize() })
+  expect(viewport).not.toHaveAttribute('data-marquee-overflowing')
+  unmount()
+  expect(observed.size).toBe(0)
+})

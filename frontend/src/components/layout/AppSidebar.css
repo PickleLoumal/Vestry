@@ -4,12 +4,16 @@
   --sidebar-hover: var(--muted);
   --sidebar-selected: var(--accent);
   --sidebar-row-height: 30px;
+  color: var(--sidebar-text);
+}
+
+.vestry-sidebar,
+.sidebar-menu-typography {
   font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif;
   font-size: 13px;
   font-weight: 450;
   line-height: 20px;
   letter-spacing: 0;
-  color: var(--sidebar-text);
 }
 
 .sidebar-row {
@@ -23,7 +27,7 @@
   transition: background-color 120ms, color 120ms;
 }
 .sidebar-row:hover,
-.sidebar-row:focus-within {
+.sidebar-row:has(:focus-visible) {
   background: var(--sidebar-hover);
 }
 .sidebar-row[aria-current="page"],
@@ -61,34 +65,7 @@
 }
 
 .sidebar-title {
-  display: block;
-  min-width: 0;
   flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.sidebar-title[data-overflowing="true"] {
-  mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
-}
-[data-sonner-toast] .sidebar-title[data-overflowing="true"] {
-  mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 16px), transparent);
-}
-.sidebar-title-track {
-  display: inline-block;
-  width: max-content;
-}
-:is(.sidebar-row, [data-sonner-toast], [data-sidebar-title-row]):is(:hover, :focus-within)
-  .sidebar-title[data-overflowing="true"][data-marquee-enabled="true"]
-  .sidebar-title-track {
-  animation: sidebar-title-scroll var(--sidebar-title-duration) linear 350ms 1 forwards;
-}
-[data-sidebar-chat-scroll][data-scrolling="true"] .sidebar-title-track {
-  animation: none !important;
-}
-@keyframes sidebar-title-scroll {
-  to {
-    transform: translateX(calc(-1 * var(--sidebar-title-distance)));
-  }
 }
 .sidebar-context-menu[data-state="open"] {
   animation: sidebar-menu-enter 100ms ease-out both;
@@ -115,22 +92,56 @@
     opacity: 0;
   }
 }
+/* Codex _zo / xZo / szo: inline status, overlaid actions, and hover-only
+   trailing space for the two actions. See ChatSessionSidebar.provenance.md. */
+.sidebar-session-trailing {
+  display: flex;
+  margin-inline-start: 3px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.sidebar-session-trailing:has(.sidebar-session-status) {
+  min-width: 26px;
+}
+.sidebar-session-status {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  margin-inline-end: -4px;
+}
+.sidebar-row:has(> .sidebar-row-actions):is(:hover, :focus-visible, :has(:focus-visible)) .sidebar-session-trailing {
+  min-width: 56px;
+}
+.sidebar-row:has(> .sidebar-row-actions):is(:hover, :focus-visible, :has(:focus-visible)) .sidebar-session-status {
+  display: none;
+}
 .sidebar-row-actions {
-  background: var(--sidebar-hover);
-}
-.sidebar-row[data-active="true"] .sidebar-row-actions {
-  background: var(--sidebar-selected);
-}
-.sidebar-row-actions::before {
-  content: "";
   position: absolute;
-  inset: 0 auto 0 -12px;
-  width: 12px;
-  background: linear-gradient(to right, transparent, var(--sidebar-hover));
+  inset-inline-end: 0;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  height: 100%;
+  width: 52px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-inline-end: 6px;
+  margin-inline-end: 2px;
+  opacity: 0;
   pointer-events: none;
 }
-.sidebar-row[data-active="true"] .sidebar-row-actions::before {
-  background: linear-gradient(to right, transparent, var(--sidebar-selected));
+.sidebar-row:hover > .sidebar-row-actions,
+.sidebar-row:focus-visible > .sidebar-row-actions,
+.sidebar-row:has(:focus-visible) > .sidebar-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sidebar-row-actions > button {
+  width: 20px;
+  height: 20px;
 }
 .sidebar-icon-button {
   display: flex;
@@ -164,10 +175,15 @@
   color: var(--foreground);
 }
 @media (hover: none) {
-  .sidebar-section-chevron,
+  .sidebar-section-chevron { opacity: 1; }
   .sidebar-row-actions {
+    position: static;
+    width: auto;
+    flex-shrink: 0;
     opacity: 1;
+    pointer-events: auto;
   }
+  .sidebar-row:has(> .sidebar-row-actions) .sidebar-session-status { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .vestry-sidebar *,
@@ -175,7 +191,102 @@
     transition: none !important;
   }
   .sidebar-title-track,
+  .sidebar-title-clip,
   .sidebar-context-menu[data-state] {
     animation: none !important;
   }
+}
+
+/* Codex 26.1007.30912: rich task hover card, lSi → UKo. One surface;
+   deliberately no generic Popover border, padding, zoom or slide animation. */
+.codex-session-hover {
+  --session-hover-surface: #fff;
+  --session-hover-text: #0d0d0d;
+  --session-hover-description: #8f8f8f;
+  --session-hover-border: #0000001a;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  max-width: min(20rem, var(--radix-popover-content-available-width), calc(100vw - 16px));
+  max-height: min(var(--radix-popover-content-available-height), calc(100vh - 16px));
+  margin: 1px;
+  border: 0;
+  border-radius: 12px;
+  padding: 0;
+  background: var(--session-hover-surface);
+  color: var(--session-hover-text);
+  box-shadow: 0 0 0 .5px var(--session-hover-border), 0 8px 16px -4px #0000001f;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 430;
+  line-height: 20px;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow-wrap: break-word;
+  outline: none;
+  user-select: none;
+}
+:where(.dark, [data-theme="dark"]) .codex-session-hover {
+  --session-hover-surface: #303030;
+  --session-hover-text: #ededed;
+  --session-hover-description: #afafaf;
+  --session-hover-border: #ffffff26;
+}
+.codex-session-hover-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(20rem, calc(100vw - 16px));
+  max-width: 100%;
+  padding: 6px 8px;
+}
+.session-preview-summary {
+  animation: session-preview-reveal 120ms ease-out both;
+}
+@keyframes session-preview-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-preview-summary { animation: none; }
+}
+.codex-session-hover-title {
+  display: -webkit-box;
+  min-width: 0;
+  flex: 1;
+  margin: 0 0 0 -6px;
+  padding-inline: 6px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 13px;
+  font-weight: 430;
+  line-height: 20px;
+}
+.codex-session-hover-time {
+  flex-shrink: 0;
+  color: var(--session-hover-description);
+  font-size: 11px;
+  line-height: 20px;
+}
+.codex-session-hover-time,
+.sidebar-account-usage {
+  font-variant-numeric: proportional-nums;
+  font-feature-settings: normal;
+}
+@supports (corner-shape: superellipse(1.5)) {
+  .codex-session-hover {
+    border-radius: 15px;
+    corner-shape: superellipse(1.5);
+  }
+}
+
+/* This is a compact excerpt, not the full-answer spacing/typography context. */
+.codex-session-hover .session-message-preview {
+  color: var(--session-hover-description);
+  max-height: 51px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
 }

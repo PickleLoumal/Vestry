@@ -1,5 +1,7 @@
+import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import {
   BookOpen02Icon,
+  Notification03Icon,
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
@@ -43,6 +45,8 @@ type WorkspaceRoutePresentation = {
 }
 
 const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
+  { label: 'Mobile', icon: AppleLogoIcon, matches: (path) => path === '/mobile' },
+  { label: 'Notifications', icon: Notification03Icon, matches: (path) => path === '/notifications' },
   { label: 'Overview', icon: Home03Icon, matches: (path) => path.startsWith('/quant') },
   {
     label: 'Transactions',
@@ -150,6 +154,10 @@ export function workspaceTabsReducer(
 ): WorkspaceTabsState {
   switch (action.type) {
     case 'locationChanged': {
+      if (action.tabId && !state.tabs.some((tab) => tab.id === action.tabId)) {
+        const tab = createWorkspaceTab(action.tabId, action.href)
+        return { activeTabId: tab.id, tabs: [...state.tabs, tab] }
+      }
       const targetTabId =
         action.tabId && state.tabs.some((tab) => tab.id === action.tabId)
           ? action.tabId

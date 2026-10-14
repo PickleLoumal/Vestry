@@ -69,7 +69,7 @@ describe('ArchivedChatsPage', () => {
     expect(screen.queryByText('Archived retirement plan')).not.toBeInTheDocument()
     expect(screen.getByText('No archived chats')).toBeInTheDocument()
     expect(apiMocks.toastSuccess).toHaveBeenCalledWith('Chat restored', expect.any(Object))
-    apiMocks.toastSuccess.mock.calls[0][1].action.props.onClick()
+    apiMocks.toastSuccess.mock.calls[0][1].cancel.props.onClick()
     expect(apiMocks.navigate).toHaveBeenCalledWith('/chat')
   })
   it('undo cancels deletion, including a later toast close callback', async () => {
@@ -119,9 +119,9 @@ describe('ArchivedChatsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Unarchive Saved chat' }))
     await waitFor(() => expect(apiMocks.toastSuccess).toHaveBeenCalled())
     const options = apiMocks.toastSuccess.mock.calls[0][1]
-    expect(options.action.props.children).toBe('View')
-    expect(options.cancel.props.children).toBe('Undo')
-    await act(async () => options.cancel.props.onClick())
+    expect(options.cancel.props.children).toBe('View')
+    expect(options.action.props.children).toBe('Undo')
+    await act(async () => options.action.props.onClick())
     expect(apiMocks.customFetch).toHaveBeenCalledWith('/agents/sessions/saved/organization', {
       method: 'PUT',
       body: { is_archived: true },

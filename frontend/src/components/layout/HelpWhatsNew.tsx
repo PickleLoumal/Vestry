@@ -39,7 +39,7 @@ export function HelpWhatsNew({ onSelect }: { onSelect: () => void }) {
           <VestrySelectionMenuOption
             key={release.id}
             aria-label={release.title}
-            className="h-[26px] gap-1.5 text-xs"
+            className="group sidebar-menu-typography h-[26px] gap-1.5"
             data-sidebar-title-row
             label={<SidebarTitle>{release.title}</SidebarTitle>}
             icon={marker(index === 0)}
@@ -55,7 +55,7 @@ export function HelpWhatsNew({ onSelect }: { onSelect: () => void }) {
         ))}
         <VestrySelectionMenuOption
           label="Full changelog"
-          className="h-[26px] gap-1.5 text-xs"
+          className="sidebar-menu-typography h-[26px] gap-1.5"
           icon={marker()}
           value={<HugeiconsIcon icon={ArrowUpRight01Icon} size={14} aria-hidden />}
           selected={false}

@@ -41,7 +41,7 @@ export function AppearanceSettings({ open: controlledOpen, onOpenChange }: {
       <VestrySelectionMenuNavRow
         ref={trigger}
         label="Appearance"
-        className="h-[26px] gap-1.5 text-xs"
+        className="sidebar-menu-typography h-[26px] gap-1.5"
         value={theme === 'system' ? `System (${resolvedTheme === 'dark' ? 'Dark' : 'Light'})` : current.label}
         icon={<HugeiconsIcon icon={current.icon} size={15} strokeWidth={1.6} aria-hidden />}
         active={open}
@@ -73,7 +73,7 @@ export function AppearanceSettings({ open: controlledOpen, onOpenChange }: {
             {choices.map(({ value, label, icon }) => (
               <VestrySelectionMenuOption
                 key={value}
-                className="h-[26px] gap-1.5 text-xs"
+                className="sidebar-menu-typography h-[26px] gap-1.5"
                 label={label}
                 icon={<HugeiconsIcon icon={icon} size={16} strokeWidth={1.6} aria-hidden />}
                 selected={theme === value}

@@ -58,7 +58,7 @@ describe('HelpWhatsNew', () => {
     const title = row.querySelector('.sidebar-title')
     expect(title).toHaveAttribute('data-overflowing', 'true')
     expect(title).toHaveAttribute('data-marquee-enabled', 'true')
-    expect(title).toHaveStyle({ '--sidebar-title-distance': '140px' })
+    expect(title?.querySelector('.sidebar-title-clip')).toHaveStyle({ '--marquee-scroll-distance': '140px' })
     expect(title).not.toContainElement(within(row).getByText('12 Oct'))
     expect(within(row).getAllByText(latestTitle)).toHaveLength(1)
   })

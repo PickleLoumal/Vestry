@@ -1,5 +1,16 @@
 import { toastIcons } from '@/components/ui/toast-icons'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  act,
+  fireEvent,
+  render as renderView,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import type { ReactElement, ReactNode } from 'react'
+import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
@@ -83,8 +94,21 @@ vi.mock('@/components/chat/ChatStreamProvider', () => ({
   useOptionalChatStream: () => chatStreamMocks.current,
 }))
 
+const authMocks = vi.hoisted(() => ({ current: { me: { id: 'user-a' } } }))
+vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => authMocks.current }))
+let queryClient: QueryClient
+function render(ui: ReactElement) {
+  return renderView(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  })
+}
+
 describe('ChatSessionSidebar', () => {
   beforeEach(() => {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    authMocks.current = { me: { id: 'user-a' } }
     apiMocks.customFetch.mockReset()
     toastMocks.success.mockReset().mockReturnValue('archive-toast')
     toastMocks.error.mockReset()
@@ -97,9 +121,100 @@ describe('ChatSessionSidebar', () => {
   })
 
   afterEach(() => {
+    queryClient.clear()
     vi.useRealTimers()
     vi.restoreAllMocks()
     Reflect.deleteProperty(window, 'vestryDesktop')
+  })
+
+  it('renders resident rows immediately on settings return while still refreshing from the server', async () => {
+    let resolveRefresh!: (rows: SessionSummary[]) => void
+    apiMocks.customFetch
+      .mockResolvedValueOnce([
+        sessionSummary({
+          id: 'resident',
+          title: 'Resident chat',
+          lastActivityAt: '2026-10-12T10:00:00Z',
+        }),
+      ])
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionSummary[]>((resolve) => {
+            resolveRefresh = resolve
+          })
+      )
+    const props = {
+      currentSessionId: 'resident',
+      preferenceScope: 'user-a',
+      onSessionSelect: vi.fn(),
+      onNewSession: vi.fn(),
+    }
+    const first = render(<ChatSessionSidebar {...props} />)
+    expect(await screen.findByText('Resident chat')).toBeInTheDocument()
+    const scroll = first.container.querySelector<HTMLElement>('[data-sidebar-chat-scroll]')!
+    scroll.scrollTop = 48
+    fireEvent.scroll(scroll)
+    first.unmount()
+
+    const returned = render(<ChatSessionSidebar {...props} />)
+    expect(screen.getByText('Resident chat')).toBeInTheDocument()
+    expect(returned.container.querySelectorAll('.animate-pulse')).toHaveLength(0)
+    expect(
+      returned.container.querySelector<HTMLElement>('[data-sidebar-chat-scroll]')?.scrollTop
+    ).toBe(48)
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      resolveRefresh([sessionSummary({ id: 'resident', title: 'Updated chat' })])
+    })
+    expect(await screen.findByText('Updated chat')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Resident chat')).not.toBeInTheDocument())
+  })
+
+  it('retains cached rows on a failed return refresh without replacing them with a loading or empty state', async () => {
+    apiMocks.customFetch
+      .mockResolvedValueOnce([sessionSummary({ id: 'resident', title: 'Resident chat' })])
+      .mockRejectedValueOnce(new Error('temporarily offline'))
+    const props = { currentSessionId: 'resident', onSessionSelect: vi.fn(), onNewSession: vi.fn() }
+    const first = render(<ChatSessionSidebar {...props} />)
+    expect(await screen.findByText('Resident chat')).toBeInTheDocument()
+    first.unmount()
+    const returned = render(<ChatSessionSidebar {...props} />)
+    expect(screen.getByText('Resident chat')).toBeInTheDocument()
+    await waitFor(() => expect(queryClient.getQueryCache().getAll()[0]?.state.status).toBe('error'))
+    expect(screen.getByText('Resident chat')).toBeInTheDocument()
+    expect(screen.queryByText('No sessions found')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(returned.container.querySelectorAll('.animate-pulse')).toHaveLength(0)
+  })
+
+  it('does not show or publish another actor’s rows when an old refresh resolves after a scope change', async () => {
+    let resolveOld!: (rows: SessionSummary[]) => void
+    apiMocks.customFetch
+      .mockResolvedValueOnce([sessionSummary({ id: 'actor-a', title: 'Actor A chat' })])
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionSummary[]>((resolve) => {
+            resolveOld = resolve
+          })
+      )
+      .mockResolvedValueOnce([sessionSummary({ id: 'actor-b', title: 'Actor B chat' })])
+    const props = { currentSessionId: '', onSessionSelect: vi.fn(), onNewSession: vi.fn() }
+    const view = render(<ChatSessionSidebar key={authMocks.current.me.id} {...props} />)
+    expect(await screen.findByText('Actor A chat')).toBeInTheDocument()
+    invalidateChatSessionList()
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(2))
+    const signal = apiMocks.customFetch.mock.calls[1][2] as AbortSignal
+    authMocks.current = { me: { id: 'user-b' } }
+    // UserDataCacheBoundary keys this subtree by actor in the actual app.
+    view.rerender(<ChatSessionSidebar key={authMocks.current.me.id} {...props} />)
+    expect(screen.queryByText('Actor A chat')).not.toBeInTheDocument()
+    expect(await screen.findByText('Actor B chat')).toBeInTheDocument()
+    expect(signal.aborted).toBe(true)
+    await act(async () => {
+      resolveOld([sessionSummary({ id: 'late-a', title: 'Late actor A chat' })])
+    })
+    expect(screen.queryByText('Late actor A chat')).not.toBeInTheDocument()
+    expect(screen.getByText('Actor B chat')).toBeInTheDocument()
   })
 
   it('distinguishes a failed history load from an empty history and allows retry', async () => {
@@ -118,6 +233,70 @@ describe('ChatSessionSidebar', () => {
 
     expect(await screen.findByText('Recovered chat')).toBeInTheDocument()
     expect(screen.queryByText('Chat history is temporarily unavailable.')).not.toBeInTheDocument()
+  })
+
+  it.each(['retry', 'invalidation'] as const)(
+    'preserves the original pending UI while a failed cold load is retried via %s',
+    async (trigger) => {
+      let resolveRetry!: (rows: SessionSummary[]) => void
+      apiMocks.customFetch
+        .mockRejectedValueOnce(new Error('session history unavailable'))
+        .mockImplementationOnce(
+          () =>
+            new Promise<SessionSummary[]>((resolve) => {
+              resolveRetry = resolve
+            })
+        )
+      const view = render(
+        <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+      )
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      if (trigger === 'retry') {
+        fireEvent.click(screen.getByRole('button', { name: 'Retry loading chat history' }))
+      } else {
+        invalidateChatSessionList()
+      }
+      await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(2))
+      if (trigger === 'retry') {
+        await waitFor(() =>
+          expect(view.container.querySelectorAll('.animate-pulse')).toHaveLength(5)
+        )
+        expect(screen.queryByText('No sessions found')).not.toBeInTheDocument()
+      } else {
+        expect(await screen.findByText('No sessions found')).toBeInTheDocument()
+        expect(view.container.querySelectorAll('.animate-pulse')).toHaveLength(0)
+      }
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      await act(async () =>
+        resolveRetry([sessionSummary({ id: 'recovered', title: 'Recovered chat' })])
+      )
+      expect(await screen.findByText('Recovered chat')).toBeInTheDocument()
+    }
+  )
+
+  it('clears an empty-list refresh error while its next refresh is pending', async () => {
+    let resolveRefresh!: (rows: SessionSummary[]) => void
+    apiMocks.customFetch
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('refresh failed'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<SessionSummary[]>((resolve) => {
+            resolveRefresh = resolve
+          })
+      )
+    const view = render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+    expect(await screen.findByText('No sessions found')).toBeInTheDocument()
+    invalidateChatSessionList()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    invalidateChatSessionList()
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(3))
+    expect(await screen.findByText('No sessions found')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(view.container.querySelectorAll('.animate-pulse')).toHaveLength(0)
+    await act(async () => resolveRefresh([]))
   })
 
   it('renders pinned chats once in a dedicated section above ordinary chats', async () => {
@@ -335,6 +514,79 @@ describe('ChatSessionSidebar', () => {
     expect(await screen.findByText('Renamed inline')).toBeInTheDocument()
   })
 
+  it.each([false, true])(
+    'isolates a rename finishing after unmount from cleared or replacement owner (remount: %s)',
+    async (remount) => {
+      let finishRename!: (value: object) => void
+      apiMocks.customFetch.mockImplementation((url: string) => {
+        if (url === '/agents/sessions?limit=2000') {
+          return Promise.resolve([
+            sessionSummary({ id: 'rename-session', title: 'Private original' }),
+          ])
+        }
+        if (url.includes('/history')) return Promise.resolve([])
+        return new Promise<object>((resolve) => {
+          finishRename = resolve
+        })
+      })
+      const view = render(
+        <ChatSessionSidebar
+          variant="embedded"
+          currentSessionId=""
+          onSessionSelect={vi.fn()}
+          onNewSession={vi.fn()}
+        />
+      )
+      fireEvent.contextMenu(await screen.findByText('Private original'), {
+        clientX: 48,
+        clientY: 72,
+      })
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+      const input = screen.getByRole('textbox', { name: 'Session name' })
+      fireEvent.change(input, { target: { value: 'Private renamed' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledWith(
+        '/agents/sessions/rename-session',
+        expect.objectContaining({ method: 'PATCH', body: { title: 'Private renamed' } })
+      ))
+      view.unmount()
+      await queryClient.cancelQueries()
+      queryClient.clear()
+      let finishReturn!: (rows: SessionSummary[]) => void
+      let returnSignal: AbortSignal | undefined
+      if (remount) {
+        apiMocks.customFetch.mockImplementationOnce(
+          (_url: string, _options: unknown, signal: AbortSignal) => {
+            returnSignal = signal
+            return new Promise<SessionSummary[]>((resolve) => {
+              finishReturn = resolve
+            })
+          }
+        )
+        render(
+          <ChatSessionSidebar
+            currentSessionId=""
+            onSessionSelect={vi.fn()}
+            onNewSession={vi.fn()}
+          />
+        )
+        await waitFor(() => expect(returnSignal).toBeDefined())
+      }
+      await act(async () => {
+        finishRename({})
+      })
+      if (remount) {
+        expect(returnSignal?.aborted).toBe(false)
+        await act(async () =>
+          finishReturn([sessionSummary({ id: 'returned', title: 'Authoritative returned chat' })])
+        )
+        expect(await screen.findByText('Authoritative returned chat')).toBeInTheDocument()
+      } else {
+        expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
+      }
+    }
+  )
+
   it('cancels an inline rename when the user clicks outside the input', async () => {
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({ id: 'cancel-rename-session', title: 'Keep this title' }),
@@ -508,7 +760,7 @@ describe('ChatSessionSidebar', () => {
             onSessionSelect={vi.fn()}
             onNewSession={vi.fn()}
           />
-          {options.cancel}
+          {options.action}
         </>
       )
       await screen.findByText('No sessions found')
@@ -525,11 +777,15 @@ describe('ChatSessionSidebar', () => {
           description: 'Restore unavailable',
         })
         expect(screen.queryByText('Undo this archive')).not.toBeInTheDocument()
-        expect(toastMocks.success).not.toHaveBeenCalledWith('Chat restored', { icon: toastIcons.restore })
+        expect(toastMocks.success).not.toHaveBeenCalledWith('Chat restored', {
+          icon: toastIcons.restore,
+        })
       } else {
         expect(await screen.findByText('Undo this archive')).toBeInTheDocument()
         expect(screen.getByText('Pinned')).toBeInTheDocument()
-        expect(toastMocks.success).toHaveBeenCalledWith('Chat restored', { icon: toastIcons.restore })
+        expect(toastMocks.success).toHaveBeenCalledWith('Chat restored', {
+          icon: toastIcons.restore,
+        })
       }
     }
   )
@@ -595,7 +851,7 @@ describe('ChatSessionSidebar', () => {
     log.mockRestore()
   })
 
-  it('lets long titles scroll on pointer hover and retains their keyboard preview', async () => {
+  it('keeps long title scrolling independent of the single hover preview and dismisses on scroll', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 100)
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => 240)
@@ -612,12 +868,10 @@ describe('ChatSessionSidebar', () => {
     )
     const button = await screen.findByRole('button', { name: 'A complete longer title to read' })
     fireEvent.pointerEnter(button.closest('.sidebar-row') as HTMLElement)
-    act(() => vi.advanceTimersByTime(500))
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-    act(() => {
-      button.focus()
-      vi.advanceTimersByTime(450)
-    })
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
+    expect(button.querySelector('.sidebar-title')).toHaveAttribute('data-marquee-enabled', 'true')
+    act(() => button.focus())
     expect(
       within(screen.getByRole('tooltip')).getByText('A complete longer title to read')
     ).toBeInTheDocument()
@@ -710,7 +964,233 @@ describe('ChatSessionSidebar', () => {
     expect(screen.queryByRole('button', { name: 'Archive session' })).not.toBeInTheDocument()
   })
 
-  it('delays the first session preview and switches an engaged preview immediately', async () => {
+  it.each(['resident', 'history'] as const)(
+    'previews a %s answer containing a proposal without resolving approval cards',
+    async (source) => {
+      const sessionId = 'proposal-preview-session'
+      const answer = attributedAnswerFixture('Your changes are ready to review.')
+      answer.document.blocks.unshift({
+        type: 'proposal_ref',
+        block_id: 'proposal-block',
+        group_id: 'grp_934ad9696a4d',
+      })
+      apiMocks.customFetch.mockImplementation(async (url: string) =>
+        url.includes('/history')
+          ? [{ id: 'proposal-turn', preview_text: answer.document.plain_text }]
+          : [sessionSummary({ id: sessionId, title: 'Proposal preview' })]
+      )
+      if (source === 'resident') {
+        const store = new ChatTranscriptStore()
+        store.reset(sessionId)
+        const snapshot = {
+          ...store.getSnapshot(sessionId),
+          messages: [{
+            id: 1,
+            role: 'strategist' as const,
+            content: answer.document.plain_text,
+            timestamp: '',
+            ...answer,
+          }],
+        }
+        vi.spyOn(store, 'getSnapshot').mockReturnValue(snapshot)
+        chatStreamMocks.current = { store }
+      }
+      const onSessionSelect = vi.fn()
+      render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={onSessionSelect} onNewSession={vi.fn()} />)
+      const title = await screen.findByText('Proposal preview')
+      fireEvent.pointerEnter(title.closest('.group') as HTMLElement)
+      expect(await screen.findByText('Your changes are ready to review.')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+      expect(document.querySelector('[data-answer-proposal]')).toBeNull()
+      expect(apiMocks.customFetch.mock.calls.some(([url]) => String(url).includes('/history'))).toBe(source === 'history')
+      fireEvent.click(title)
+      expect(onSessionSelect).toHaveBeenCalledWith(sessionId)
+    }
+  )
+
+  it('shows an explicit empty text state for a reply containing only an action card', async () => {
+    const answer = attributedAnswerFixture('')
+    answer.document.blocks = [{ type: 'proposal_ref', block_id: 'only-card', group_id: 'old-group' }]
+    apiMocks.customFetch.mockImplementation(async (url: string) => url.includes('/history')
+      ? [{ id: 'only-card-answer', preview_text: answer.document.plain_text }]
+      : [sessionSummary({ id: 'only-card', title: 'Card reply' })])
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    const row = (await screen.findByRole('button', { name: 'Card reply' })).closest('.sidebar-row') as HTMLElement
+    fireEvent.pointerEnter(row)
+    expect(await screen.findByText('No text preview available.')).toBeInTheDocument()
+    expect(screen.queryByText('Loading preview…')).not.toBeInTheDocument()
+  })
+
+  it('reveals a fast preview without presenting an intermediate loading message', async () => {
+    let resolveHistory!: (rows: unknown[]) => void
+    apiMocks.customFetch.mockImplementation((url: string) =>
+      url.includes('/history')
+        ? new Promise((resolve) => { resolveHistory = resolve })
+        : Promise.resolve([sessionSummary({ id: 'fast-preview', title: 'Fast preview' })])
+    )
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    const row = (await screen.findByRole('button', { name: 'Fast preview' })).closest('.sidebar-row') as HTMLElement
+    fireEvent.pointerEnter(row)
+    await waitFor(() => expect(resolveHistory).toBeDefined())
+    expect(screen.queryByText('Loading preview…')).not.toBeInTheDocument()
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    expect(document.querySelector('.session-preview-summary')).toBeNull()
+    await act(async () => resolveHistory([{ id: 'fast-answer', preview_text: 'Ready immediately.' }]))
+    expect(await screen.findByText('Ready immediately.')).toBeInTheDocument()
+    expect(document.querySelector('.session-preview-summary')).toHaveTextContent('Ready immediately.')
+    expect(screen.queryByText('Loading preview…')).not.toBeInTheDocument()
+  })
+
+  it('omits pending preview text and renders failure and recovery on retry', async () => {
+    let rejectHistory!: (error: Error) => void
+    let calls = 0
+    const answer = attributedAnswerFixture('Recovered history preview')
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (!url.includes('/history')) return Promise.resolve([sessionSummary({ id: 'preview-retry', title: 'Retry preview' })])
+      if (++calls === 1) return new Promise((_resolve, reject) => { rejectHistory = reject })
+      return Promise.resolve([{ id: 'recovered', preview_text: answer.document.plain_text }])
+    })
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    const row = (await screen.findByRole('button', { name: 'Retry preview' })).closest('.sidebar-row') as HTMLElement
+    fireEvent.pointerEnter(row)
+    await waitFor(() => expect(rejectHistory).toBeDefined())
+    expect(screen.queryByText('Loading preview…')).not.toBeInTheDocument()
+    expect(document.querySelector('.session-preview-summary')).toBeNull()
+    await act(async () => rejectHistory(new Error('History unavailable')))
+    expect(await screen.findByText('Could not load preview.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry', exact: true }))
+    expect(await screen.findByText('Recovered history preview')).toBeInTheDocument()
+    expect(screen.queryByText('Loading preview…')).not.toBeInTheDocument()
+    expect(calls).toBe(2)
+  })
+
+  it('does not fetch while rapidly crossing 50 rows; loads one settled preview and allows it to fill the cache after leave', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    let historySignal: AbortSignal | undefined
+    apiMocks.customFetch.mockImplementation((url: string, _options: unknown, signal: AbortSignal) => {
+      if (url.includes('/history')) {
+        historySignal = signal
+        return new Promise(() => {})
+      }
+      return Promise.resolve(Array.from({ length: 50 }, (_, index) =>
+        sessionSummary({ id: `rapid-${index}`, title: `Rapid chat ${index}` })
+      ))
+    })
+    render(<ChatSessionSidebar variant="embedded" groupMode="none" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Rapid chat 0' })
+    const rows = screen.getAllByRole('button', { name: /^Rapid chat/ }).map((button) => button.closest('.sidebar-row') as HTMLElement)
+    expect(rows).toHaveLength(50)
+    for (const row of rows) {
+      fireEvent.pointerEnter(row, { pointerType: 'mouse' })
+      act(() => vi.advanceTimersByTime(10))
+      fireEvent.pointerLeave(row)
+    }
+    expect(apiMocks.customFetch.mock.calls.filter(([url]) => String(url).includes('/history'))).toHaveLength(0)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    const last = rows[rows.length - 1]
+    fireEvent.pointerEnter(last, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(200))
+    await waitFor(() => expect(historySignal).toBeDefined())
+    expect(apiMocks.customFetch.mock.calls.filter(([url]) => String(url).includes('/history'))).toHaveLength(1)
+    fireEvent.pointerLeave(last)
+    act(() => vi.advanceTimersByTime(100))
+    expect(historySignal?.aborted).toBe(false)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it.each(['unloaded', 'resident'] as const)('bounds requests and React commits across 50 %s rows after opening a preview', async (source) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    if (source === 'resident') {
+      const store = new ChatTranscriptStore()
+      store.reset('warm-0')
+      const answer = attributedAnswerFixture('Resident preview with its canonical evidence.')
+      const snapshot = {
+        ...store.getSnapshot('warm-0'),
+        historyReady: true,
+        messages: [{ id: 1, role: 'strategist' as const, content: '', timestamp: '', ...answer }],
+      }
+      vi.spyOn(store, 'getSnapshot').mockReturnValue(snapshot)
+      chatStreamMocks.current = { store }
+    }
+    apiMocks.customFetch.mockImplementation((url: string) => url.includes('/history')
+      ? new Promise(() => {})
+      : Promise.resolve(Array.from({ length: 51 }, (_, index) =>
+        sessionSummary({ id: `warm-${index}`, title: `Warm chat ${index}` }))))
+    const commits = vi.fn()
+    render(<Profiler id="sidebar" onRender={commits}><ChatSessionSidebar variant="embedded" groupMode="none" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} /></Profiler>)
+    const first = (await screen.findByRole('button', { name: 'Warm chat 0' })).closest('.sidebar-row') as HTMLElement
+    const rows = screen.getAllByRole('button', { name: /^Warm chat/ })
+      .filter((button) => button.textContent !== 'Warm chat 0')
+      .map((button) => button.closest('.sidebar-row') as HTMLElement)
+    fireEvent.pointerEnter(first, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    commits.mockClear()
+    apiMocks.customFetch.mockClear()
+    fireEvent.pointerLeave(first)
+    for (const row of rows) {
+      fireEvent.pointerEnter(row, { pointerType: 'mouse' })
+      act(() => vi.advanceTimersByTime(10))
+      fireEvent.pointerLeave(row)
+    }
+    const measurements = {
+      historyRequests: apiMocks.customFetch.mock.calls.filter(([url]) => String(url).includes('/history')).length,
+      reactCommits: commits.mock.calls.length,
+    }
+    expect(measurements.historyRequests).toBe(0)
+    expect(measurements.reactCommits).toBeLessThanOrEqual(2)
+    const last = rows[rows.length - 1]
+    fireEvent.pointerEnter(last, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(200))
+    expect(apiMocks.customFetch.mock.calls.filter(([url]) => String(url).includes('/history'))).toHaveLength(source === 'resident' ? 0 : 1)
+  })
+
+  it('owns one hover surface across row switches, pointer handoff, and Escape', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    apiMocks.customFetch.mockImplementation(async (url: string) => url.includes('/history') ? [] : [
+      sessionSummary({ id: 'first', title: 'First chat' }),
+      sessionSummary({ id: 'second', title: 'Second chat' }),
+    ])
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    const first = (await screen.findByRole('button', { name: 'First chat' })).closest('.sidebar-row') as HTMLElement
+    const second = screen.getByRole('button', { name: 'Second chat' }).closest('.sidebar-row') as HTMLElement
+    fireEvent.pointerEnter(first, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(200))
+    const popup = screen.getByRole('tooltip')
+    expect(popup).toHaveClass('codex-session-hover')
+    expect(popup).not.toHaveClass('border', 'animate-in', 'zoom-in-95')
+    expect(first.querySelector('button[title]')).toBeNull()
+    fireEvent.pointerLeave(first)
+    fireEvent.pointerEnter(popup)
+    act(() => vi.advanceTimersByTime(150))
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
+    fireEvent.pointerLeave(popup)
+    fireEvent.pointerEnter(second, { pointerType: 'mouse' })
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Second chat')
+    fireEvent.keyDown(second, { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(500))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('ignores touch hover and cancels a delayed preview on context menu', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    apiMocks.customFetch.mockImplementation(async (url: string) => url.includes('/history') ? [] : [sessionSummary({ id: 'touch', title: 'Touch chat' })])
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    const row = (await screen.findByRole('button', { name: 'Touch chat' })).closest('.sidebar-row') as HTMLElement
+    fireEvent.pointerEnter(row, { pointerType: 'touch' })
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    fireEvent.pointerEnter(row, { pointerType: 'mouse' })
+    fireEvent.contextMenu(row, { clientX: 48, clientY: 72 })
+    act(() => vi.advanceTimersByTime(500))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
+  it('requires intent for every preview, including after another was open', async () => {
     vi.useFakeTimers({
       toFake: ['Date', 'setTimeout', 'clearTimeout'],
       shouldAdvanceTime: true,
@@ -737,13 +1217,17 @@ describe('ChatSessionSidebar', () => {
     fireEvent.pointerEnter(firstRow as HTMLElement)
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
 
-    act(() => vi.advanceTimersByTime(449))
+    act(() => vi.advanceTimersByTime(199))
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     act(() => vi.advanceTimersByTime(1))
     expect(within(screen.getByRole('tooltip')).getByText('First hover target')).toBeInTheDocument()
 
     fireEvent.pointerLeave(firstRow as HTMLElement)
     fireEvent.pointerEnter(secondRow as HTMLElement)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(199))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1))
     expect(within(screen.getByRole('tooltip')).getByText('Second hover target')).toBeInTheDocument()
   })
 
@@ -869,7 +1353,7 @@ describe('ChatSessionSidebar', () => {
     )
     expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
     expect(
-      apiMocks.customFetch.mock.calls.some(([url]) => String(url).includes('/history?limit=1'))
+      apiMocks.customFetch.mock.calls.some(([url]) => String(url).includes('/history?preview=true'))
     ).toBe(false)
   })
 
@@ -924,7 +1408,7 @@ describe('ChatSessionSidebar', () => {
     await act(async () => {
       resolveSecond([sessionSummary({ id: 'new-session', title: 'Newest state' })])
     })
-    expect(screen.getByText('Newest state')).toBeInTheDocument()
+    expect(await screen.findByText('Newest state')).toBeInTheDocument()
 
     await act(async () => {
       resolveFirst([sessionSummary({ id: 'old-session', title: 'Stale state' })])

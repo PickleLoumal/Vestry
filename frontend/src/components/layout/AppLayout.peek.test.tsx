@@ -82,9 +82,9 @@ describe('AppLayout desktop sidebar peek', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
-    queryClient.setQueryData(['ai-usage', 'plan', 'demo-user', '2026-07-01', '2026-07-12', 'Asia/Hong_Kong'], {
-      month: '2026-07',
-      response: { totals: { total_tokens: 300_000_000 } },
+    const usageKey = ['ai-usage', 'tokens', 'demo-user', '2026-07-01', '2026-07-12', 'Asia/Hong_Kong']
+    queryClient.setQueryData(usageKey, {
+      total_tokens: 300_000_000,
     })
     const { container } = render(
       <QueryClientProvider client={queryClient}>
@@ -112,6 +112,8 @@ describe('AppLayout desktop sidebar peek', () => {
     expect(screen.getByTestId('transaction-editor-dialog')).toBeInTheDocument()
     expect(screen.getByText('Overview route')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Help' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /^Usage/ })).not.toBeInTheDocument()
+    expect(queryClient.getQueryCache().find({ queryKey: usageKey })?.getObserversCount()).toBe(1)
     const newChat = screen.getByRole('link', { name: 'New chat' })
     const automations = screen.getByRole('link', { name: 'Automations' })
     expect(newChat).toHaveAttribute('href', '/chat?new=1')

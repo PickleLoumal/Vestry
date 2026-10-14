@@ -1,4 +1,3 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -6,6 +5,13 @@ import { SidebarDisclosure } from '@/components/layout/SidebarDisclosure'
 import { SidebarTitle } from '@/components/layout/SidebarTitle'
 import { handleSidebarNavigationKey } from '@/components/layout/sidebarKeyboardNavigation'
 import { useSidebarPreferences } from '@/components/layout/useSidebarPreferences'
+import { toastIcons } from '@/components/ui/toast-icons'
+import { useUserAuth } from '@/contexts/UserAuthContext'
+import { type SessionInfo, sessionListQueryOptions } from '@/features/chat/sessionListQuery'
+import { residentSessionPreview, sessionPreviewQueryOptions } from '@/features/chat/sessionMessagePreview'
+import { EMPTY_SESSION_SNAPSHOT } from './chatTranscriptStore'
+import { getApiBaseUrl } from '@/shared/api/runtime'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import '@/components/layout/AppSidebar.css'
 import { Button } from '@/components/ui/Button'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
@@ -15,7 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { RunningSpinner } from '@/components/ui/spinner'
 import {
@@ -31,11 +37,7 @@ import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
-import type {
-  SessionOrganizationResponse,
-  SessionSummary,
-  SessionTitleStatus,
-} from '@/shared/api/generated/model'
+import type { SessionOrganizationResponse, SessionTitleStatus } from '@/shared/api/generated/model'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import {
   Alert02Icon,
@@ -48,7 +50,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 
 const formatRelativeTime = (dateString: string | undefined): string => {
@@ -85,11 +87,12 @@ const formatRelativeTime = (dateString: string | undefined): string => {
   })
 }
 
+const EMPTY_SESSIONS: SessionInfo[] = []
 const TITLE_STATUS_POLL_INTERVAL_MS = 2000
 const MAX_VISIBLE_SESSIONS_PER_GROUP = 5
 const SCROLL_HOVER_RELEASE_DELAY_MS = 120
-const SESSION_HOVER_INTENT_DELAY_MS = 450
-const SESSION_HOVER_SWITCH_GRACE_MS = 90
+const SESSION_HOVER_INTENT_DELAY_MS = 200
+const SESSION_HOVER_CLOSE_DELAY_MS = 100
 
 function parseSessionDate(dateString: string | undefined): Date | null {
   if (!dateString) return null
@@ -350,34 +353,60 @@ function sessionRowPaddingClass(embedded: boolean): string {
 }
 
 function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
+  const { me } = useUserAuth()
+  const store = useOptionalChatStream()?.store
+  const snapshot = useSyncExternalStore(
+    useCallback((notify: () => void) => store?.subscribeSession(session.id, notify) ?? (() => {}), [store, session.id]),
+    useCallback(() => store?.getSnapshot(session.id) ?? EMPTY_SESSION_SNAPSHOT, [store, session.id])
+  )
+  const resident = useMemo(() => residentSessionPreview(snapshot.messages), [snapshot.messages])
+  const options = sessionPreviewQueryOptions(me?.id ?? null, getApiBaseUrl(), session)
+  const hasResidentHistory = snapshot.historyReady || snapshot.isProcessing || resident !== null
+  const previewQuery = useQuery({ ...options, enabled: options.enabled && !hasResidentHistory })
+  const waitingForPreview = !hasResidentHistory && previewQuery.isPending && previewQuery.isFetching
+  const messagePreview = hasResidentHistory ? resident : previewQuery.data
+  const hasTextPreview = Boolean(messagePreview?.text.trim())
   const tagLabels = proposalTagLabels(session)
   const relativeTime = formatRelativeTime(session.displayAt ?? session.createdAt)
 
   return (
-    <PopoverContent
-      role="tooltip"
-      side="right"
-      align="start"
-      sideOffset={8}
-      className="pointer-events-none w-64 rounded-[12px] border-transparent bg-background p-3 text-foreground shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
-      onOpenAutoFocus={(event) => event.preventDefault()}
-      onCloseAutoFocus={(event) => event.preventDefault()}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 flex-1 break-words text-[13px] font-normal leading-5 tracking-normal">
+    <div className="codex-session-hover-body">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="codex-session-hover-title">
           {displayLabel(session)}
         </p>
         {relativeTime ? (
-          <span className="shrink-0 text-[11px] leading-snug tabular-nums text-subtle">
+          <span className="codex-session-hover-time">
             {relativeTime}
           </span>
         ) : null}
       </div>
 
+      {!waitingForPreview && (
+        <div className="session-preview-summary">
+          {messagePreview && hasTextPreview ? (
+            <p className="session-message-preview">{messagePreview.text}</p>
+          ) : messagePreview ? (
+            <p className="session-message-preview">No text preview available.</p>
+          ) : !hasResidentHistory && previewQuery.isError ? (
+            <div className="session-message-preview">
+              Could not load preview.{' '}
+              <button type="button" className="underline underline-offset-2" onClick={() => void previewQuery.refetch()}>
+                Retry
+              </button>
+            </div>
+          ) : (
+            <p className="session-message-preview">
+              {snapshot.isProcessing ? 'Reply in progress…' : 'No answer to preview yet.'}
+            </p>
+          )}
+        </div>
+      )}
+
       {session.automationId || tagLabels.length > 0 ? (
-        <div className="mt-2.5 flex flex-col gap-2.5">
+        <div className="mt-1.5 flex flex-col gap-1">
           {session.automationId ? (
-            <div className="flex min-w-0 items-start gap-2.5">
+            <div className="flex min-w-0 items-start gap-1.5">
               <HugeiconsIcon
                 icon={WorkflowCircle06Icon}
                 size={16}
@@ -396,7 +425,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
           ) : null}
 
           {tagLabels.length > 0 ? (
-            <div className="flex min-w-0 items-start gap-2.5">
+            <div className="flex min-w-0 items-start gap-1.5">
               <HugeiconsIcon
                 icon={HashtagIcon}
                 size={16}
@@ -408,7 +437,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
                 {tagLabels.map((label) => (
                   <span
                     key={label}
-                    className="rounded-[5px] bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-4 text-secondary-text"
+                    className="rounded-[5px] bg-muted dark:bg-foreground/5 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-secondary-text"
                   >
                     {label}
                   </span>
@@ -418,7 +447,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
           ) : null}
         </div>
       ) : null}
-    </PopoverContent>
+    </div>
   )
 }
 
@@ -442,58 +471,12 @@ function sessionMatchesTagFilter(session: SessionInfo, tagFilter: string): boole
   return (session.proposalKinds ?? []).some((kind) => kinds.includes(kind))
 }
 
-interface SessionInfo {
-  id: string
-  preview?: string
-  customTitle?: string
-  titleStatus?: SessionTitleStatus
-  messageCount?: number
-  createdAt?: string
-  displayAt?: string
-  proposalKinds?: string[]
-  needsInput?: boolean
-  automationId?: string
-  automationName?: string
-  automationDeleted?: boolean
-  isProcessing?: boolean
-  isUnread?: boolean
-  isPinned?: boolean
-  archivedAt?: string
-}
-
 interface SessionContextMenuState {
   open: boolean
   session: SessionInfo
   x: number
   y: number
   returnFocus?: HTMLElement | null
-}
-
-function normalizeSessionSummary(session: SessionSummary): SessionInfo {
-  const title = session.title?.trim() || undefined
-  const titleStatus: SessionTitleStatus = {
-    title_status: session.title_status ?? 'ready',
-    title_source: session.title_source ?? 'fallback',
-    title_error: session.title_error ?? null,
-    title_updated_at: session.title_updated_at ?? null,
-  }
-
-  return {
-    id: session.session_id,
-    preview: `Session ${session.session_id.slice(0, 8)}`,
-    customTitle: title,
-    titleStatus,
-    displayAt: session.last_activity_at ?? session.title_updated_at ?? undefined,
-    proposalKinds: session.proposal_kinds ?? [],
-    needsInput: session.needs_input ?? false,
-    automationId: session.automation_id ?? undefined,
-    automationName: session.automation_name ?? undefined,
-    automationDeleted: session.automation_deleted ?? false,
-    isProcessing: session.is_processing ?? false,
-    isUnread: session.is_unread ?? false,
-    isPinned: session.is_pinned ?? false,
-    archivedAt: session.archived_at ?? undefined,
-  }
 }
 
 function AutomationSessionIndicator({
@@ -579,28 +562,29 @@ function AnimatedSessionGroup({
 }
 
 function SessionStatus({ session, isRunning }: { session: SessionInfo; isRunning: boolean }) {
-  const status = session.needsInput
-    ? 'approval'
-    : isRunning
-      ? 'running'
-      : session.isUnread
-        ? 'unread'
-        : session.automationId
-          ? 'automation'
-          : 'idle'
+  if (session.needsInput) {
+    return (
+      <output
+        aria-label="Needs approval"
+        title="Awaiting approval"
+        className="inline-flex min-w-0 max-w-[50%] shrink-0 items-center overflow-hidden rounded-full bg-green-ink/20 py-0.5 ps-2 pe-2.5 text-[12px] leading-4 text-green-ink"
+      >
+        <span className="min-w-0 truncate">Awaiting approval</span>
+      </output>
+    )
+  }
+  const status = isRunning
+    ? 'running'
+    : session.isUnread
+      ? 'unread'
+      : session.automationId
+        ? 'automation'
+        : 'idle'
   return (
     <span className="relative flex size-5 shrink-0 items-center justify-center">
       <AnimatePresence initial={false}>
         <SessionStatusGlyph key={status}>
-          {session.needsInput ? (
-            <output
-              aria-label="Needs approval"
-              title="Needs approval"
-              className="flex items-center text-amber-ink"
-            >
-              <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.6} aria-hidden />
-            </output>
-          ) : isRunning ? (
+          {isRunning ? (
             <RunningSpinner aria-label="Session running" title="Session running" />
           ) : session.isUnread ? (
             <UnreadIndicator isUnread label="Unread session" />
@@ -663,21 +647,44 @@ export function ChatSessionSidebar({
 }: ChatSessionSidebarProps) {
   const chatStream = useOptionalChatStream()
   const transcriptStore = chatStream?.store
-  const [sessions, setSessions] = useState<SessionInfo[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [sessionLoadError, setSessionLoadError] = useState<string | null>(null)
-  const [sessionLoadRetry, setSessionLoadRetry] = useState(0)
+  const { me } = useUserAuth()
+  const queryClient = useQueryClient()
+  const apiBaseUrl = getApiBaseUrl()
+  const listOptions = useMemo(
+    () => sessionListQueryOptions(me?.id ?? null, apiBaseUrl),
+    [me?.id, apiBaseUrl]
+  )
+  const activeListScope = useRef<typeof listOptions | null>(listOptions)
+  useLayoutEffect(() => {
+    activeListScope.current = listOptions
+    return () => {
+      activeListScope.current = null
+    }
+  }, [listOptions])
+  const sessionQuery = useQuery(listOptions)
+  const sessions = sessionQuery.data ?? EMPTY_SESSIONS
+  const [isRetrying, setIsRetrying] = useState(false)
+  const isLoading = isRetrying || (sessionQuery.isPending && !sessionQuery.isFetchedAfterMount)
+  const sessionLoadError =
+    sessionQuery.isError && !sessionQuery.isFetching
+      ? 'Chat history is temporarily unavailable.'
+      : null
+  const { refetch } = sessionQuery
+  const setSessions = useCallback(
+    (update: (current: SessionInfo[]) => SessionInfo[]) => {
+      if (activeListScope.current !== listOptions) return
+      queryClient.setQueryData(listOptions.queryKey, (current) => update(current ?? EMPTY_SESSIONS))
+    },
+    [listOptions, queryClient]
+  )
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const renameInputRef = useRef<HTMLInputElement>(null)
   const [hoveredSessionId, setHoveredSessionId] = useState<string | null>(null)
   const hoverIntentTimerRef = useRef<number | null>(null)
   const hoverIntentSessionIdRef = useRef<string | null>(null)
-  const hoverSwitchGraceTimerRef = useRef<number | null>(null)
-  const hoverPreviewEngagedRef = useRef(false)
   const scrollHoverSuppressedRef = useRef(false)
   const scrollHoverReleaseTimerRef = useRef<number | null>(null)
-  const sessionMutationVersionRef = useRef(0)
   const [webContextMenu, setWebContextMenu] = useState<SessionContextMenuState | null>(null)
   const [nativeContextSessionId, setNativeContextSessionId] = useState<string | null>(null)
   const [preferences, updatePreferences] = useSidebarPreferences(preferenceScope)
@@ -686,7 +693,13 @@ export function ChatSessionSidebar({
   const todayKey = useLocalDateKey(timezone)
   const scrollRef = useRef<HTMLDivElement>(null)
   const restoredScrollKeyRef = useRef<string | null>(null)
-  const titleOverflowRef = useRef(new Map<string, boolean>())
+  const hoverAnchorRef = useRef<HTMLElement | null>(null)
+  const hoverVirtualAnchor = useRef({
+    getBoundingClientRect: () => hoverAnchorRef.current?.getBoundingClientRect() ?? new DOMRect(),
+  })
+  const hoverCloseTimerRef = useRef<number | null>(null)
+  const hoverContentRef = useRef<HTMLDivElement | null>(null)
+  const hoverContentId = useId()
   const focusAfterMutationRef = useRef<{ sessionId: string; neighborId?: string } | null>(null)
   const scrollStorageKey =
     preferenceScope && !searchQuery
@@ -757,48 +770,58 @@ export function ChatSessionSidebar({
     return () => onPopupOpenChange?.(false)
   }, [webContextMenu, nativeContextSessionId, onPopupOpenChange])
 
-  const dismissHoverForScroll = useCallback(() => {
-    scrollHoverSuppressedRef.current = true
-    if (scrollRef.current) scrollRef.current.dataset.scrolling = 'true'
-    hoverPreviewEngagedRef.current = false
-    hoverIntentSessionIdRef.current = null
+  const cancelHoverClose = useCallback(() => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current)
+      hoverCloseTimerRef.current = null
+    }
+  }, [])
+
+  const dismissSessionHover = useCallback(() => {
+    cancelHoverClose()
     if (hoverIntentTimerRef.current !== null) {
       window.clearTimeout(hoverIntentTimerRef.current)
       hoverIntentTimerRef.current = null
     }
-    if (hoverSwitchGraceTimerRef.current !== null) {
-      window.clearTimeout(hoverSwitchGraceTimerRef.current)
-      hoverSwitchGraceTimerRef.current = null
-    }
+    hoverIntentSessionIdRef.current = null
     setHoveredSessionId(null)
+  }, [cancelHoverClose])
+
+  const dismissHoverForScroll = useCallback(() => {
+    scrollHoverSuppressedRef.current = true
+    dismissSessionHover()
     if (scrollHoverReleaseTimerRef.current !== null) {
       window.clearTimeout(scrollHoverReleaseTimerRef.current)
     }
     scrollHoverReleaseTimerRef.current = window.setTimeout(() => {
       scrollHoverSuppressedRef.current = false
-      if (scrollRef.current) delete scrollRef.current.dataset.scrolling
       scrollHoverReleaseTimerRef.current = null
     }, SCROLL_HOVER_RELEASE_DELAY_MS)
-  }, [])
+  }, [dismissSessionHover])
 
   useEffect(
     () => () => {
+      cancelHoverClose()
       if (scrollHoverReleaseTimerRef.current !== null) {
         window.clearTimeout(scrollHoverReleaseTimerRef.current)
       }
       if (hoverIntentTimerRef.current !== null) {
         window.clearTimeout(hoverIntentTimerRef.current)
       }
-      if (hoverSwitchGraceTimerRef.current !== null) {
-        window.clearTimeout(hoverSwitchGraceTimerRef.current)
-      }
     },
-    []
+    [cancelHoverClose]
   )
 
   useEffect(() => {
+    window.addEventListener('blur', dismissSessionHover)
+    return () => window.removeEventListener('blur', dismissSessionHover)
+  }, [dismissSessionHover])
+
+  useEffect(() => {
     if (!transcriptStore) return
-    return transcriptStore.subscribe(() => setStoreRevision((revision) => revision + 1))
+    return transcriptStore.subscribeSessionActivity(() =>
+      setStoreRevision((revision) => revision + 1)
+    )
   }, [transcriptStore])
 
   const runningSessionIds = useMemo(() => {
@@ -820,57 +843,31 @@ export function ChatSessionSidebar({
     }
   }, [onSessionTitleChange, sessions])
 
+  const previousListInputs = useRef({ listOptions, currentSessionId, refreshTrigger })
   useEffect(() => {
     let cancelled = false
-    let requestSequence = 0
-    let requestController: AbortController | null = null
-
     const fetchSessions = async () => {
-      const requestId = ++requestSequence
-      const mutationVersion = sessionMutationVersionRef.current
-      requestController?.abort()
-      const controller = new AbortController()
-      requestController = controller
-      setSessionLoadError(null)
-      try {
-        const sessionSummaries = await customFetch<SessionSummary[]>(
-          '/agents/sessions?limit=2000',
-          {},
-          controller.signal
-        )
-        if (
-          cancelled ||
-          controller.signal.aborted ||
-          requestId !== requestSequence ||
-          mutationVersion !== sessionMutationVersionRef.current
-        ) {
-          return
-        }
-
-        setSessions(sessionSummaries.map(normalizeSessionSummary))
-        setSessionLoadError(null)
-        setIsLoading(false)
-      } catch (error) {
-        if (!controller.signal.aborted && requestId === requestSequence) {
-          console.error('Failed to fetch sessions:', error)
-          setSessionLoadError('Chat history is temporarily unavailable.')
-        }
-      } finally {
-        if (!cancelled && !controller.signal.aborted && requestId === requestSequence) {
-          setIsLoading(false)
-        }
-      }
+      // Explicit invalidation still supersedes an older request, including a
+      // cold load. Query cancellation also protects cached rows from late data.
+      await queryClient.cancelQueries({ queryKey: listOptions.queryKey, exact: true })
+      if (!cancelled) await refetch()
     }
-
-    void fetchSessions()
+    const previous = previousListInputs.current
+    previousListInputs.current = { listOptions, currentSessionId, refreshTrigger }
+    // useQuery owns the mount/key-change read and shares its in-flight request.
+    // Preserve the existing selected-session and explicit-refresh triggers.
+    if (
+      previous.listOptions === listOptions &&
+      (previous.currentSessionId !== currentSessionId || previous.refreshTrigger !== refreshTrigger)
+    ) {
+      void fetchSessions()
+    }
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, fetchSessions)
-
     return () => {
       cancelled = true
-      requestController?.abort()
       window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, fetchSessions)
     }
-  }, [currentSessionId, refreshTrigger, sessionLoadRetry])
+  }, [currentSessionId, refreshTrigger, listOptions, queryClient, refetch])
 
   const pendingTitleSessionIds = useMemo(
     () => sessions.filter(isPendingTitle).map((session) => session.id),
@@ -936,7 +933,7 @@ export function ChatSessionSidebar({
       controller.abort()
       window.clearInterval(intervalId)
     }
-  }, [pendingTitleSessionKey])
+  }, [pendingTitleSessionKey, setSessions])
 
   const beginRename = useCallback((session: SessionInfo) => {
     setEditingSessionId(session.id)
@@ -975,7 +972,9 @@ export function ChatSessionSidebar({
         method: 'PATCH',
         body: { title: next.slice(0, 200) },
       })
-      sessionMutationVersionRef.current += 1
+      if (activeListScope.current === listOptions) {
+        void queryClient.cancelQueries({ queryKey: listOptions.queryKey, exact: true })
+      }
       setSessions((prev) =>
         prev.map((s) => (s.id === editingSessionId ? { ...s, customTitle: next.slice(0, 200) } : s))
       )
@@ -984,7 +983,7 @@ export function ChatSessionSidebar({
     } finally {
       cancelRename()
     }
-  }, [editingSessionId, renameDraft, cancelRename])
+  }, [editingSessionId, renameDraft, cancelRename, listOptions, queryClient, setSessions])
 
   const removeSession = useCallback(
     async (sessionId: string) => {
@@ -993,14 +992,16 @@ export function ChatSessionSidebar({
       }
       try {
         await customFetch(`/agents/sessions/${sessionId}`, { method: 'DELETE' })
-        sessionMutationVersionRef.current += 1
+        if (activeListScope.current === listOptions) {
+          void queryClient.cancelQueries({ queryKey: listOptions.queryKey, exact: true })
+        }
         setSessions((prev) => prev.filter((s) => s.id !== sessionId))
         onSessionDeleted?.(sessionId)
       } catch (e) {
         console.error('Failed to delete session:', e)
       }
     },
-    [onSessionDeleted]
+    [onSessionDeleted, listOptions, queryClient, setSessions]
   )
 
   const updateSessionOrganization = useCallback(
@@ -1023,7 +1024,9 @@ export function ChatSessionSidebar({
             neighborId: (rows[index + 1] ?? rows[index - 1])?.dataset.sessionRow,
           }
         }
-        sessionMutationVersionRef.current += 1
+        if (activeListScope.current === listOptions) {
+          void queryClient.cancelQueries({ queryKey: listOptions.queryKey, exact: true })
+        }
         if (state.is_archived) {
           setSessions((current) => current.filter((candidate) => candidate.id !== session.id))
           onSessionArchived?.(session.id)
@@ -1031,9 +1034,11 @@ export function ChatSessionSidebar({
           const toastId = toast.success('Chat archived', {
             icon: toastIcons.archive,
             duration: 5_000,
-            action: (
+            cancel: (
               <Button
                 size="xs"
+                variant="secondary"
+                className="ml-auto"
                 onClick={() => {
                   toast.dismiss(toastId)
                   void onSessionSelect(session.id)
@@ -1042,11 +1047,9 @@ export function ChatSessionSidebar({
                 View
               </Button>
             ),
-            cancel: (
+            action: (
               <Button
                 size="xs"
-                variant="outline"
-                className="ml-auto"
                 onClick={() => {
                   if (undoing) return
                   undoing = true
@@ -1094,7 +1097,7 @@ export function ChatSessionSidebar({
         }
       }
     },
-    [onSessionArchived, onSessionSelect]
+    [onSessionArchived, onSessionSelect, listOptions, queryClient, setSessions]
   )
 
   const openSessionContextMenu = useCallback(
@@ -1102,7 +1105,7 @@ export function ChatSessionSidebar({
       if (editingSessionId === session.id) return
 
       event.preventDefault()
-      setHoveredSessionId(null)
+      dismissSessionHover()
 
       const showNativeMenu = window.vestryDesktop?.showSessionContextMenu
       if (!showNativeMenu) {
@@ -1139,7 +1142,7 @@ export function ChatSessionSidebar({
         })
         .finally(() => setNativeContextSessionId(null))
     },
-    [beginRename, editingSessionId, onSessionSelect, removeSession, updateSessionOrganization]
+    [beginRename, dismissSessionHover, editingSessionId, onSessionSelect, removeSession, updateSessionOrganization]
   )
 
   const filteredSessions = useMemo(
@@ -1187,49 +1190,36 @@ export function ChatSessionSidebar({
     }))
 
   const embedded = variant === 'embedded'
+
   const activeContextSessionId =
     nativeContextSessionId ?? (webContextMenu?.open ? webContextMenu.session.id : null)
   // The embedded list already sits inside the app sidebar's horizontal gutter.
   // Match primary navigation rows instead of adding a second horizontal inset.
   const rowPadClass = sessionRowPaddingClass(embedded)
-  const actionPadClass = embedded ? 'right-0' : 'right-4'
 
-  const beginSessionHover = (sessionId: string, keyboard = false) => {
-    if (!embedded || scrollHoverSuppressedRef.current) return
-
-    // Pointer users read long titles in place; keyboard users retain the complete preview.
-    if (titleOverflowRef.current.get(sessionId) && !keyboard) {
-      endSessionHover(sessionId)
-      return
-    }
-
-    if (hoverSwitchGraceTimerRef.current !== null) {
-      window.clearTimeout(hoverSwitchGraceTimerRef.current)
-      hoverSwitchGraceTimerRef.current = null
-    }
-
-    if (hoverPreviewEngagedRef.current) {
-      if (hoverIntentTimerRef.current !== null) {
-        window.clearTimeout(hoverIntentTimerRef.current)
-        hoverIntentTimerRef.current = null
-      }
-      hoverIntentSessionIdRef.current = null
-      setHoveredSessionId(sessionId)
-      return
-    }
-
-    if (hoverIntentSessionIdRef.current === sessionId) return
+  const beginSessionHover = (sessionId: string, anchor: HTMLElement, immediate = false) => {
+    if (!embedded || scrollHoverSuppressedRef.current || activeContextSessionId || editingSessionId) return
+    cancelHoverClose()
+    if (hoveredSessionId === sessionId || (!immediate && hoverIntentSessionIdRef.current === sessionId)) return
     if (hoverIntentTimerRef.current !== null) {
       window.clearTimeout(hoverIntentTimerRef.current)
+      hoverIntentTimerRef.current = null
     }
+    // A rich history preview is not a cheap tooltip: every new row must earn
+    // intent, including after another preview was open. Keep pointer movement
+    // in refs/timers; do not render or fetch the rows the user merely crosses.
+    if (hoveredSessionId !== null) setHoveredSessionId(null)
     hoverIntentSessionIdRef.current = sessionId
-    hoverIntentTimerRef.current = window.setTimeout(() => {
+    const open = () => {
       hoverIntentTimerRef.current = null
       hoverIntentSessionIdRef.current = null
-      if (scrollHoverSuppressedRef.current) return
-      hoverPreviewEngagedRef.current = true
+      if (scrollHoverSuppressedRef.current || !anchor.isConnected) return
+      hoverAnchorRef.current = anchor
+      hoverVirtualAnchor.current = anchor
       setHoveredSessionId(sessionId)
-    }, SESSION_HOVER_INTENT_DELAY_MS)
+    }
+    if (immediate) open()
+    else hoverIntentTimerRef.current = window.setTimeout(open, SESSION_HOVER_INTENT_DELAY_MS)
   }
 
   const endSessionHover = (sessionId: string) => {
@@ -1241,14 +1231,11 @@ export function ChatSessionSidebar({
         hoverIntentTimerRef.current = null
       }
     }
-    setHoveredSessionId((current) => (current === sessionId ? null : current))
-    if (hoverSwitchGraceTimerRef.current !== null) {
-      window.clearTimeout(hoverSwitchGraceTimerRef.current)
-    }
-    hoverSwitchGraceTimerRef.current = window.setTimeout(() => {
-      hoverPreviewEngagedRef.current = false
-      hoverSwitchGraceTimerRef.current = null
-    }, SESSION_HOVER_SWITCH_GRACE_MS)
+    cancelHoverClose()
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      hoverCloseTimerRef.current = null
+      setHoveredSessionId((current) => (current === sessionId ? null : current))
+    }, SESSION_HOVER_CLOSE_DELAY_MS)
   }
 
   const renderSessionRow = (session: SessionInfo) => {
@@ -1256,18 +1243,28 @@ export function ChatSessionSidebar({
     const isActive = session.id === currentSessionId
     const pendingTitle = isPendingTitle(session)
     const isRunning = runningSessionIds.has(session.id)
+    const hasStatus = session.needsInput || isRunning || session.isUnread || session.automationId
 
     const row = (
       <div
         className="sidebar-row group relative flex items-stretch"
         data-active={isActive}
         onContextMenu={(event) => openSessionContextMenu(event, session, isRunning)}
-        onPointerEnter={() => beginSessionHover(session.id)}
-        onPointerMove={() => beginSessionHover(session.id)}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== 'touch') beginSessionHover(session.id, event.currentTarget)
+        }}
+        onPointerMove={(event) => {
+          if (event.pointerType !== 'touch') beginSessionHover(session.id, event.currentTarget)
+        }}
         onPointerLeave={() => endSessionHover(session.id)}
-        onFocus={() => beginSessionHover(session.id, true)}
+        onFocus={(event) => {
+          if (event.target.matches(':focus-visible')) beginSessionHover(session.id, event.currentTarget, true)
+        }}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) endSessionHover(session.id)
+          if (!event.currentTarget.contains(event.relatedTarget) && !hoverContentRef.current?.contains(event.relatedTarget)) endSessionHover(session.id)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') dismissSessionHover()
         }}
       >
         {isEditing ? (
@@ -1298,8 +1295,10 @@ export function ChatSessionSidebar({
             aria-label={pendingTitle ? 'Chat title is being generated' : displayLabel(session)}
             aria-current={isActive ? 'page' : undefined}
             data-sidebar-destination
+            aria-describedby={hoveredSessionId === session.id ? hoverContentId : undefined}
             title={!embedded ? displayLabel(session) : undefined}
             onClick={() => {
+              dismissSessionHover()
               void onSessionSelect(session.id)
             }}
             className={cn(
@@ -1310,20 +1309,21 @@ export function ChatSessionSidebar({
             {pendingTitle ? (
               <div
                 data-testid={`session-title-shimmer-${session.id}`}
-                className="flex w-full items-center gap-1"
+                className="flex min-w-0 flex-1 items-center gap-1"
               >
                 <span className="flex-1" aria-hidden>
                   <span className="block h-2.5 w-[58%] max-w-40 animate-pulse rounded-full bg-surface-pressed/70 motion-reduce:animate-none" />
                 </span>
-                <SessionStatus session={session} isRunning={isRunning} />
+                <div className="sidebar-session-trailing">
+                  {hasStatus && <span className="sidebar-session-status">
+                    <SessionStatus session={session} isRunning={isRunning} />
+                  </span>}
+                </div>
               </div>
             ) : (
-              <div className="flex min-w-0 w-full items-center justify-between gap-1">
+              <div className="flex min-w-0 flex-1 items-center">
                 <SidebarTitle
-                  animate={hoveredSessionId !== session.id && activeContextSessionId !== session.id}
-                  onOverflowChange={(overflowing) =>
-                    titleOverflowRef.current.set(session.id, overflowing)
-                  }
+                  animate={activeContextSessionId !== session.id}
                 >
                   {displayLabel(session)}
                 </SidebarTitle>
@@ -1371,7 +1371,11 @@ export function ChatSessionSidebar({
                     {session.automationDeleted ? 'Source deleted' : 'Automation'}
                   </span>
                 ) : null}
-                <SessionStatus session={session} isRunning={isRunning} />
+                <div className="sidebar-session-trailing">
+                  {hasStatus && <span className="sidebar-session-status">
+                    <SessionStatus session={session} isRunning={isRunning} />
+                  </span>}
+                </div>
               </div>
             )}
           </button>
@@ -1379,9 +1383,8 @@ export function ChatSessionSidebar({
         {!isEditing && !isRunning && activeContextSessionId !== session.id ? (
           <div
             className={cn(
-              'sidebar-row-actions absolute inset-y-0 z-20 flex items-center gap-0.5 rounded-r-[10px] pr-1',
-              actionPadClass,
-              'opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100'
+              'sidebar-row-actions',
+              !embedded && 'mr-4'
             )}
           >
             <Button
@@ -1390,12 +1393,12 @@ export function ChatSessionSidebar({
               size="icon-xs"
               className="text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent"
               aria-label={session.isPinned ? 'Unpin session' : 'Pin session'}
-              title={session.isPinned ? 'Unpin chat' : 'Pin chat'}
+              title={embedded ? undefined : session.isPinned ? 'Unpin chat' : 'Pin chat'}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                setHoveredSessionId(null)
+                dismissSessionHover()
                 void updateSessionOrganization(session, { is_pinned: !session.isPinned })
               }}
             >
@@ -1414,12 +1417,12 @@ export function ChatSessionSidebar({
               size="icon-xs"
               className="text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent"
               aria-label="Archive session"
-              title="Archive chat"
+              title={embedded ? undefined : 'Archive chat'}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                setHoveredSessionId(null)
+                dismissSessionHover()
                 void updateSessionOrganization(session, { is_archived: true })
               }}
             >
@@ -1436,31 +1439,21 @@ export function ChatSessionSidebar({
       </div>
     )
 
-    if (!embedded)
-      return (
-        <AnimatedSessionRow key={session.id} sessionId={session.id}>
-          {row}
-        </AnimatedSessionRow>
-      )
-
-    const hoverOpen =
-      activeContextSessionId === null && hoveredSessionId === session.id && !isEditing
     return (
       <AnimatedSessionRow key={session.id} sessionId={session.id}>
-        <Popover
-          open={hoverOpen}
-          onOpenChange={(open) => {
-            if (!open) setHoveredSessionId((current) => (current === session.id ? null : current))
-          }}
-        >
-          <PopoverAnchor asChild>{row}</PopoverAnchor>
-          {hoverOpen ? <SessionMetadataHoverContent session={session} /> : null}
-        </Popover>
+        {row}
       </AnimatedSessionRow>
     )
   }
 
+  const hoverSession = embedded && activeContextSessionId === null && !editingSessionId
+    ? sessions.find((session) => session.id === hoveredSessionId)
+    : undefined
+
   return (
+    <PopoverPrimitive.Root open={Boolean(hoverSession)} onOpenChange={(open) => {
+      if (!open) dismissSessionHover()
+    }}>
     <div
       onKeyDown={embedded ? undefined : handleSidebarNavigationKey}
       className={cn(
@@ -1561,8 +1554,8 @@ export function ChatSessionSidebar({
                   size="xs"
                   aria-label="Retry loading chat history"
                   onClick={() => {
-                    setIsLoading(true)
-                    setSessionLoadRetry((value) => value + 1)
+                    setIsRetrying(true)
+                    void refetch().finally(() => setIsRetrying(false))
                   }}
                 >
                   Retry
@@ -1691,6 +1684,37 @@ export function ChatSessionSidebar({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
+      {hoverSession ? (
+        <>
+          <PopoverPrimitive.Anchor virtualRef={hoverVirtualAnchor} />
+          <PopoverPrimitive.Portal>
+            <PopoverPrimitive.Content
+              ref={hoverContentRef}
+              id={hoverContentId}
+              role="tooltip"
+              side="right"
+              align="start"
+              sideOffset={2}
+              collisionPadding={8}
+              className="codex-session-hover"
+              onOpenAutoFocus={(event) => event.preventDefault()}
+              onCloseAutoFocus={(event) => event.preventDefault()}
+              onPointerEnter={cancelHoverClose}
+              onPointerLeave={() => endSessionHover(hoverSession.id)}
+              onFocusCapture={cancelHoverClose}
+              onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget) && !hoverAnchorRef.current?.contains(event.relatedTarget)) dismissSessionHover()
+              }}
+              onInteractOutside={(event) => {
+                if (hoverAnchorRef.current?.contains(event.target as Node)) event.preventDefault()
+              }}
+            >
+              <SessionMetadataHoverContent key={hoverSession.id} session={hoverSession} />
+            </PopoverPrimitive.Content>
+          </PopoverPrimitive.Portal>
+        </>
+      ) : null}
     </div>
+    </PopoverPrimitive.Root>
   )
 }
