@@ -3,11 +3,11 @@ import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail
 import { AccountConfirmationSummary } from '@/components/accounts/AccountConfirmationSummary'
 import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { VestryCard } from '@/components/ui/VestryCard'
-import { VestryDecisionPill } from '@/components/ui/VestryDecisionBar'
 import { normalizeOpeningBalanceForAccountType } from '@/pages/AccountsPage/accountSemantics'
 import type { AccountCreateRequest, AccountResponse } from '@/shared/api'
 import { useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
+import { ProposalStatusPill } from '../shared/ProposalStatusPill'
 import { proposalStatusLabel } from '../shared/statusLabels'
 
 function fieldRows(fields: Record<string, unknown>, prefix = ''): [string, string][] {
@@ -31,7 +31,10 @@ function fieldRows(fields: Record<string, unknown>, prefix = ''): [string, strin
   })
 }
 
-export function AccountChangeProposal({ item }: { item: ProposalItemView }) {
+export function AccountChangeProposal({
+  item,
+  status: proposalStatus = item.status,
+}: { item: ProposalItemView; status?: string }) {
   const [cardExpanded, setCardExpanded] = useState(false)
   const { action, fields } = item.current_revision.payload
   const name = String(item.current_revision.details.account_name ?? '')
@@ -43,17 +46,13 @@ export function AccountChangeProposal({ item }: { item: ProposalItemView }) {
     'generic') as AccountResponse['card_network']
   const last4 = item.current_revision.details.card_last4 as string | null
   const status =
-    item.status === 'pending' ? null : (
+    proposalStatus === 'pending' ? null : (
       <div className="flex justify-end">
-        {item.status === 'approved' || item.status === 'rejected' ? (
-          <VestryDecisionPill
-            outcome={item.status === 'approved' ? 'authorized' : 'declined'}
-            authorizedLabel="Approved"
-            declinedLabel="Rejected"
-          />
+        {proposalStatus === 'approved' || proposalStatus === 'rejected' ? (
+          <ProposalStatusPill status={proposalStatus} />
         ) : (
           <output className="vestry-type-small text-muted-foreground">
-            {proposalStatusLabel(item.status)}
+            {proposalStatusLabel(proposalStatus)}
           </output>
         )}
       </div>
@@ -86,8 +85,8 @@ export function AccountChangeProposal({ item }: { item: ProposalItemView }) {
             />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <AccountConfirmationSummary account={account} />
             {status}
+            <AccountConfirmationSummary account={account} />
           </div>
         </div>
       </section>
@@ -108,7 +107,10 @@ export function AccountChangeProposal({ item }: { item: ProposalItemView }) {
               <AccountCardThumbnail account={{ id, name, card_network: network }} width={24} />
             }
           />
-          <span className="text-sm text-muted-foreground">{actionLabel}</span>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="text-sm text-muted-foreground">{actionLabel}</span>
+            {status}
+          </div>
         </div>
         {action === 'delete' ? (
           <p className="text-sm text-muted-foreground">
@@ -125,7 +127,6 @@ export function AccountChangeProposal({ item }: { item: ProposalItemView }) {
             ))}
           </dl>
         )}
-        {status}
       </section>
     </VestryCard>
   )

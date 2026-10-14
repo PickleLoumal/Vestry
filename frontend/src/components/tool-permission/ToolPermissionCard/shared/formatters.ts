@@ -1,6 +1,7 @@
 import { daysUntil } from '@/components/subscriptions/utils'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
+import { moneyDisplayString } from '@/lib/utils'
 import type { ProposalItemView } from '../../proposals/types'
 
 export const humanizeKey = (key: string): string =>
@@ -15,6 +16,14 @@ export const asRecord = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {}
 
+/** Decimal amounts arrive as JSON strings; keep conversion in the display layer. */
+export const amountNumber = (value: unknown): number | null => {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  if (typeof value === 'string' && !value.trim()) return null
+  const amount = Number(value)
+  return Number.isFinite(amount) ? amount : null
+}
+
 export const formatCellValue = (key: string, value: unknown): string => {
   if (value === null || value === undefined || value === '') {
     return '—'
@@ -26,13 +35,16 @@ export const formatCellValue = (key: string, value: unknown): string => {
     const parts = value.map((item) => String(item).trim()).filter(Boolean)
     return parts.length > 0 ? parts.join(', ') : '—'
   }
+  if (key === 'amount' || key.endsWith('_amount') || key.endsWith('_total')) {
+    const amount = amountNumber(value)
+    return amount === null
+      ? '—'
+      : moneyDisplayString(value as string | number, '', {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 2,
+        })
+  }
   if (typeof value === 'number') {
-    if (key === 'amount' || key.endsWith('_amount') || key.endsWith('_total')) {
-      return value.toLocaleString(undefined, {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 2,
-      })
-    }
     return String(value)
   }
   return String(value)
@@ -50,10 +62,10 @@ export const itemAmountSummary = (item: ProposalItemView): string | null => {
   const payload = item.current_revision.payload
   const amountKeys = ['amount', 'total_amount', 'installment_amount'] as const
   for (const key of amountKeys) {
-    const value = payload[key]
-    if (typeof value === 'number') {
+    const value = amountNumber(payload[key])
+    if (value !== null) {
       const currency = typeof payload.currency === 'string' ? payload.currency.trim() : ''
-      return `${formatCellValue(key, value)}${currency ? ` ${currency}` : ''}`
+      return `${formatCellValue(key, payload[key])}${currency ? ` ${currency}` : ''}`
     }
   }
   return null

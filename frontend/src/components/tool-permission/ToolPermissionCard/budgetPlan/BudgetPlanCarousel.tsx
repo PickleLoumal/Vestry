@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 
 import type { ProposalItemView } from '../../proposals/types'
 import { ProposalCardCarousel } from '../shared/ProposalCardCarousel'
+import { ProposalStatusPill, proposalItemStatus } from '../shared/ProposalStatusPill'
 import type { BudgetAllocationPaletteName } from './BudgetAllocationSankey'
 import {
   BudgetPlanDecision,
@@ -21,6 +22,7 @@ type BudgetPlanCarouselProps = {
   canRejectItem: boolean
   categoryLabelById: ReadonlyMap<string, string>
   allocationPalette?: BudgetAllocationPaletteName
+  groupStatus?: string
 }
 
 export const BudgetPlanCarousel = ({
@@ -34,12 +36,20 @@ export const BudgetPlanCarousel = ({
   canRejectItem,
   categoryLabelById,
   allocationPalette,
+  groupStatus = 'pending',
 }: BudgetPlanCarouselProps) => (
   <ProposalCardCarousel
     items={items}
     ariaLabel="Budget plan scenarios"
     itemLabel={budgetPlanScenarioTitle}
-    renderItem={(item) => renderBudgetPlanScenarioCard(item, categoryLabelById, allocationPalette)}
+    renderItem={(item) =>
+      renderBudgetPlanScenarioCard(
+        item,
+        categoryLabelById,
+        allocationPalette,
+        <ProposalStatusPill status={proposalItemStatus(item.status, groupStatus)} />
+      )
+    }
     renderActions={(item) =>
       decisionContainer
         ? createPortal(

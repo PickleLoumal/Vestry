@@ -27,7 +27,6 @@ import {
   useTransactionBusinessTags,
 } from '@/components/transactions/useTransactionBusinessTags'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
-import { Badge } from '@/components/ui/badge'
 import { VestryCard } from '@/components/ui/VestryCard'
 import {
   VESTRY_DECISION_VISIBLE_MS,
@@ -45,10 +44,12 @@ import {
   Layers01Icon,
   Target02Icon,
   TransactionIcon,
+  RepeatIcon,
 } from '@hugeicons/core-free-icons'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ProposalItemView } from '../proposals/types'
-import { AccountReconciliationProposal } from './accountReconciliation'
+import { AccountReconciliationProposalStack } from './accountReconciliation'
+import { LedgerHistoryRepairProposal } from './LedgerHistoryRepairProposal'
 import { AccountChangeProposal } from './accountChange'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
@@ -61,10 +62,11 @@ import type { ProposalLedgerDraftCtx } from './shared/controls'
 import { buildEditPatch, initialDraftValueForField } from './shared/drafts'
 import { editableFieldsForItem } from './shared/fieldConfig'
 import { asRecord } from './shared/formatters'
-import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/statusLabels'
+import { ProposalStatusPill, proposalItemStatus } from './shared/ProposalStatusPill'
 import type { DraftValue } from './shared/types'
 import { renderSubscriptionCard } from './subscription'
 import { buildSubscriptionDisplayModel } from './subscription/displayModel'
+import { subscriptionDecisionSummary } from './subscription/decisionSummary'
 import { ProposalCardCarousel } from './shared/ProposalCardCarousel'
 import {
   type InvoiceCurrencyTotal,
@@ -821,10 +823,17 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
     isSubscriptionGroup
   )
   const pendingCategoryItems = items.filter((item) => item.status === 'pending')
+  const renderItemStatus = (item: ProposalItemView) => {
+    const status = proposalItemStatus(item.status, proposalGroup.status)
+    return status === 'pending' ? undefined : <ProposalStatusPill status={status} />
+  }
   const pendingCategoryDescriptions = pendingCategoryItems.map(categoryDecisionText)
   const categoryDecisionSummary = pendingCategoryDescriptions.every(Boolean)
     ? pendingCategoryDescriptions.join(' · ')
     : `${pendingCategoryItems.length} category ${pendingCategoryItems.length === 1 ? 'change' : 'changes'}`
+  const subscriptionDecision = isSubscriptionGroup
+    ? subscriptionDecisionSummary(items, proposalLedgerDraftCtx.accountsData?.source_accounts ?? [])
+    : null
   const decisionControl = (
     <AnimatePresence mode="wait">
       {decisionOutcome === null && isPendingGroup && hasPendingItems ? (
@@ -843,6 +852,8 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
             icon={
               isCategoryGroup
                 ? Layers01Icon
+                : isSubscriptionGroup
+                  ? RepeatIcon
                 : isAccountReconciliationGroup
                   ? BalanceScaleIcon
                   : isGoalGroup
@@ -854,6 +865,8 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
             iconLabel={
               isCategoryGroup
                 ? 'Categories'
+                : isSubscriptionGroup
+                  ? 'Subscription'
                 : isAccountReconciliationGroup
                   ? 'Account reconciliation'
                   : isGoalGroup
@@ -869,6 +882,8 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
             message={
               isCategoryGroup
                 ? 'Vestry would like to update your categories.'
+                : subscriptionDecision
+                  ? subscriptionDecision.message
                 : isAccountReconciliationGroup
                   ? 'Vestry would like to reconcile this account balance.'
                   : isGoalGroup
@@ -883,10 +898,11 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
                             : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
                           : 'Vestry would like to apply this proposal.'
             }
-            secondaryText={isCategoryGroup ? categoryDecisionSummary : proposalGroup.title}
+            secondaryText={subscriptionDecision ? subscriptionDecision.detail : isCategoryGroup ? categoryDecisionSummary : proposalGroup.title}
+            ariaLabel={subscriptionDecision ? `${subscriptionDecision.message}${subscriptionDecision.detail ? ` · ${subscriptionDecision.detail}` : ''}` : undefined}
             pendingAction={pendingAction}
-            rejectLabel={groupRejectLabel}
-            approveLabel={groupApproveLabel}
+            rejectLabel={subscriptionDecision?.count === 1 ? 'Reject' : groupRejectLabel}
+            approveLabel={subscriptionDecision?.count === 1 ? 'Approve' : groupApproveLabel}
             rejectDisabled={
               !canAct ||
               savingEdit ||
@@ -929,7 +945,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
   )
 
   const renderDetails = () => {
-    if (props.attachmentOnly) return null
+    if (props.attachmentOnly || props.hideDetails) return null
 
     // The carousel owns scenario selection; its actions use the same composer host.
     if (isBudgetPlanGroup) {
@@ -946,6 +962,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
             canRejectItem={canAct && isPendingGroup && Boolean(onRejectProposalGroupItem)}
             categoryLabelById={categoryLabelById}
             allocationPalette={props.budgetAllocationPalette}
+            groupStatus={proposalGroup.status}
           />
         </div>
       )
@@ -972,7 +989,8 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
               savingEdit,
               canEdit,
               proposalLedgerDraftCtx,
-              editingItemId === item.item_id && editingItemMissingRequiredTag
+              editingItemId === item.item_id && editingItemMissingRequiredTag,
+              renderItemStatus(item)
             )
           }
         />
@@ -980,7 +998,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
     }
 
     // Instalments render as standalone schedule cards — no generic Proposal shell,
-    // header, status badge, or memo. The schedule is the object under review.
+    // header or memo. Terminal status stays beside the schedule title.
     if (isInstallmentGroup) {
       return (
         <div className="w-full">
@@ -1010,7 +1028,8 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
                           ? (fieldKey) => {
                               void toggleInstallmentPolicyField(item, fieldKey)
                             }
-                          : undefined
+                          : undefined,
+                        renderItemStatus(item)
                       )}
                     </Fragment>
                   ))}
@@ -1042,17 +1061,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
                     saveEdit,
                     savingEdit,
                     canEdit,
-                    !isPendingGroup ? (
-                      <Badge
-                        variant={proposalStatusBadgeVariant(item.status === 'pending' ? proposalGroup.status : item.status)}
-                        size="sm"
-                        className="ml-auto shrink-0"
-                        role="status"
-                        aria-label={proposalStatusLabel(item.status === 'pending' ? proposalGroup.status : item.status)}
-                      >
-                        {proposalStatusLabel(item.status === 'pending' ? proposalGroup.status : item.status)}
-                      </Badge>
-                    ) : undefined
+                    renderItemStatus(item)
                   )}
                 </div>
               </Fragment>
@@ -1065,21 +1074,19 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
     if (isAccountChangeGroup) {
       return (
         <div className="flex w-full flex-col gap-4">
-          {items.map((item) => <AccountChangeProposal key={item.item_id} item={item} />)}
+          {items.map((item) => <AccountChangeProposal key={item.item_id} item={item} status={proposalItemStatus(item.status, proposalGroup.status)} />)}
         </div>
       )
     }
 
+    if (proposalGroup.kind === 'ledger_history_repair') {
+      return <div className="flex w-full flex-col gap-4">
+        {items.map((item) => <LedgerHistoryRepairProposal key={item.item_id} item={item} status={proposalItemStatus(item.status, proposalGroup.status)} />)}
+      </div>
+    }
+
     if (isAccountReconciliationGroup) {
-      return (
-        <div className="w-full">
-          <div className="flex flex-col gap-4">
-            {items.map((item) => (
-              <AccountReconciliationProposal key={item.item_id} item={item} />
-            ))}
-          </div>
-        </div>
-      )
+      return <AccountReconciliationProposalStack groups={[proposalGroup]} />
     }
 
     if (proposalGroup.kind === 'category_change') {
@@ -1143,15 +1150,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
                 </CardTitle>
               </div>
               {!isPendingGroup ? (
-                <Badge
-                  variant={proposalStatusBadgeVariant(proposalGroup.status)}
-                  size="sm"
-                  className="ml-auto shrink-0"
-                  role="status"
-                  aria-label={proposalStatusLabel(proposalGroup.status)}
-                >
-                  {proposalStatusLabel(proposalGroup.status)}
-                </Badge>
+                <ProposalStatusPill status={proposalGroup.status} className="ml-auto" />
               ) : null}
             </div>
           </CardHeader>
@@ -1224,7 +1223,8 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
                         ? (fieldKey) => {
                             void toggleInstallmentPolicyField(item, fieldKey)
                           }
-                        : undefined
+                        : undefined,
+                      renderItemStatus(item)
                     )}
                   </Fragment>
                 ))}
@@ -1263,14 +1263,9 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { attachmentOnly?: 
   return (
     <>
       {renderDetails()}
-      {!props.attachmentOnly && !isPendingGroup && !isCategoryGroup && !isAccountChangeGroup && !isGoalGroup && !isCreditCardPaymentGroup && !isStatementControlGroup && !hasProposalHeader ? (
-        <output
-          className="mt-2 block text-xs text-muted-foreground"
-          aria-label={proposalStatusLabel(proposalGroup.status)}
-        >
-          {proposalStatusLabel(proposalGroup.status)}
-        </output>
-      ) : null}
+      {proposalGroup.automatic_approval_error && (
+        <p className="mt-2 text-sm text-destructive" role="alert">{proposalGroup.automatic_approval_error}</p>
+      )}
       {props.decisionContainer && !isBudgetPlanGroup && (!isAccountChangeGroup || isPendingGroup)
         ? createPortal(decisionControl, props.decisionContainer)
         : null}
