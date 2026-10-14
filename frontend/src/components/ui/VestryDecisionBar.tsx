@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
+import './feedback-actions.css'
 
 export type VestryDecisionPendingAction = 'approve' | 'reject' | null
 export type VestryDecisionOutcome = 'authorized' | 'declined'
@@ -43,6 +44,7 @@ export function VestryDecisionRequest({
   approveLabel = 'Authorize',
   rejectDisabled = false,
   approveDisabled = false,
+  ariaLabel,
 }: {
   icon: IconSvgElement
   iconLabel: string
@@ -54,11 +56,14 @@ export function VestryDecisionRequest({
   approveLabel?: string
   rejectDisabled?: boolean
   approveDisabled?: boolean
+  ariaLabel?: string
 }) {
   return (
     <div
       data-slot="vestry-decision-request"
-      className="flex w-full min-w-0 items-center gap-2 rounded-[14px] border border-transparent bg-background/60 px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,calc(0.024*var(--shadow-strength))),0_0_0_1px_rgb(var(--surface-edge-rgb)/0.036)]"
+      role={ariaLabel ? 'group' : undefined}
+      aria-label={ariaLabel}
+      className="vestry-feedback-actions flex w-full min-w-0 items-center gap-2 rounded-[14px] border border-transparent bg-background/60 dark:border-border dark:bg-popover px-3 py-2 shadow-[0_1px_2px_rgba(0,0,0,calc(0.024*var(--shadow-strength))),0_0_0_1px_rgb(var(--surface-edge-rgb)/0.036)] dark:shadow-[0_4px_12px_#0000001a]"
     >
       <HugeiconsIcon
         icon={icon}
@@ -81,9 +86,9 @@ export function VestryDecisionRequest({
           type="button"
           variant="outline"
           size="xs"
-          className="vestry-type-small rounded-full"
           disabled={pendingAction !== null || rejectDisabled}
           aria-busy={pendingAction === 'reject'}
+          aria-label={ariaLabel ? `${rejectLabel}: ${ariaLabel}` : undefined}
           onClick={() => onDecision(false)}
         >
           {rejectLabel}
@@ -91,9 +96,9 @@ export function VestryDecisionRequest({
         <Button
           type="button"
           size="xs"
-          className="vestry-type-small rounded-full"
           disabled={pendingAction !== null || approveDisabled}
           aria-busy={pendingAction === 'approve'}
+          aria-label={ariaLabel ? `${approveLabel}: ${ariaLabel}` : undefined}
           onClick={() => onDecision(true)}
         >
           {approveLabel}
@@ -107,10 +112,12 @@ export function VestryDecisionPill({
   outcome,
   authorizedLabel = 'Authorized',
   declinedLabel = 'Declined',
+  className,
 }: {
   outcome: VestryDecisionOutcome
   authorizedLabel?: string
   declinedLabel?: string
+  className?: string
 }) {
   const authorized = outcome === 'authorized'
   const label = authorized ? authorizedLabel : declinedLabel
@@ -120,8 +127,9 @@ export function VestryDecisionPill({
       data-slot="vestry-decision-pill"
       aria-label={label}
       className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-full bg-background/60 pr-3 pl-2 text-[11px] leading-[13px] font-medium shadow-[0_1px_2px_rgba(0,0,0,calc(0.024*var(--shadow-strength))),0_0_0_1px_rgb(var(--surface-edge-rgb)/0.036)]',
-        authorized ? 'text-emerald-ink' : 'text-secondary-text'
+        'inline-flex h-8 items-center gap-1.5 rounded-full bg-background/60 dark:bg-popover pr-3 pl-2 text-[11px] leading-[13px] font-medium shadow-[0_1px_2px_rgba(0,0,0,calc(0.024*var(--shadow-strength))),0_0_0_1px_rgb(var(--surface-edge-rgb)/0.036)] dark:shadow-[0_0_0_1px_var(--border),0_4px_12px_#0000001a]',
+        authorized ? 'text-emerald-ink' : 'text-secondary-text',
+        className
       )}
     >
       <VestryDecisionStatusIcon outcome={authorized ? 'approved' : 'rejected'} />

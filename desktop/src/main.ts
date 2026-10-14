@@ -274,7 +274,7 @@ const SPLASH_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctyp
   html,body{height:100%;margin:0;background:#F3F3F4;color-scheme:light dark;
     display:flex;align-items:center;justify-content:center;
     -webkit-app-region:drag;-webkit-user-select:none;user-select:none}
-  @media (prefers-color-scheme:dark){html,body{background:#111114}}
+  @media (prefers-color-scheme:dark){html,body{background:#141414}}
   .logo{width:64px;height:auto;overflow:visible;
     filter:drop-shadow(0 2px 3px rgb(0 0 0 / 0.06))}
   .shimmer{animation:shimmer 1700ms cubic-bezier(0.4,0,0.2,1) infinite;
@@ -329,7 +329,7 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
       : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#F3F3F4',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -550,7 +550,7 @@ function registerIpc(): void {
   })
   nativeTheme.on('updated', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4')
+      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141414' : '#F3F3F4')
     }
   })
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)

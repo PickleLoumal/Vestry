@@ -23,7 +23,7 @@ describe('ContextWindowIndicator', () => {
     act(() => vi.advanceTimersByTime(200))
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     fireEvent.pointerMove(trigger, { pointerType: 'mouse' })
-    act(() => vi.advanceTimersByTime(150))
+    act(() => vi.advanceTimersByTime(200))
     const tooltip = screen.getByRole('tooltip')
     expect(tooltip).toHaveTextContent('125k / 950k tokens used')
     rerender(<ContextWindowIndicator usage={{ ...usage, activeContextTokens: 126_000 }} />)
@@ -33,7 +33,9 @@ describe('ContextWindowIndicator', () => {
 
   it('opens on keyboard focus and dismisses on Escape', () => {
     render(<ContextWindowIndicator usage={usage} />)
-    fireEvent.focus(screen.getByRole('button'))
+    const trigger = screen.getByRole('button')
+    vi.spyOn(trigger, 'matches').mockImplementation(selector => selector === ':focus-visible')
+    fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('13% full')
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()

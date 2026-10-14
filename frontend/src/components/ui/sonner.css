@@ -3,23 +3,31 @@
   pointer-events: none;
 }
 
-.toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-description] {
+  color: var(--muted-foreground);
+}
+
+.toaster[data-sonner-toaster]
+  [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
   width: max-content;
   max-width: 100%;
 }
 
-.toaster[data-sonner-toaster][data-x-position="center"] [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
+.toaster[data-sonner-toaster][data-x-position="center"]
+  [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
   left: 0;
   right: 0;
   margin-inline: auto;
 }
 
 @media (max-width: 600px) {
-  .toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
+  .toaster[data-sonner-toaster]
+    [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
     max-width: calc(100% - var(--mobile-offset-left) - var(--mobile-offset-right));
   }
 
-  .toaster[data-sonner-toaster][data-x-position="center"] [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
+  .toaster[data-sonner-toaster][data-x-position="center"]
+    [data-sonner-toast][data-styled="true"]:not(:has(button, [role="button"], a[href])) {
     right: calc(var(--mobile-offset-left) + var(--mobile-offset-right));
   }
 }

@@ -189,7 +189,7 @@ function BudgetRingMarkerHotspot({
         </TooltipTrigger>
         <TooltipContent
           side="top"
-          className="rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-strong shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
+          className="leading-relaxed whitespace-normal"
         >
           {description}
         </TooltipContent>

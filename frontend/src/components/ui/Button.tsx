@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 
 /** Workspace creation actions match the journal's Add transaction control. */
 export const workspaceAddButtonClassName =
-  'vestry-workspace-add-button inline-flex h-7 items-center gap-1.5 rounded-[8px] supports-[corner-shape:squircle]:rounded-[8px] supports-[corner-shape:squircle]:[corner-shape:round] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong shadow-none transition-colors hover:bg-surface-soft hover:text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
+  'vestry-workspace-add-button inline-flex h-7 items-center gap-1.5 rounded-[8px] supports-[corner-shape:squircle]:rounded-[8px] supports-[corner-shape:squircle]:[corner-shape:round] border border-border bg-background px-2.5 text-[12px] font-medium tracking-[-0.01em] text-strong shadow-none transition-colors hover:bg-surface-soft hover:text-strong dark:border-transparent dark:bg-control dark:hover:bg-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
 /** Shared flat action button; compact default matches the original timezone dialog. */
 const buttonVariants = cva(
@@ -19,7 +19,7 @@ const buttonVariants = cva(
         default:
           'vestry-action-button relative overflow-hidden bg-primary text-primary-foreground transition-[background-color,color,opacity]',
         outline:
-          'border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
+          'border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-transparent dark:bg-control dark:hover:bg-control-hover dark:aria-expanded:bg-control-hover',
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-secondary/80 aria-expanded:bg-secondary aria-expanded:text-secondary-foreground',
         ghost:
