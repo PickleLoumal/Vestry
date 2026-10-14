@@ -11,6 +11,7 @@ import asyncio
 import yfinance as yf
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
+from starlette.concurrency import run_in_threadpool
 
 from vestry.presentation.dependencies import get_current_user
 
@@ -157,9 +158,8 @@ def _fetch_quote_sync(symbol: str, label: str) -> MarketQuote:
 
 
 async def _fetch_quote(symbol: str, label: str) -> MarketQuote:
-    """Fetch a single quote asynchronously."""
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, _fetch_quote_sync, symbol, label)
+    """Keep blocking market I/O off the coding runtime's default executor."""
+    return await run_in_threadpool(_fetch_quote_sync, symbol, label)
 
 
 # --- Routes ---
