@@ -1,47 +1,63 @@
 ---
-title: AI usage
-description: Interpret recorded requests, token measurements, Credits, estimated costs, and coverage limits.
+title: AI usage and Analytics
+description: Inspect recorded requests, tokens, provider costs, and expandable request groups in one date range.
 ---
 
-Open **Settings → AI usage** to inspect recorded AI activity for your account. Choose a date range and wait for a successful load before interpreting the summary, chart, or request rows.
+Open **Settings → Analytics**. The route remains `/settings/ai-usage`. For a monthly overview and model distribution, use [Plan & usage](/docs/models-and-usage/plan-usage).
 
-## Read the summary
+<span id="date-ranges-and-recovery" />
 
-| Metric | Scope |
+## Choose a period
+
+Select the date range before interpreting the summary, token chart, or **Recent requests**. They share the same start and end dates and your saved [timezone](/docs/account-and-app/general#timezone), including custom dates carried from Plan & usage.
+
+A date filter selects records in that period; it does not delete older usage. Wait for a successful response after changing it. If a read fails, use **Retry** and do not attribute retained values to a newly selected range.
+
+<span id="read-the-summary" />
+
+## Summary and token activity
+
+The summary shows **Requests**, **Total tokens**, and **Provider cost**. Requests counts individual recorded model calls, even when several calls appear as one expandable row below.
+
+The token chart distinguishes input, cached input, output, and reasoning where the provider records them. Cached tokens can be a subset of input and reasoning can be included in output; do not add every displayed category to recompute the total. Missing token detail is not proof that the model performed no reasoning.
+
+<span id="understand-tokens-and-costs" />
+
+## Provider cost
+
+Vestry uses provider-reported costs when available and can estimate supported requests using the rate applicable when the request occurred. Earlier activity is not simply repriced with today's catalog. Some records still have no usable cost.
+
+The summary and request rows distinguish available amounts from missing costs. A partially priced group is incomplete, not a fully priced group with free remaining calls. An unavailable amount is not zero. A recorded zero also does not establish that a provider's entire service is free.
+
+Costs are stored in USD and displayed using your reporting currency when a conversion is available. This display is not a provider invoice: allowances, promotions, taxes, adjustments, and provider-specific accounting may differ. Check the provider account for actual billing.
+
+<span id="inspect-request-rows" />
+
+## Recent requests
+
+The table contains **Date**, **Model**, **Tokens**, and **Cost**. The current table does not display the older shadow Credits column.
+
+Calls from the same run, session, provider, model, reasoning effort, and task type can be grouped. A multi-request row shows a count; select the row to expand or collapse its individual requests. Expanded dates and model names are indented, and the original calls retain their own timestamps, token counts, and costs.
+
+Grouping does not use a simple time threshold. Unrelated requests made within the same second remain separate, and records without a run identity remain individual rows. Filtering is applied before grouping, so the group represents calls inside the selected period. The summary date is the latest request in that group.
+
+Pagination counts groups; the Requests summary counts individual calls. Expanding a group neither reruns the model nor changes the usage records.
+
+<span id="investigate-unusually-high-or-missing-usage" />
+
+## What produces usage
+
+Chat, supporting AI features, CSV analysis, Automations, Memory processing, and personalized suggestion preparation can produce recorded requests. A background request can appear even when you did not send a new Chat message.
+
+Changing a model setting affects future work rather than removing earlier usage. See [AI settings](/docs/models-and-usage/ai-settings), [Suggested prompts](/docs/vestry-intelligence/suggested-prompts), and [API keys](/docs/models-and-usage/provider-keys) for their separate controls.
+
+## Troubleshooting
+
+| Symptom | What to check |
 | --- | --- |
-| Requests | Completed provider requests recorded in the selected period |
-| Total tokens | Normalized activity from those recorded requests |
-| Shadow credits | Activity covered by Vestry Credit receipts |
-| Provider cost | Cost represented by those receipts, rather than every request row |
-
-During the beta, `1 Vestry Credit = $0.0025`. Shadow Credits are observational, not a balance deduction or payment request. Historical GLM or Voyage entries can remain for reconciliation; they do not imply those providers power current Memory or Skills retrieval.
-
-The headline cost and the request table have different coverage. A request without a Credit receipt can still have a recorded row cost. Do not use the headline as a complete total of TypeSafe, DeepSeek, or other provider billing. Provider invoices can also include allowances, promotions, taxes, and account adjustments.
-
-## Understand tokens and costs
-
-Input is context sent to the model; cached tokens are a subset of input; output is generated content. Reasoning is shown when reported. Providers differ in whether reasoning is already included in a total, so adding every displayed category can double-count activity.
-
-Missing cached or reasoning measurements mean those values were not available, not necessarily that no such work occurred. Recorded requests are not a complete log of every failed attempt or unreported provider measurement.
-
-Cost uses a provider-returned amount when available and otherwise an internal estimate when pricing is known. **~** marks an estimate. An unavailable cost is not proof of a free request. The current table can label a missing cost **Free** or say no charge was made; confirm with the provider before relying on that label.
-
-## Inspect request rows
-
-Visible columns are **Date**, **Model**, **Tokens**, **Credits**, and **Cost**. The page does not currently offer a feature or operation-type column or a session/run filter. Correlate activity with the corresponding Chat, Automation, or import; a date window alone cannot isolate one of several concurrent jobs.
-
-CSV Intelligence requests are attributed to the durable review run. Reconnecting to that same completed attempt does not intentionally count it twice; a selective retry can create another provider request. Current Memory topic searches are local text reads, not Voyage embedding calls.
-
-## Date ranges and recovery
-
-Pagination and **Rows per page** change the displayed rows, not the loaded period totals. Comparisons use the preceding comparison period. A missing comparison percentage is not zero change; inspect both absolute totals and dates.
-
-Daily filtering and aggregation use the backend database date boundary, which may differ from Profile timezone near midnight. A new range can retain the previous response while loading. If loading fails, use **Retry** and wait for success; do not attribute retained numbers to the newly selected dates.
-
-## Investigate unusually high or missing usage
-
-Check the range, request time, model, and the related work. Large input can come from long conversation context, files, or retrieved material; large output from broad requested results; repeated activity from background suggestions, imports, or frequent Automations.
-
-Narrow the task, requested length, or unnecessary Automation frequency at the owning feature. Use [AI settings](/docs/models-and-usage/ai-settings) for optional supporting tasks and [API keys](/docs/models-and-usage/provider-keys) for credential failures.
-
-If a completed request is missing, reload after preserving any input, check the owning run's terminal state, and compare provider records. This page alone cannot certify complete token metering or provider invoice accuracy.
+| Total requests exceeds visible rows | Expand grouped calls and check pagination |
+| Nearby timestamps are not grouped | Time proximity alone is not run identity |
+| A month differs from the expected local dates | Check General timezone and the selected start/end dates |
+| A cost is missing or incomplete | Inspect individual rows; do not substitute zero or infer free usage |
+| A converted cost is unavailable | Check the reporting currency and exchange-rate availability |
+| Numbers remain after a failed refresh | Retry the same period and wait for a successful read |

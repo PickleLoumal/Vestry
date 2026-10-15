@@ -13,7 +13,7 @@ Select a suggestion to place its full question in the composer. Review it, edit 
 
 The resulting conversation uses the model and reasoning effort selected in the Chat composer. Any proposed financial changes follow the usual [controlled-action and proposal approval flow](/docs/vestry-intelligence/overview#controlled-actions).
 
-When you send a generated suggestion unchanged, Vestry records it as used, removes it from the prepared list, and schedules a refresh to help avoid repetition. Editing the question before sending starts an ordinary Chat request; it may leave the original suggestion in the list.
+When you send a generated suggestion unchanged, Vestry records it as used, removes it from the prepared list, and makes it eligible for a later refresh under your saved schedule. Editing the question before sending starts an ordinary Chat request; it may leave the original suggestion in the list.
 
 ## How suggestions are prepared
 
@@ -22,13 +22,13 @@ Vestry looks for useful topics in two areas:
 - **Financial decisions:** cash flow, liquidity, goals, obligations, and meaningful trade-offs in your financial position.
 - **Life and experiences:** activities, plans, interests, and social experiences that fit the context you have shared.
 
-Preparation can read relevant ledger records, recent questions, and saved [Memory](/docs/vestry-intelligence/memory). Research may also use available tools, skills, and web search. Vestry selects related observations from that research and drafts short titles with fuller questions behind them.
+Preparation can use the sources you enable: financial records and goals, recent conversations, saved [Memory](/docs/vestry-intelligence/memory), and web research. Disabled sources are excluded from new preparation; enabling web research permits supported public-web tools. Vestry selects related observations from that research and drafts short titles with fuller questions behind them.
 
 A suggested question is a starting point for investigation. Its wording can reflect incomplete or older context. Check dates and assumptions before sending it; the subsequent Chat needs to establish the facts and supporting Evidence for its answer. Preparing suggestions does not modify business records.
 
 ## Background refresh
 
-Changes to your ledger, conversations, Memory, or supporting model settings can trigger preparation of a new batch. Your profile's timezone also determines when a new local day makes a batch due for refresh.
+Automatic preparation obeys the saved update frequency while the runtime is available. Source changes can make a batch out of date without bypassing that interval. **Manual only** disables scheduled generation; use **Update now** when you want a new batch. The app needs network access and usable provider credentials to finish preparation.
 
 Opening or refreshing Chat reads the prepared results; it does not itself start a new AI generation. If preparation is still running or fails, earlier suggestions can remain visible. When no prepared suggestions are available, Vestry can show generic starter questions instead. Those starters do not indicate that personalized research has completed.
 
@@ -36,11 +36,16 @@ Only a few suggestions appear at once. A larger batch rotates through the availa
 
 ## Configure personalized prompts
 
-Open **Settings → AI models** and find **Personalized prompts**.
+Open **Settings → Suggested prompts**.
 
-1. Enable or disable the feature using its switch.
-2. Choose an available model and reasoning mode for research and question drafting.
-3. Select **Save changes**.
+1. Set **Enable suggested prompts**.
+2. Choose the research model and supported reasoning mode.
+3. Choose **Update frequency**: Manual only, or every 1, 6, 12, 24, 72, or 168 hours.
+4. Edit **Prompt** to describe the kinds of questions you want, up to 12,000 characters.
+5. Choose the sources: **Finances and goals**, **Recent conversations**, **Memory**, and **Web research**.
+6. Select **Save changes**, or **Update now** to save changed settings and request a fresh batch.
+
+Update now requires the feature to be enabled, a non-empty prompt, and at least one source. While a refresh is active, wait rather than submitting it again. Inspect the displayed generation time and activity state to distinguish earlier suggestions from a newly completed batch.
 
 These settings are separate from the Chat composer, Automation models, and transaction **Quick suggestions**. See [AI settings](/docs/models-and-usage/ai-settings) for the supporting-feature controls.
 
@@ -48,7 +53,7 @@ Disabling the feature stops future background preparation and hides the suggesti
 
 ## Data, providers, and usage
 
-Background preparation can send relevant financial records and personal context to the provider selected for **Personalized prompts**. The process also uses **TypeSafe Jev** to select combinations of source observations. That selection can include transaction descriptions, amounts, dates, currencies, categories, and account details. Changing the research model does not replace this separate TypeSafe stage.
+Background preparation can send relevant financial records and personal context to the model provider selected in **Suggested prompts**. The process also uses **TypeSafe Jev** to select combinations of source observations. That selection can include transaction descriptions, amounts, dates, currencies, categories, and account details. Changing the research model does not replace this separate TypeSafe stage.
 
 Required provider credentials must be available for preparation to complete. Background requests can create AI usage and provider charges even when you do not send a suggested question. Review [AI usage](/docs/models-and-usage/ai-usage) and [API keys](/docs/models-and-usage/provider-keys) for usage visibility and provider responsibility.
 
@@ -56,6 +61,6 @@ Personalized prompts, Memory, and optional diagnostics have separate controls. T
 
 ## If suggestions seem missing or out of date
 
-Check that **Personalized prompts** is enabled, its settings are saved, required credentials are available, and the Vestry runtime has network access. Background preparation needs time and can retry after failures.
+Check that **Enable suggested prompts** is on, its settings are saved, required credentials are available, and the Vestry runtime has network access. Check whether the update frequency is Manual only; use **Update now** for an explicit retry after fixing a credential or network error. Earlier successful suggestions remain available while a replacement is pending or fails.
 
 An older batch or a generic starter question is not proof of a successful refresh. You can always write your own request in Chat and ask Vestry to check the current records directly.

@@ -1,57 +1,46 @@
 ---
 title: AI settings
-description: Configure the supporting AI features that run around Chat, transactions, imports, and research.
+description: Set new-chat defaults, choose models shown in the picker, and configure supporting AI features.
 ---
 
-Open **Settings → AI models** to configure the supporting AI features used across Vestry.
+Open **Settings → AI models**. Chat defaults and supporting-feature settings have separate save behavior. Automations retain their own model configuration, and [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) has its own Settings page.
 
-This page does not set one global Chat model. Select the model and reasoning effort for a Chat turn in the conversation composer. Automations also keep their own model configuration.
+## New-chat defaults and model visibility
+
+Choose a default Chat model and a supported reasoning effort. These choices apply to new conversations; an existing conversation can keep its selected model, and you can still change a turn's model in the composer.
+
+Search the model list or filter it to the enabled or reasoning models. Enable the models you want shown in the Chat picker and hide those you do not use. The default model stays enabled. **Add model** lets you add supported catalog choices; it does not connect an arbitrary provider endpoint.
+
+These Chat preferences save immediately for the signed-in account in this device's local storage. They are separate from the **Save changes** button for supporting features below and are not a promise of cross-device synchronization. If saving fails, allow local storage and retry.
 
 ## What these settings control
 
-Visible rows cover personalized prompts, skill matching, session titles, transaction parsing, Quick suggestions, Intelligence Resolve, and optional CSV analysis, according to the current catalog.
+The supporting sections show the configurable tasks in the current catalog, such as skill matching, session titles, transaction assistance, and optional CSV analysis. A row may provide a model picker, an enable switch, or a fixed model label. Use the controls actually shown; not every internal AI task is configurable.
 
-**Personalized prompts** controls the questions prepared in the background for a new Chat. See [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) for how to use them, which data and providers preparation involves, and what happens when you turn the feature off.
-
-Memory extraction and consolidation are internal fixed configurations rather than user-configurable rows. There is no Scout research setting in the current catalog. Each row's picker determines its supported model and reasoning modes.
+Memory extraction and consolidation use internal fixed configurations. Suggested-prompt model, sources, instructions, and scheduling are maintained under **Settings → Suggested prompts**, independently of this page.
 
 ## Change a supporting feature
 
-For each feature you want to change:
+1. Use the enable switch when the row provides one.
+2. Select an available model and reasoning mode when the row has a picker.
+3. Select **Save changes** after reviewing the changed rows.
 
-1. use the enable switch when the row provides one;
-2. select an available model and reasoning mode;
-3. repeat for other features as needed;
-4. select **Save changes**.
-
-Turning off an optional feature prevents that supporting task from running. It does not disable all of Vestry Intelligence.
-
-Saved changes apply to future requests. They do not replace the model already selected for a Chat turn, change an Automation that is already running, or rewrite an earlier result.
+Turning off an optional feature prevents future runs of that supporting task. It does not disable all of Vestry Intelligence. Saved choices do not rewrite earlier results or replace an in-flight request's model.
 
 ## Choose an appropriate reasoning mode
 
-Use lighter reasoning for routine classification, titles, and straightforward retrieval. Use stronger reasoning when the supporting task must compare several facts, interpret ambiguity, or combine multiple sources.
-
-Higher reasoning can take longer and create more token activity. Not every model offers every mode; use the choices shown in the picker rather than relying on a fixed model list in this guide.
+Use the modes offered by the selected model. Stronger reasoning can take longer and produce more token activity; not every model supports every effort level. Review [Analytics](/docs/models-and-usage/ai-usage) to inspect actual recorded usage.
 
 ## When a feature is unavailable
 
-Check:
+Check that the feature is enabled, its changes saved, and its selected model still appears in the current catalog. Confirm that the matching [API key](/docs/models-and-usage/provider-keys) is valid, then try a small request.
 
-1. the feature is enabled when it has an enable switch;
-2. the selected model and reasoning mode are still available in that row;
-3. your changes were saved;
-4. any required user-managed provider key is available;
-5. a new request appears under [AI usage](/docs/models-and-usage/ai-usage).
-
-See [API keys](/docs/models-and-usage/provider-keys) for provider responsibility during the beta.
+The model picker uses loaded credential status. A selectable model or catalog entry does not guarantee provider entitlement, quota, or a usable key. Model visibility preferences do not supply credentials.
 
 ## Model availability and images
 
-The picker uses the credential status it has loaded. A known missing credential disables a dependent option, but initial or failed status loading can leave an option selectable. Catalog presence or selectability is not proof that a request can run. Check the corresponding saved key and the request error.
-
-Image attachment selects a supported vision profile. Supporting-feature settings do not override that requirement. See [Images in Chat](/docs/vestry-intelligence/images).
+Image attachment requires a supported vision profile. Chat defaults and supporting-feature settings do not bypass that requirement. See [Images in Chat](/docs/vestry-intelligence/images).
 
 ## Reset supporting features
 
-**Reset to default** removes supporting-feature overrides immediately and replaces the unsaved settings draft with the resolved defaults. It does not delete API keys or reset the Chat composer or an Automation's model. Review the returned configuration before changing further rows.
+**Reset to default** immediately removes overrides for the supporting rows on this page and replaces their unsaved draft with the returned defaults. It does not reset new-chat preferences, Suggested prompts, API keys, or Automation models. Review the returned configuration before making further changes.

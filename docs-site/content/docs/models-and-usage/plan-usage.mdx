@@ -1,0 +1,41 @@
+---
+title: Plan and usage
+description: Review monthly tokens, model distribution, daily usage, projections, and the limits of beta plan controls.
+---
+
+Open **Settings → Plan & usage**. This page combines recorded AI activity with a **BETA** plan preview.
+
+## What is live and what is a preview
+
+Request counts, token totals, model distribution, daily history, and provider costs come from your recorded AI activity. The displayed plan, price, and included-token allowance are preview values. **See plans** shows the preview catalog; it does not purchase or change a subscription.
+
+**On-Demand Usage** and **Spend Limit** are saved preferences on this device, scoped to the signed-in account. They do not activate billing, authorize a payment, or enforce a provider spending limit. Continue to manage provider-side quotas and billing in the provider's account.
+
+## Review a month
+
+Use the month controls to inspect the current month or an earlier month with recorded usage. Monthly boundaries and today follow your saved [timezone](/docs/account-and-app/general#timezone).
+
+- **Usage this cycle** compares recorded tokens with the preview allowance.
+- **Usage by model** shows each model's token total and share.
+- **Daily usage** separates recorded activity from projected future days.
+- **Provider cost** summarizes available costs for the same period.
+
+Select **View requests** to open [Analytics](/docs/models-and-usage/ai-usage) with the selected month's date range. This carries the period into the detailed request list.
+
+## Understand projections
+
+Current-month projections use the last seven days, or the elapsed portion of the cycle when fewer days are available. Future daily bars and a projected allowance-exhaustion date are estimates based on that pace. They are not extra requests, invoices, or a guarantee that usage will continue at the same rate.
+
+Prior months show recorded history. A quota warning uses the preview allowance and should not be interpreted as an actual provider-side block.
+
+## Save on-demand preferences
+
+Toggle **On-Demand Usage** to save the local preference. Open **Spend Limit**, enter a supported amount in the displayed reporting currency, and save, or leave the amount blank for **No Limit**. The stored amount is kept in USD and displayed with the available reporting conversion.
+
+If saving fails, allow local storage and retry. Reopen the page to verify the saved value. These preferences do not necessarily follow you to another device.
+
+## Cost and loading boundaries
+
+Costs can be reported, estimated, partly known, or unavailable. Missing costs are not free usage. Currency conversion also requires an available rate; see [Analytics cost interpretation](/docs/models-and-usage/ai-usage#provider-cost).
+
+Wait for the selected month to load successfully. Retry a failed read before treating a blank panel as no activity. Monthly usage and request history remain separate from your financial ledger transactions.

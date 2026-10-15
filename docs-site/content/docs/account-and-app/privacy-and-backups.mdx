@@ -1,9 +1,9 @@
 ---
-title: Privacy and encrypted backups
+title: Data controls and backups
 description: Review data flows, manage optional diagnostics, report problems, reset installation identity, and export or restore local data.
 ---
 
-Open **Settings → Privacy and diagnostics**.
+Open **Settings → Data controls**. The former Privacy and diagnostics link redirects here.
 
 ## Review data flows
 
@@ -23,11 +23,11 @@ Shares technical diagnostic information when enabled. Exceptions and request con
 
 Preselects diagnostics in the feedback form. You can still review and remove them before sending.
 
-Change the toggles, then select **Save changes**. These preferences are local to this device and app storage, not synchronized across devices.
+Each toggle saves immediately; there is no separate Save changes step. Confirm the updated switch state and any save error. These preferences are local to this device and app storage, not synchronized across devices.
 
 ## Report a problem
 
-Select **Send feedback**. Your submitted report goes directly to Sentry and includes your account identity, category, and message. This explicit submission works independently of the automatic crash-reporting preference. Session and tool references are included only when you select **Include diagnostics**.
+Open **Help → Contact us**. Your submitted report goes directly to Sentry and includes your account identity, category, and message. This explicit submission works independently of the automatic crash-reporting preference. Session and tool references are included only when you select **Include diagnostics**.
 
 Retryable delivery failures, including timeouts, rate limits, and server errors, can be queued locally. Use **Refresh** to inspect pending and rejected counts. The outbox holds at most 20 items, which expire after seven days. Sign in before submitting. Missing feedback configuration and non-retryable rejections require resolving the stated cause; they are not automatically queued. Avoid duplicate submissions when delivery status is uncertain.
 
@@ -95,3 +95,15 @@ Restore is a data-replacement operation. Export a fresh backup of the current wo
 | Backup was made by a newer version | Upgrade Vestry before restoring; do not bypass compatibility checks |
 | Restore fails verification | Keep current data, preserve the file, and report the error |
 | Restored models cannot run | Check provider credential status and provider-side validity |
+
+## Reset Vestry data
+
+**Reset Vestry data** is a destructive action for the signed-in account in the local desktop app. It clears that account's financial records, Chats, Memory, Automations, saved provider keys, and related application preferences. Your sign-in identity remains, and Vestry returns to onboarding so you can set up a fresh workspace. It is not account deletion and does not delete records held by external providers or copies in exported backups.
+
+1. Export an encrypted backup first if you need to retain the workspace, and save important analysis files separately.
+2. Stop active Chats and wait for them to finish stopping.
+3. Open **Settings → Data controls → Reset Vestry data** and review the deletion warning.
+4. Type **RESET** exactly, then confirm only if you intend to clear this account's local data.
+5. Wait for completion and follow the new onboarding flow. Configure provider keys again before using features that require them.
+
+There is no Undo for reset. A rejected reset while Chat is active has not completed; stop the active work before retrying. Resetting the installation ID above is a different action and does not clear the workspace. A saved backup can be restored through the replacement procedure above, subject to its scope and compatibility checks.

@@ -38,25 +38,35 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | Subscriptions | `/subscriptions` | Recurring service charges |
 | Subscription detail | `/subscriptions/:id` | Schedule, metrics, recent transactions, and actions |
 | Installments | `/installments` | Contractual repayment plans |
-| Changelog | `/changelog` | Product release history |
 | Onboarding | `/onboarding` | Guided workspace setup |
 
 ## Settings
 
 | Navigation label | Path | Purpose |
 | --- | --- | --- |
-| Profile | `/settings/profile` | Identity, timezone, reporting currency |
-| Desktop app | `/settings/desktop` | macOS menu-bar preference |
-| Privacy and diagnostics | `/settings/privacy` | Privacy preferences, diagnostics, feedback, backup |
-| AI models | `/settings/ai-models` | Models used by supporting Chat, transaction, import, and research features |
-| API Keys | `/settings/ai-providers` | Validated, encrypted TypeSafe/Jev and DeepSeek credentials |
-| AI usage | `/settings/ai-usage` | Requests, tokens, shadow Credits, and provider cost |
-| CSV imports | `/settings/imports/csv` | Upload and review transaction files |
+| General | `/settings/general` | Appearance, timezone, reporting currency, and desktop menu bar |
+| Profile | `/settings/profile` | Photo, identity, and bookkeeping activity |
+| Plan & usage | `/settings/plan-usage` | Monthly tokens, models, costs, projections, and beta plan preview |
+| Analytics | `/settings/ai-usage` | Period-scoped requests, tokens, costs, and expandable groups |
+| AI models | `/settings/ai-models` | New-chat defaults, model visibility, and supporting tasks |
+| API keys | `/settings/ai-providers` | Validated, encrypted TypeSafe/Jev and DeepSeek credentials |
+| Suggested prompts | `/settings/suggested-prompts` | Model, instructions, source choices, schedule, and Update now |
+| Memory | `/settings/memory` | Learning/use preferences, organization, and change history |
 | Skills | `/settings/skills` | Skill catalog and protocol previews |
-| Memory | `/settings/memory` | Learning/use preferences and topic organization |
-| Dream (retained route) | `/settings/memory/dream` | Revisioned personal profile; no current sidebar or account-menu entry |
-| Legacy Tools link | `/settings/tools` | Redirects to Skills; no standalone playground in the current route tree |
+| Data controls | `/settings/data-controls` | Privacy switches, backup/restore, installation ID, feedback queue, and account reset |
+| CSV imports | `/settings/imports/csv` | Upload and review transaction files |
 | Archived chats | `/settings/archived-chats` | Restore or permanently delete sessions |
+| Dream (retained route) | `/settings/memory/dream` | Revisioned personal profile; no current sidebar or account-menu entry |
+
+### Search Settings
+
+Open Settings from the account menu, or use **⌘,** on macOS / **Ctrl+,** on supported platforms. Search by a page, field, or related term; selecting a field result opens its owning page and highlights that setting. Search helps locate configuration; it does not search your financial records.
+
+Older `/settings/desktop` links redirect to General. `/settings/privacy` redirects to Data controls, `/settings/danger-zone` opens its reset section, and `/settings/tools` redirects to Skills.
+
+### Help and release notes
+
+Open the account menu's **Help** submenu for **Docs**, **Contact us**, **Privacy policy**, and **What’s new**. Contact us opens the feedback form. What’s new displays the latest three release entries with cached content available offline; **Full changelog** opens the [official changelog](https://vestry-changelog.vercel.app/changelog). There is no separate in-app `/changelog` page.
 
 Archived financial accounts are managed from **Accounts → Archived accounts** rather than a separate route. They remain outside active balances and account pickers until restored.
 

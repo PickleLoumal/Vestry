@@ -138,7 +138,7 @@ Save each credential only in its matching provider field. A deployment fallback 
 
 If the problem began after resetting a feature model, reopen the setting and confirm the resolved provider, model, and reasoning mode. Reset removes the user override and returns the feature to the current catalog default; it should not leave the feature with a blank or incompatible mode. Future supporting requests use their resolved configuration. Internal Memory extraction and consolidation are not user-configurable model rows.
 
-See [AI settings](/docs/models-and-usage/ai-settings) for supporting features. Chat model selection belongs to the conversation composer, and Automation model selection belongs to that Automation.
+See [AI settings](/docs/models-and-usage/ai-settings) for supporting features. New-chat defaults are in AI models, while the conversation composer selects the next turn’s model. Automation model selection belongs to that Automation.
 
 ## Backup export or restore fails
 
@@ -186,3 +186,18 @@ A failed range refresh can leave older AI usage numbers visible. An unreadable a
 If subscriptions remain on loading placeholders, check whether the ledger's reporting currency loaded. This dependency differs from missing exchange rates.
 
 Proposal approval can synchronize a changed version and automatically retry. Inspect the returned group and ledger after a conflict; do not assume every version change waited for another review. A failed terminal group needs a new proposal rather than an edit to the failed group. See [transaction recovery](/docs/ledger/transactions/troubleshooting).
+
+## Settings, usage, and Memory recovery
+
+| Symptom | Owning workflow and next step |
+| --- | --- |
+| Timezone or currency is missing from Profile | Open [General](/docs/account-and-app/general), or use Settings search |
+| Suggested prompts are stale | Check enabled sources, credentials, and the saved frequency; Manual only requires Update now |
+| A new Chat uses an unexpected model | Check new-chat defaults in AI models, then the current composer's override |
+| A request count exceeds the table rows | Expand groups; summaries count individual calls while pagination counts groups |
+| Spend Limit does not stop provider usage | It is a local beta-preview preference, not an enforced billing limit |
+| Memory history shows an empty diff | Distinguish a successful zero-change run from a failed diff read; retry history before organizing again |
+| Reset is rejected while Chat runs | Stop active Chats before retrying the destructive reset |
+| What’s new is older while offline | Cached release entries remain visible; reconnect to refresh or open the full changelog |
+
+The current Memory organization entry can show model activity commentary while earlier history stays available. Its completion status and saved changes, rather than a progress animation alone, establish whether an update published.

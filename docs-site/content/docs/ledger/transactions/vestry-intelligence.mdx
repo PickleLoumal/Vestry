@@ -98,3 +98,25 @@ Read [Evidence](/docs/vestry-intelligence/evidence) for claim binding, calculate
 A transaction page in a tool result is a bounded list, not proof that every eligible row was read. Use the returned scope, counts, totals, and pagination when asserting completeness. Merchant aggregates read their eligible frontier before ranking; a visible transaction page has a different contract.
 
 Supported transaction saves and approvals can offer **View** and **Undo** in a five-second success notification. Undo targets the exact saved transaction/journal revision; it can fail after a later change. Source-managed records still follow the edit/delete rules in [Correct and protect history](/docs/ledger/transactions/correct-and-protect).
+
+## Classify a batch and review uncertainty
+
+Ask Chat to prepare a batch from supplied transaction data, identify matching accounts and categories, and suggest budget tags where appropriate. State the intended rows, date range, and any exclusions. Vestry can reuse earlier judgments for the same unchanged batch; changing the source or your decisions requires checking that the suggestions still match it.
+
+Review category paths, tags, duplicates, account matches, and any unresolved fields before proposals are prepared. Ambiguous rows need your decision or an explicit exclusion. Classification produces suggestions; it does not post the batch. Continue through the ordinary proposal review and approval controls above.
+
+Budget tags on Chat transaction proposals are optional. Vestry can suggest them when the evidence supports a classification, but an untagged proposal should not invent a budget intent merely to fill a field. The manual transaction form and CSV review keep their own validation rules.
+
+## Change existing transactions and categories
+
+Ask Chat to read the exact saved transactions before proposing edits, including batch category or tag changes. Review the selected records and the before/after classification. Managed financial records retain their source-specific editing protections, and a changed accounting revision can invalidate a prepared change.
+
+Category-tree changes are separate proposals: name the existing category path and intended new name, type, or parent. Review affected dependencies and [category structure rules](/docs/ledger/categories#change-category-structure). Neither reading the records nor accepting a suggested category substitutes for the final financial approval.
+
+## Edit a proposal spreadsheet
+
+Open a proposal's table preview to review supported fields across its rows. Account and category cells use the available ledger choices; inspect complete category paths and account currencies before applying a bulk edit. Editable sheets can contain transaction proposals, transaction changes, subscriptions, subscription changes, or installments, depending on the proposal group.
+
+The spreadsheet supports cell editing, selection, clipboard actions, formulas, and local Undo/Redo. Edits save back to the proposal; they do not post to the ledger. Wait for pending edits to save before approving or exporting. If a save fails, use the reported retry or discard action and inspect the current proposal version rather than assuming the visible cells were accepted.
+
+Keep proposal row identities intact. Inserting, deleting, or duplicating rows in the workbook is not a way to create or delete ledger transactions. A server-side revision change can require refreshing the workbook. Local spreadsheet Undo is separate from the short-lived Undo offered after a supported financial posting.
