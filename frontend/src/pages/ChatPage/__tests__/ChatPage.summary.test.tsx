@@ -1,7 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render as testingRender } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const render = (ui: ReactNode) => testingRender(ui, { wrapper: MemoryRouter })
 
 const dataMocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -11,7 +14,8 @@ const dataMocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
 }))
 
-vi.mock('react-router', () => ({
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router')>()),
   useNavigate: () => dataMocks.navigate,
   useOutletContext: () => ({
     chatHistoryOpen: false,

@@ -15,6 +15,7 @@
 
 import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
+import { MemoryRouter } from 'react-router'
 
 import { buildProposalGroup } from '@/components/tool-permission/ToolPermissionCard/fixtures'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
@@ -61,7 +62,8 @@ type TestChatFrame = CanonicalChatNotification | RuntimeEnvelope
 const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }))
 const authCapabilities = vi.hoisted(() => ({ financialMissions: false }))
 
-vi.mock('react-router', () => ({
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router')>()),
   useLocation: () => ({ pathname: '/chat', search: '' }),
   useNavigate: () => routerMocks.navigate,
   useOutletContext: () => ({
@@ -161,7 +163,7 @@ const wsMocks = vi.hoisted(() => {
       this.handlers.onSidecarEnvelope?.(envelope)
     }
     replayComplete(seq = 0) {
-      this.handlers.onReplayComplete?.(seq)
+      return this.handlers.onReplayComplete?.(seq)
     }
   }
   return { ChatWsRequestError, FakeChatWsClient }
@@ -369,11 +371,11 @@ const turnWire = (
   durationMs: null,
 })
 
-const turnStarted = (runId: string, input: string): CanonicalChatNotification[] => [
-  { type: 'turn/started', threadId: 's', turn: turnWire(runId, 'inProgress') },
+const turnStarted = (runId: string, input: string, threadId = 's'): CanonicalChatNotification[] => [
+  { type: 'turn/started', threadId, turn: turnWire(runId, 'inProgress') },
   {
     type: 'item/started',
-    threadId: 's',
+    threadId,
     turnId: runId,
     startedAtMs: 0,
     item: {
@@ -549,10 +551,12 @@ const toolCompleted = (
 const renderChatPage = (props: React.ComponentProps<typeof ChatPage> = {}) =>
   render(
     <QueryClientProvider client={queryClient}>
-      <ChatStreamProvider>
-        <StoreProbe />
-        <ChatPage {...props} />
-      </ChatStreamProvider>
+      <MemoryRouter>
+        <ChatStreamProvider>
+          <StoreProbe />
+          <ChatPage {...props} />
+        </ChatStreamProvider>
+      </MemoryRouter>
     </QueryClientProvider>
   )
 
@@ -563,7 +567,9 @@ const sendMessage = (message: string) => {
 
 const completeInitialReplay = async (): Promise<void> => {
   await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
-  act(() => client()?.replayComplete())
+  await act(async () => {
+    await client()?.replayComplete()
+  })
 }
 
 describe('ChatPage (event-sourced)', () => {
@@ -771,7 +777,7 @@ describe('ChatPage (event-sourced)', () => {
     expect(nextQuestion).toHaveClass('mt-16', 'md:mt-24')
   })
 
-  it('keeps the transcript fade and Chat background when opening and closing Sources', async () => {
+  it('keeps the transcript fade and Chat background when opening and closing Artifacts', async () => {
     const { container } = renderChatPage()
     const style = document.createElement('style')
     style.textContent = readFileSync('src/components/chat-workspace/workspaceChrome.css', 'utf8')
@@ -798,14 +804,14 @@ describe('ChatPage (event-sourced)', () => {
     fireEvent.click(toggle)
     expect(container.querySelector('.cw-chat-top-fade')).toBe(fade)
     expect(getComputedStyle(fade).opacity).toBe('1')
-    expect(screen.getByRole('complementary', { name: 'Sources' })).toBeInTheDocument()
+    expect(screen.getByRole('complementary', { name: 'Artifacts' })).toBeInTheDocument()
     expect(screen.getAllByText('Show supporting evidence').length).toBeGreaterThan(0)
     expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-background')
     expect(screen.getByTestId('chat-main-surface')).toHaveClass('bg-background')
     fireEvent.click(toggle)
     expect(container.querySelector('.cw-chat-top-fade')).toBe(fade)
     expect(getComputedStyle(fade).opacity).toBe('1')
-    expect(screen.queryByRole('complementary', { name: 'Sources' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'Artifacts' })).not.toBeInTheDocument()
     expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-background')
   })
 
@@ -1015,7 +1021,7 @@ describe('ChatPage (event-sourced)', () => {
     await completeInitialReplay()
 
     act(() => {
-      client()?.emitCanonicals(turnStarted('run-previous-mission', 'Run a mission'))
+      client()?.emitCanonicals(turnStarted('run-previous-mission', 'Run a mission', sessionId))
       client()?.emitSidecar(env(financialMissionUpdated('run-previous-mission', sessionId)))
     })
     await waitFor(() =>
@@ -1027,7 +1033,7 @@ describe('ChatPage (event-sourced)', () => {
         threadId: sessionId,
         turn: turnWire('run-previous-mission', 'completed'),
       })
-      client()?.emitCanonicals(turnStarted('run-current-question', 'Review duplicates'))
+      client()?.emitCanonicals(turnStarted('run-current-question', 'Review duplicates', sessionId))
       client()?.emitSidecar(env(askUserQuestion('run-current-question')))
     })
 
@@ -1044,7 +1050,7 @@ describe('ChatPage (event-sourced)', () => {
     await completeInitialReplay()
 
     act(() => {
-      client()?.emitCanonicals(turnStarted('run-mission-question', 'Review duplicates'))
+      client()?.emitCanonicals(turnStarted('run-mission-question', 'Review duplicates', sessionId))
       client()?.emitSidecar(env(financialMissionUpdated('run-mission-question', sessionId)))
       client()?.emitSidecar(env(askUserQuestion('run-mission-question')))
     })
@@ -1207,9 +1213,16 @@ describe('ChatPage (event-sourced)', () => {
       const sessionId = `permission-reject-${String(approved)}`
       renderChatPage({ fixedSessionId: sessionId })
       await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
-      act(() => client()?.replayComplete())
+      await act(async () => {
+        await client()?.replayComplete()
+      })
+      const request = toolPermissionRequested(
+        'run-permission-reject', `call-permission-reject-${String(approved)}`
+      )
+      if (request.event !== 'tool_permission_request') throw new Error('Invalid permission fixture')
       const permission = {
         callId: `call-permission-reject-${String(approved)}`,
+        display: request.display,
         toolName: 'dream_profile_commit',
         decision: 'ask' as const,
         status: 'pending' as const,
@@ -1261,7 +1274,7 @@ describe('ChatPage (event-sourced)', () => {
     const { container } = renderChatPage()
     await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
 
-    act(() => {
+    await act(async () => {
       client()?.emitCanonicals(turnStarted('run_question_history', 'Add my current account'))
       client()?.emitSidecar(env(askUserQuestion('run_question_history')))
       client()?.emitSidecar(env(askUserQuestionResolved('run_question_history')))
@@ -1269,7 +1282,7 @@ describe('ChatPage (event-sourced)', () => {
         toolCompleted('run_question_history', 'call-question-1', 'ask_user_question')
       )
       client()?.emitFrames(answerCompleted('run_question_history', 'Account classified.'))
-      client()?.replayComplete()
+      await client()?.replayComplete()
     })
 
     const disclosure = await screen.findByRole('button', { name: /Asked 1 question/ })

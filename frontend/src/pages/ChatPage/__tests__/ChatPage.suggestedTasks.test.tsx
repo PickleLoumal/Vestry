@@ -1,7 +1,23 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, screen, render as testingRender, waitFor } from '@testing-library/react'
+import { type ReactNode, useState } from 'react'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-router', () => ({
+function Providers({ children }: { children: ReactNode }) {
+  const [client] = useState(() =>
+    new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+  )
+  return (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
+  )
+}
+const render = (ui: ReactNode) => testingRender(ui, { wrapper: Providers })
+
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router')>()),
   useNavigate: () => vi.fn(),
   useOutletContext: () => ({
     chatHistoryOpen: false,
@@ -186,6 +202,15 @@ describe('ChatPage empty state composer', () => {
   it('shows suggestions when typing into the automatically focused editor', () => {
     render(<ChatPage />)
     fireEvent.keyDown(screen.getByLabelText('chat-input'), { key: 'a' })
+    expect(screen.getByText(suggestion.title)).toBeInTheDocument()
+  })
+
+  it('recognizes input events from composition or paste without treating shortcuts as intent', () => {
+    render(<ChatPage />)
+    const input = screen.getByLabelText('chat-input')
+    fireEvent.keyDown(input, { key: 'k', metaKey: true })
+    expect(screen.queryByText(suggestion.title)).not.toBeInTheDocument()
+    fireEvent.input(input, { target: { value: '整理我的账本' } })
     expect(screen.getByText(suggestion.title)).toBeInTheDocument()
   })
 

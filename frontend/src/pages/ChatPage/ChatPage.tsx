@@ -1065,8 +1065,28 @@ export default function ChatPage({
                           setSuggestionsInteraction({ sessionId })
                         }
                       }}
-                      onFocusCapture={(event) => {
+                      onInputCapture={(event) => {
+                        // Composition and paste need no printable keydown.
                         if (isComposerInputTarget(event.target)) {
+                          setSuggestionsInteraction({ sessionId })
+                        }
+                      }}
+                      onKeyDownCapture={(event) => {
+                        if (
+                          isComposerInputTarget(event.target) &&
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.altKey &&
+                          (event.key.length === 1 ||
+                            ['Backspace', 'Delete', 'ArrowDown'].includes(event.key))
+                        ) {
+                          setSuggestionsInteraction({ sessionId })
+                        }
+                      }}
+                      onKeyUpCapture={(event) => {
+                        // Tab may begin outside this composer. Its keyup records
+                        // keyboard entry without treating autofocus as intent.
+                        if (event.key === 'Tab' && isComposerInputTarget(event.target)) {
                           setSuggestionsInteraction({ sessionId })
                         }
                       }}

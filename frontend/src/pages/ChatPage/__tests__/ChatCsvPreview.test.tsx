@@ -1,13 +1,26 @@
-import { StrictMode, type ReactElement } from 'react'
-import { MemoryRouter } from 'react-router'
 import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
 import { customFetchBlob } from '@/shared/api/fetcher'
-import { act, fireEvent, render as testingRender, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, render as testingRender, waitFor, within } from '@testing-library/react'
+import { type ReactElement, StrictMode } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatCsvPreviewProvider, CsvPreviewButton } from '../ChatCsvPreview'
 import { SteeringUserMessageBubble, TranscriptRow } from '../TranscriptRow'
 
 const render = (ui: ReactElement) => testingRender(ui, { wrapper: MemoryRouter })
+
+// jsdom has no module workers. Keep real decoding/workbook conversion here;
+// parseCsvWorkbook.test.ts independently exercises the worker transport lifecycle.
+vi.mock('@/components/ledger-spreadsheet/parseCsvWorkbook', async () => {
+  const { csvWorkbook, decodeCsv } = await import('@/components/ledger-spreadsheet/csvWorkbook')
+  return {
+    parseCsvWorkbook: async (bytes: ArrayBuffer, id: string, name: string, signal: AbortSignal) => {
+      signal.throwIfAborted()
+      const text = decodeCsv(new Uint8Array(bytes))
+      return { ok: true, text, csv: csvWorkbook(text, id, name) }
+    },
+  }
+})
 
 vi.mock('@/shared/api/fetcher', () => ({ customFetchBlob: vi.fn() }))
 vi.mock('@/components/ledger-spreadsheet/LedgerWorkbook', () => ({
@@ -162,7 +175,7 @@ describe('Chat CSV preview', () => {
     expect(toggle).toHaveFocus()
   })
 
-  it('keeps workspace controls inside the content surface and combines files with web sources', () => {
+  it('keeps workspace controls inside the content surface and separates artifacts from cited sources', () => {
     render(
       <>
         <header data-testid="app-toolbar">Existing spending toolbar</header>
@@ -191,7 +204,10 @@ describe('Chat CSV preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open side panel' }))
     const panel = screen.getByRole('complementary', { name: 'Artifacts' })
     expect(within(panel).getByRole('button', { name: '流水.csv' })).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: /Reference/ })).toHaveAttribute(
+    expect(within(panel).queryByRole('link', { name: /Reference/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
+    fireEvent.click(screen.getByRole('button', { name: /Web/ }))
+    expect(screen.getByRole('link', { name: /Reference/ })).toHaveAttribute(
       'href',
       'https://example.com/reference'
     )

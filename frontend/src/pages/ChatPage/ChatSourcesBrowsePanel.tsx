@@ -105,6 +105,7 @@ export function ChatArtifactsBrowsePanel({
 	files: ChatWorkspaceFile[];
 	onOpenFile: (file: ChatWorkspaceFile) => void;
 }) {
+	if (!files.length) return null;
 	return (
 		<ul className="cw-source-details" aria-label="Artifacts">
 			{[...files].reverse().map((file) => (
