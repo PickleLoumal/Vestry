@@ -2,15 +2,12 @@ const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const http = require('node:http')
-const { stripTypeScriptTypes } = require('node:module')
 const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 
 async function loadRuntime() {
-  const source = fs.readFileSync(path.join(__dirname, '../src/sidecar.ts'), 'utf8')
-  const javascript = stripTypeScriptTypes(source, { mode: 'transform' })
-  return import(`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`)
+  return require('../dist/sidecar.js')
 }
 
 function fixture(t) {

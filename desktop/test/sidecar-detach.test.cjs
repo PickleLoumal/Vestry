@@ -2,15 +2,12 @@ const assert = require('node:assert/strict')
 const { fork } = require('node:child_process')
 const { once } = require('node:events')
 const fs = require('node:fs')
-const { stripTypeScriptTypes } = require('node:module')
 const os = require('node:os')
 const path = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 
 async function loadManager() {
-  const source = fs.readFileSync(path.join(__dirname, '../src/sidecar.ts'), 'utf8')
-  const javascript = stripTypeScriptTypes(source, { mode: 'transform' })
-  return import(`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`)
+  return require('../dist/sidecar.js')
 }
 
 if (process.argv[2] === 'host') {

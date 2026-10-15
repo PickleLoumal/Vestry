@@ -4,7 +4,6 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const http = require('node:http')
-const { stripTypeScriptTypes } = require('node:module')
 const { setTimeout: delay } = require('node:timers/promises')
 const test = require('node:test')
 
@@ -26,8 +25,7 @@ function fixturePython() {
 }
 
 async function fixture() {
-  const source = fs.readFileSync(path.join(__dirname, '../src/sidecar.ts'), 'utf8')
-  const { SidecarManager, findAvailableLoopbackPort } = await import(`data:text/javascript;base64,${Buffer.from(`${stripTypeScriptTypes(source, { mode: 'transform' })}\n//# sourceURL=sidecar-recovery-source.mjs`).toString('base64')}`)
+  const { SidecarManager, findAvailableLoopbackPort } = require('../dist/sidecar.js')
   const port = await findAvailableLoopbackPort()
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-recovery-'))
   const packageDirectory = path.join(directory, 'vestry/desktop')
