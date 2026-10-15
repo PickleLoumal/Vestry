@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ResetLedgerResponseMonthCounts = { [key: string]: number }
+export type GetAiTokenTotalsAiUsageTokensGetParams = {
+start_date: string;
+end_date: string;
+};

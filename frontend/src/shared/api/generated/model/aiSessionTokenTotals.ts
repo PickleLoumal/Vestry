@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface BodyAdminImportCookieAdminImportCookiePost {
-  /** Cookie CSV file */
-  file: Blob
+export interface AiSessionTokenTotals {
+  /** @minimum 0 */
+  total_tokens: number;
 }

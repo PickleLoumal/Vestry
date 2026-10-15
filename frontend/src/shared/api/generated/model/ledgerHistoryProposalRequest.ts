@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ResetLedgerResponseDeletedCounts = { [key: string]: number } | null
+export interface LedgerHistoryProposalRequest {
+  /** @pattern ^tr_[a-z0-9]+$ */
+  preview_ref: string
+}

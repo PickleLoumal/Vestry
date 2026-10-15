@@ -5,15 +5,18 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from '@tanstack/react-query'
@@ -475,4 +478,80 @@ export function useProfileAvatarSyncAvatarGet<
   }
 
   return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getPairingQrSyncPairingQrPostUrl = () => {
+  return `/sync/pairing-qr`
+}
+
+/**
+ * Issue a binding only from the authenticated desktop loopback interface.
+ * @summary Pairing Qr
+ */
+export const pairingQrSyncPairingQrPost = async (options?: RequestInit): Promise<Blob> => {
+  return customFetchBinary<Blob>(getPairingQrSyncPairingQrPostUrl(), {
+    ...options,
+    method: 'POST',
+  })
+}
+
+export const getPairingQrSyncPairingQrPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pairingQrSyncPairingQrPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pairingQrSyncPairingQrPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['pairingQrSyncPairingQrPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pairingQrSyncPairingQrPost>>,
+    void
+  > = () => {
+    return pairingQrSyncPairingQrPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PairingQrSyncPairingQrPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pairingQrSyncPairingQrPost>>
+>
+
+export type PairingQrSyncPairingQrPostMutationError = HTTPValidationError
+
+/**
+ * @summary Pairing Qr
+ */
+export const usePairingQrSyncPairingQrPost = <TError = HTTPValidationError, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof pairingQrSyncPairingQrPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof pairingQrSyncPairingQrPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getPairingQrSyncPairingQrPostMutationOptions(options), queryClient)
 }

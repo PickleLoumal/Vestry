@@ -6,11 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AiUsageRecentRowInputType =
-  | (typeof AiUsageRecentRowInputType)[keyof typeof AiUsageRecentRowInputType]
-  | null
+export type AiUsageRecentRowInputType = typeof AiUsageRecentRowInputType[keyof typeof AiUsageRecentRowInputType] | null;
+
 
 export const AiUsageRecentRowInputType = {
   query: 'query',
   document: 'document',
-} as const
+} as const;

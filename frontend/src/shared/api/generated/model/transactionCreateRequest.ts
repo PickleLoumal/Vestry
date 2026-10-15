@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { TransactionCreateRequestType } from './transactionCreateRequestType'
+import type { TransactionImportSource } from './transactionImportSource'
 
 /**
  * Request schema for creating a transaction.
@@ -55,4 +56,6 @@ export interface TransactionCreateRequest {
   notes?: string | null
   /** Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected. */
   idempotency_key?: string | null
+  /** Original source occurrence; merged transfers retain both sides */
+  import_source?: TransactionImportSource | null
 }

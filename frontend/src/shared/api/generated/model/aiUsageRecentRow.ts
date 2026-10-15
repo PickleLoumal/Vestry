@@ -5,40 +5,40 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AiUsageRecentRowBillingScope } from './aiUsageRecentRowBillingScope'
-import type { AiUsageRecentRowCostSource } from './aiUsageRecentRowCostSource'
-import type { AiUsageRecentRowInputType } from './aiUsageRecentRowInputType'
-import type { AiUsageRecentRowUsageKind } from './aiUsageRecentRowUsageKind'
+import type { AiUsageRecentRowBillingScope } from './aiUsageRecentRowBillingScope';
+import type { AiUsageRecentRowCostSource } from './aiUsageRecentRowCostSource';
+import type { AiUsageRecentRowInputType } from './aiUsageRecentRowInputType';
+import type { AiUsageRecentRowUsageKind } from './aiUsageRecentRowUsageKind';
 
 export interface AiUsageRecentRow {
-  id: string
-  created_at: string
-  scenario: string
-  provider: string
-  provider_request_id?: string | null
-  model: string
-  model_label: string
-  reasoning_effort?: string | null
+  id: string;
+  created_at: string;
+  scenario: string;
+  provider: string;
+  provider_request_id?: string | null;
+  model: string;
+  model_label: string;
+  reasoning_effort?: string | null;
   /** @minimum 0 */
-  input_tokens?: number
+  input_tokens?: number;
   /** @minimum 0 */
-  cached_input_tokens?: number
+  cached_input_tokens?: number;
   /** @minimum 0 */
-  output_tokens?: number
+  output_tokens?: number;
   /** @minimum 0 */
-  reasoning_tokens?: number
+  reasoning_tokens?: number;
   /** @minimum 0 */
-  total_tokens?: number
-  cost_usd_ticks?: number | null
-  cost_source?: AiUsageRecentRowCostSource
-  duration_ms?: number | null
-  run_id?: string | null
-  session_id?: string | null
-  credit_receipt_id?: string | null
-  credit_microcredits?: number | null
-  usage_kind?: AiUsageRecentRowUsageKind
-  input_type?: AiUsageRecentRowInputType
-  credit_pricing_version?: string | null
-  provider_pricing_version?: string | null
-  billing_scope?: AiUsageRecentRowBillingScope
+  total_tokens?: number;
+  cost_usd_ticks?: number | null;
+  cost_source?: AiUsageRecentRowCostSource;
+  duration_ms?: number | null;
+  run_id?: string | null;
+  session_id?: string | null;
+  credit_receipt_id?: string | null;
+  credit_microcredits?: number | null;
+  usage_kind?: AiUsageRecentRowUsageKind;
+  input_type?: AiUsageRecentRowInputType;
+  credit_pricing_version?: string | null;
+  provider_pricing_version?: string | null;
+  billing_scope?: AiUsageRecentRowBillingScope;
 }

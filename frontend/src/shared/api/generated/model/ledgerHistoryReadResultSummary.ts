@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ResetLedgerResponseOpeningBalances = { [key: string]: unknown }
+export type LedgerHistoryReadResultSummary = { [key: string]: unknown }

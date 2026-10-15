@@ -8,4 +8,6 @@
 
 export type GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams = {
   limit?: number
+  document_id?: string | null
+  preview?: boolean
 }

@@ -154,14 +154,14 @@
         "extract_credit_card_proposal_evidence"
       ],
       "source_override": null,
-      "summary": "Prepared statement-payment proposal; awaiting approval"
+      "summary": "Statement-payment proposal and captured ledger facts"
     },
     "propose_credit_card_statement_control": {
       "extractors": [
         "extract_credit_card_proposal_evidence"
       ],
       "source_override": null,
-      "summary": "Statement control proposal and current ledger facts; awaiting approval"
+      "summary": "Statement control proposal and captured ledger facts"
     },
     "quant_account_snapshot": {
       "extractors": [
@@ -235,6 +235,7 @@
     "ledger_transactions_query",
     "propose_category_change",
     "propose_credit_card_statement_control",
+    "propose_ledger_history_repair",
     "propose_transaction",
     "propose_transaction_change",
     "propose_transactions",
@@ -267,6 +268,7 @@
     "ledger_card_statement_read",
     "ledger_categories_read",
     "ledger_credit_card_payment_options_read",
+    "ledger_diagnostics_read",
     "ledger_installments_read",
     "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
@@ -287,6 +289,7 @@
     "propose_goal_funds_transfer",
     "propose_goal_lifecycle_transition",
     "propose_installment",
+    "propose_ledger_history_repair",
     "propose_subscription_change",
     "propose_transaction",
     "propose_transaction_change",
@@ -321,6 +324,7 @@
     "ledger_card_statement_read",
     "ledger_categories_read",
     "ledger_credit_card_payment_options_read",
+    "ledger_diagnostics_read",
     "ledger_installments_read",
     "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
@@ -341,6 +345,7 @@
     "propose_goal_funds_transfer",
     "propose_goal_lifecycle_transition",
     "propose_installment",
+    "propose_ledger_history_repair",
     "propose_subscription_change",
     "propose_transaction",
     "propose_transaction_change",
@@ -431,14 +436,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "64",
+        "contract_version": "69",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1b2d5a767c2647be733a20b925270f010b3b45522d1c0717740b4c909333bee9",
-        "tool_ref": "analysis_exec@64"
+        "tool_ref": "analysis_exec@69"
       },
       "display": {
         "activity_surface": "work",
@@ -455,7 +460,7 @@
         "extractors": [
           "_analysis_evidence"
         ],
-        "source_override": "calc"
+        "source_override": null
       },
       "is_native": false,
       "name": "analysis_exec",
@@ -833,14 +838,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "45",
+        "contract_version": "48",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:b5b7185d83f55b4109286c60ee77be3232e71883191626b31ef8e5ff54cbd48b",
-        "tool_ref": "analysis_write@45"
+        "tool_ref": "analysis_write@48"
       },
       "display": {
         "activity_surface": "work",
@@ -857,7 +862,7 @@
         "extractors": [
           "_analysis_evidence"
         ],
-        "source_override": "calc"
+        "source_override": null
       },
       "is_native": false,
       "name": "analysis_write",
@@ -1104,7 +1109,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Match import sources and classify categories and budget tags for normalized transaction rows in one registered JSON {items:[...]} artifact. Use once after account/type decisions and category setup. Does not parse CSV or change accounts, dates, amounts, types or source IDs. Uses batched Jev and one bounded fallback for unresolved fields. The runtime matches source occurrences against the ledger, excludes proven duplicates and selects up to limit rows in artifact order. Normalize the full requested source range, including paired transfer rows, before applying limit; do not truncate the source to limit first. Possible financial matches are review evidence, not proven duplicates. Return user-confirmed omissions as cumulative exclude_rows using original artifact row numbers. Balance corrections use import_source.record_kind=balance_adjustment; they need no consumption category or budget tag. No separate ledger paging or deduplication script. Returns classification_ref for editable suggestions and explicit unresolved fields with source context. For user answers, call this tool with the SAME items_artifact and returned classification_ref plus cumulative resolutions [{rows:[1,...],category_id?,tags?}]. Do not copy judgments, reconstruct paths or rewrite artifacts in analysis_exec. Pass the SAME items_artifact and classification_ref to propose_transactions; the runtime applies suggestions without another analysis script. Notes must preserve source product/service/purpose and user-confirmed context; short description alone can lose evidence. Raw judgments are reusable by reference. Unresolved optional categories/tags and possible duplicates can remain for draft review; they do not block proposal creation. Do not reclassify resolved rows.",
+        "description": "Match import sources and classify categories and budget tags for normalized transaction rows in one registered JSON {items:[...]} artifact. Use once after account/type decisions and category setup. Requires more than 100 selected transactions after source matching, exclusions and limit. Does not parse CSV or change accounts, dates, amounts, types or source IDs. Uses batched Jev and one bounded fallback for unresolved fields. The runtime matches source occurrences against the ledger, excludes proven duplicates and selects up to limit rows in artifact order. Normalize the full requested source range, including paired transfer rows, before applying limit; do not truncate the source to limit first. Possible financial matches are review evidence, not proven duplicates. Return user-confirmed omissions as cumulative exclude_rows using original artifact row numbers. Balance corrections use import_source.record_kind=balance_adjustment; they need no consumption category or budget tag. No separate ledger paging or deduplication script. Returns classification_ref for editable suggestions and explicit unresolved fields with source context. For user answers, call this tool with the SAME items_artifact and returned classification_ref plus cumulative resolutions [{rows:[1,...],category_id?,tags?}]. Do not copy judgments, reconstruct paths or rewrite artifacts in analysis_exec. Pass the SAME items_artifact and classification_ref to propose_transactions; the runtime applies suggestions without another analysis script. Notes must preserve source product/service/purpose and user-confirmed context; short description alone can lose evidence. Raw judgments are reusable by reference. Unresolved optional categories/tags and possible duplicates can remain for draft review; they do not block proposal creation. Do not reclassify resolved rows.",
         "name": "bookkeeping_classify_batch",
         "parameters": {
           "$defs": {
@@ -2097,14 +2102,93 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "4",
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:dc7f6f4eea581b9d17dc9231a3eaeaab721fa1181621b0f636982c59b005f01c",
+        "tool_ref": "ledger_diagnostics_read@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "analysis",
+        "collapse_kind": "default",
+        "group": "ledger",
+        "interaction_kind": "none",
+        "result_kind": "table",
+        "result_surface": "work",
+        "user_facing_name": "Inspect ledger history"
+      },
+      "evidence": {
+        "default_summary": "Ledger history diagnosis",
+        "extractors": [
+          "extract_diagnostic_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_diagnostics_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Diagnose incorrect historical balances, missing history, late imports and reconciliation. One scoped snapshot includes archived accounts, opening anchors, posting revisions, source identities and FX. Set coverage_start to rehearse a current-balance-preserving history reconstruction and obtain all monthly net worth values and one preview_ref; no financial changes commit. Exact-net-matched compensations are review candidates, not proven duplicates. Does not certify bank balances or completeness. Use this instead of per-account/month query loops for a historical integrity investigation.",
+        "name": "ledger_diagnostics_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "as_of": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            },
+            "coverage_start": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Rehearse reconstruction from this date, preserving current native balances. No changes are committed.",
+              "title": "Coverage Start"
+            }
+          },
+          "required": [
+            "as_of"
+          ],
+          "title": "LedgerHistoryReadRequest",
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "5",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:2788a49f852bcef4070e55a7899e5237195742fbfab4d34c1eeb6944e15bdac9",
-        "tool_ref": "ledger_installments_read@4"
+        "tool_ref": "ledger_installments_read@5"
       },
       "display": {
         "activity_surface": "work",
@@ -2262,14 +2346,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:9ce9808fd021d5f019c0100a108e7efbd9d3c01fe092a34610bd589a47d8289b",
-        "tool_ref": "ledger_subscriptions_read@2"
+        "tool_ref": "ledger_subscriptions_read@4"
       },
       "display": {
         "activity_surface": "work",
@@ -2328,14 +2412,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "9",
+        "contract_version": "10",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:536dfddd9ac535b67fdb68009392203f15e768cd46e7579498559ed7f348d566",
-        "tool_ref": "ledger_transactions_query@9"
+        "schema_digest": "sha256:9f9659b35e01e690e9d9e4ca6497ee994ba12f9376ec9973cf9845f265892c6e",
+        "tool_ref": "ledger_transactions_query@10"
       },
       "display": {
         "activity_surface": "work",
@@ -2369,7 +2453,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Search ledger transactions by date, description, account, category, tags, currency or amount. matched_count covers every match; items is one sorted page. Summaries are the default; include_items=true adds records. period_totals/date_totals describe that page, with completeness explicitly reported. next_cursor continues the same query when more records are needed. Amount filters and amount sorting use one original currency. include_reporting_amount adds transaction-date FX values in the ledger reporting currency. exclude_from_ei=false selects records included in income/expense reports; exclude_from_budget=false selects records included in budgets. Omitted exclusion filters include all records. Subscription links, installment identity and exclusion flags remain attached to each record.",
+        "description": "Search ledger transactions by date, description, account, category, tags, currency or amount. Omit limit or pass null to read every match in one call; a positive limit explicitly requests pagination without a maximum. Summaries are the default; include_items=true adds records. period_totals/date_totals describe the returned set, with completeness explicitly reported. next_cursor continues the same query when more records are needed. Amount filters and amount sorting use one original currency. include_reporting_amount adds transaction-date FX values in the ledger reporting currency. exclude_from_ei=false selects records included in income/expense reports; exclude_from_budget=false selects records included in budgets. Omitted exclusion filters include all records. Subscription links, installment identity and exclusion flags remain attached to each record.",
         "name": "ledger_transactions_query",
         "parameters": {
           "additionalProperties": false,
@@ -2447,10 +2531,13 @@
               "type": "boolean"
             },
             "limit": {
-              "default": 50,
-              "maximum": 100,
+              "default": null,
+              "description": "Omit or null returns all matches. A positive value requests a page of that size; there is no maximum.",
               "minimum": 1,
-              "type": "integer"
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "sort_by": {
               "default": "transaction_date",
@@ -2817,14 +2904,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:07c563e359c62ba73d8bfb9ed5b7762aa638e32ab677ff657641f2983fe64322",
-        "tool_ref": "propose_account_change@2"
+        "tool_ref": "propose_account_change@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3520,14 +3607,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:74323086568da2de9b43599a53b8e00343055badc7d13c735d4e04c00671fc96",
-        "tool_ref": "propose_account_reconciliation@1"
+        "schema_digest": "sha256:37ff933d37ca36c5486b1002de226e6bb926c40bf2ab694560c01bbca9a4daf6",
+        "tool_ref": "propose_account_reconciliation@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3559,37 +3646,51 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare an account target-balance reconciliation for explicit approval. Call ledger_accounts_read first and pass the exact account_id selected by the user. Pass the target balance as a decimal string and an explicit ledger date. Currency, current balance, ledger scope, snapshot revision, and idempotency identity are resolved and frozen by the server. The proposal creates no reconciliation entry until approved, and approval fails if the account balance changed. Put the returned answer_token exactly once at the semantic position where the approval card belongs, on its own line as a standalone paragraph.",
+        "description": "Prepare one or more account target-balance reconciliations in one proposal group. Use items for related accounts reviewed together; use a one-item call when an account needs its own explanation or approval. Do not split a related batch into one call per account by default. Call ledger_accounts_read first and use its exact account IDs. Each target is an exact decimal string with an explicit ledger date; include each account only once per batch. The server freezes each account's currency, balance and revision. Execution uses the saved approval mode and fails if a frozen account balance changed. Place the returned answer_token once as a standalone paragraph where the batch belongs.",
         "name": "propose_account_reconciliation",
         "parameters": {
           "additionalProperties": false,
           "properties": {
-            "account_id": {
-              "description": "Exact canonical account id returned by ledger_accounts_read.",
-              "type": "string"
-            },
-            "date": {
-              "description": "Explicit ledger date in YYYY-MM-DD.",
-              "type": "string"
+            "items": {
+              "description": "Accounts to reconcile together; one item is also valid.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "account_id": {
+                    "description": "Exact canonical account id returned by ledger_accounts_read.",
+                    "type": "string"
+                  },
+                  "date": {
+                    "description": "Explicit ledger date in YYYY-MM-DD.",
+                    "type": "string"
+                  },
+                  "notes": {
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "target_balance": {
+                    "description": "Exact target balance as a decimal string in the account currency.",
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "account_id",
+                  "target_balance",
+                  "date"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
             },
             "memo": {
-              "description": "Optional short memo shown on the approval card.",
-              "type": "string"
-            },
-            "notes": {
-              "maxLength": 2048,
-              "type": "string"
-            },
-            "target_balance": {
-              "description": "Exact target balance as a decimal string in the account currency.",
-              "minLength": 1,
+              "description": "Optional short memo for this proposal group.",
               "type": "string"
             }
           },
           "required": [
-            "account_id",
-            "target_balance",
-            "date"
+            "items"
           ],
           "type": "object"
         },
@@ -3600,14 +3701,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:f44768006e0ac889fcf21afcc5e17c0a7901121c51831a253c9c34a4d9339bd2",
-        "tool_ref": "propose_budget_plan@1"
+        "tool_ref": "propose_budget_plan@2"
       },
       "display": {
         "activity_surface": "work",
@@ -3747,14 +3848,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:f5fe18fb3660a147e7affc12669609e5d3502bae39b7ab3587fad91f41317e3a",
-        "tool_ref": "propose_category_change@3"
+        "tool_ref": "propose_category_change@4"
       },
       "display": {
         "activity_surface": "work",
@@ -4061,14 +4162,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "4",
+        "contract_version": "5",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:cf69e7d661ef276fc2bcd0dd6af038078a61715b2f76462f3725d9db30b08756",
-        "tool_ref": "propose_credit_card_payment@4"
+        "tool_ref": "propose_credit_card_payment@5"
       },
       "display": {
         "activity_surface": "work",
@@ -4081,7 +4182,7 @@
         "user_facing_name": "Propose Credit Card Payment"
       },
       "evidence": {
-        "default_summary": "Prepared statement-payment proposal; awaiting approval",
+        "default_summary": "Statement-payment proposal and captured ledger facts",
         "extractors": [
           "extract_credit_card_proposal_evidence"
         ],
@@ -4167,14 +4268,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:298e21fdcd5e7a2d582f76486f426747a077492ab65d7d294ea2273f09fa794e",
-        "tool_ref": "propose_credit_card_statement_control@2"
+        "tool_ref": "propose_credit_card_statement_control@3"
       },
       "display": {
         "activity_surface": "work",
@@ -4187,7 +4288,7 @@
         "user_facing_name": "Propose Credit Card Statement Control"
       },
       "evidence": {
-        "default_summary": "Statement control proposal and current ledger facts; awaiting approval",
+        "default_summary": "Statement control proposal and captured ledger facts",
         "extractors": [
           "extract_credit_card_proposal_evidence"
         ],
@@ -4259,14 +4360,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:a249e38e44b2ed1c0669e3cf71e64b76fa76f344a53a9349fb362d3c84f2bb08",
-        "tool_ref": "propose_goal_archive@2"
+        "tool_ref": "propose_goal_archive@3"
       },
       "display": {
         "activity_surface": "work",
@@ -4389,14 +4490,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:d17291cddba34b66f5610c49bcfa5402e6c7cb18f89f3d60500151b7b00c4c0f",
-        "tool_ref": "propose_goal_definition_change@2"
+        "tool_ref": "propose_goal_definition_change@3"
       },
       "display": {
         "activity_surface": "work",
@@ -5003,14 +5104,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:78134623334b43499034a39da891c9417390a41e430360cbc2cfd4a5c51268d8",
-        "tool_ref": "propose_goal_funding_binding_change@3"
+        "tool_ref": "propose_goal_funding_binding_change@4"
       },
       "display": {
         "activity_surface": "work",
@@ -5341,14 +5442,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:82b7f26244599ba66027cacbeaeaac391f4b0273be359249d39ccaccca31b99f",
-        "tool_ref": "propose_goal_funds_transfer@2"
+        "tool_ref": "propose_goal_funds_transfer@3"
       },
       "display": {
         "activity_surface": "work",
@@ -5705,14 +5806,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:93dc67c71ae4df15bd557141999de49428042476bedebe660cd9937463cb7ffa",
-        "tool_ref": "propose_goal_lifecycle_transition@2"
+        "tool_ref": "propose_goal_lifecycle_transition@3"
       },
       "display": {
         "activity_surface": "work",
@@ -5801,14 +5902,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "5",
+        "contract_version": "6",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:a4b12e36cdb33776d6523e46df4515e809566d7045fb96538805c80c1a09b9e2",
-        "tool_ref": "propose_installment@5"
+        "tool_ref": "propose_installment@6"
       },
       "display": {
         "activity_surface": "work",
@@ -5955,14 +6056,75 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "6",
+        "contract_version": "2",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:1cc85bc83a0f70eecfe2a9fbcfe091220199745f85ed630b0a28dc319f61f214",
+        "tool_ref": "propose_ledger_history_repair@2"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Ledger History Repair"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_ledger_history_repair",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare the reviewed history repair from ledger_diagnostics_read.preview_ref. Reuse the existing preview; do not author opening amounts or copy transaction IDs. The proposal preserves current native balances, archives original opening observations and voids reviewed compensations only after proposal-group approval. The user confirms current balances and history completeness in that approval.",
+        "name": "propose_ledger_history_repair",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "preview_ref": {
+              "pattern": "^tr_[a-z0-9]+$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "preview_ref"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "7",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:98661154d0fe0c83a48e4e552f179e51122b94bfa5fd313cede731250078d5bc",
-        "tool_ref": "propose_subscription_change@6"
+        "tool_ref": "propose_subscription_change@7"
       },
       "display": {
         "activity_surface": "work",
@@ -6327,14 +6489,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "4",
+        "contract_version": "5",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:bb6a2eee1ab8161b66c21234822627a29fa6b459b56a9029fcd7860db4c8cea1",
-        "tool_ref": "propose_transaction@4"
+        "tool_ref": "propose_transaction@5"
       },
       "display": {
         "activity_surface": "work",
@@ -6436,14 +6598,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:3a5e1ad410b801d97fc7a8330d8a15442664eb70f5e8d223760062c80b7abcd1",
-        "tool_ref": "propose_transaction_change@1"
+        "tool_ref": "propose_transaction_change@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6730,14 +6892,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "6",
+        "contract_version": "7",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:36b8da3bad9d22c11a6c2eea07a17fa061bada989ca71526d687fa4742f91337",
-        "tool_ref": "propose_transactions@6"
+        "tool_ref": "propose_transactions@7"
       },
       "display": {
         "activity_surface": "work",
@@ -7461,14 +7623,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "proposal_lookup",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:740d13e2c34d71d09b364eaa1c3c1c1f131c0933e83cc82a2f758b55e544eb74",
-        "tool_ref": "subscription_search@2"
+        "tool_ref": "subscription_search@3"
       },
       "display": {
         "activity_surface": "work",

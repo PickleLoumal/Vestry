@@ -13,6 +13,7 @@ import type { LedgerSubscriptionReadItem } from './ledgerSubscriptionReadItem'
 export interface LedgerSubscriptionsReadResponse {
   subscriptions: LedgerSubscriptionReadItem[]
   count: number
+  state_counts?: Partial<Record<'active' | 'paused', number>>
   active_only: boolean
   as_of: string
   query_scope: LedgerSubscriptionQueryScope

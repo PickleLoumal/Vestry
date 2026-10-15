@@ -7,7 +7,7 @@
  */
 
 export interface AiTokenActivityDay {
-  date: string
+  date: string;
   /** @minimum 0 */
-  count: number
+  count: number;
 }

@@ -28,12 +28,18 @@ import type {
   GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetParams,
   GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGet200,
   GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetParams,
+  GroupedProposalToolResult,
   HTTPValidationError,
+  LedgerHistoryProposalRequest,
+  LedgerHistoryReadRequest,
+  LedgerHistoryReadResult,
   LedgerListResponse,
   LedgerPaymentOccurrencesReadResponse,
   LedgerResponse,
   LedgerUpcomingPaymentsReadResponse,
   LedgerUpdateRequest,
+  PreviewLedgerHistoryLedgersHistoryPreviewPostParams,
+  ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams,
   ReadPaymentOccurrencesLedgersPaymentOccurrencesGetParams,
   ReadUpcomingPaymentsLedgersUpcomingPaymentsGetParams,
 } from '../../model'
@@ -55,6 +61,235 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result
 }
 
+export const getPreviewLedgerHistoryLedgersHistoryPreviewPostUrl = (
+  params: PreviewLedgerHistoryLedgersHistoryPreviewPostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/ledgers/history/preview?${stringifiedParams}`
+    : `/ledgers/history/preview`
+}
+
+/**
+ * @summary Preview Ledger History
+ */
+export const previewLedgerHistoryLedgersHistoryPreviewPost = async (
+  ledgerHistoryReadRequest: LedgerHistoryReadRequest,
+  params: PreviewLedgerHistoryLedgersHistoryPreviewPostParams,
+  options?: RequestInit
+): Promise<LedgerHistoryReadResult> => {
+  return customFetch<LedgerHistoryReadResult>(
+    getPreviewLedgerHistoryLedgersHistoryPreviewPostUrl(params),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(ledgerHistoryReadRequest),
+    }
+  )
+}
+
+export const getPreviewLedgerHistoryLedgersHistoryPreviewPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewLedgerHistoryLedgersHistoryPreviewPost>>,
+    TError,
+    { data: LedgerHistoryReadRequest; params: PreviewLedgerHistoryLedgersHistoryPreviewPostParams },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewLedgerHistoryLedgersHistoryPreviewPost>>,
+  TError,
+  { data: LedgerHistoryReadRequest; params: PreviewLedgerHistoryLedgersHistoryPreviewPostParams },
+  TContext
+> => {
+  const mutationKey = ['previewLedgerHistoryLedgersHistoryPreviewPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewLedgerHistoryLedgersHistoryPreviewPost>>,
+    { data: LedgerHistoryReadRequest; params: PreviewLedgerHistoryLedgersHistoryPreviewPostParams }
+  > = (props) => {
+    const { data, params } = props ?? {}
+
+    return previewLedgerHistoryLedgersHistoryPreviewPost(data, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PreviewLedgerHistoryLedgersHistoryPreviewPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewLedgerHistoryLedgersHistoryPreviewPost>>
+>
+export type PreviewLedgerHistoryLedgersHistoryPreviewPostMutationBody = LedgerHistoryReadRequest
+export type PreviewLedgerHistoryLedgersHistoryPreviewPostMutationError = HTTPValidationError
+
+/**
+ * @summary Preview Ledger History
+ */
+export const usePreviewLedgerHistoryLedgersHistoryPreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewLedgerHistoryLedgersHistoryPreviewPost>>,
+      TError,
+      {
+        data: LedgerHistoryReadRequest
+        params: PreviewLedgerHistoryLedgersHistoryPreviewPostParams
+      },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewLedgerHistoryLedgersHistoryPreviewPost>>,
+  TError,
+  { data: LedgerHistoryReadRequest; params: PreviewLedgerHistoryLedgersHistoryPreviewPostParams },
+  TContext
+> => {
+  return useMutation(
+    getPreviewLedgerHistoryLedgersHistoryPreviewPostMutationOptions(options),
+    queryClient
+  )
+}
+export const getProposeLedgerHistoryRepairLedgersHistoryProposalsPostUrl = (
+  params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/ledgers/history/proposals?${stringifiedParams}`
+    : `/ledgers/history/proposals`
+}
+
+/**
+ * @summary Propose Ledger History Repair
+ */
+export const proposeLedgerHistoryRepairLedgersHistoryProposalsPost = async (
+  ledgerHistoryProposalRequest: LedgerHistoryProposalRequest,
+  params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams,
+  options?: RequestInit
+): Promise<GroupedProposalToolResult> => {
+  return customFetch<GroupedProposalToolResult>(
+    getProposeLedgerHistoryRepairLedgersHistoryProposalsPostUrl(params),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(ledgerHistoryProposalRequest),
+    }
+  )
+}
+
+export const getProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
+    TError,
+    {
+      data: LedgerHistoryProposalRequest
+      params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
+    },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
+  TError,
+  {
+    data: LedgerHistoryProposalRequest
+    params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
+  },
+  TContext
+> => {
+  const mutationKey = ['proposeLedgerHistoryRepairLedgersHistoryProposalsPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
+    {
+      data: LedgerHistoryProposalRequest
+      params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
+    }
+  > = (props) => {
+    const { data, params } = props ?? {}
+
+    return proposeLedgerHistoryRepairLedgersHistoryProposalsPost(data, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>
+>
+export type ProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationBody =
+  LedgerHistoryProposalRequest
+export type ProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationError = HTTPValidationError
+
+/**
+ * @summary Propose Ledger History Repair
+ */
+export const useProposeLedgerHistoryRepairLedgersHistoryProposalsPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
+      TError,
+      {
+        data: LedgerHistoryProposalRequest
+        params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
+      },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof proposeLedgerHistoryRepairLedgersHistoryProposalsPost>>,
+  TError,
+  {
+    data: LedgerHistoryProposalRequest
+    params: ProposeLedgerHistoryRepairLedgersHistoryProposalsPostParams
+  },
+  TContext
+> => {
+  return useMutation(
+    getProposeLedgerHistoryRepairLedgersHistoryProposalsPostMutationOptions(options),
+    queryClient
+  )
+}
 export const getListLedgersLedgersGetUrl = () => {
   return `/ledgers`
 }

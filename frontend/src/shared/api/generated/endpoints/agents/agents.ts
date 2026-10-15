@@ -34,6 +34,8 @@ import type {
   ModelPreferencesUpdate,
   PatchSessionAgentsSessionsSessionIdPatch200,
   PostHocVerificationRecord,
+  ProposalApprovalPreferenceUpdate,
+  ProposalApprovalPreferences,
   ProposalApproveAllRequest,
   ProposalApproveItemRequest,
   ProposalEditItemRequest,
@@ -75,6 +77,280 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result
 }
 
+export const getGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetUrl = () => {
+  return `/agents/proposal-approval-preferences`
+}
+
+/**
+ * @summary Get Proposal Approval Preferences
+ */
+export const getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet = async (
+  options?: RequestInit
+): Promise<ProposalApprovalPreferences> => {
+  return customFetch<ProposalApprovalPreferences>(
+    getGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetQueryKey = () => {
+  return [`/agents/proposal-approval-preferences`] as const
+}
+
+export const getGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+  >,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<
+        ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+      >,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>>
+  > = () => getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>>
+  >
+export type GetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetQueryError =
+  HTTPValidationError
+
+export function useGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet<
+  TData = Awaited<
+    ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet<
+  TData = Awaited<
+    ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet<
+  TData = Awaited<
+    ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Proposal Approval Preferences
+ */
+
+export function useGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet<
+  TData = Awaited<
+    ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions =
+    getGetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getSetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutUrl = () => {
+  return `/agents/proposal-approval-preferences`
+}
+
+/**
+ * @summary Set Proposal Approval Preferences
+ */
+export const setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut = async (
+  proposalApprovalPreferenceUpdate: ProposalApprovalPreferenceUpdate,
+  options?: RequestInit
+): Promise<ProposalApprovalPreferences> => {
+  return customFetch<ProposalApprovalPreferences>(
+    getSetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutUrl(),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(proposalApprovalPreferenceUpdate),
+    }
+  )
+}
+
+export const getSetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut>
+      >,
+      TError,
+      { data: ProposalApprovalPreferenceUpdate },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<ReturnType<typeof setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut>>,
+    TError,
+    { data: ProposalApprovalPreferenceUpdate },
+    TContext
+  > => {
+    const mutationKey = ['setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut']
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<typeof setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut>
+      >,
+      { data: ProposalApprovalPreferenceUpdate }
+    > = (props) => {
+      const { data } = props ?? {}
+
+      return setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut(data)
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type SetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut>>
+  >
+export type SetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutMutationBody =
+  ProposalApprovalPreferenceUpdate
+export type SetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Set Proposal Approval Preferences
+ */
+export const useSetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut>
+      >,
+      TError,
+      { data: ProposalApprovalPreferenceUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPut>>,
+  TError,
+  { data: ProposalApprovalPreferenceUpdate },
+  TContext
+> => {
+  return useMutation(
+    getSetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutMutationOptions(options),
+    queryClient
+  )
+}
 export const getUploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostUrl = (
   sessionId: string
 ) => {
@@ -173,6 +449,171 @@ export const useUploadChatAttachmentAgentsSessionsSessionIdAttachmentsPost = <
     queryClient
   )
 }
+export const getListChatArtifactsAgentsSessionsSessionIdArtifactsGetUrl = (sessionId: string) => {
+  return `/agents/sessions/${sessionId}/artifacts`
+}
+
+/**
+ * List committed uploads and published outputs from the owned session catalog.
+ * @summary List Chat Artifacts
+ */
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGet = async (
+  sessionId: string,
+  options?: RequestInit
+): Promise<ChatAttachmentReferenceModel[]> => {
+  return customFetch<ChatAttachmentReferenceModel[]>(
+    getListChatArtifactsAgentsSessionsSessionIdArtifactsGetUrl(sessionId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getListChatArtifactsAgentsSessionsSessionIdArtifactsGetQueryKey = (
+  sessionId: string
+) => {
+  return [`/agents/sessions/${sessionId}/artifacts`] as const
+}
+
+export const getListChatArtifactsAgentsSessionsSessionIdArtifactsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListChatArtifactsAgentsSessionsSessionIdArtifactsGetQueryKey(sessionId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>
+  > = () => listChatArtifactsAgentsSessionsSessionIdArtifactsGet(sessionId)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: sessionId !== null && sessionId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListChatArtifactsAgentsSessionsSessionIdArtifactsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>
+>
+export type ListChatArtifactsAgentsSessionsSessionIdArtifactsGetQueryError = HTTPValidationError
+
+export function useListChatArtifactsAgentsSessionsSessionIdArtifactsGet<
+  TData = Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListChatArtifactsAgentsSessionsSessionIdArtifactsGet<
+  TData = Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListChatArtifactsAgentsSessionsSessionIdArtifactsGet<
+  TData = Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Chat Artifacts
+ */
+
+export function useListChatArtifactsAgentsSessionsSessionIdArtifactsGet<
+  TData = Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+  TError = HTTPValidationError,
+>(
+  sessionId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChatArtifactsAgentsSessionsSessionIdArtifactsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getListChatArtifactsAgentsSessionsSessionIdArtifactsGetQueryOptions(
+    sessionId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
 export const getDiscardChatAttachmentAgentsSessionsSessionIdAttachmentsAttachmentIdDeleteUrl = (
   sessionId: string,
   attachmentId: string
@@ -2081,7 +2522,7 @@ export const getGetSessionHistoryAgentsSessionsSessionIdHistoryGetUrl = (
  * Get conversation history for a specific session.
  *
  * Returns:
- *     List of interactions (query + response_summary) ordered by time.
+ *     Interactions with query, canonical document and attribution, ordered by time.
  * @summary Get Session History
  */
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGet = async (

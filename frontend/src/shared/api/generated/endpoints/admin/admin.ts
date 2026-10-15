@@ -25,18 +25,14 @@ import type {
   AccessRequestListResponse,
   AdminDiagMonthAdminDiagMonthGetParams,
   AuthMeResponse,
-  BodyAdminImportCookieAdminImportCookiePost,
-  BodyAdminResetRunAdminResetRunPost,
   DiagMonthResponse,
   GetProviderReconciliationAdminCreditBillingReconciliationGetParams,
   HTTPValidationError,
-  ImportCookieResponse,
   ListAccessRequestsAdminLandingAccessRequestsGetParams,
   LoginRequest,
   ProviderReconciliationResponse,
   ProviderStatementRequest,
   ProviderStatementResponse,
-  ResetLedgerResponse,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -333,181 +329,6 @@ export function useAdminMeAdminAuthMeGet<
   return withQueryKey(query, queryOptions.queryKey)
 }
 
-export const getAdminImportCookieAdminImportCookiePostUrl = () => {
-  return `/admin/import/cookie`
-}
-
-/**
- * @summary Admin Import Cookie
- */
-export const adminImportCookieAdminImportCookiePost = async (
-  bodyAdminImportCookieAdminImportCookiePost: BodyAdminImportCookieAdminImportCookiePost,
-  options?: RequestInit
-): Promise<ImportCookieResponse> => {
-  const formData = new FormData()
-  formData.append(`file`, bodyAdminImportCookieAdminImportCookiePost.file)
-
-  return customFetch<ImportCookieResponse>(getAdminImportCookieAdminImportCookiePostUrl(), {
-    ...options,
-    method: 'POST',
-    body: formData,
-  })
-}
-
-export const getAdminImportCookieAdminImportCookiePostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof adminImportCookieAdminImportCookiePost>>,
-    TError,
-    { data: BodyAdminImportCookieAdminImportCookiePost },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof adminImportCookieAdminImportCookiePost>>,
-  TError,
-  { data: BodyAdminImportCookieAdminImportCookiePost },
-  TContext
-> => {
-  const mutationKey = ['adminImportCookieAdminImportCookiePost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof adminImportCookieAdminImportCookiePost>>,
-    { data: BodyAdminImportCookieAdminImportCookiePost }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return adminImportCookieAdminImportCookiePost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type AdminImportCookieAdminImportCookiePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof adminImportCookieAdminImportCookiePost>>
->
-export type AdminImportCookieAdminImportCookiePostMutationBody =
-  BodyAdminImportCookieAdminImportCookiePost
-export type AdminImportCookieAdminImportCookiePostMutationError = HTTPValidationError
-
-/**
- * @summary Admin Import Cookie
- */
-export const useAdminImportCookieAdminImportCookiePost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof adminImportCookieAdminImportCookiePost>>,
-      TError,
-      { data: BodyAdminImportCookieAdminImportCookiePost },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof adminImportCookieAdminImportCookiePost>>,
-  TError,
-  { data: BodyAdminImportCookieAdminImportCookiePost },
-  TContext
-> => {
-  return useMutation(getAdminImportCookieAdminImportCookiePostMutationOptions(options), queryClient)
-}
-export const getAdminResetRunAdminResetRunPostUrl = () => {
-  return `/admin/reset/run`
-}
-
-/**
- * @summary Admin Reset Run
- */
-export const adminResetRunAdminResetRunPost = async (
-  bodyAdminResetRunAdminResetRunPost: BodyAdminResetRunAdminResetRunPost,
-  options?: RequestInit
-): Promise<ResetLedgerResponse> => {
-  const formData = new FormData()
-  formData.append(`file`, bodyAdminResetRunAdminResetRunPost.file)
-  formData.append(`owner_user_id`, bodyAdminResetRunAdminResetRunPost.owner_user_id)
-  formData.append(`ledger_id`, bodyAdminResetRunAdminResetRunPost.ledger_id)
-  if (bodyAdminResetRunAdminResetRunPost.apply !== undefined) {
-    formData.append(`apply`, bodyAdminResetRunAdminResetRunPost.apply.toString())
-  }
-
-  return customFetch<ResetLedgerResponse>(getAdminResetRunAdminResetRunPostUrl(), {
-    ...options,
-    method: 'POST',
-    body: formData,
-  })
-}
-
-export const getAdminResetRunAdminResetRunPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof adminResetRunAdminResetRunPost>>,
-    TError,
-    { data: BodyAdminResetRunAdminResetRunPost },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof adminResetRunAdminResetRunPost>>,
-  TError,
-  { data: BodyAdminResetRunAdminResetRunPost },
-  TContext
-> => {
-  const mutationKey = ['adminResetRunAdminResetRunPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof adminResetRunAdminResetRunPost>>,
-    { data: BodyAdminResetRunAdminResetRunPost }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return adminResetRunAdminResetRunPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type AdminResetRunAdminResetRunPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof adminResetRunAdminResetRunPost>>
->
-export type AdminResetRunAdminResetRunPostMutationBody = BodyAdminResetRunAdminResetRunPost
-export type AdminResetRunAdminResetRunPostMutationError = HTTPValidationError
-
-/**
- * @summary Admin Reset Run
- */
-export const useAdminResetRunAdminResetRunPost = <TError = HTTPValidationError, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof adminResetRunAdminResetRunPost>>,
-      TError,
-      { data: BodyAdminResetRunAdminResetRunPost },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof adminResetRunAdminResetRunPost>>,
-  TError,
-  { data: BodyAdminResetRunAdminResetRunPost },
-  TContext
-> => {
-  return useMutation(getAdminResetRunAdminResetRunPostMutationOptions(options), queryClient)
-}
 export const getAdminDiagMonthAdminDiagMonthGetUrl = (
   params?: AdminDiagMonthAdminDiagMonthGetParams
 ) => {

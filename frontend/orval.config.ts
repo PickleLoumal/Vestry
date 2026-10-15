@@ -66,6 +66,12 @@ export default defineConfig({
 
         // Operation-specific overrides
         operations: {
+          pairing_qr_sync_pairing_qr_post: {
+            mutator: {
+              path: './src/shared/api/fetcher.ts',
+              name: 'customFetchBinary',
+            },
+          },
           profile_avatar_sync_avatar_get: {
             mutator: {
               path: './src/shared/api/fetcher.ts',
@@ -116,7 +122,7 @@ export default defineConfig({
       override: { zod: { version: 3 } },
     },
     hooks: {
-      afterAllFilesWrite: 'biome format --write',
+      afterAllFilesWrite: ['node scripts/order-zod-constants.mjs', 'biome format --write'],
     },
   },
 })

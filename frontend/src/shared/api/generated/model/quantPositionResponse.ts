@@ -11,7 +11,7 @@
  */
 export interface QuantPositionResponse {
   as_of: string
-  net_worth: number
+  net_worth: number | null
   liquid_assets: number | null
   reporting_currency: string
 }

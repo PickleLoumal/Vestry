@@ -7,7 +7,7 @@
  */
 
 /**
- * An immutable file installed in the authenticated Chat data workspace.
+ * An immutable upload or published artifact in the authenticated Chat workspace.
  */
 export interface ChatAttachmentReferenceModel {
   /**
@@ -38,7 +38,7 @@ export interface ChatAttachmentReferenceModel {
   relativePath: string
   /** @pattern ^[a-f0-9]{64}$ */
   sha256: string
-  /** @minimum 1 */
+  /** @minimum 0 */
   byteLength: number
   /**
    * @minLength 1

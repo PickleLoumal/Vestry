@@ -5,10 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AiTokenActivityDay } from './aiTokenActivityDay'
+import type { AiTokenActivityDay } from './aiTokenActivityDay';
 
 export interface AiTokenActivityResponse {
-  start_date: string
-  end_date: string
-  days: AiTokenActivityDay[]
+  start_date: string;
+  end_date: string;
+  days: AiTokenActivityDay[];
 }
