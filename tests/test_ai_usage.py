@@ -546,6 +546,7 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
     event_id = uuid4()
 
     payload = {
+        "monthly_token_limit": 1_000_000,
         "range": None,
         "start_date": "2026-06-19",
         "end_date": "2026-07-18",
@@ -613,6 +614,7 @@ def test_ai_usage_response_accepts_native_database_uuid() -> None:
     payload["recent"] = [summarize_usage_group(event_id, [raw])]
     response = AiUsageResponse.model_validate(payload)
 
+    assert response.monthly_token_limit == 1_000_000
     assert response.recent[0].id == event_id
     assert response.recent[0].model_label == "glm-5.2-max"
     assert response.page_size == 100
