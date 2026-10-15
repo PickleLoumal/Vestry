@@ -367,9 +367,9 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
         ("goal-builder", "11"),
         ("pf-savings-goals", "16"),
         ("mkt-market-data", "8"),
-        ("chain-of-thought", "3"),
-        ("fs-earnings-analysis", "4"),
-        ("fs-initiating-coverage", "4"),
+        ("chain-of-thought", "4"),
+        ("fs-earnings-analysis", "5"),
+        ("fs-initiating-coverage", "6"),
     ],
 )
 def test_changed_evidence_contract_skills_have_auditable_versions(
@@ -385,7 +385,9 @@ def test_reasoning_skill_does_not_reintroduce_numeric_shortcuts() -> None:
 
     assert "Show the reasoning steps" not in reasoning
     assert "default: HKD" not in reasoning
-    assert "never expose private chain-of-thought or provider reasoning" in reasoning
+    assert "Do not expose private chain-of-thought or provider reasoning." in " ".join(
+        reasoning.split()
+    )
 
 
 @pytest.mark.asyncio
