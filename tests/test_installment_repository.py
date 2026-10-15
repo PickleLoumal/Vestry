@@ -688,9 +688,13 @@ async def test_auto_post_catches_up_every_due_period_in_schedule_order(
 
     assert result["posted_count"] == 3
     from vestry.ledger.models import AutomationEventOutboxModel
-    notices = [item for item in session.added if isinstance(item, AutomationEventOutboxModel)]
+    notices = [
+        item for item in session.added if isinstance(item, AutomationEventOutboxModel)
+    ]
     assert len(notices) == 3
-    assert {item.source_ref for item in notices} == {item["transaction_id"] for item in result["posted"]}
+    assert {item.source_ref for item in notices} == {
+        item["transaction_id"] for item in result["posted"]
+    }
     assert [item["payment_number"] for item in result["posted"]] == [1, 2, 3]
     assert [item["posted_date"] for item in result["posted"]] == [
         "2026-06-18",

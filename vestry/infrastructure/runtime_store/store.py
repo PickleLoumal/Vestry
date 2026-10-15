@@ -296,10 +296,13 @@ class RuntimeStore:
 
             await migrate_memory_v2(self)
             from pathlib import Path
+
             from vestry import notifications
 
             async with self._connection() as conn:
-                await conn.execute(Path(notifications.__file__).with_name("schema.sql").read_text())
+                schema_path = Path(notifications.__file__).with_name("schema.sql")
+                schema = schema_path.read_text()
+                await conn.execute(schema)
         logger.info("runtime_store_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:

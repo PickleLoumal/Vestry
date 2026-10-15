@@ -321,7 +321,10 @@ async def _recurring_auto_post_loop() -> None:
                 if settings.recurring_auto_post_enabled and now >= next_post_at:
                     try:
                         result = await _run_recurring_auto_post_once()
-                        if result.get("posted_count", 0) or result.get("failure_count", 0):
+                        if (
+                            result.get("posted_count", 0)
+                            or result.get("failure_count", 0)
+                        ):
                             logger.info("recurring_auto_post_completed", result=result)
                     except Exception as exc:
                         logger.warning("recurring_auto_post_failed", error=str(exc))

@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
@@ -83,17 +82,25 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         deepseek_flash_vision_migration,
         deepseek_reasoning_migration,
         goal_automation_capability_migration,
-        responses_loop_state_migration,
         memory_v2_migration,
+        responses_loop_state_migration,
     )
 
     memory = RuntimeStore()
     memory._schema_bootstrap_enabled = True
     calls: list[str] = []
 
+    class Connection:
+        async def execute(self, sql: str) -> None:
+            from vestry import notifications
+
+            schema = Path(notifications.__file__).with_name("schema.sql").read_text()
+            assert sql == schema
+            calls.append("notifications")
+
     @asynccontextmanager
-    async def use_connection() -> AsyncIterator[object]:
-        yield object()
+    async def use_connection() -> AsyncIterator[Connection]:
+        yield Connection()
 
     async def legacy(_memory: RuntimeStore) -> bool:
         calls.append("legacy")
@@ -178,7 +185,11 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         async def migrate(_memory, version=version):
             calls.append(f"loop_state_v{version}")
             return True
-        monkeypatch.setattr(responses_loop_state_migration, f"migrate_responses_loop_state_v{version}", migrate)
+        monkeypatch.setattr(
+            responses_loop_state_migration,
+            f"migrate_responses_loop_state_v{version}",
+            migrate,
+        )
     async def native_memory(_memory):
         calls.append("memory_v2")
     monkeypatch.setattr(memory_v2_migration, "migrate_memory_v2", native_memory)
@@ -200,6 +211,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         "loop_state_v14",
         "goal_automation",
         "memory_v2",
+        "notifications",
     ]
 
 
