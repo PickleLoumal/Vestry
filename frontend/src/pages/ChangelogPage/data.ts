@@ -6246,5 +6246,41 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ],
   ),
+  release(
+    '0.3.2',
+    'October 15, 2026',
+    ['Chat', 'Accounts', 'Notifications', 'Memory'],
+    'Account history, a notification inbox, and lasting chat files',
+    'Review account balance history and spending forecasts, follow financial activity from a durable notification inbox, and return to files generated in earlier chats. Answers retain their evidence when conversations reopen, while Memory can resume interrupted organization work.',
+    [
+      group('Added', [
+        item('Account history and forecasts', 'Open an account to inspect its balance history, current balance, spending forecast, and related details. Missing historical coverage remains visible instead of becoming a fabricated trend.'),
+        item('Notification inbox', 'Review activity from subscriptions, installments, Automations, Memory, budgets, and usage thresholds. Mark notifications read, archive them, or remind yourself later; details open the underlying activity.'),
+        item('Files that stay with a conversation', 'Generated analysis files remain attached to their conversation after temporary workspaces are cleaned. Browse artifacts separately from cited web, Memory, and session sources.'),
+        item('Explicit approval modes', 'Choose manual review, automatic approval, or Unlimited execution. The selected mode stays with your account; Unlimited is an explicit authorization for direct database execution and still records results and refreshes affected financial views.'),
+        item('Backup operation progress', 'Follow export and restore progress across the desktop app and its local runtime. Reloading the interface preserves the operation and its final success, cancellation, or error state.'),
+        item('Mobile pairing', 'Open Mobile from the application navigation to obtain an authenticated pairing code and QR image for the current workspace.'),
+      ]),
+      group('Changed', [
+        item('Recoverable Memory organization', 'Memory retains reviewed topic revisions and recovery checkpoints. Interrupted work can resume within its request and cost budgets; failed intermediate changes do not become published knowledge.'),
+        item('Account and conversation usage', 'Account menus use the configured monthly allowance, and conversations show their actual recorded token consumption. Missing usage stays unavailable rather than appearing as zero.'),
+        item('Smoother long conversations and spreadsheets', 'Long conversations reuse stable message views and pause hidden surfaces. CSV previews and spreadsheet rendering move heavier work off the interface thread while preserving literal cell contents.'),
+        item('Composer and workspace navigation', 'Command menus, account mentions, model shortcuts, date ranges, and selection menus share more consistent keyboard and pointer behavior. Session previews and workspace tabs retain their conversation identity.'),
+        item('Financial analysis methods', 'Skills retain their domain methods and evidence requirements with fewer fixed report templates. New intertemporal-planning references cover income, consumption, liquidity constraints, and uncertainty.'),
+        item('Current product guides', 'Guides describe General settings, profiles, data controls, model preferences, Memory, usage, Help, and sources using the current application behavior.'),
+      ]),
+      group('Fixed', [
+        item('One final answer across live chat and history', 'Final answers follow the same verification, publication, and restoration path. Reopening a conversation preserves source identity, formatted values, and pending approval state without creating a second answer.'),
+        item('Transaction fields keep their meaning', 'Transaction reads retain field labels, date types, account identity, categories, and subscription or installment context. Complete reads preserve their requested scope and evidence references.'),
+        item('Historical balance repair and statement attribution', 'Imported balances retain their business dates. Supported history repairs remain reviewable proposals, and balance adjustments settle only explicitly associated credit-card statements.'),
+        item('Proposal states and precise amounts', 'Proposal cards preserve individual approval outcomes and decimal amount strings. Mixed decisions, reconciliations, and account details remain consistent with the server-owned proposal group.'),
+        item('Suggestions respond to input intent', 'Automatic focus no longer opens suggestions on its own. Pointer entry, keyboard input, Chinese composition, and paste can reveal them; leaving the composer hides them without losing a selected prompt.'),
+        item('Desktop and chart recovery', 'Trusted application pages can recover after renderer loss. Charts retain valid measurements while hidden and keep their data, axes, and reveal transitions synchronized.'),
+      ]),
+      group('Security', [
+        item('Scoped financial changes', 'Budget and installment changes validate active categories and ledger ownership. Permission resumes validate the capability being continued, and diagnostics bound traversal and attachment size before encoding.'),
+      ]),
+    ],
+  ),
 
 ]
