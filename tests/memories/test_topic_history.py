@@ -93,7 +93,9 @@ def test_activity_describes_changed_sections_and_metadata(before, after, expecte
     assert activity["deletions"] >= 0
 
 
-def test_history_cache_is_revision_scoped_and_does_not_share_mutable_results(tmp_path, monkeypatch):
+def test_history_cache_is_revision_scoped_and_does_not_share_mutable_results(
+    tmp_path, monkeypatch,
+):
     from vestry.memories import publication
 
     _git(tmp_path, 'init')
@@ -126,6 +128,7 @@ def test_history_cache_is_revision_scoped_and_does_not_share_mutable_results(tmp
 
 def test_activity_retains_all_change_descriptions():
     from difflib import unified_diff
+
     from vestry.memories.publication import topic_diff_activity
 
     after = "".join(f"## Section {i}\nContent\n" for i in range(5))

@@ -10,9 +10,9 @@ import fcntl
 import json
 import os
 import subprocess
+from contextlib import contextmanager
 from copy import deepcopy
 from functools import lru_cache
-from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -671,7 +671,11 @@ def topic_revision_history(
     elif not re.fullmatch(r"[0-9a-f]{40}", head):
         raise ValueError("Invalid memory revision")
     _git(repository, "merge-base", "--is-ancestor", head, "HEAD")
-    return deepcopy(_topic_revision_history_at_head(str(repository.resolve()), path, head, offset, limit))
+    return deepcopy(
+        _topic_revision_history_at_head(
+            str(repository.resolve()), path, head, offset, limit
+        )
+    )
 
 
 @lru_cache(maxsize=128)
