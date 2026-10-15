@@ -1435,6 +1435,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "value_marker",
                 "citation_marker",
                 "field_id",
+                "label",
+                "datatype",
                 "field_label",
                 "unit",
                 "currency",
