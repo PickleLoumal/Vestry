@@ -97,20 +97,3 @@
   triggers.
 - A similar replacement can diverge materially through concentration, factors,
   fees, dividends, liquidity, and market movement during the restricted period.
-- The analysis is informational and read-only. It cannot guarantee recognition,
-  tax savings, fills, or exposure preservation.
-
-## Evidence-bearing output requirements
-
-- State jurisdiction, tax year, account scope, as-of date, current official rule
-  source/date, user/advisor tax inputs, and visibility limitations.
-- Provide lot-level quantity, basis, price, unrealized result, holding period,
-  character, candidate status, potential matching transactions, and the exact
-  rule uncertainty.
-- Show gross and modeled tax effects, netting/carryover/timing assumptions, fees,
-  replacement exposure and tracking comparison, and economic-benefit sensitivity.
-- Separate verified ledger facts, market observations, official rules, user tax
-  facts, assumptions, and derived estimates.
-- End with incomplete candidates, evidence still required, decision questions
-  for a qualified tax professional, and a source appendix. Do not state that a
-  transaction is legally safe or execute it.

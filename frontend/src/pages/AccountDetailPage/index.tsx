@@ -1,3 +1,8 @@
+import { AccountSpendingForecast } from './AccountSpendingForecastPanel'
+import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
+import { getPeriodDates } from '@/components/transactions/periodRange'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { AccountBalanceHero } from './AccountBalanceHero'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
@@ -12,7 +17,6 @@ import {
   MoreHorizontalIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
@@ -20,8 +24,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
-import { AccountCardDetailFace } from '@/components/accounts/AccountCardDetailFace'
+import { AccountDetailsSidebar } from './AccountDetailsSidebar'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BalanceReconciliationDialog } from '@/components/accounts/BalanceReconciliationDialog'
 import {
@@ -33,11 +36,7 @@ import {
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import { StatementStatusPill } from '@/components/accounts/StatementStatusPill'
-import {
-  ACCOUNT_BALANCE_TYPOGRAPHY,
-  MoneyParts,
-  moneyDisplayString,
-} from '@/components/common/MoneyParts'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
 import { TransactionActivityTable } from '@/components/transactions/TransactionActivityTable'
 import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
@@ -239,34 +238,6 @@ function PaymentProgressRing({
         className={state === 'active' ? 'stroke-emerald-ink' : 'stroke-muted-foreground'}
       />
     </svg>
-  )
-}
-
-function UtilizationProgressRing({ value }: { value: number }) {
-  const arc = value
-  const strokeClassName = value >= 80 ? 'stroke-foreground' : 'stroke-muted-foreground'
-
-  return (
-    <span className="inline-flex size-4 shrink-0 items-center justify-center">
-      <svg className="size-4 overflow-visible" viewBox="0 0 16 16" aria-hidden>
-        <title>Credit utilization</title>
-        <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-progress-track" />
-        {arc > 0 ? (
-          <circle
-            cx="8"
-            cy="8"
-            r="5.8"
-            fill="none"
-            pathLength="100"
-            strokeDasharray={`${arc} 100`}
-            strokeLinecap="round"
-            strokeWidth="1.7"
-            className={strokeClassName}
-            transform="rotate(-90 8 8)"
-          />
-        ) : null}
-      </svg>
-    </span>
   )
 }
 
@@ -653,6 +624,8 @@ function StatementActivityGroup({
 }
 
 export function AccountDetailPage() {
+  const [headerCardExpanded, setHeaderCardExpanded] = useState(false)
+  const [detailView, setDetailView] = useState<'overview' | 'history'>('overview')
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -660,6 +633,7 @@ export function AccountDetailPage() {
   const [balanceEditOpen, setBalanceEditOpen] = useState(false)
   const [reconcileAmountValue, setReconcileAmountValue] = useState('')
   const timezone = useProfileTimezone()
+  const [historyRange, setHistoryRange] = useState(() => getPeriodDates('30d', timezone)!)
   const [reconcileDate, setReconcileDate] = useState(() => getLocalDateKey(new Date(), timezone))
   const [reconcileNotes, setReconcileNotes] = useState('')
   const [reconcileBusy, setReconcileBusy] = useState(false)
@@ -820,11 +794,21 @@ export function AccountDetailPage() {
     [statementGroups]
   )
 
-  const totalPages = Math.max(1, Math.ceil(accountTransactions.length / pageSize) || 1)
+  const visibleTransactions = useMemo(() => detailView === 'history'
+    ? accountTransactions
+        .filter((transaction) => transaction.date >= historyRange.start && transaction.date <= historyRange.end)
+        .toSorted((a, b) => b.date.localeCompare(a.date))
+    : accountTransactions, [accountTransactions, detailView, historyRange.start, historyRange.end])
+  const totalPages = Math.max(1, Math.ceil(visibleTransactions.length / pageSize) || 1)
   const paginatedTransactions = useMemo(() => {
     const start = (page - 1) * pageSize
-    return accountTransactions.slice(start, start + pageSize)
-  }, [accountTransactions, page])
+    return visibleTransactions.slice(start, start + pageSize)
+  }, [visibleTransactions, page])
+
+  useEffect(() => {
+    setPage(1)
+    setCheckedTransactionIds(new Set())
+  }, [detailView, historyRange.start, historyRange.end])
 
   useEffect(() => {
     if (!activeTransaction) return
@@ -836,14 +820,6 @@ export function AccountDetailPage() {
     if (next !== activeTransaction) setActiveTransaction(next)
   }, [accountTransactions, activeTransaction])
 
-  const { data: activitySummary } = useQuery({
-    queryKey: ['accounts', accountId, 'activity-summary'],
-    enabled: Boolean(accountId),
-    queryFn: () =>
-      customFetch<{ inflow: number; outflow: number; month_change_percent: number | null }>(
-        `/accounts/${accountId}/activity-summary`
-      ),
-  })
   const statementCollapseDefaultSignatureRef = useRef<string | null>(null)
   const expectedBalanceSnapshotStrRef = useRef<string | null>(null)
   const targetAmountInputRef = useRef<HTMLInputElement | null>(null)
@@ -851,6 +827,7 @@ export function AccountDetailPage() {
 
   useEffect(() => {
     setPage(1)
+    setHeaderCardExpanded(false)
     setCheckedTransactionIds(new Set())
     setActiveTransaction(null)
   }, [accountId])
@@ -884,8 +861,6 @@ export function AccountDetailPage() {
     return () => window.cancelAnimationFrame(frame)
   }, [balanceEditOpen])
 
-  const momChange = { pct: activitySummary?.month_change_percent ?? null }
-
   if (!account) {
     return (
       <div className="flex h-full flex-col items-center justify-center p-8 text-center">
@@ -906,10 +881,6 @@ export function AccountDetailPage() {
     (candidate) =>
       candidate.type === 'asset' && candidate.id !== account.id && candidate.is_system !== true
   )
-  const inflow = activitySummary?.inflow
-  const outflow = activitySummary?.outflow
-  const utilizationPct =
-    typeof creditCard?.utilization_pct === 'number' ? creditCard.utilization_pct : null
   const reconcileButtonLabel = isCreditCard ? 'Adjust current balance' : 'Reconcile balance'
   const reconcileTitle = isCreditCard ? 'Adjust current card balance' : 'Reconcile current balance'
   const reconcileDescription = isCreditCard
@@ -995,7 +966,7 @@ export function AccountDetailPage() {
     }
   }
 
-  async function submitReconcile() {
+  async function submitReconcile(expectedBalance?: string) {
     if (!account) return
     setReconcileFlash(null)
     setReconcileError(null)
@@ -1004,7 +975,7 @@ export function AccountDetailPage() {
       setReconcileError('Enter a valid amount.')
       return
     }
-    const expectedWire = expectedBalanceSnapshotStrRef.current
+    const expectedWire = expectedBalance ?? expectedBalanceSnapshotStrRef.current
     if (!expectedWire) {
       setReconcileError('Session expired. Close and open reconcile again.')
       return
@@ -1178,175 +1149,49 @@ export function AccountDetailPage() {
         breadcrumbs={[{ label: 'Accounts', to: '/accounts' }, { label: account.name }]}
       />
 
-      {/* px-10 leaves room for the queue's 32px hover bleed plus an 8px gap from the card edge. */}
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-10 py-6 select-none [&_input]:select-text [&_textarea]:select-text lg:py-8">
-        {/* New Header Section */}
-        <div className="mb-4 flex shrink-0 flex-col gap-12 rounded-[24px] bg-gradient-to-b from-muted/70 to-surface-soft/40 p-8 xl:mb-6 xl:flex-row xl:items-center">
-          {/* Left: Card */}
-          <div className="w-[320px] shrink-0">
-            <AccountCardDetailFace key={account.id} account={account} />
-            <div className="mt-2 flex justify-center">
-              <AccountCardDesignControl accountId={account.id} />
-            </div>
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <main className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1600px] flex-col p-4 select-none [&_input]:select-text [&_textarea]:select-text">
+        <div className="flex min-w-0 items-center gap-6 pb-5 pt-4">
+          <div className="w-16 shrink-0 sm:w-20">
+            <AccountCardInteractive account={account} expanded={headerCardExpanded} onExpandedChange={setHeaderCardExpanded} artworkOnly faceClassName="rounded-lg !p-0" />
           </div>
-
-          {/* Middle: Balance & Flow */}
-          <div className="flex flex-col justify-center xl:px-8 xl:border-r border-border-strong/50 flex-1">
-            <div className="text-secondary-text text-[15px] mb-1">Balance</div>
-            <div
-              className={cn(
-                ACCOUNT_BALANCE_TYPOGRAPHY,
-                'text-[40px] text-foreground mb-2 leading-none'
-              )}
-            >
-              <MoneyParts
-                amount={account.current_balance}
-                currency={account.currency_code}
-                options={currencyMoneyOptions(account.currency_code)}
-                minorClassName="text-[24px] text-secondary-text"
-                currencyClassName="text-[18px] text-muted-foreground"
-              />
-            </div>
-            {momChange.pct == null ? (
-              <div className="mb-8 text-sm font-normal text-subtle">MoM —</div>
-            ) : (
-              <div
-                className={cn(
-                  'mb-8 flex items-center gap-1.5 text-sm font-normal tabular-nums',
-                  momChange.pct >= 0 ? 'text-emerald-ink' : 'text-red-ink'
-                )}
-              >
-                <ArrowDownIcon
-                  className={cn('size-4 shrink-0', momChange.pct >= 0 && 'rotate-180')}
-                  aria-hidden
-                />
-                <span>
-                  MoM {momChange.pct >= 0 ? '+' : ''}
-                  {momChange.pct.toFixed(2)}%
-                </span>
-              </div>
-            )}
-
-            <div className="flex gap-12">
-              <div>
-                <div className="text-muted-foreground text-xs mb-1.5 font-normal">Money in</div>
-                <div className="font-normal text-foreground">
-                  <MoneyParts
-                    amount={inflow ?? '—'}
-                    currency={account.currency_code}
-                    options={currencyMoneyOptions(account.currency_code)}
-                  />
-                </div>
-              </div>
-              <div>
-                <div className="text-muted-foreground text-xs mb-1.5 font-normal">Money out</div>
-                <div className="font-normal text-foreground">
-                  <MoneyParts
-                    amount={outflow ?? '—'}
-                    currency={account.currency_code}
-                    options={currencyMoneyOptions(account.currency_code)}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right: credit profile */}
-          <div className="flex flex-1 flex-col justify-center min-w-0">
-            {isCreditCard ? (
-              <section aria-label="Credit card profile" className="flex flex-col gap-5">
-                <div className="flex items-baseline justify-between gap-4">
-                  <h2 className="text-[15px] font-normal tracking-tight text-foreground">
-                    Credit profile
-                  </h2>
-                  <span className="text-xs text-muted-foreground">
-                    {creditCard?.next_statement_cycle_start && creditCard?.next_statement_cycle_end
-                      ? `Cycle ${creditCard.next_statement_cycle_start} – ${creditCard.next_statement_cycle_end}`
-                      : 'Statement cycle unavailable'}
-                  </span>
-                </div>
-
-                <dl className="flex flex-col">
-                  <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-muted-foreground">Current cycle forecast</dt>
-                    <dd className="text-right text-2xl font-normal tracking-tight text-foreground tabular-nums">
-                      {typeof creditCard?.next_statement_amount === 'number' ? (
-                        <MoneyParts
-                          amount={creditCard.next_statement_amount}
-                          currency={account.currency_code}
-                          options={currencyMoneyOptions(account.currency_code)}
-                        />
-                      ) : (
-                        '—'
-                      )}
-                    </dd>
-                  </div>
-
-                  <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-muted-foreground">This cycle new</dt>
-                    <dd className="text-right text-sm font-normal text-foreground tabular-nums">
-                      {typeof creditCard?.next_statement_new_charges === 'number' ? (
-                        <MoneyParts
-                          amount={creditCard.next_statement_new_charges}
-                          currency={account.currency_code}
-                          options={currencyMoneyOptions(account.currency_code)}
-                        />
-                      ) : (
-                        '—'
-                      )}
-                    </dd>
-                  </div>
-
-                  <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-muted-foreground">Credit limit</dt>
-                    <dd className="text-right text-sm font-normal text-foreground tabular-nums">
-                      {typeof creditCard?.credit_limit === 'number' ? (
-                        <MoneyParts
-                          amount={creditCard.credit_limit}
-                          currency={account.currency_code}
-                          options={currencyMoneyOptions(account.currency_code)}
-                        />
-                      ) : (
-                        '—'
-                      )}
-                    </dd>
-                  </div>
-
-                  <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-muted-foreground">Available credit</dt>
-                    <dd className="text-right text-sm font-normal text-foreground tabular-nums">
-                      {typeof creditCard?.available_credit === 'number' ? (
-                        <MoneyParts
-                          amount={creditCard.available_credit}
-                          currency={account.currency_code}
-                          options={currencyMoneyOptions(account.currency_code)}
-                        />
-                      ) : (
-                        '—'
-                      )}
-                    </dd>
-                  </div>
-
-                  <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-muted-foreground">Utilization</dt>
-                    <dd className="flex min-w-[180px] items-center justify-end gap-2 text-right text-sm font-normal text-foreground tabular-nums">
-                      {utilizationPct == null ? (
-                        '—'
-                      ) : (
-                        <>
-                          <UtilizationProgressRing value={utilizationPct} />
-                          <span>{creditCard?.utilization_pct?.toFixed(1)}%</span>
-                        </>
-                      )}
-                    </dd>
-                  </div>
-                </dl>
-              </section>
-            ) : null}
+          <div className="min-w-0">
+            <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">{account.name}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {isCreditCard ? 'Credit card' : account.type === 'liability' ? 'Liability' : 'Asset'}
+              <span className="mx-2" aria-hidden="true">·</span>
+              {account.currency_code}
+            </p>
           </div>
         </div>
+        <Tabs value={detailView} onValueChange={(value) => setDetailView(value as 'overview' | 'history')} className="border-b border-border-soft">
+          <TabsList aria-label="Account detail view" className="h-auto justify-start gap-6 rounded-none bg-transparent p-0">
+            {[['overview', 'Overview'], ['history', 'Historical Data']].map(([value, label]) => (
+              <TabsTrigger key={value} value={value} className="rounded-none border-b-2 border-transparent px-0 py-4 data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none">
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <div className="grid min-w-0 grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,8fr)_minmax(300px,3fr)]">
+        <div className="min-w-0">
+        <AccountBalanceHero
+          view={detailView}
+          onRangeChange={setHistoryRange}
+          key={account.id}
+          accountId={account.id}
+          currency={account.currency_code}
+        />
 
-        <div className="flex min-h-0 flex-1 flex-col">
+        {detailView === 'overview' && (
+          <AccountSpendingForecast
+            account={account}
+            transactions={accountTransactions}
+            statements={statements}
+            loading={transactionsLoading || (isCreditCard && statementsLoading)}
+          />
+        )}
+        <div className="flex min-h-[480px] shrink-0 flex-col">
           {isSystemAccount && account.type === 'asset' ? (
             <div className="mb-4 max-w-sm">
               <AccountLiquidityField
@@ -1371,7 +1216,7 @@ export function AccountDetailPage() {
           <div className="flex shrink-0 flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex flex-col">
               <h2 className="text-sm font-medium tracking-[-0.02em] text-foreground">
-                {isCreditCard ? 'Statement activity' : 'Recent transactions'}
+                {detailView === 'history' ? 'Transaction history' : isCreditCard ? 'Statement activity' : 'Recent transactions'}
               </h2>
             </div>
 
@@ -1510,7 +1355,7 @@ export function AccountDetailPage() {
           </div>
 
           {/* Match CSV review: one empty state when the queue is empty (no sidebar twin). */}
-          {!isCreditCard && accountTransactions.length === 0 && !activeTransaction ? (
+          {(!isCreditCard || detailView === 'history') && visibleTransactions.length === 0 && !activeTransaction ? (
             <div className="relative flex min-h-0 flex-1 flex-col">
               <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
                 {transactionsLoading ? (
@@ -1534,7 +1379,7 @@ export function AccountDetailPage() {
           ) : (
             <div className="relative flex min-h-0 flex-1 flex-col xl:flex-row">
               <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-                {isCreditCard ? (
+                {isCreditCard && detailView === 'overview' ? (
                   <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide pt-2">
                     {statementsLoading || transactionsLoading ? (
                       <div className="rounded-xl border border-border/60 bg-background p-8 text-center text-sm text-muted-foreground">
@@ -1793,7 +1638,7 @@ export function AccountDetailPage() {
                   </div>
                 )}
 
-                {!isCreditCard && accountTransactions.length > 0 ? (
+                {(!isCreditCard || detailView === 'history') && visibleTransactions.length > 0 ? (
                   <div
                     className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl"
                     data-account-pagination-pill
@@ -1803,8 +1648,8 @@ export function AccountDetailPage() {
                         Page {page} of {totalPages}
                       </span>
                       <span className="text-subtle">
-                        {accountTransactions.length.toLocaleString()}{' '}
-                        {accountTransactions.length === 1 ? 'transaction' : 'transactions'}
+                        {visibleTransactions.length.toLocaleString()}{' '}
+                        {visibleTransactions.length === 1 ? 'transaction' : 'transactions'}
                       </span>
                     </p>
                     <Button
@@ -2089,7 +1934,11 @@ export function AccountDetailPage() {
             onSubmit={submitReconcile}
           />
         </div>
+        </div>
+        <AccountDetailsSidebar account={account} />
+        </div>
       </main>
+      </div>
     </div>
   )
 }

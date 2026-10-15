@@ -2,7 +2,7 @@
 name: fs-portfolio-monitoring
 display_name: Portfolio monitoring
 domain: finance
-version: "4"
+version: "5"
 priority: 80
 description: "Monitor portfolio-company performance against an evidenced plan, prior periods, covenants, and underwriting case with traceable variance analysis."
 when_to_use: "Use for monthly or quarterly portfolio-company reviews, KPI and covenant monitoring, board summaries, or management question lists."
@@ -35,9 +35,7 @@ stated materiality policy. Never assume a universal green/yellow/red threshold,
 sector KPI, or covenant formula. Missing plan or covenant inputs make the
 corresponding conclusion unavailable, not compliant.
 
-Return scope and data quality, executive summary, KPI table, variance drivers,
-cash/debt and covenant status, trend analysis, material exceptions, management
-questions, and evidence gaps. If requested, create a new dashboard table,
+If requested, create a new dashboard table,
 chart, CSV, or workbook artifact; do not control an external application,
 ingest a private portal, or publish board materials externally.
 

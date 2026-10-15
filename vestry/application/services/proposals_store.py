@@ -7,9 +7,13 @@ from __future__ import annotations
 import asyncio
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from copy import deepcopy
+from datetime import UTC, datetime
 from typing import Any, Protocol
+from uuid import uuid4
 
 from vestry.application.services.proposal_models import (
+    ApprovalMode,
+    ProposalApprovalPreferences,
     assert_proposal_document_successor,
     validate_proposal_group_document,
 )
@@ -38,6 +42,10 @@ class ProposalApprovalUnitOfWork(Protocol):
     document: dict[str, object] | None
     session: Any | None
 
+    async def get_approval_preferences(
+        self, actor: str
+    ) -> ProposalApprovalPreferences: ...
+
     async def save_group(
         self,
         document: dict[str, object],
@@ -47,6 +55,14 @@ class ProposalApprovalUnitOfWork(Protocol):
 
 
 class ProposalStore(Protocol):
+    async def get_approval_preferences(
+        self, actor: str
+    ) -> ProposalApprovalPreferences: ...
+
+    async def set_approval_mode(
+        self, actor: str, mode: ApprovalMode
+    ) -> ProposalApprovalPreferences: ...
+
     async def get_session_summary(
         self, session_id: str, *, actor: str
     ) -> list[dict[str, object]]: ...
@@ -61,6 +77,10 @@ class ProposalStore(Protocol):
     async def get_group(
         self, group_id: str, *, actor: str
     ) -> dict[str, object] | None: ...
+
+    async def get_groups(
+        self, group_ids: list[str], *, actor: str
+    ) -> dict[str, dict[str, object]]: ...
 
     async def get_pending_session_ids(
         self,
@@ -82,10 +102,17 @@ class _InMemoryProposalApprovalUnitOfWork:
         self,
         *,
         document: dict[str, object] | None,
+        preferences: ProposalApprovalPreferences,
     ) -> None:
+        self.preferences = preferences
         self.document = deepcopy(document) if document is not None else None
         self.session = None
         self.staged_document: dict[str, object] | None = None
+
+    async def get_approval_preferences(self, actor: str) -> ProposalApprovalPreferences:
+        if self.document is None or self.document.get("actor") != actor:
+            return ProposalApprovalPreferences()
+        return self.preferences
 
     async def save_group(
         self,
@@ -114,6 +141,23 @@ class InMemoryProposalStore:
     def __init__(self) -> None:
         self._groups: dict[str, dict[str, object]] = {}
         self._lock = asyncio.Lock()
+        self._preferences: dict[str, ProposalApprovalPreferences] = {}
+
+    async def get_approval_preferences(self, actor: str) -> ProposalApprovalPreferences:
+        async with self._lock:
+            return self._preferences.get(actor, ProposalApprovalPreferences())
+
+    async def set_approval_mode(
+        self, actor: str, mode: ApprovalMode
+    ) -> ProposalApprovalPreferences:
+        async with self._lock:
+            current = self._preferences.get(actor)
+            if current is None or current.mode != mode:
+                current = ProposalApprovalPreferences(
+                    mode=mode, grant_id=str(uuid4()), updated_at=datetime.now(UTC)
+                )
+                self._preferences[actor] = current
+            return current
 
     async def get_session_summary(
         self, session_id: str, *, actor: str
@@ -173,9 +217,7 @@ class InMemoryProposalStore:
                 if existing is None:
                     raise KeyError(f"Proposal group {group_id_any} not found")
                 if int(existing.get("version") or 0) != expected_version:
-                    raise ProposalStoreVersionConflictError(
-                        current=deepcopy(existing)
-                    )
+                    raise ProposalStoreVersionConflictError(current=deepcopy(existing))
             elif existing is not None:
                 raise ValueError(f"Proposal group {group_id_any} already exists")
             if existing is not None:
@@ -196,7 +238,10 @@ class InMemoryProposalStore:
             row = self._groups.get(group_id)
             if row is not None and row.get("actor") != actor:
                 row = None
-            unit_of_work = _InMemoryProposalApprovalUnitOfWork(document=row)
+            unit_of_work = _InMemoryProposalApprovalUnitOfWork(
+                document=row,
+                preferences=self._preferences.get(actor, ProposalApprovalPreferences()),
+            )
             yield unit_of_work
             if unit_of_work.staged_document is not None:
                 self._replace_group_unlocked(unit_of_work.staged_document)
@@ -207,6 +252,17 @@ class InMemoryProposalStore:
             if row is not None and row.get("actor") != actor:
                 return None
             return deepcopy(_canonical_document(row)) if row is not None else None
+
+    async def get_groups(
+        self, group_ids: list[str], *, actor: str
+    ) -> dict[str, dict[str, object]]:
+        async with self._lock:
+            return {
+                group_id: deepcopy(_canonical_document(row))
+                for group_id in dict.fromkeys(group_ids)
+                if (row := self._groups.get(group_id)) is not None
+                and row.get("actor") == actor
+            }
 
     async def get_pending_session_ids(
         self,

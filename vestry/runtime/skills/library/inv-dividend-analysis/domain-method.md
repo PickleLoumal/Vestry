@@ -97,18 +97,3 @@
   future declaration.
 - Tax treatment and payout rules are jurisdiction- and time-sensitive; cite
   current official guidance rather than embedding permanent rates.
-
-## Evidence-bearing output requirements
-
-- State security and payout classification, as-of price, currency, periods, and
-  whether each dividend figure is paid, declared, or forecast.
-- Present dividend history, yield context, payout and coverage, cash-flow and
-  balance-sheet support, stress results, peer comparison, and portfolio income
-  schedule when requested.
-- Show formulas, units, denominator definitions, regular-versus-special
-  treatment, and all growth, FX, reinvestment, tax, or stress assumptions.
-- Distinguish reported facts, sourced benchmarks, user assumptions, and derived
-  results. Identify unavailable data and how it limits the conclusion.
-- End with evidence-backed risks and monitoring triggers tied to declarations,
-  coverage, leverage, liquidity, and business drivers; do not turn a safety
-  analysis into an unsupported trade signal.

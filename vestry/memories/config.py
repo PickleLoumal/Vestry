@@ -14,6 +14,12 @@ class MemoryConfig:
     max_rollout_age_days: int = 10
     min_rollout_idle_hours: int = 6
     max_raw_memories_for_consolidation: int = 256
+    # Logical-job limits survive retries, cancellation and source coalescing.
+    max_consolidation_requests: int = 128
+    max_extraction_requests: int = 6
+    max_job_tokens: int = 20_000_000
+    max_job_cost_usd_ticks: int = 10_000_000_000  # $1 admission threshold
+    max_request_output_tokens: int = 8192
 
 
 JOB_LEASE_SECONDS = 3600

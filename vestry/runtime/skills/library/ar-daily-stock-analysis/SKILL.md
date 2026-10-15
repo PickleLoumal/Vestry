@@ -2,7 +2,7 @@
 name: ar-daily-stock-analysis
 display_name: Daily stock analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 44
 description: "Build a sourced daily review of named A-share, Hong Kong, or US stocks from verified prices and public news."
 when_to_use: "Use for a daily multi-stock market review, price move explanation, or a concise watchlist briefing."
@@ -19,7 +19,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before performing this analysis. It is
 mandatory and owns the market-review definitions, calculations, ordering,
-reconciliation, limitations, and evidence-bearing output requirements.
+reconciliation, limitations, and evidence requirements.
 
 For each ticker, fetch one widest required window with `market_quote_history`.
 Use `web_search` for current issuer releases, exchange notices, regulatory

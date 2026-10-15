@@ -155,6 +155,44 @@ def test_analysis_model_projection_marks_incremental_output_as_diagnostic() -> N
     assert projector({"status": "running", "session_id": 123})["session_id"] == 123
 
 
+def test_failed_command_retains_committed_database_facts():
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tool_outcome import ToolOutcome
+
+    execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
+    result = _failed_result("command_execution_failed").model_copy(
+        update={
+            "ledger_results": (
+                {
+                    "source_revision": "committed",
+                    "row_count": 1,
+                    "include_rows": True,
+                    "rows": [
+                        {
+                            "id": "record-1",
+                            "amount": "12.00",
+                            "currency": "HKD",
+                            "name": "Recorded",
+                        }
+                    ],
+                },
+            )
+        }
+    )
+    payload = _tool_output(result, chat_session_id="chat")
+    # The process failed; the host's committed source result is still usable.
+    assert payload["status"] == "failed" and payload["exit_code"] == 1
+    assert ToolOutcome.from_handler_output(
+        tool_name="analysis_exec", output=payload
+    ).succeeded
+    attached = attach_tool_evidence("analysis_exec", payload, execute.evidence)
+    assert {item["locator"] for item in attached["evidence"]} >= {
+        "ledger_results.0.rows.0.amount",
+        "ledger_results.0.rows.0.name",
+    }
+    assert not execute.evidence.is_empty_result(payload)
+
+
 def test_analysis_model_projection_exposes_structured_output_validation_error() -> None:
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     projector = execute.results.model_projector
@@ -523,7 +561,16 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     projected = project_tool_model_output(
         {
-            "values": [{"key": "total", "value": "42", "label": "Total"}],
+            "values": [
+                {
+                    "key": "total",
+                    "value": "42",
+                    "label": "Total",
+                    "unit": "scalar",
+                    "kind": "derived",
+                    "scenario_id": "stale-recipe-scope",
+                }
+            ],
             "evidence": [
                 {
                     "model_ref": "v1",
@@ -534,7 +581,10 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
                             "decimal_value": "42",
                             "dimension": "currency",
                             "canonical_unit": "HKD",
+                            "per_unit": "month",
+                            "temporal_scope": "2026-09",
                         },
+                        "metadata": {"analysis_value_kind": "simulation"},
                     },
                 }
             ],
@@ -548,4 +598,10 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
     assert "formula_value" not in projected["values"][0]
     assert "decimal_value" not in projected["values"][0]
     assert projected["values"][0]["key"] == "total"
+    assert projected["values"][0]["unit"] == "HKD"
+    assert projected["values"][0]["per_unit"] == "month"
+    assert projected["values"][0]["temporal_scope"] == "2026-09"
+    assert projected["values"][0]["analysis_value_kind"] == "simulation"
+    assert projected["values"][0]["kind"] == "simulation"
+    assert "scenario_id" not in projected["values"][0]
     assert "evidence" not in projected

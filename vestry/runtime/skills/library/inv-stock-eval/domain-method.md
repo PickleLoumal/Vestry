@@ -102,19 +102,3 @@
 - A business can be high quality at an unattractive price or statistically
   cheap because its economics are deteriorating. Keep quality and price
   conclusions separate.
-
-## Evidence-bearing output requirements
-
-- State scope, as-of date, currency, periods, peer rule, accounting basis, and
-  coverage.
-- Present business/moat, multi-period financial quality, balance sheet, cash
-  flow, ROIC/WACC, capital allocation, management/governance, peer context, and
-  valuation ranges.
-- If used, show every Piotroski criterion, estimate-revision observation, score
-  weight, and valuation method with source inputs and formulas.
-- Provide thesis, counter-thesis, scenario assumptions and probabilities,
-  catalysts, ranked risks, invalidation conditions, and monitoring metrics.
-- Separate facts, sourced expectations, user assumptions, normalized inputs,
-  derived values, and interpretation. Close with material unavailable evidence
-  and a source appendix; avoid unsupported action, position-size, or target
-  claims.

@@ -326,6 +326,7 @@ def test_short_statement_date_range_is_calendar_but_arithmetic_is_not():
         "9-6 至 10-6 期间",
         "9-6到10-6账期",
         "09-06 → 10-06 期間",
+        "9-20 那批的日期",
         "2026\u201110\u201106",
         "2026\u201010\u201006",
     ):

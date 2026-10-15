@@ -1,7 +1,6 @@
 import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
-import { Badge } from '@/components/ui/badge'
-import { proposalStatusBadgeVariant, proposalStatusLabel } from '../shared/statusLabels'
 import type { ProposalItemView } from '../../proposals/types'
+import { ProposalStatusPill } from '../shared/ProposalStatusPill'
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
@@ -39,11 +38,7 @@ export function StatementControlProposal({
             disabled={!text(details.account_id)}
           />
         </h3>
-        {status !== 'pending' ? (
-          <Badge variant={proposalStatusBadgeVariant(status)} size="sm" role="status">
-            {proposalStatusLabel(status)}
-          </Badge>
-        ) : null}
+        {status !== 'pending' ? <ProposalStatusPill status={status} /> : null}
       </div>
       <div className="border-t border-border-soft pt-4 text-[13px]">
         <p className="font-medium">{action}</p>

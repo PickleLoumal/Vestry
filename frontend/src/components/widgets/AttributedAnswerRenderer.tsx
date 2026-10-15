@@ -1,3 +1,7 @@
+import { SourceFavicon } from './SourceFavicon'
+import { webCitationExcerpt } from './webCitationExcerpt'
+import { webPublicationDate } from './webPublicationDate'
+import { createRevealProjection } from './answerRevealProjection'
 import { answerMarkdownParser, LIVE_EVIDENCE_MARKER } from './answerMarkdown'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { GenUiArtifact, latestGenUiArtifacts } from '@/components/genui/GenUiArtifact'
@@ -40,7 +44,7 @@ import {
   MetaStaticPill,
   ReviewDetailSection,
 } from '@/components/transactions/review-detail'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
@@ -56,6 +60,7 @@ import {
 } from '@/lib/postHocVerificationAnimation'
 import { postHocVerifiableNumericEvidenceIds } from '@/lib/postHocVerificationCoverage'
 import { cn } from '@/lib/utils'
+import { usePageVisibility } from '@/lib/pageVisibility'
 import { ArtifactIntegrityError, customFetchBlob } from '@/shared/api/fetcher'
 import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
@@ -72,9 +77,10 @@ import {
   attributedAnswerDisplaySpans,
   evidenceDisplayValue,
   evidenceAmountDisplay,
-  parseAttributedAnswer,
 } from '@vestry/runtime-contracts'
 import { answerPresentation } from './answerPresentation'
+import { createLiveEvidenceIndex, resolveLiveEvidenceReferences } from './liveEvidenceReferences'
+export { resolveLiveEvidenceReferences } from './liveEvidenceReferences'
 import { EVIDENCE_DETAIL_PILL_CLASS } from './evidenceDetailStyles'
 
 type EvidenceGraphContext = Pick<
@@ -118,6 +124,7 @@ export type AttributedAnswerSource =
       liveEvidence: MaterializedToolEvidence[]
     }
   | {
+      /** Validated at the transcript store's wire or replica boundary. */
       kind: 'canonical'
       itemId: string
       revealOrigin: 'live' | 'immediate'
@@ -129,10 +136,13 @@ export interface AttributedAnswerRendererProps {
   source: AttributedAnswerSource
   artifacts?: ArtifactPayload[]
   renderArtifactRef?: (artifact: ArtifactPayload) => ReactNode
+  /** Return false to intentionally omit a card; null/undefined means unresolved. */
   renderProposalRef?: (groupId: string) => ReactNode
   onEvidenceSelect?: (evidenceId: string) => void
   postHocVerification?: PostHocVerificationResult | null
   postHocVerificationPending?: boolean
+  /** Terminal previews retain their text without claiming ongoing verification. */
+  streamComplete?: boolean
   /** Opens the matching production evidence popover on first render, for embedded demos. */
   initialOpenEvidenceId?: string
   className?: string
@@ -1304,7 +1314,7 @@ const QuoteEvidenceDetails = ({
   return (
     <div>
       {textSpan?.kind === 'text' ? (
-        <blockquote className="mb-2 rounded-[10px] bg-surface-soft px-3 py-2 text-[12px] leading-[18px] text-strong">
+        <blockquote className="mb-1 rounded-[10px] bg-surface-soft px-3 py-2 text-[12px] leading-[18px] text-strong">
           {textSpan.quote}
         </blockquote>
       ) : (
@@ -1624,6 +1634,99 @@ const EvidenceInspector = ({
   )
 }
 
+const WebCitation = ({ evidence, context, sentence, edgeIds }: {
+  edgeIds: readonly string[]
+  evidence: EvidenceItem[]
+  context: RenderContext
+  sentence: string
+}) => {
+  const [index, setIndex] = useState(0)
+  const entries = evidence.map((item) => {
+    const source = sourceForEvidence(item, context)
+    const rawUrl = metadataString(item, 'url') ?? source?.uri
+    let url: URL | null = null
+    try {
+      const parsed = new URL(rawUrl ?? '')
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') url = parsed
+    } catch { /* Sources without a public URL remain inspectable. */ }
+    return {
+      item, url,
+      host: url?.hostname.replace(/^www\./, '') ?? metadataString(item, 'publisher') ?? 'Source',
+      title: metadataString(item, 'source_title') ?? source?.title ?? item.label,
+      publishedAt: webPublicationDate(item),
+    }
+  })
+  const sources = entries.filter((entry, position, all) => all.findIndex((other) =>
+    entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id
+  ) === position).map((entry) => ({
+    ...entry,
+    publishedAt: entry.publishedAt ?? entries.find((other) =>
+      (entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
+      && other.publishedAt
+    )?.publishedAt,
+    excerpt: webCitationExcerpt(context.attribution, edgeIds, entries
+      .filter((other) => entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
+      .map((other) => other.item)),
+  }))
+  const selected = sources[Math.min(index, sources.length - 1)]
+  const first = sources[0]
+  if (!selected || !first) return null
+  const card = <>
+    <span className="mb-2 flex items-center gap-2 text-[11px] leading-[17px] text-muted-foreground">
+      <SourceFavicon domain={selected.url?.hostname ?? ''} />
+      {selected.host}
+    </span>
+    <span className="line-clamp-2 break-words text-[12px] font-normal leading-[18px] text-foreground">{selected.title}</span>
+    {selected.excerpt && selected.excerpt !== selected.title ? (
+      <span className="mt-1.5 line-clamp-3 max-h-[51px] break-words text-[11px] leading-[17px] text-muted-foreground">{selected.excerpt}</span>
+    ) : null}
+    {selected.publishedAt ? (
+      <span className="mt-2 block font-sans proportional-nums text-[12px] leading-[18px] text-muted-foreground">
+        {/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(selected.publishedAt)
+          ? new Date(`${selected.publishedAt.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', {
+              month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+            })
+          : selected.publishedAt}
+      </span>
+    ) : null}
+  </>
+  return <Popover onOpenChange={(open) => { if (open) setIndex(0) }}>
+    <PopoverTrigger asChild>
+      <button type="button" aria-label={`Inspect ${sources.length} web sources`}
+        onClick={() => context.onEvidenceSelect?.(first.item.evidence_id)}
+        className="mx-1 inline-flex max-w-[15rem] items-center gap-1 rounded-md bg-foreground/5 px-1.5 py-0.5 align-baseline font-mono text-[10px] font-normal leading-4 text-muted-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-subtle">
+        <span className="flex shrink-0 -space-x-1" aria-hidden="true">
+          {sources.slice(0, 3).map((source) => (
+            <SourceFavicon
+              key={source.url?.href ?? source.item.evidence_id}
+              domain={source.url?.hostname ?? ''}
+              className="size-3 shrink-0 bg-background ring-1 ring-background [&_svg]:size-2.5"
+            />
+          ))}
+        </span>
+        <span className="truncate">{first.host}</span>
+        {sources.length > 1 ? <span className="shrink-0 text-subtle">+{sources.length - 1}</span> : null}
+      </button>
+    </PopoverTrigger>
+    <PopoverContent align="start" sideOffset={8}
+      className="w-[min(26rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border-border bg-popover p-0 text-[12px] font-normal leading-[18px] tracking-normal [font-family:var(--font-family-sans)] text-popover-foreground shadow-lg">
+      <blockquote className="m-0 max-h-16 overflow-y-auto px-3 pt-2.5 pb-1 text-[11px] leading-[17px] text-muted-foreground [scrollbar-width:none] [mask-image:linear-gradient(to_bottom,transparent_0,#000_7px,#000_calc(100%_-_9px),transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0,#000_7px,#000_calc(100%_-_9px),transparent_100%)] [&::-webkit-scrollbar]:hidden">{sentence}</blockquote>
+      {sources.length > 1 ? <div className="flex items-center gap-3 border-b border-border px-3 py-2 text-[12px] text-muted-foreground">
+        <button type="button" aria-label="Previous source" disabled={index === 0} onClick={() => setIndex(index - 1)} className="rounded px-1 disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-subtle">‹</button>
+        <span aria-live="polite">{index + 1}/{sources.length}</span>
+        <button type="button" aria-label="Next source" disabled={index >= sources.length - 1} onClick={() => setIndex(index + 1)} className="rounded px-1 disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-subtle">›</button>
+        <span className="ml-auto flex items-center gap-2">
+          <span className="flex -space-x-1.5" aria-hidden="true">
+            {sources.slice(0, 3).map((source) => <SourceFavicon key={source.url?.href ?? source.item.evidence_id} domain={source.url?.hostname ?? ''} className="ring-2 ring-popover" />)}
+          </span>
+          <span>{sources.length} sources</span>
+        </span>
+      </div> : null}
+      {selected.url ? <a href={selected.url.href} target="_blank" rel="noreferrer" className="block p-3 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-subtle">{card}</a> : <div className="p-3">{card}</div>}
+    </PopoverContent>
+  </Popover>
+}
+
 const EvidencePopover = ({
   children,
   evidence,
@@ -1680,15 +1783,6 @@ const EvidencePopover = ({
     </VestrySelectionMenuContent>
   </Popover>
 )
-
-export const resolveLiveEvidenceReferences = (
-  references: string,
-  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
-): MaterializedToolEvidence[] =>
-  references.split(',').flatMap((reference) => {
-    const evidence = evidenceByReference.get(reference.trim())
-    return evidence ? [evidence] : []
-  })
 
 export const LiveEvidenceInline = memo(function LiveEvidenceInline({
   kind,
@@ -1935,7 +2029,7 @@ const PreviewInlineSequence = ({
   path: string
 }) => {
   const evidenceByReference = useMemo(
-    () => new Map(liveEvidence.map((entry) => [entry.model_ref, entry])),
+    () => createLiveEvidenceIndex(liveEvidence),
     [liveEvidence]
   )
   return (
@@ -1975,8 +2069,7 @@ type RevealDescriptor = Pick<AttributedAnswerSource, 'itemId' | 'revealOrigin'> 
 
 type RevealBudget = { remaining: number }
 
-const previewEvidenceIndex = (evidence: MaterializedToolEvidence[]) =>
-  new Map(evidence.map((entry) => [entry.model_ref, entry] as const))
+const previewEvidenceIndex = createLiveEvidenceIndex
 
 const previewTextVisibleValue = (
   value: string,
@@ -2020,9 +2113,8 @@ const previewBlockVisibleText = (
 
 const previewVisibleText = (
   blocks: PreviewBlock[],
-  evidence: MaterializedToolEvidence[]
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
 ): string => {
-  const evidenceByReference = previewEvidenceIndex(evidence)
   return blocks.map((block) => previewBlockVisibleText(block, evidenceByReference)).join('')
 }
 
@@ -2087,11 +2179,11 @@ const canonicalCitationEvidenceIds = (
   )
 
 const canonicalCitationEvidenceCount = (
-  attribution: AttributionGraphSnapshot,
+  attribution: Pick<AttributionGraphSnapshot, 'edges'>,
   group: AttributionGraphSnapshot['citation_groups'][number]
 ): number => canonicalCitationEvidenceIds(attribution, group).length
 
-const canonicalCitationSizes = (attribution: AttributionGraphSnapshot) =>
+const canonicalCitationSizes = (attribution: Pick<AttributionGraphSnapshot, 'edges' | 'citation_groups'>) =>
   new Map(
     attribution.citation_groups.map(
       (group) =>
@@ -2100,8 +2192,8 @@ const canonicalCitationSizes = (attribution: AttributionGraphSnapshot) =>
   )
 
 const canonicalVisibleText = (
-  document: AnswerDocument,
-  attribution: AttributionGraphSnapshot
+  document: Pick<AnswerDocument, 'blocks'>,
+  attribution: Pick<AttributionGraphSnapshot, 'evidence' | 'edges' | 'citation_groups'>
 ): string => {
   const evidenceById = new Map(
     attribution.evidence.map((item) => [item.evidence_id, item] as const)
@@ -2191,26 +2283,6 @@ const clipPreviewBlock = (
   return node ? { ...block, node } : null
 }
 
-function clipPreviewBlocksWithBudget(
-  blocks: PreviewBlock[],
-  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
-  budget: RevealBudget
-): PreviewBlock[] {
-  return blocks.flatMap((block) => {
-    const clipped = clipPreviewBlock(block, evidenceByReference, budget)
-    return clipped ? [clipped] : []
-  })
-}
-
-const clipPreviewBlocks = (
-  blocks: PreviewBlock[],
-  evidence: MaterializedToolEvidence[],
-  visibleChars: number
-): PreviewBlock[] =>
-  clipPreviewBlocksWithBudget(blocks, previewEvidenceIndex(evidence), {
-    remaining: visibleChars,
-  })
-
 const clipCanonicalInline = (
   inline: InlineNode,
   evidenceById: ReadonlyMap<string, EvidenceItem>,
@@ -2219,7 +2291,8 @@ const clipCanonicalInline = (
 ): InlineNode | null => {
   if (inline.type === 'text' || inline.type === 'link') {
     const text = takeVisible(inline.text, budget)
-    return text ? { ...inline, text } : null
+    // Preserve completed inline identity while only the reveal frontier changes.
+    return text ? (text === inline.text ? inline : { ...inline, text }) : null
   }
   if (inline.type === 'inline_math') {
     const value = takeVisible(inline.value, budget)
@@ -2330,18 +2403,6 @@ function clipCanonicalBlocksWithBudget(
   })
 }
 
-const clipCanonicalBlocks = (
-  document: AnswerDocument,
-  attribution: AttributionGraphSnapshot,
-  visibleChars: number
-): AnswerBlock[] =>
-  clipCanonicalBlocksWithBudget(
-    document.blocks,
-    new Map(attribution.evidence.map((item) => [item.evidence_id, item] as const)),
-    canonicalCitationSizes(attribution),
-    { remaining: visibleChars }
-  )
-
 const initialRevealState = (source: RevealDescriptor): RevealState => {
   const animate = source.revealOrigin === 'live'
   return {
@@ -2390,13 +2451,20 @@ const reconcileRevealState = (current: RevealState, source: RevealDescriptor): R
 
 const useAnswerReveal = (source: RevealDescriptor) => {
   const shouldReduceMotion = useReducedMotion()
+  const visibility = usePageVisibility()
+  const visibilityGeneration = useRef(visibility.generation)
   const [state, setState] = useState<RevealState>(() => initialRevealState(source))
   const fallback = reconcileRevealState(state, source)
+  // Background content has already arrived. Resume at that snapshot rather than
+  // replaying seconds of missed visual frames; new foreground deltas still animate.
+  const resumed = visibilityGeneration.current !== visibility.generation
+  if (resumed || !visibility.visible) fallback.revealedChars = fallback.target.length
   const isRevealing = fallback.animate && fallback.revealedChars !== fallback.target.length
 
   useEffect(() => {
     setState((current) => {
       const next = reconcileRevealState(current, source)
+      if (resumed || !visibility.visible) next.revealedChars = next.target.length
       if (
         current.itemId === next.itemId &&
         current.target === next.target &&
@@ -2407,10 +2475,11 @@ const useAnswerReveal = (source: RevealDescriptor) => {
       }
       return next
     })
-  }, [source])
+    visibilityGeneration.current = visibility.generation
+  }, [source, resumed, visibility])
 
   useEffect(() => {
-    if (!isRevealing) return undefined
+    if (!isRevealing || !visibility.visible) return undefined
     if (shouldReduceMotion) {
       setState((current) => ({ ...current, revealedChars: current.target.length }))
       return undefined
@@ -2433,7 +2502,7 @@ const useAnswerReveal = (source: RevealDescriptor) => {
       })
     }, STREAM_REVEAL_FRAME_MS)
     return () => window.clearInterval(timer)
-  }, [isRevealing, shouldReduceMotion])
+  }, [isRevealing, shouldReduceMotion, visibility.visible])
 
   return {
     revealedChars: fallback.revealedChars,
@@ -2541,6 +2610,10 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
     if (!item) throw new ProtocolViolation(`Unknown evidence "${evidenceId}"`)
     return item
   })
+  if (evidence.length > 0 && evidence.every((item) => item.source === 'web')) {
+    return <WebCitation key={path} evidence={evidence} context={context} edgeIds={group.edge_ids}
+      sentence={context.displaySpans.get(sentenceSpan.span_id) ?? sentenceSpan.quote} />
+  }
   return (
     <EvidencePopover
       key={path}
@@ -2565,9 +2638,24 @@ const InlineSequence = ({
   inlines,
   context,
   path,
-}: { inlines: InlineNode[]; context: RenderContext; path: string }) => (
-  <>{inlines.map((inline, index) => renderInline(inline, context, `${path}.inline.${index}`))}</>
-)
+}: { inlines: InlineNode[]; context: RenderContext; path: string }) => {
+  const elements = useMemo(
+    () => new WeakMap<InlineNode, { path: string; node: ReactNode }>(),
+    [context]
+  )
+  return (
+    <>
+      {inlines.map((inline, index) => {
+        const inlinePath = `${path}.inline.${index}`
+        const cached = elements.get(inline)
+        if (cached?.path === inlinePath) return cached.node
+        const node = renderInline(inline, context, inlinePath)
+        elements.set(inline, { path: inlinePath, node })
+        return node
+      })}
+    </>
+  )
+}
 
 const JsonArtifact = ({ data }: { data: unknown }) => (
   <pre className="my-5 max-h-[32rem] overflow-auto rounded-xl border border-border bg-inverse p-4 font-mono text-[11px] leading-5 text-inverse-foreground">
@@ -2826,7 +2914,6 @@ const Artifact = ({ artifact }: { artifact: ArtifactPayload }) => {
 
 type RenderBlockEnvironment = {
   context: RenderContext | null
-  liveEvidence: MaterializedToolEvidence[]
 }
 
 const canonicalContext = (environment: RenderBlockEnvironment): RenderContext => {
@@ -3046,18 +3133,19 @@ const renderBlock = (
   }
   const context = canonicalContext(environment)
   const proposal = context.renderProposalRef?.(block.group_id)
-  // A known proposal may already be included in an earlier shared card.
+  // Explicit omission: compact previews and cards already shown in a batch.
   if (proposal === false) return null
   if (proposal === undefined || proposal === null)
     throw new ProtocolViolation(`Unknown proposal group "${block.group_id}"`)
   return (
-    <section key={path} data-answer-proposal={block.group_id}>
+    <section key={path} className="mb-4" data-answer-proposal={block.group_id}>
       {proposal}
     </section>
   )
 }
 
 const NO_ARTIFACTS: ArtifactPayload[] = []
+const NO_LIVE_EVIDENCE: MaterializedToolEvidence[] = []
 
 /**
  * Memoized: a completed answer never changes, but its parent row re-renders on
@@ -3072,40 +3160,31 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
   onEvidenceSelect,
   postHocVerification,
   postHocVerificationPending = false,
+  streamComplete = false,
   initialOpenEvidenceId,
   className,
 }: AttributedAnswerRendererProps) {
-  const resolved = useMemo<{
-    source: AttributedAnswerSource
-    parsed: AttributedAnswer | null
-  }>(() => {
-    if (source.kind === 'preview') return { source, parsed: null }
-    const parsed = parseAttributedAnswer({
-      document: source.document,
-      attribution: source.attribution,
-    })
-    return {
-      source: {
-        kind: 'canonical',
-        itemId: source.itemId,
-        revealOrigin: source.revealOrigin,
-        document: parsed.document,
-        attribution: parsed.attribution,
-      },
-      parsed,
-    }
-  }, [source])
-  const previewBlocks = useMemo(
-    () =>
-      resolved.source.kind === 'preview' ? previewBlocksFromMarkdown(resolved.source.markdown) : [],
-    [resolved.source]
+  const document = source.kind === 'canonical' ? source.document : null
+  const attribution = source.kind === 'canonical' ? source.attribution : null
+  // Terminal/reveal-origin changes retain the validated graph and its indexes.
+  const parsed = useMemo<AttributedAnswer | null>(
+    () => document && attribution ? { document, attribution } : null,
+    [document, attribution]
   )
+  const resolved = { source, parsed }
+  const previewMarkdown = source.kind === 'preview' ? source.markdown : null
+  const previewBlocks = useMemo(
+    () => previewMarkdown === null ? [] : previewBlocksFromMarkdown(previewMarkdown),
+    [previewMarkdown]
+  )
+  const liveEvidence = resolved.source.kind === 'preview' ? resolved.source.liveEvidence : NO_LIVE_EVIDENCE
+  const previewEvidence = useMemo(() => previewEvidenceIndex(liveEvidence), [liveEvidence])
   const visibleTarget = useMemo(
     () =>
       resolved.source.kind === 'preview'
-        ? previewVisibleText(previewBlocks, resolved.source.liveEvidence)
-        : canonicalVisibleText(resolved.source.document, resolved.source.attribution),
-    [previewBlocks, resolved.source]
+        ? previewVisibleText(previewBlocks, previewEvidence)
+        : resolved.parsed ? canonicalVisibleText(resolved.parsed.document, resolved.parsed.attribution) : '',
+    [previewBlocks, previewEvidence, resolved.parsed]
   )
   const reveal = useAnswerReveal({
     itemId: resolved.source.itemId,
@@ -3167,6 +3246,25 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     verifyingEvidenceIds,
   ])
 
+  const previewProjection = useMemo(
+    () => createRevealProjection(previewBlocks, (block, budget) =>
+      clipPreviewBlock(block, previewEvidence, budget)),
+    [previewBlocks, previewEvidence]
+  )
+  const canonicalProjection = useMemo(() => {
+    if (!resolved.parsed) return null
+    const { document, attribution } = resolved.parsed
+    const evidenceById = new Map(attribution.evidence.map((item) => [item.evidence_id, item] as const))
+    const citationSizeById = canonicalCitationSizes(attribution)
+    return createRevealProjection(document.blocks, (block, budget) =>
+      clipCanonicalBlock(block, evidenceById, citationSizeById, budget))
+  }, [resolved.parsed])
+  const environment = useMemo<RenderBlockEnvironment>(() => ({
+    context,
+  }), [context])
+
+  const canonicalBlockElements = useMemo(() =>
+    new WeakMap<AnswerBlock, { path: string; node: ReactNode }>(), [context])
   const liveCharts = useMemo(() => latestGenUiArtifacts(artifacts), [artifacts])
   const renderCanonical = resolved.parsed !== null
   if (renderCanonical && resolved.parsed?.document.visibility === 'transient') return null
@@ -3179,43 +3277,37 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     return null
   }
 
-  const visiblePreviewBlocks = reveal.isRevealing
-    ? clipPreviewBlocks(
-        previewBlocks,
-        resolved.source.kind === 'preview' ? resolved.source.liveEvidence : [],
-        reveal.revealedChars
-      )
+  const visiblePreviewBlocks = reveal.isRevealing && previewProjection
+    ? previewProjection(reveal.revealedChars)
     : previewBlocks
   const visibleCanonicalBlocks =
     renderCanonical && resolved.parsed
-      ? reveal.isRevealing
-        ? clipCanonicalBlocks(
-            resolved.parsed.document,
-            resolved.parsed.attribution,
-            reveal.revealedChars
-          )
+      ? reveal.isRevealing && canonicalProjection
+        ? canonicalProjection(reveal.revealedChars)
         : resolved.parsed.document.blocks
       : []
-  const environment: RenderBlockEnvironment = {
-    context,
-    liveEvidence: resolved.source.kind === 'preview' ? resolved.source.liveEvidence : [],
-  }
   const content = renderCanonical
-    ? visibleCanonicalBlocks.map((block, index) => renderBlock(block, environment, `${resolved.source.itemId}.block.${index}`))
-    : renderPreviewInlines([], previewEvidenceIndex(environment.liveEvidence), resolved.source.itemId, visiblePreviewBlocks)
+    ? visibleCanonicalBlocks.map((block, index) => {
+        const path = `${resolved.source.itemId}.block.${index}`
+        const cached = canonicalBlockElements.get(block)
+        const node = cached?.path === path ? cached.node : renderBlock(block, environment, path)
+        canonicalBlockElements.set(block, { path, node })
+        return node
+      })
+    : renderPreviewInlines([], previewEvidence, resolved.source.itemId, visiblePreviewBlocks)
 
   return (
     <article
       className={cn('attributed-answer', answerPresentation.article, className)}
       data-answer-item={resolved.source.itemId}
-      data-answer-source={renderCanonical ? 'canonical' : 'preview'}
+      data-answer-source={resolved.source.kind}
       data-answer-document={renderCanonical ? resolved.parsed?.document.document_id : undefined}
       data-answer-revision={renderCanonical ? resolved.parsed?.document.revision : undefined}
       data-posthoc-verification={postHocVerificationPending ? 'running' : undefined}
-      aria-busy={reveal.isRevealing || !renderCanonical || postHocVerificationPending || undefined}
+      aria-busy={reveal.isRevealing || (resolved.source.kind !== 'canonical' && !streamComplete) || postHocVerificationPending || undefined}
     >
       {content}
-      {!renderCanonical &&
+      {resolved.source.kind !== 'canonical' &&
         liveCharts.map((artifact) => (
           <GenUiArtifact key={artifact.artifact_id} artifact={artifact} />
         ))}

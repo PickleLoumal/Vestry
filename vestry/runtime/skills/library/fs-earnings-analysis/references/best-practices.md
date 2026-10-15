@@ -19,7 +19,7 @@
 - [ ] Missing consensus, transcript, KPI, or peer data remains unavailable.
 - [ ] The revised thesis identifies disconfirming evidence.
 - [ ] Valuation ranges expose the assumptions that drive them.
-- [ ] Every material factual claim has a dated source in the evidence appendix.
+- [ ] Material factual claims retain dated source evidence.
 
 Do not claim a private provider, shell workflow, external document runtime, or
 unsupported file format.

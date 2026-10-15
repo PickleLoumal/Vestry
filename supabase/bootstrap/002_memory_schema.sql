@@ -884,8 +884,19 @@ create table if not exists chat_run_events (
                  'assistant_message'
              )
                 then coalesce(
-                    jsonb_typeof(event->'phase') = 'string'
-                    and event->>'phase' in ('commentary', 'final_answer'),
+                    (
+                        jsonb_typeof(event->'phase') = 'string'
+                        and event->>'phase' in ('commentary', 'final_answer')
+                    ) or (
+                        jsonb_typeof(event->'phase') = 'null'
+                        and (
+                            event->>'event' in (
+                                'assistant_message_started',
+                                'assistant_message_delta'
+                            )
+                            or event->>'status' = 'retracted'
+                        )
+                    ),
                     false
                 )
             else true
@@ -1062,10 +1073,18 @@ create table if not exists chat_protocol_records (
             when record_kind in ('item_started', 'item_completed')
              and payload->'item'->>'type' = 'agentMessage'
                 then coalesce(
-                    jsonb_typeof(payload->'item'->'phase') = 'string'
-                    and payload->'item'->>'phase' in (
-                        'commentary',
-                        'final_answer'
+                    (
+                        jsonb_typeof(payload->'item'->'phase') = 'string'
+                        and payload->'item'->>'phase' in (
+                            'commentary',
+                            'final_answer'
+                        )
+                    ) or (
+                        jsonb_typeof(payload->'item'->'phase') = 'null'
+                        and (
+                            record_kind = 'item_started'
+                            or payload->'item'->>'status' = 'retracted'
+                        )
                     ),
                     false
                 )
@@ -1129,6 +1148,19 @@ create table if not exists chat_protocol_records (
             else true
         end
     )
+);
+
+-- Derived index only: canonical records remain immutable and authoritative.
+create table if not exists chat_turn_history (
+    user_id text not null,
+    thread_id text not null,
+    turn_id text not null,
+    projector_version integer not null,
+    through_sequence bigint not null check (through_sequence >= 1),
+    replay_sequences bigint[] not null,
+    primary key (user_id, thread_id, turn_id),
+    foreign key (user_id, thread_id, turn_id)
+        references chat_turns (user_id, session_id, turn_id) on delete cascade
 );
 
 create table if not exists chat_protocol_thread_state (
@@ -1503,6 +1535,7 @@ begin
         'chat_thread_forks',
         'chat_thread_metadata',
         'chat_protocol_records',
+        'chat_turn_history',
         'chat_protocol_thread_state',
         'chat_session_read_state',
         'rag_run_accounting_barriers',
@@ -1691,6 +1724,10 @@ for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
 create policy chat_protocol_records_owner_all on chat_protocol_records
+for all using (user_id = current_memory_user_id())
+with check (user_id = current_memory_user_id());
+
+create policy chat_turn_history_owner_all on chat_turn_history
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 

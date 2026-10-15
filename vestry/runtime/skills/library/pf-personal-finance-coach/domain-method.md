@@ -85,22 +85,4 @@ next action when useful. Prefer a robust decision range over a precise forecast
 whose conclusion depends on an unsupported assumption.
 
 Stress income interruption, large expenses, rate/return changes, inflation, goal
-timing, and sequence risk only when they can change the decision. Educational
-scenarios do not establish a future market return, tax outcome, benefit entitlement,
-or trade execution.
-
-## Evidence-bearing output requirements
-
-Build the explanation around the decision: connect the relevant circumstances
-to their financial implications, then explain the choice and its material
-trade-off. Start with the concern that determines the recommendation, which may
-be a dated payment, a family intention, or a long-term funding need. Put a material
-condition beside the judgment it qualifies. Use consistent terms for recorded
-results, available funds, allocations, commitments, and projections.
-Include scope, date, currency, baseline, assumptions, and calculations where the
-conclusion relies on them; do not print every possible analysis field or impose
-fixed headings on a narrow question. Compare alternatives when they change the
-choice. For an ongoing plan, identify the next action and the circumstances that
-would justify reviewing it. Current external rules name jurisdiction, year, source,
-and date; calculated outputs identify their input set and scenario. Projections
-remain conditional, not promises of success.
+timing, and sequence risk only when they can change the decision.

@@ -670,10 +670,20 @@ input[type="number"] {
     .quant-overview-monthly-pace .font-light *,
     [data-slot="vestry-account-pill"],
     [data-slot="vestry-account-pill"] *,
+    [data-slot="vestry-decision-request"],
+    [data-slot="vestry-decision-request"] *,
     .vestry-filter-pill,
     .vestry-filter-pill *,
     .vestry-workspace-add-button,
     .vestry-workspace-add-button *,
+    .codex-command-menu,
+    .codex-command-menu *,
+    .codex-session-hover,
+    .codex-session-hover *,
+    .vestry-feedback-actions .vestry-button,
+    .vestry-feedback-actions .vestry-button *,
+    .vestry-feedback-actions [data-button],
+    .vestry-feedback-actions [data-button] *,
     .whitespace-nowrap.tabular-nums,
     .whitespace-nowrap.tabular-nums *
   ) {
@@ -731,13 +741,9 @@ input[type="number"] {
 }
 
 @layer components {
-  .vestry-tooltip-content {
-    @apply pointer-events-none z-[100] w-max max-w-[min(24rem,calc(100vw-1rem))] whitespace-nowrap rounded-md border border-border bg-popover px-3 py-2 text-[13px] leading-snug text-popover-foreground shadow-md;
-  }
-
-  .vestry-tooltip-content--compact,
+  .vestry-tooltip-content,
   .react-activity-calendar__tooltip {
-    @apply pointer-events-none z-[100] w-max max-w-[min(24rem,calc(100vw-1rem))] whitespace-nowrap rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground;
+    @apply pointer-events-none z-[100] w-max max-w-[min(24rem,calc(100vw-1rem))] whitespace-nowrap rounded-[10px] border border-border bg-popover px-2.5 py-2 text-[13px] font-normal leading-none text-popover-foreground;
     box-shadow: 0 6px 18px -10px rgb(0 0 0 / calc(0.24 * var(--shadow-strength))), 0 1px 5px -3px rgb(0 0 0 / calc(0.16 * var(--shadow-strength)));
   }
 }
@@ -1085,6 +1091,14 @@ h3.vestry-markdown-heading { font-size: 16px; }
   font-size: var(--vestry-type-normal-size);
   font-weight: var(--vestry-type-normal-weight);
   line-height: var(--vestry-type-normal-line-height);
+}
+
+:root.dark .vestry-user-message-bubble {
+  --vestry-user-message-bubble-background: color-mix(
+    in oklab,
+    var(--color-foreground) 5%,
+    transparent
+  );
 }
 
 .vestry-user-message-bubble [data-account-mention-id] {
@@ -1483,16 +1497,11 @@ h3.vestry-markdown-heading { font-size: 16px; }
   }
 }
 
-/* Jakubantalik/thinking-orbs demo compact pill — light theme, scoped to the imported example. */
-.thinking-orbs-light-pill {
+/* Compact Financial Mission plan pill. */
+.financial-mission-pill {
   --pill-fill: color-mix(in srgb, var(--color-background) 60%, transparent);
   --pill-fg: var(--color-foreground);
   --pill-stroke: var(--elevation-control);
-  --shimmer-dur: 2000ms;
-  --shimmer-band: 400%;
-  --shimmer-ease: linear;
-  --shimmer-base: var(--color-muted-foreground);
-  --shimmer-highlight: var(--color-foreground);
 }
 
 .vestry-chat-composer-surface {
@@ -1510,49 +1519,6 @@ h3.vestry-markdown-heading { font-size: 16px; }
 .chat-input-before-surface .vestry-chat-composer-surface:focus-within {
   border-color: color-mix(in srgb, var(--color-border) 85%, transparent);
   box-shadow: var(--composer-before-shadow);
-}
-
-.thinking-orbs-light-pill .t-shimmer {
-  position: relative;
-  display: inline-block;
-  color: var(--shimmer-base);
-}
-
-.thinking-orbs-light-pill .t-shimmer::before {
-  position: absolute;
-  inset: 0;
-  color: transparent;
-  pointer-events: none;
-  content: attr(data-text);
-  background-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    transparent 40%,
-    var(--shimmer-highlight) 50%,
-    transparent 60%,
-    transparent 100%
-  );
-  background-repeat: no-repeat;
-  background-size: var(--shimmer-band) 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: t-shimmer var(--shimmer-dur) var(--shimmer-ease) infinite;
-  -webkit-text-fill-color: transparent;
-}
-
-@keyframes t-shimmer {
-  0% {
-    background-position: 100% 0;
-  }
-  100% {
-    background-position: 0% 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .thinking-orbs-light-pill .t-shimmer::before {
-    animation: none !important;
-  }
 }
 
 /* Financial and interface figures use Inter's lining tabular numerals. */

@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -446,6 +446,7 @@ def export_encrypted_backup(
     *,
     passphrase: str,
     app_version: str,
+    on_progress: Callable[[str], None] | None = None,
 ) -> Path:
     destination = destination.expanduser().resolve()
     if destination.suffix != PORTABLE_BACKUP_SUFFIX:
@@ -453,6 +454,8 @@ def export_encrypted_backup(
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="vestry-export-") as temp_name:
         snapshot = Path(temp_name) / f"payload{LOCAL_BACKUP_SUFFIX}"
+        if on_progress:
+            on_progress("snapshot")
         create_snapshot(
             home,
             runtime,
@@ -461,7 +464,11 @@ def export_encrypted_backup(
             destination=snapshot,
             include_portable_files=True,
         )
+        if on_progress:
+            on_progress("encrypting")
         _encrypt_file(snapshot, destination, passphrase)
+        if on_progress:
+            on_progress("verifying")
         verify_encrypted_backup(destination, passphrase=passphrase)
     return destination
 
@@ -571,6 +578,7 @@ def restore_encrypted_backup(
     *,
     passphrase: str,
     app_version: str,
+    on_progress: Callable[[str], None] | None = None,
 ) -> Path:
     """Restore a portable backup, rolling back to a safety snapshot on failure."""
     backup_root = home / "backups"
@@ -581,6 +589,8 @@ def restore_encrypted_backup(
         extracted = Path(temp_name) / "payload"
         _secure_directory(extracted)
         encrypted_payload = Path(temp_name) / f"payload{LOCAL_BACKUP_SUFFIX}"
+        if on_progress:
+            on_progress("verifying")
         _decrypt_file(source.expanduser().resolve(), encrypted_payload, passphrase)
         manifest = _extract_snapshot(encrypted_payload, extracted)
         _assert_app_version_compatible(
@@ -594,6 +604,8 @@ def restore_encrypted_backup(
                 ("--list", str(extracted / "databases" / f"{database}.dump")),
             )
 
+        if on_progress:
+            on_progress("safety-snapshot")
         recovery = create_snapshot(
             home,
             runtime,
@@ -602,9 +614,15 @@ def restore_encrypted_backup(
             include_portable_files=True,
         )
         try:
+            if on_progress:
+                on_progress("restoring-databases")
             _restore_databases(extracted, postgres, runtime)
+            if on_progress:
+                on_progress("restoring-files")
             _restore_portable_paths(home, extracted)
         except Exception:
+            if on_progress:
+                on_progress("rolling-back")
             with tempfile.TemporaryDirectory(
                 prefix="vestry-restore-rollback-", dir=backup_root
             ) as rollback_name:
@@ -743,6 +761,10 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     passphrase = _read_passphrase()
+
+    def report_progress(stage: str) -> None:
+        print(json.dumps({"event": "backup-progress", "stage": stage}), flush=True)
+
     try:
         if args.command == "verify":
             manifest = verify_encrypted_backup(
@@ -764,6 +786,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.output,
                     passphrase=passphrase,
                     app_version=args.app_version,
+                    on_progress=report_progress,
                 )
                 print(json.dumps({"ok": True, "path": str(output)}))
             else:
@@ -774,6 +797,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.input,
                     passphrase=passphrase,
                     app_version=args.app_version,
+                    on_progress=report_progress,
                 )
                 print(json.dumps({"ok": True, "recovery": str(recovery)}))
         finally:

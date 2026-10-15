@@ -560,6 +560,7 @@ async def reset_runtime(
                     connection,
                     owner_user_id,
                     ("public", "rag_user_model_preferences", "actor"),
+                    ("public", "proposal_approval_preferences", "actor"),
                     ("public", "rag_user_skill_preferences", "actor"),
                     ("public", "rag_interaction_feedback", "actor"),
                 )

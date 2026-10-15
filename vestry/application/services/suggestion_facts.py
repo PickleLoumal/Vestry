@@ -23,6 +23,10 @@ MAX_SELECTION_REQUESTS = 24
 DECISION_EVIDENCE_VERSION = "decision-evidence-groups@3"
 
 
+class SelectionInputError(TypeSafeError):
+    """The complete evidence cannot fit; unchanged input must not be retried."""
+
+
 SELECTION_INSTRUCTION = """Assess this complete decision evidence group as a next
 conversation for the person. Consider its practical consequence, timeliness,
 personal interest and the payoff from answering it. Recently sent prompts provide
@@ -663,7 +667,7 @@ async def select_decision_groups(
         if not fits(views, questions):
             if http is not None:
                 await http.aclose()
-            raise TypeSafeError(
+            raise SelectionInputError(
                 f"Complete decision group exceeds selection context: {key}"
             )
     if views:
@@ -671,7 +675,7 @@ async def select_decision_groups(
     if len(batches) > MAX_SELECTION_REQUESTS:
         if http is not None:
             await http.aclose()
-        raise TypeSafeError("Complete decision assessment exceeds request budget")
+        raise SelectionInputError("Complete decision assessment exceeds request budget")
     semaphore = asyncio.Semaphore(4)
 
     async def assess(views, questions):

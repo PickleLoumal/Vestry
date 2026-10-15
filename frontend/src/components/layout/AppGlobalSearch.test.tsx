@@ -8,6 +8,7 @@ import { AppGlobalSearch } from './AppGlobalSearch'
 const customFetch = vi.hoisted(() => vi.fn())
 
 vi.mock('@/shared/api', () => ({ customFetch }))
+vi.mock('@/shared/api/fetcher', () => ({ customFetch }))
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({ me: { id: 'actor', isAdmin: false } }),
 }))
@@ -121,6 +122,8 @@ describe('AppGlobalSearch', () => {
       { method: 'GET' },
       expect.any(AbortSignal)
     )
+    expect(customFetch.mock.calls.some(([url]) => url === '/transactions/accounts/all')).toBe(true)
+    expect(customFetch.mock.calls.some(([url]) => /^\/accounts(?:\?|$)/.test(url))).toBe(false)
     expect(screen.queryByText(/Search chats, transactions/)).not.toBeInTheDocument()
   })
 
@@ -203,7 +206,7 @@ describe('AppGlobalSearch', () => {
 
   it('searches settings from the shared settings navigation catalog', async () => {
     customFetch.mockResolvedValue({
-      query: 'reporting currency',
+      query: 'profile',
       groups: [],
       // biome-ignore lint/style/useNamingConvention: mirrors the generated API contract.
       unavailable_entities: [],
@@ -211,7 +214,7 @@ describe('AppGlobalSearch', () => {
     renderSearch()
 
     await userEvent.click(screen.getByRole('button', { name: 'Search Vestry' }))
-    await userEvent.type(screen.getByPlaceholderText('Search Vestry'), 'reporting currency')
+    await userEvent.type(screen.getByPlaceholderText('Search Vestry'), 'profile')
     await userEvent.click(await screen.findByText('Profile'))
 
     expect(screen.getByTestId('location')).toHaveTextContent('/settings/profile')

@@ -2,7 +2,7 @@
 name: lb-dcf
 display_name: DCF analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 46
 description: "Build an evidence-backed discounted cash-flow analysis from public filings and explicit assumptions."
 when_to_use: "Use for DCF, intrinsic value, WACC, terminal value, or margin-of-safety questions about a public company."
@@ -20,7 +20,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before building this long-horizon DCF.
 It is mandatory and owns cash-flow definitions, forecast structure, formulas,
-reconciliation, sensitivities, limitations, and evidence output.
+reconciliation, sensitivities, limitations, and evidence.
 
 Use `web_search` for primary filed cash flows, debt, cash, diluted shares, and
 management guidance. Use `market_quote_history` for current price and

@@ -16,6 +16,8 @@ export type ProposalCardProps = {
   compactTransactionTable?: boolean
   /** Category groups share one card in the same answer. */
   categoryRowsOnly?: boolean
+  /** A shared reconciliation stack renders details while this controller owns decisions. */
+  hideDetails?: boolean
   /** The single approval surface above the chat composer. */
   decisionContainer?: HTMLElement | null
   onApproveProposalGroup?: (

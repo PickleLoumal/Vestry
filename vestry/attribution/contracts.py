@@ -805,6 +805,29 @@ def canonical_attribution_graph_hash(payload: dict[str, Any]) -> str:
     return _hash_payload(_stable_attribution_graph_hash_payload(payload))
 
 
+def canonical_answer_document_hash(payload: dict[str, Any]) -> str:
+    """Optional presentation defaults must not change persisted v2 identity."""
+
+    def stable(value: Any) -> Any:
+        if isinstance(value, list):
+            return [stable(item) for item in value]
+        if isinstance(value, dict):
+            return {
+                key: stable(item)
+                for key, item in value.items()
+                if not (
+                    item is None
+                    and (
+                        (key == "alignment" and "cell_id" in value)
+                        or (key == "checked" and "item_id" in value)
+                    )
+                )
+            }
+        return value
+
+    return _hash_payload(stable(payload))
+
+
 class AnswerDocument(AttributionModel):
     schema_version: Literal[2] = 2
     document_id: str = Field(min_length=1)
@@ -844,13 +867,16 @@ class AnswerDocument(AttributionModel):
             visibility=visibility,
             blocks=blocks,
             plain_text=canonical_plain_text,
-            digest=_hash_payload(payload),
+            digest=canonical_answer_document_hash(payload),
         )
 
     @model_validator(mode="after")
     def validate_digest(self) -> AnswerDocument:
         payload = self.model_dump(mode="json", exclude={"digest"})
-        if self.digest != _hash_payload(payload):
+        # 0.3.1 also persisted hashes with explicit null presentation fields.
+        if self.digest != canonical_answer_document_hash(
+            payload
+        ) and self.digest != _hash_payload(payload):
             raise ValueError(
                 "AnswerDocument digest does not match its canonical payload"
             )
@@ -1197,6 +1223,24 @@ class AttributedAnswer(AttributionModel):
     document: AnswerDocument
     attribution: AttributionGraphSnapshot
 
+    @classmethod
+    def from_validated_parts(
+        cls,
+        *,
+        document: AnswerDocument,
+        attribution: AttributionGraphSnapshot,
+    ) -> AttributedAnswer:
+        """Link parts just validated by their owning constructors/field schemas.
+
+        JSON/DB input still uses ordinary model validation. Internal wrappers
+        already validate both fields; constructing another nested model there
+        repeats their full content hashes. Only the cross-document invariants
+        remain to be checked at this boundary.
+        """
+        return cls.model_construct(
+            document=document, attribution=attribution
+        ).validate_document_link()
+
     @model_validator(mode="after")
     def validate_document_link(self) -> AttributedAnswer:
         if self.document.document_id != self.attribution.document_id:
@@ -1408,7 +1452,10 @@ def _inline_text(
 
 
 def table_claim_contexts(
-    blocks: tuple[AnswerBlock, ...], evidence: dict[str, EvidenceItem]
+    blocks: tuple[AnswerBlock, ...],
+    evidence: dict[str, EvidenceItem],
+    *,
+    heading: str = "",
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """Resolve table predicates from the canonical document, not Markdown text.
 
@@ -1438,6 +1485,7 @@ def table_claim_contexts(
                         for cell in row
                         if not any(
                             isinstance(inline, EvidenceValueInline)
+                            and evidence[inline.evidence_id].quantity is not None
                             for inline in cell.inlines
                         )
                     }
@@ -1457,7 +1505,7 @@ def table_claim_contexts(
                             if text
                         )
 
-    visit(blocks)
+    visit(blocks, heading)
     return contexts
 
 

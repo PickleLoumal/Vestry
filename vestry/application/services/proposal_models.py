@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -122,6 +122,33 @@ class ProposalItem(BaseModel):
         )
 
 
+ApprovalMode = Literal["manual", "approve_for_me", "unlimited"]
+
+
+class ProposalApprovalPreferenceUpdate(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    mode: ApprovalMode
+
+
+class ProposalApprovalPreferences(ProposalApprovalPreferenceUpdate):
+    mode: ApprovalMode = "manual"
+    grant_id: str | None = None
+    updated_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def require_automatic_grant(self) -> ProposalApprovalPreferences:
+        if self.mode == "approve_for_me" and (
+            not self.grant_id or self.updated_at is None
+        ):
+            raise ValueError("Automatic approval requires a saved user grant")
+        return self
+
+    @field_validator("updated_at", mode="before")
+    @classmethod
+    def parse_updated_at(cls, value: object) -> object:
+        return datetime.fromisoformat(value) if isinstance(value, str) else value
+
+
 class ProposalGroupDocument(BaseModel):
     """Fully persisted group: metadata + items + all revisions (by id)."""
 
@@ -139,6 +166,8 @@ class ProposalGroupDocument(BaseModel):
     approved_at: datetime | None = None
     executed_at: datetime | None = None
     expires_at: datetime | None = None
+    approval_grant: ProposalApprovalPreferences | None = None
+    automatic_approval_error: str | None = None
     items: list[ProposalItem] = Field(min_length=1)
     revisions: dict[str, ProposalRevision] = Field(default_factory=dict)
 
@@ -302,6 +331,12 @@ def assert_proposal_document_successor(
     if candidate.version != previous.version + 1:
         raise ValueError("proposal group version must advance by exactly one")
 
+    if (
+        previous.approval_grant is not None
+        and candidate.approval_grant != previous.approval_grant
+    ):
+        raise ValueError("proposal approval grant is immutable")
+
     previous_items = {item.item_id: item for item in previous.items}
     candidate_items = {item.item_id: item for item in candidate.items}
     if candidate_items.keys() != previous_items.keys():
@@ -312,8 +347,8 @@ def assert_proposal_document_successor(
             if getattr(new_item, field_name) != getattr(old_item, field_name):
                 raise ValueError(f"proposal item {field_name} is immutable")
         if new_item.status != old_item.status and (
-                old_item.status != "pending"
-                or new_item.status not in _TERMINAL_ITEM_STATUSES
+            old_item.status != "pending"
+            or new_item.status not in _TERMINAL_ITEM_STATUSES
         ):
             raise ValueError("proposal item status transition is not monotonic")
         if old_item.execution_result is not None and (
@@ -345,12 +380,10 @@ def assert_proposal_document_successor(
         new_revision = candidate.revisions[revision_id]
         for field_name in immutable_revision_fields:
             if getattr(new_revision, field_name) != getattr(old_revision, field_name):
-                raise ValueError(
-                    f"proposal revision {field_name} is append-only"
-                )
+                raise ValueError(f"proposal revision {field_name} is append-only")
         if new_revision.status != old_revision.status and (
-                old_revision.status != "pending"
-                or new_revision.status not in _TERMINAL_ITEM_STATUSES
+            old_revision.status != "pending"
+            or new_revision.status not in _TERMINAL_ITEM_STATUSES
         ):
             raise ValueError("proposal revision status transition is not monotonic")
 
@@ -359,12 +392,12 @@ class ProposalToolRevision(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     revision_id: str = Field(min_length=1)
-    supersedes_revision_id: None
+    supersedes_revision_id: str | None
     summary: str
     details: dict[str, Any]
     impact_snapshot: dict[str, Any]
     payload: dict[str, Any]
-    status: Literal["pending"]
+    status: RevisionStatus
     created_at: str = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -379,8 +412,8 @@ class ProposalToolItem(BaseModel):
     item_id: str = Field(min_length=1)
     display_order: int = Field(ge=1)
     action_type: str = Field(min_length=1)
-    status: Literal["pending"]
-    execution_result: None
+    status: ItemStatus
+    execution_result: ProposalJsonObject | None
     current_revision: ProposalToolRevision
 
 
@@ -389,14 +422,16 @@ class ProposalToolGroup(BaseModel):
 
     group_id: str = Field(min_length=1)
     kind: str = Field(min_length=1)
-    status: Literal["pending"]
+    status: GroupStatus
     title: str
     summary: str
-    version: Literal[1]
+    version: int = Field(ge=1)
     created_at: str = Field(min_length=1)
-    approved_at: None
-    executed_at: None
+    approved_at: str | None
+    executed_at: str | None
     expires_at: str | None
+    approval_grant: ProposalApprovalPreferences | None = None
+    automatic_approval_error: str | None = None
     items: list[ProposalToolItem] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -412,6 +447,22 @@ class ProposalToolGroup(BaseModel):
         item_ids = [item.item_id for item in self.items]
         if len(set(item_ids)) != len(item_ids):
             raise ValueError("proposal tool result contains duplicate item ids")
+        for item in self.items:
+            if item.status != item.current_revision.status:
+                raise ValueError("proposal tool item and revision status disagree")
+        if self.status != _group_status_for_item_statuses(
+            {item.status for item in self.items}
+        ):
+            raise ValueError("proposal tool group status disagrees with its items")
+        if self.status == "approved" and (
+            not self.executed_at
+            or not self.approved_at
+            or any(
+                item.status == "approved" and item.execution_result is None
+                for item in self.items
+            )
+        ):
+            raise ValueError("approved proposal requires committed execution receipts")
         display_order = [item.display_order for item in self.items]
         if display_order != list(range(1, len(self.items) + 1)):
             raise ValueError("proposal tool items are not in canonical display order")
@@ -496,7 +547,7 @@ def build_proposal_group_document(
     - summary: str
     - details: dict (optional)
     """
-    ts = created_at or datetime.now(timezone.utc)
+    ts = created_at or datetime.now(UTC)
     group_id = new_group_id()
     items: list[ProposalItem] = []
     revisions: dict[str, ProposalRevision] = {}
@@ -612,6 +663,10 @@ def document_to_proposal_group_api(document: ProposalGroupDocument) -> dict[str,
             document.executed_at.isoformat() if document.executed_at else None
         ),
         "expires_at": document.expires_at.isoformat() if document.expires_at else None,
+        "approval_grant": document.approval_grant.model_dump(mode="json")
+        if document.approval_grant
+        else None,
+        "automatic_approval_error": document.automatic_approval_error,
         "items": items_out,
     }
 
@@ -623,6 +678,10 @@ def grouped_tool_result(
 ) -> dict[str, Any]:
     """LLM/tool output for grouped proposal approvals."""
     group_id = document.group_id
+    if document.approval_grant and document.status == "approved":
+        summary = "Approved and executed automatically by Approve for me."
+    elif document.automatic_approval_error:
+        summary = document.automatic_approval_error
     return validate_grouped_proposal_tool_result(
         {
             "summary": summary,

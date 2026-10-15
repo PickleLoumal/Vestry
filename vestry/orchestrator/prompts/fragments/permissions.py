@@ -5,6 +5,8 @@ from vestry.orchestrator.prompts.fragments.base import SystemPromptInputs
 
 def render_permissions_fragment(inputs: SystemPromptInputs) -> str | None:
     summary = inputs.permissions
+    if summary is not None and summary.unlimited:
+        return None
     if summary is None or (
         not summary.ask_gated_tools and not summary.has_propose_tools
     ):
@@ -17,10 +19,25 @@ def render_permissions_fragment(inputs: SystemPromptInputs) -> str | None:
         )
     if summary.has_propose_tools:
         lines.append(
-            "A `propose_*` handler does not add a separate tool-permission step. It only "
-            "prepares an editable proposal and leaves the ledger unchanged. The one user "
-            "confirmation for that proposed financial action is its proposal card approval; "
-            "do not ask for another confirmation in chat. Do not retry, bypass, or "
-            "describe the change as completed while that card is pending."
+            "A `propose_*` handler uses the user's saved approval mode. In manual mode "
+            "it prepares an editable card; Approve for me approves and executes new "
+            "proposals through the same service. Read proposal_state in the result: "
+            "approved means executed, pending means not executed. Do not request an "
+            "extra confirmation, re-propose completed actions, or describe a pending "
+            "action as completed. Only the user can change approval mode "
+            "with the chat input control."
+        )
+        lines.append(
+            "For related changes reviewed together, use the tool's "
+            "existing batch input "
+            "(such as items) and return one proposal group. A single item is valid; "
+            "use separate calls when separate explanations or "
+            "approval boundaries help. "
+            "For existing category or account-reconciliation groups, consecutive "
+            "answer_token paragraphs (separated only by blank lines) render together. "
+            "Put explanatory prose between tokens to keep those cards separate "
+            "at their "
+            "authored positions. Never regroup across that prose or repeat tokens. "
+            "Presentation grouping does not merge existing approval identities."
         )
     return "\n".join(lines)

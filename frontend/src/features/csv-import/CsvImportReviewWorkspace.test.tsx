@@ -2102,7 +2102,7 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.queryByLabelText('Select row 22: Needs a human')).not.toBeInTheDocument()
     const failedIcon = screen.getByLabelText('AI failed')
     expect(failedIcon).toBeInTheDocument()
-    expect(failedIcon).toHaveClass('text-red-500')
+    expect(failedIcon).toHaveClass('text-red-ink')
   })
 
   it('paginates Resolved and Applied as separate AI resolution filters', async () => {
@@ -2635,9 +2635,9 @@ describe('CsvImportReviewWorkspace', () => {
     )
     expect(screen.getByLabelText('20.00 HKD')).toBeInTheDocument()
 
-    fireEvent.mouseEnter(screen.getByLabelText('Total installments property'))
+    fireEvent.pointerEnter(screen.getByLabelText('Total installments property'))
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Total installments')
-    fireEvent.mouseLeave(screen.getByLabelText('Total installments property'))
+    fireEvent.pointerLeave(screen.getByLabelText('Total installments property'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit payment per period' }))
     expect(screen.getByLabelText('Payment per period currency')).toBeInTheDocument()

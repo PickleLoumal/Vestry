@@ -65,6 +65,21 @@ ranking; the client does not issue one request per domain or re-rank results.
 The command palette consumes the grouped `/search/global` contract and uses
 server results with client-side filtering disabled.
 
+## Unlimited database mode
+
+The user's saved approval preference has three modes: manual proposal review,
+automatic proposal approval, and Unlimited direct SQL. At Chat turn admission,
+Unlimited uses the existing `analysis_exec` / `analysis_write` coding runtime.
+The admitted turn supplies database credentials only to its child process environment;
+Python/CLIs connect directly to Ledger and Runtime PostgreSQL and execute arbitrary
+SQL with the configured database privileges. One program can read, mutate and commit.
+There is no SQL-specific tool, proposal lifecycle, approval or SQL retry wrapper.
+The mode-specific system prompt excludes proposal workflows. Command results refresh
+live data, including partial writes before failure. Manual modes keep their existing
+proposal and analysis contracts.
+Unlimited retains the shared fact-citation protocol, typed read evidence and
+deterministic answer verification; removing proposal workflows does not remove evidence.
+
 ## Attributed tool run
 
 An Attributed tool run owns tool calls, evidence aliases, formula derivations,
@@ -80,7 +95,12 @@ result. These files contain producer primitives and records, not the model's
 display/evidence cells. Names never select data by display-label matching. Files persist across
 commands; the name map is rebuilt from each invocation's inputs and participates
 in the request hash. The default working directory is already the writable
-workspace; scratch files use the private `TMPDIR`.
+workspace; scratch files use the private `TMPDIR`. Published artifacts are copied
+atomically into the owner/session's durable artifact directory before completion
+is returned. Their receipt and download identity survive execution-workspace TTL
+cleanup and are removed with the session. The session artifact catalog owns the
+UI file list (committed uploads and published outputs); proposal spreadsheets
+remain projections of canonical proposal groups.
 
 Execution semantics follow pinned Codex source, audited in
 `artifacts/analysis-command-ablation-20260928/REPORT.md`. Non-interactive commands
@@ -127,12 +147,13 @@ dependencies, or Generation-time proof identity. A later Attributed tool run
 may expose a synthesis alias for that same evidence, but the alias is only a
 model-facing handle and does not create a new evidence record or proof.
 
-Tool projections share one evidence cell contract: a qualitative item has
-`ref`, `value`, and `citation_marker`; a typed quantity has `ref`, `value_marker`,
-and its canonical quantity identity. The complete `value_marker` link carries
+Tool projections share one evidence cell contract: a narrative/quote item has
+`ref`, `value`, and `citation_marker`; a typed literal field or quantity has
+`ref`, `value_marker`, and its canonical typed identity. The complete `value_marker` link carries
 the producer-owned display and reference in one occurrence. The model projection
 does not repeat it as `display_value` or a raw numeric value. Reference-only
-markers remain readable on historical paths. Formulas resolve references to exact host-owned Decimals.
+markers retain `value` when line breaks prevent an inline label, including on
+historical paths. Formulas resolve references to exact host-owned Decimals.
 Quantitative cells and calculation operands do not repeat raw numeric values.
 Published analysis outputs use these same references; command-local recipe keys
 do not become public aliases.
@@ -379,10 +400,13 @@ the snapshot even though only `tool_search` and `use_tool` expose them to the
 provider. Chat query text may guide model intent but never synthesizes or
 narrows the admission request; only a typed `ToolPoolRequest` owned by the
 runtime route may constrain capabilities. The provider call, tool-call resolution,
-scheduling, permission pause, and permission resume must all use the same snapshot;
+scheduling, and permission pause use the same snapshot;
 runtime attribution wrappers may replace handlers only as a complete one-for-one
-binding without changing the contract identity. A durable resume whose snapshot ID
-no longer matches is invalidated. Direct Python callable behavior is fingerprinted
+binding without changing the contract identity. Permission resume verifies the
+contract digests of the pending and deferred calls under the persisted admission
+request. Unrelated catalog changes do not invalidate consent. Historical pending
+records without per-call digests still require their original snapshot identity.
+Direct Python callable behavior is fingerprinted
 in the snapshot; changes in transitive services require an explicit tool
 `contract_version` advance. Durable frontiers persist the normalized tool-pool
 request so an evolving route such as onboarding resumes from the latest

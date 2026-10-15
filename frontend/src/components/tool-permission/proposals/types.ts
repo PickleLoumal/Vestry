@@ -30,5 +30,11 @@ export type ProposalGroupView = {
   approved_at?: string | null
   executed_at?: string | null
   expires_at?: string | null
+  approval_grant?: {
+    mode: 'manual' | 'approve_for_me' | 'unlimited'
+    grant_id: string | null
+    updated_at: string | null
+  } | null
+  automatic_approval_error?: string | null
   items: ProposalItemView[]
 }

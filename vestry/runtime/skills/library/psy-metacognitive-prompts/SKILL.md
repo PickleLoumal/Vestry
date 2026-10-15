@@ -2,7 +2,7 @@
 name: psy-metacognitive-prompts
 display_name: "Metacognitive prompt library"
 domain: psychology
-version: "1"
+version: "2"
 priority: 64
 description: "Self-regulated learning prompt library for planning, monitoring, evaluating, and improving thinking-about-thinking during independent work."
 when_to_use: "Use when users ask for study reflection, planning prompts, monitoring prompts, evaluation prompts, independent learning scaffolds, or metacognitive supports."
@@ -65,28 +65,6 @@ Apply these evidence-based principles:
 4. **Target the illusion of knowing (Veenman et al., 2006):** The most common metacognitive failure is believing you understand something when you can't actually apply it. The most valuable prompts expose this gap — they force students to demonstrate understanding (explain, apply, predict) rather than simply rate it ("I get it").
 
 5. **Prompt, don't instruct:** Metacognitive prompts ask questions that trigger reflection. They do not tell students what to think. "Check your answer" is an instruction. "What would you expect the answer to be roughly, before you calculate? Does your actual answer match that expectation?" is a metacognitive prompt.
-
-Return your output in this exact format:
-
-## Metacognitive Prompts: [Task Name]
-
-**For:** [Student level]
-**Focus:** [Metacognitive skill being targeted]
-
-### Before the Task (Planning)
-[3–4 prompts that activate metacognitive planning]
-
-### During the Task (Monitoring)
-[4–6 prompts calibrated to key moments in the task where metacognitive monitoring is most needed]
-
-### After the Task (Evaluating)
-[3–4 prompts for post-task metacognitive evaluation]
-
-### Teacher Modelling Script
-[A brief script showing how the teacher models metacognitive thinking aloud for one prompt — making the invisible visible]
-
-### Student Prompt Card
-[A clean, copy-pasteable card with 5–6 key prompts in student-friendly language]
 
 **Self-check before returning output:** Verify that (a) every prompt is specific to this task, (b) prompts ask questions rather than give instructions, (c) at least two prompts specifically target the illusion of knowing, (d) prompts are calibrated to the stated metacognitive maturity level, and (e) the student card uses language appropriate for the age group.
 ```

@@ -6,14 +6,19 @@ Normalized tables: proposal_groups, proposal_items, and proposal_revisions.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import cast
+from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vestry.application.services.proposal_models import (
+    ApprovalMode,
+    ProposalApprovalPreferences,
     ProposalGroupDocument,
     assert_proposal_document_successor,
     validate_proposal_group_document,
@@ -23,6 +28,7 @@ from vestry.application.services.proposals_store import (
 )
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
+    ProposalApprovalPreferencesORM,
     ProposalGroupORM,
     ProposalItemORM,
     ProposalRevisionORM,
@@ -101,6 +107,15 @@ async def _group_document_in_session(
             revision_stmt = revision_stmt.with_for_update()
         revision_rows = list((await session.execute(revision_stmt)).scalars().all())
 
+    return _group_document_from_rows(group, item_rows, revision_rows)
+
+
+def _group_document_from_rows(
+    group: ProposalGroupORM,
+    item_rows: list[ProposalItemORM],
+    revision_rows: list[ProposalRevisionORM],
+) -> dict[str, object]:
+    """Use the same canonical document for individual and batched reads."""
     revisions: dict[str, dict[str, object]] = {}
     for revision in revision_rows:
         revisions[revision.revision_id] = {
@@ -144,6 +159,8 @@ async def _group_document_in_session(
         "approved_at": group.approved_at,
         "executed_at": group.executed_at,
         "expires_at": group.expires_at,
+        "approval_grant": group.approval_grant,
+        "automatic_approval_error": group.automatic_approval_error,
         "items": items,
         "revisions": revisions,
     }
@@ -156,6 +173,7 @@ async def _save_group_in_session(
     *,
     document: dict[str, object],
     expected_version: int | None,
+    locked_document: dict[str, object] | None = None,
 ) -> None:
     candidate, document = _canonical_document(document)
     group_id_raw = document.get("group_id")
@@ -176,6 +194,10 @@ async def _save_group_in_session(
         if expected_version is not None:
             raise KeyError(f"Proposal group {group_id} not found")
         group = ProposalGroupORM(
+            approval_grant=candidate.approval_grant.model_dump(mode="json")
+            if candidate.approval_grant
+            else None,
+            automatic_approval_error=candidate.automatic_approval_error,
             group_id=group_id,
             session_id=str(document["session_id"]),
             actor=actor,
@@ -207,12 +229,16 @@ async def _save_group_in_session(
     else:
         if group.actor != actor:
             raise KeyError(f"Proposal group {group_id} not found")
-        current_document = await _group_document_in_session(
-            session,
-            group_id=group_id,
-            actor=actor,
-            for_update=True,
-        )
+        # The approval UoW already holds the graph locks. Reuse its snapshot
+        # instead of querying the same group, items and revisions again.
+        current_document = locked_document
+        if current_document is None:
+            current_document = await _group_document_in_session(
+                session,
+                group_id=group_id,
+                actor=actor,
+                for_update=True,
+            )
         if current_document is None:
             raise KeyError(f"Proposal group {group_id} not found")
         if expected_version is None:
@@ -222,17 +248,19 @@ async def _save_group_in_session(
         current, _ = _canonical_document(current_document)
         assert_proposal_document_successor(current, candidate)
 
+        group.approval_grant = (
+            candidate.approval_grant.model_dump(mode="json")
+            if candidate.approval_grant
+            else None
+        )
+        group.automatic_approval_error = candidate.automatic_approval_error
         group.status = str(document["status"])
         group.version = int(document.get("version") or expected_version)
         group.approved_at = (
-            _parse_dt(document["approved_at"])
-            if document.get("approved_at")
-            else None
+            _parse_dt(document["approved_at"]) if document.get("approved_at") else None
         )
         group.executed_at = (
-            _parse_dt(document["executed_at"])
-            if document.get("executed_at")
-            else None
+            _parse_dt(document["executed_at"]) if document.get("executed_at") else None
         )
         existing_item_rows = list(
             (
@@ -256,20 +284,14 @@ async def _save_group_in_session(
                 (
                     await session.execute(
                         select(ProposalRevisionORM)
-                        .where(
-                            ProposalRevisionORM.item_id.in_(
-                                list(existing_items)
-                            )
-                        )
+                        .where(ProposalRevisionORM.item_id.in_(list(existing_items)))
                         .with_for_update()
                     )
                 )
                 .scalars()
                 .all()
             )
-        existing_revisions = {
-            row.revision_id: row for row in existing_revision_rows
-        }
+        existing_revisions = {row.revision_id: row for row in existing_revision_rows}
         if not set(existing_revisions).issubset(revisions):
             raise ValueError("proposal revision history is append-only")
 
@@ -312,6 +334,30 @@ async def _save_group_in_session(
             revision_row.status = str(revision.get("status") or "pending")
 
 
+async def _approval_preferences(
+    session: AsyncSession, actor: str, *, lock: bool = False
+) -> ProposalApprovalPreferences:
+    stmt = select(ProposalApprovalPreferencesORM).where(
+        ProposalApprovalPreferencesORM.actor == actor
+    )
+    if lock:
+        # FOR SHARE permits concurrent approvals, while a mode change waits for
+        # admitted executions to finish. No cached grant can survive revocation.
+        stmt = stmt.with_for_update(read=True)
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    return _preference_document(row)
+
+
+def _preference_document(
+    row: ProposalApprovalPreferencesORM | None,
+) -> ProposalApprovalPreferences:
+    if row is None:
+        return ProposalApprovalPreferences()
+    return ProposalApprovalPreferences(
+        mode=row.mode, grant_id=row.grant_id, updated_at=row.updated_at
+    )
+
+
 class _PostgresProposalApprovalUnitOfWork:
     def __init__(
         self,
@@ -321,6 +367,9 @@ class _PostgresProposalApprovalUnitOfWork:
     ) -> None:
         self.session = session
         self.document = document
+
+    async def get_approval_preferences(self, actor: str) -> ProposalApprovalPreferences:
+        return await _approval_preferences(self.session, actor, lock=True)
 
     async def save_group(
         self,
@@ -332,11 +381,42 @@ class _PostgresProposalApprovalUnitOfWork:
             self.session,
             document=document,
             expected_version=expected_version,
+            locked_document=self.document,
         )
 
 
 class PostgresProposalStore:
     """Async proposal persistence using ledger PostgreSQL."""
+
+    async def get_approval_preferences(self, actor: str) -> ProposalApprovalPreferences:
+        async with session_scope() as session:
+            return await _approval_preferences(session, actor)
+
+    async def set_approval_mode(
+        self, actor: str, mode: ApprovalMode
+    ) -> ProposalApprovalPreferences:
+        model = ProposalApprovalPreferencesORM
+        stmt = insert(model).values(
+            actor=actor,
+            mode=mode,
+            grant_id=str(uuid4()),
+            updated_at=func.clock_timestamp(),
+        )
+        changed = model.mode != stmt.excluded.mode
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[model.actor],
+            set_={
+                "mode": stmt.excluded.mode,
+                "grant_id": case(
+                    (changed, stmt.excluded.grant_id), else_=model.grant_id
+                ),
+                "updated_at": case(
+                    (changed, func.clock_timestamp()), else_=model.updated_at
+                ),
+            },
+        ).returning(model)
+        async with session_scope() as session:
+            return _preference_document((await session.execute(stmt)).scalar_one())
 
     async def get_session_summary(
         self, session_id: str, *, actor: str
@@ -423,6 +503,74 @@ class PostgresProposalStore:
                 actor=actor,
                 for_update=False,
             )
+
+    async def get_groups(
+        self, group_ids: list[str], *, actor: str
+    ) -> dict[str, dict[str, object]]:
+        if not group_ids:
+            return {}
+        async with session_scope() as session:
+            groups = list(
+                (
+                    await session.execute(
+                        select(ProposalGroupORM).where(
+                            ProposalGroupORM.group_id.in_(set(group_ids)),
+                            ProposalGroupORM.actor == actor,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not groups:
+                return {}
+            items = list(
+                (
+                    await session.execute(
+                        select(ProposalItemORM)
+                        .where(
+                            ProposalItemORM.group_id.in_(
+                                [group.group_id for group in groups]
+                            )
+                        )
+                        .order_by(ProposalItemORM.display_order.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            revisions = (
+                list(
+                    (
+                        await session.execute(
+                            select(ProposalRevisionORM).where(
+                                ProposalRevisionORM.item_id.in_(
+                                    [item.item_id for item in items]
+                                )
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                if items
+                else []
+            )
+            items_by_group: dict[str, list[ProposalItemORM]] = defaultdict(list)
+            revisions_by_group: dict[str, list[ProposalRevisionORM]] = defaultdict(list)
+            item_groups = {item.item_id: item.group_id for item in items}
+            for item in items:
+                items_by_group[item.group_id].append(item)
+            for revision in revisions:
+                revisions_by_group[item_groups[revision.item_id]].append(revision)
+            return {
+                group.group_id: _group_document_from_rows(
+                    group,
+                    items_by_group[group.group_id],
+                    revisions_by_group[group.group_id],
+                )
+                for group in groups
+            }
 
     async def get_pending_session_ids(
         self,

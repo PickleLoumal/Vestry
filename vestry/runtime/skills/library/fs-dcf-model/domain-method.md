@@ -96,14 +96,3 @@ businesses may require a longer transition, different method, or no supportable
 DCF. Do not infer current rates, market premiums, tax rules, or terminal
 benchmarks from static examples. Missing material inputs produce an explicit
 assumption-driven range or omission, not a silent default.
-
-## Evidence-bearing output requirements
-
-Provide valuation date, method, currency, historical driver table, scenario
-assumptions, projected UFCF, WACC components, discount timing, terminal values,
-enterprise-to-equity bridge, diluted per-share range, sensitivities, checks,
-risks, and evidence appendix. Every external input names its source and date;
-every derived output identifies its formula and input set. Show reported facts,
-benchmarks, assumptions, and calculations separately. A workbook must contain
-source observations, formulas, scenario drivers, checks, and sensitivities, and
-the inline answer must remain interpretable without the artifact.

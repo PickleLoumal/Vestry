@@ -6,11 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AiUsageRecentRowBillingScope =
-  | (typeof AiUsageRecentRowBillingScope)[keyof typeof AiUsageRecentRowBillingScope]
-  | null
+export type AiUsageRecentRowBillingScope = typeof AiUsageRecentRowBillingScope[keyof typeof AiUsageRecentRowBillingScope] | null;
+
 
 export const AiUsageRecentRowBillingScope = {
   user: 'user',
   platform: 'platform',
-} as const
+} as const;

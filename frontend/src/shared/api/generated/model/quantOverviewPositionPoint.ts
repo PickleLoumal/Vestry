@@ -11,6 +11,6 @@
  */
 export interface QuantOverviewPositionPoint {
   date: string
-  net_worth: number
+  net_worth: number | null
   liquid_assets: number | null
 }

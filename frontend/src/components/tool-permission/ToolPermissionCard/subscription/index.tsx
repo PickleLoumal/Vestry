@@ -410,7 +410,8 @@ export const renderSubscriptionCard = (
   savingEdit: boolean,
   canEdit: boolean,
   ledger: ProposalLedgerDraftCtx,
-  missingRequiredTag: boolean
+  missingRequiredTag: boolean,
+  status?: React.ReactNode
 ) => {
   const displayModel = buildSubscriptionDisplayModel(item)
   const name = displayModel.name
@@ -511,7 +512,7 @@ export const renderSubscriptionCard = (
         />
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <div className="flex items-start gap-1.5">
-            {billing ? (
+            {status ?? (billing ? (
               <span className="invisible flex h-12 flex-col items-center justify-center text-center">
                 <span className="rounded-md bg-inverse px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-inverse-foreground shadow-sm">
                   {billing.month}
@@ -523,7 +524,7 @@ export const renderSubscriptionCard = (
                   {billing.weekday}
                 </span>
               </span>
-            ) : null}
+            ) : null)}
           </div>
         </div>
       </div>

@@ -72,41 +72,45 @@ export function AccountIdentityMenuContent({
       onTouchMoveCapture={(event) => event.stopPropagation()}
       className={cn('w-[210px] overflow-visible pt-1 pb-1', className)}
     >
-      <div className="flex max-h-72 flex-col">
-        {searchable && (
-          <VestrySelectionMenuSearchInput
-            value={search}
-            placeholder="Search accounts…"
-            aria-label="Search accounts"
-            onChange={(event) => {
-              setSearch(event.target.value)
-            }}
-          />
-        )}
-        <div
-          data-testid={listTestId}
-          className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
-        >
-          {filteredAccounts.length === 0 ? (
-            <p className="px-0.5 py-1.5 text-center text-[12px] text-subtle">{emptyMessage}</p>
-          ) : (
-            filteredAccounts.map((account) => {
-              const accountDisabled = account.id === disabledAccountId
-              return (
-                <AccountVestrySelectionOption
-                  key={account.id}
-                  account={account}
-                  className="mx-0 w-full"
-                  disabled={accountDisabled}
-                  title={accountDisabled ? 'Already selected as source' : undefined}
-                  selected={account.id === value}
-                  onSelect={() => onSelect(account)}
-                />
-              )
-            })
-          )}
-        </div>
-      </div>
+      {() => (
+        <>
+          <div className="flex max-h-72 flex-col">
+            {searchable && (
+              <VestrySelectionMenuSearchInput
+                value={search}
+                placeholder="Search accounts…"
+                aria-label="Search accounts"
+                onChange={(event) => {
+                  setSearch(event.target.value)
+                }}
+              />
+            )}
+            <div
+              data-testid={listTestId}
+              className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
+            >
+              {filteredAccounts.length === 0 ? (
+                <p className="px-0.5 py-1.5 text-center text-[12px] text-subtle">{emptyMessage}</p>
+              ) : (
+                filteredAccounts.map((account) => {
+                  const accountDisabled = account.id === disabledAccountId
+                  return (
+                    <AccountVestrySelectionOption
+                      key={account.id}
+                      account={account}
+                      className="mx-0 w-full"
+                      disabled={accountDisabled}
+                      title={accountDisabled ? 'Already selected as source' : undefined}
+                      selected={account.id === value}
+                      onSelect={() => onSelect(account)}
+                    />
+                  )
+                })
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </VestrySelectionMenuContent>
   )
 }

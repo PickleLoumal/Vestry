@@ -1,10 +1,9 @@
-import { currencyMoneyOptions } from '@/shared/currencyMoney'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
-import { Badge } from '@/components/ui/badge'
-import { proposalStatusBadgeVariant, proposalStatusLabel } from '../shared/statusLabels'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import type { ReactNode } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
-import { MoneyParts } from '@/components/common/MoneyParts'
+import { ProposalStatusPill } from '../shared/ProposalStatusPill'
 
 const text = (value: unknown, fallback = '—') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback
@@ -80,16 +79,7 @@ export function CreditCardPaymentProposal({
               integerClassName="font-medium"
             />
           ) : null}
-          {status !== 'pending' ? (
-            <Badge
-              variant={proposalStatusBadgeVariant(status)}
-              size="sm"
-              role="status"
-              aria-label={proposalStatusLabel(status)}
-            >
-              {proposalStatusLabel(status)}
-            </Badge>
-          ) : null}
+          {status !== 'pending' ? <ProposalStatusPill status={status} /> : null}
         </div>
       </div>
       <div className="divide-y divide-border-soft pt-2">

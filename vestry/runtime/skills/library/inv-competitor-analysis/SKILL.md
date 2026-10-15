@@ -2,7 +2,7 @@
 name: inv-competitor-analysis
 display_name: Competitor analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 58
 description: "Assess competitive position, moat durability, industry structure, pricing power, and peer economics from cited public evidence."
 when_to_use: "Use for competitor mapping, moat analysis, peer benchmarking, market-share dynamics, Porter's Five Forces, or competitive investment risks."
@@ -21,7 +21,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before performing this analysis. It is
 mandatory and owns the peer-boundary, moat, industry-structure, calculation,
-reconciliation, scenario, and evidence-output methodology.
+reconciliation, scenario, and evidence methodology.
 
 Confirm the target, product/segment, geography, time horizon, peer set, reporting
 currency, and decision question. If the peer boundary materially changes the
@@ -61,13 +61,7 @@ complete shares exist, weighted scorecards, share trends, relative returns, and
 scenario sensitivities. Never calculate an industry average from an incomplete
 or selectively observed peer set without labeling the coverage.
 
-## Output
-
-Return an executive moat/position assessment; industry and peer definitions;
-evidence-backed Five Forces; target and peer KPI table; market-share and pricing-
-power analysis; innovation and management assessment; moat score with component
-rationale; bull/base/bear competitive paths; valuation implications; catalysts,
-risks, monitoring KPIs, and an evidence appendix. Missing private-company,
+Missing private-company,
 customer, market-share, or consensus observations must be shown as unavailable,
 not estimated silently.
 

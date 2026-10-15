@@ -800,6 +800,9 @@ class GoalAssessmentService:
                     "label": factor["label"],
                     "health": health,
                     "signed_gap": gap,
+                    "shortfall_to_healthy": max(Decimal(0), -gap)
+                    if gap is not None
+                    else None,
                     "normalized_margin": (
                         gap / boundary_span
                         if gap is not None and boundary_span > 0

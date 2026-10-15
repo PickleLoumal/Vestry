@@ -37,7 +37,7 @@ export function DetailPropertyRow({
             {icon}
           </span>
         </TooltipTrigger>
-        <TooltipContent side="left" className="px-2 py-1 text-[11px]">
+        <TooltipContent side="left">
           {tooltipLabel}
         </TooltipContent>
       </Tooltip>

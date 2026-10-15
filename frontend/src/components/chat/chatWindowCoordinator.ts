@@ -25,6 +25,7 @@ interface CoordinationEnvelope {
   error?: string
   frame?: unknown
   snapshot?: unknown
+  forceReplay?: boolean
 }
 
 interface OwnerLease {
@@ -84,7 +85,7 @@ export class ChatWindowCoordinator {
   >()
   private intentHandler: ((threadId: string, intent: ChatThreadIntent) => Promise<unknown>) | null =
     null
-  private snapshotProvider: ((threadId: string) => unknown) | null = null
+  private snapshotProvider: ((threadId: string, forceReplay?: boolean) => unknown) | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
 
   async bindActor(actorId: string | null): Promise<void> {
@@ -121,7 +122,7 @@ export class ChatWindowCoordinator {
     this.intentHandler = handler
   }
 
-  setSnapshotProvider(provider: (threadId: string) => unknown): void {
+  setSnapshotProvider(provider: (threadId: string, forceReplay?: boolean) => unknown): void {
     this.snapshotProvider = provider
   }
 
@@ -254,11 +255,11 @@ export class ChatWindowCoordinator {
     this.post({ type: 'thread-frame', threadId, frame })
   }
 
-  async requestThreadSnapshot<TSnapshot>(threadId: string): Promise<TSnapshot> {
+  async requestThreadSnapshot<TSnapshot>(threadId: string, options: { forceReplay?: boolean } = {}): Promise<TSnapshot> {
     const role = await this.ensureThreadRole(threadId)
     if (role === 'owner') {
       if (!this.snapshotProvider) throw new Error('Thread snapshot provider is unavailable.')
-      return this.snapshotProvider(threadId) as TSnapshot
+      return this.snapshotProvider(threadId, options.forceReplay) as TSnapshot
     }
     const intentId = crypto.randomUUID()
     const reply = new Promise<unknown>((resolve, reject) => {
@@ -270,18 +271,18 @@ export class ChatWindowCoordinator {
       }, REPLY_TIMEOUT_MS)
       this.pendingReplies.set(intentId, { threadId, resolve, reject, timeoutId })
     })
-    this.post({ type: 'snapshot-request', threadId, intentId })
+    this.post({ type: 'snapshot-request', threadId, intentId, forceReplay: options.forceReplay })
     try {
       return (await reply) as TSnapshot
     } catch (error) {
       if (!(error instanceof ThreadOwnerUnavailableError)) throw error
       if (this.isOwner(threadId) && this.snapshotProvider) {
-        return this.snapshotProvider(threadId) as TSnapshot
+        return this.snapshotProvider(threadId, options.forceReplay) as TSnapshot
       }
       this.setRole(threadId, null)
       const recoveredRole = await this.ensureThreadRole(threadId)
       if (recoveredRole !== 'owner' || !this.snapshotProvider) throw error
-      return this.snapshotProvider(threadId) as TSnapshot
+      return this.snapshotProvider(threadId, options.forceReplay) as TSnapshot
     }
   }
 
@@ -434,10 +435,10 @@ export class ChatWindowCoordinator {
     })
   }
 
-  private handleSnapshotRequest(message: CoordinationEnvelope): void {
+  private async handleSnapshotRequest(message: CoordinationEnvelope): Promise<void> {
     if (!message.intentId || !this.isOwner(message.threadId) || !this.snapshotProvider) return
     try {
-      this.postSnapshotResult(message, { snapshot: this.snapshotProvider(message.threadId) })
+      this.postSnapshotResult(message, { snapshot: await this.snapshotProvider(message.threadId, message.forceReplay) })
     } catch (error) {
       this.postSnapshotResult(message, { error: errorMessage(error) })
     }

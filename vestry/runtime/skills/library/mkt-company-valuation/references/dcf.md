@@ -46,10 +46,7 @@ explicit scenario assumption.
 
 Use `analysis_exec` under its tool contract. Validate compatible currency, units, period grain, and fiscal calendar; preserve the scenario or comparison scope.
 
-A complete run normally emits forecast cash flows, forecast-period present
-value, terminal value, enterprise value, equity value, per-share value, and a
-clearly scoped price comparison. Run base, downside, and upside sensitivities
-over the material drivers instead of expressing one point estimate as certainty.
+Run sensitivities over the material drivers.
 
 ## Review gates
 

@@ -5,12 +5,19 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-MIGRATION_NAME = "20260901-runtime-persistence-hardcut-v2"
+from vestry.infrastructure.runtime_store.migration_contract import (
+    MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+    MIGRATION_STATEMENT_TIMEOUT_SECONDS,
+)
+
+MIGRATION_NAME = "20261013-runtime-persistence-hardcut-v3"
+# Keep the same lock as older binaries while upgrading the receipt version.
+_MIGRATION_LOCK = "20260901-runtime-persistence-hardcut-v2"
 _MIGRATION_PATH = (
     Path(__file__).resolve().parents[3]
     / "supabase"
     / "migrations"
-    / "20260901010000_runtime_persistence_hardcut.sql"
+    / "20261013030000_runtime_persistence_hardcut_v3.sql"
 )
 
 
@@ -19,7 +26,9 @@ class RuntimePersistenceHardcutError(RuntimeError):
 
 
 class _Connection(Protocol):
-    async def execute(self, query: str, *args: object) -> str: ...
+    async def execute(
+        self, query: str, *args: object, timeout: float | None = None
+    ) -> str: ...
 
     async def fetchval(self, query: str, *args: object) -> object: ...
 
@@ -43,37 +52,55 @@ async def apply_runtime_persistence_hardcut(conn: _Connection) -> None:
     async with conn.transaction():
         await conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-            MIGRATION_NAME,
+            _MIGRATION_LOCK,
         )
-        await conn.execute(runtime_persistence_hardcut_sql())
-        await verify_runtime_persistence_hardcut(conn)
+        # V2's marker predates the replay repair; only V3 attests that the
+        # complete current migration and its data checks committed together.
+        complete = await _migration_complete(conn)
+        if not complete:
+            previous_timeout = await conn.fetchval("SHOW statement_timeout")
+            await conn.execute(
+                "SELECT set_config('statement_timeout', $1, true)",
+                f"{MIGRATION_STATEMENT_TIMEOUT_SECONDS}s",
+            )
+            await conn.execute(
+                runtime_persistence_hardcut_sql(),
+                timeout=MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+            )
+            await conn.execute(
+                "SELECT set_config('statement_timeout', $1, true)",
+                previous_timeout,
+            )
+        await _verify_runtime_schema(conn)
 
 
 async def verify_runtime_persistence_hardcut(conn: _Connection) -> None:
-    """Fail startup when the runtime role observes a pre-hardcut cloud schema."""
+    """Check the committed migration receipt and schema, not historical rows.
 
-    marker_table = await conn.fetchval(
+    Data checks belong to the atomic migration that issues the V3 receipt.
+    Re-running them at every connection bootstrap scans the entire transcript.
+    """
+
+    if not await _migration_complete(conn):
+        raise RuntimePersistenceHardcutError(
+            "RAG runtime persistence hardcut has not been applied"
+        )
+    await _verify_runtime_schema(conn)
+
+
+async def _migration_complete(conn: _Connection) -> bool:
+    if await conn.fetchval(
         "SELECT to_regclass('vestry_runtime_persistence_migrations')"
-    )
-    if marker_table is None:
-        raise RuntimePersistenceHardcutError(
-            "RAG runtime persistence hardcut has not been applied"
-        )
-    marker = await conn.fetchval(
-        """
-        SELECT EXISTS (
-            SELECT 1
-            FROM vestry_runtime_persistence_migrations
-            WHERE name = $1
-        )
-        """,
+    ) is None:
+        return False
+    return await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM vestry_runtime_persistence_migrations "
+        "WHERE name = $1)",
         MIGRATION_NAME,
-    )
-    if marker is not True:
-        raise RuntimePersistenceHardcutError(
-            "RAG runtime persistence hardcut has not been applied"
-        )
+    ) is True
 
+
+async def _verify_runtime_schema(conn: _Connection) -> None:
     legacy_columns = await conn.fetchval(
         """
         SELECT EXISTS (
@@ -92,51 +119,6 @@ async def verify_runtime_persistence_hardcut(conn: _Connection) -> None:
         raise RuntimePersistenceHardcutError(
             "RAG runtime persistence retains the retired read_only column"
         )
-
-    event_table = await conn.fetchval("SELECT to_regclass('chat_run_events')")
-    if event_table is not None:
-        legacy_outcomes = await conn.fetchval(
-            """
-            SELECT EXISTS (
-                SELECT 1
-                FROM chat_run_events
-                WHERE event->>'event' = 'tool_result'
-                  AND (
-                      jsonb_typeof(event->'outcome') IS DISTINCT FROM 'object'
-                      OR event #>> '{outcome,schema_version}' IS DISTINCT FROM '2'
-                      OR event->'outcome' ? 'publication_state'
-                  )
-            )
-            """
-        )
-        if legacy_outcomes is True:
-            raise RuntimePersistenceHardcutError(
-                "RAG runtime persistence retains a pre-v2 tool outcome"
-            )
-
-    protocol_table = await conn.fetchval("SELECT to_regclass('chat_protocol_records')")
-    if protocol_table is not None:
-        legacy_replay_outcomes = await conn.fetchval(
-            """
-            SELECT EXISTS (
-                SELECT 1
-                FROM chat_protocol_records
-                WHERE record_kind = 'sidecar'
-                  AND payload->>'method' = 'vestry/tool/result'
-                  AND (
-                      jsonb_typeof(payload #> '{params,outcome}')
-                          IS DISTINCT FROM 'object'
-                      OR payload #>> '{params,outcome,schema_version}'
-                          IS DISTINCT FROM '2'
-                      OR payload #> '{params,outcome}' ? 'publication_state'
-                  )
-            )
-            """
-        )
-        if legacy_replay_outcomes is True:
-            raise RuntimePersistenceHardcutError(
-                "RAG runtime persistence retains a pre-v2 tool replay outcome"
-            )
 
 
 __all__ = [

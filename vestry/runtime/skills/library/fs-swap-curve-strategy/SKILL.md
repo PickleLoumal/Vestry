@@ -2,7 +2,7 @@
 name: fs-swap-curve-strategy
 display_name: Swap-curve strategy
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Analyze public swap, government, and inflation-curve observations with explicit conventions and traceable Python calculations."
 when_to_use: "Use for swap-curve shape, swap spreads, nominal and real-rate decomposition, steepener or flattener structures, butterflies, or cross-currency curve comparison."
@@ -41,10 +41,7 @@ DV01-neutral legs only when each leg's evidenced DV01 or complete pricing inputs
 are available. Carry, roll-down, breakeven, and scenario P&L require an evidenced
 forward curve or complete cash-flow and convention inputs; otherwise omit them.
 
-Report the curve contract and availability, sourced observations, calculated
-shape measures, historical or cross-market comparison when supported, and any
-illustrative trade structure with assumptions, risks, and invalidation
-conditions. Separate market observations from analytical scenarios. Do not
+Separate market observations from analytical scenarios. Do not
 present a trade recommendation as live or executable when the quote frontier is
 partial or stale.
 

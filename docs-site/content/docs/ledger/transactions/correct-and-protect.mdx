@@ -82,3 +82,9 @@ This preserves the connection between account history, budgets, evidence, subscr
 A supported manual create/edit or single-item Chat transaction approval can provide **View** and **Undo** in its five-second success notification. Availability depends on an exact execution receipt and, for edits, a restorable before snapshot.
 
 Undo targets that accounting revision. A later change can make it conflict; reload and inspect the current record instead of expecting a blanket rollback. The notification is not a permanent recovery history.
+
+## Prepare corrections in Chat
+
+Chat can prepare reviewable changes to existing transactions, including classification changes across a selected batch. Ask it to read the exact records and show the intended changes first. Approval applies only to the reviewed records and current supported revisions; protected fields still require the owning feature.
+
+See [Transactions with Vestry Intelligence](/docs/ledger/transactions/vestry-intelligence#change-existing-transactions-and-categories) for the selection, proposal, and approval boundaries.

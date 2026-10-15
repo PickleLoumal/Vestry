@@ -81,13 +81,3 @@ from quantified guidance. Consensus dispersion, contributor churn, after-hours
 liquidity, simultaneous macro news, fiscal-calendar changes, acquisitions, and
 non-GAAP definition changes can limit beat/miss or reaction comparisons. Avoid
 causal claims and false precision when evidence cannot isolate the effect.
-
-## Evidence-bearing output requirements
-
-Lead with what changed and why it matters. Include the source timeline, reported
-results versus comparable and expectation, driver bridge, guidance update,
-forecast revisions, valuation impact, aligned price reaction, thesis changes,
-catalysts, risks, monitoring observations, and evidence appendix. Every number
-states period, definition, unit, currency, source, and reported or derived
-status. Separate reported facts, management claims, outside expectations,
-assumptions, and analysis throughout.

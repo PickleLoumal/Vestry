@@ -363,29 +363,6 @@ Week 15-18: Legal, closing
 
 ### Post-Close: Investor Updates
 
-Monthly investor update (send within 10 days of month-end):
-
-```
-Subject: [Company] Monthly Update — [Month Year]
-
-Highlights (3 bullets max):
-  • [Biggest win]
-  • [Biggest learning/challenge]
-  • [What we're focused on next month]
-
-Metrics:
-  ARR: $X (+X% MoM)
-  Net new ARR: $X
-  Gross margin: X%
-  Cash: $X (X months runway)
-  Headcount: X
-
-Asks (be specific):
-  • Looking for intro to [persona/company] for [specific reason]
-  • Need advisor with experience in [specific area]
-  • [Other concrete ask]
-```
-
 **Why this matters:** Investors who are informed and engaged are better positioned to help when you need it. The investor who hasn't heard from you in 6 months is less likely to write a bridge check or make a warm intro when you ask.
 
 ---

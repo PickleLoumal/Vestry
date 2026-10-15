@@ -32,7 +32,7 @@ table.
 ## Ordered analysis workflow
 
 1. Define industry boundaries, value chain or ecosystem, economic profit pool,
-   and three to five decision-relevant KPIs.
+   and decision-relevant KPIs.
 2. Establish market context: size, growth, cyclicality, regulation, structural
    drivers, and bargaining power.
 3. Build the candidate universe, classify competitor type, and explain each
@@ -85,12 +85,6 @@ change, and survivor bias can limit comparability. A visually clean 2x2 does
 not prove causality or exhaust the competitive space; explain excluded
 dimensions and unresolved entrants.
 
-## Evidence-bearing output requirements
+## Rating interpretation
 
-Lead with the competitive conclusion and its decision consequence. Provide the
-market boundary, peer taxonomy, normalized comparison table, positioning view,
-competitor deep dives, moat evidence, structural changes, and leading
-signposts. For each rating show the actual value and rubric; for each chart show
-period, currency, units, source basis, and estimates. Distinguish sourced fact,
-management claim, external estimate, and analysis, and include an evidence
-appendix plus explicit data gaps.
+A rating retains its observed inputs and rubric.

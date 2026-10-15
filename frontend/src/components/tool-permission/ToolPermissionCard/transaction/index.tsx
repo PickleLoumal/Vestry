@@ -20,6 +20,7 @@ import { buildDisplayRows } from '../shared/displayRows'
 import { initialDraftValueForField } from '../shared/drafts'
 import { editableFieldsForItem } from '../shared/fieldConfig'
 import {
+  amountNumber,
   asRecord,
   formatCellValue,
   itemAmountSummary,
@@ -103,7 +104,7 @@ const invoiceCurrencyTotalDisplayMeta = (
 }
 
 const signedAmountDisplay = (
-  amount: number,
+  amount: number | string,
   currency: string,
   transactionType: TransactionType
 ): string => {
@@ -226,7 +227,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
   const payload = item.current_revision.payload as Record<string, unknown>
   if (item.action_type === 'create_transaction') {
     const meta = proposalRowDisplayMeta(item)
-    const amt = typeof payload.amount === 'number' ? payload.amount : null
+    const amt = amountNumber(payload.amount)
     const cur =
       typeof payload.currency === 'string' && payload.currency.trim().length > 0
         ? payload.currency.trim()
@@ -243,7 +244,7 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
         .map((part) => part.trim())
         .filter(Boolean)
     }
-    const settledAmt = typeof payload.settled_amount === 'number' ? payload.settled_amount : null
+    const settledAmt = amountNumber(payload.settled_amount)
     const settledCur =
       typeof payload.settled_currency === 'string' && payload.settled_currency.trim().length > 0
         ? payload.settled_currency.trim()
@@ -258,9 +259,16 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
       tagLabels,
       tagsApplicable,
       dateLabel: meta.dateDisplay,
-      amountDisplay: amt !== null ? signedAmountDisplay(amt, cur, txnType as TransactionType) : '—',
+      amountDisplay:
+        amt !== null
+          ? signedAmountDisplay(payload.amount as number | string, cur, txnType as TransactionType)
+          : '—',
       settledDisplay: showSettled
-        ? signedAmountDisplay(settledAmt, settledCur, txnType as TransactionType)
+        ? signedAmountDisplay(
+            payload.settled_amount as number | string,
+            settledCur,
+            txnType as TransactionType
+          )
         : undefined,
       amountNumeric: amt,
       currency: cur,
@@ -281,14 +289,10 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
           : typeof current.currency === 'string'
             ? current.currency
             : ''
-    const amount =
-      typeof payload.amount === 'number'
-        ? payload.amount
-        : typeof after.amount === 'number'
-          ? after.amount
-          : typeof patch.amount === 'number'
-            ? patch.amount
-            : null
+    const amountValue = [payload.amount, after.amount, patch.amount].find(
+      (value) => amountNumber(value) !== null
+    )
+    const amount = amountNumber(amountValue)
     const schedule = asRecord(payload.schedule)
     const dateLabel =
       typeof details.after_next_due_date === 'string'
@@ -307,7 +311,8 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
       tagLabels: [],
       tagsApplicable: false,
       dateLabel,
-      amountDisplay: amount !== null ? `${formatCellValue('amount', amount)} ${currency}` : '—',
+      amountDisplay:
+        amount !== null ? `${formatCellValue('amount', amountValue)} ${currency}` : '—',
       amountNumeric: amount,
       currency,
       transactionType: 'other',

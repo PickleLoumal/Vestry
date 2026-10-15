@@ -2,7 +2,7 @@
 name: fs-tear-sheet
 display_name: Company tear sheet
 domain: finance
-version: "3"
+version: "4"
 priority: 64
 description: "Create an audience-specific company one-pager or tear sheet from cited public sources and canonical market data."
 when_to_use: "Use for company profiles, one-pagers, tear sheets, fact sheets, sales briefs, transaction profiles, or corporate-development snapshots."

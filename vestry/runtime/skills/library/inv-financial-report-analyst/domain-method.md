@@ -111,19 +111,7 @@
 - Filing dates lag economic reality, and later amendments or restatements can
   change the interpretation.
 
-## Evidence-bearing output requirements
+## Valuation boundary
 
-- Start with document identity, period, filing/amendment dates, accounting
-  basis, auditor opinion, and completeness.
-- Provide MD&A driver tables, statement trends, cash-flow and working-capital
-  bridges, liquidity and maturity analysis, footnote findings, changed risks,
-  guidance credibility, material ownership/insider findings when requested, and
-  ranked red flags.
-- Every derived value must identify formula, source line items, period,
-  currency/unit, and reported-versus-adjusted status.
-- Quote sparingly with section or note location. Separate filing facts,
-  management explanations, user assumptions, derived analysis, and unanswered
-  questions.
-- Close with what improved, deteriorated, or remains unresolved, plus an
-  evidence appendix and explicit reconciliation exceptions. Do not issue a fair
-  value or trade conclusion without a separate suitable valuation method.
+A fair-value or trade conclusion requires a separate suitable valuation method.
+Short quotations retain their section or note location.

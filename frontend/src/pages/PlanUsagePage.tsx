@@ -49,7 +49,7 @@ import { Alert02Icon, Calendar03Icon, PencilEdit02Icon } from '@hugeicons/core-f
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip } from 'recharts'
+import { DailyPaceChart } from '@/components/charts/daily-pace-chart'
 import { toast } from 'sonner'
 import './PlanUsagePage.css'
 
@@ -124,7 +124,7 @@ export function PlanUsagePage() {
   const timezone = useProfileTimezone()
   const today = useLocalDateKey(timezone)
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null)
-  const plan = DEMO_PLANS[2]
+  const planInfo = DEMO_PLANS[2]
   const [plansOpen, setPlansOpen] = useState(false)
   const [usageInfoOpen, setUsageInfoOpen] = useState(false)
   const conversion = useAiReportingCurrency()
@@ -136,6 +136,7 @@ export function PlanUsagePage() {
   const requestedMonth = selectedMonth ?? currentMonth
   const query = usePlanUsage(requestedMonth, today, timezone)
   const data = query.data?.response
+  const plan = { ...planInfo, tokenLimit: data?.monthly_token_limit ?? 0 }
   const month = query.data?.month ?? requestedMonth
   const bounds = usageMonthBounds(month, today)
   const months = [...new Set([currentMonth, ...(data?.available_months ?? [])])]
@@ -469,48 +470,14 @@ export function PlanUsagePage() {
                     aria-label={`Daily token usage, ${usageDateLabel(bounds.start)} to ${usageDateLabel(bounds.end)}: ${compact.format(tokens)} tokens`}
                     className="mt-4 h-36 w-full"
                   >
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={days}
-                        accessibilityLayer
-                        margin={{ top: 8, right: 0, bottom: 0, left: 0 }}
-                        barCategoryGap="16%"
-                      >
-                        <Tooltip
-                          content={<DailyUsageTooltip />}
-                          cursor={{ fill: 'var(--muted)', opacity: 0.5 }}
-                        />
-                        <Bar
-                          dataKey="tokens"
-                          stackId="usage"
-                          radius={[3, 3, 0, 0]}
-                          isAnimationActive={false}
-                        >
-                          {days.map((day) => (
-                            <Cell
-                              key={day.date}
-                              fill={
-                                day.date === today ? 'var(--foreground)' : 'var(--muted-foreground)'
-                              }
-                              fillOpacity={day.date === today ? 1 : 0.35}
-                            />
-                          ))}
-                        </Bar>
-                        <Bar
-                          dataKey="projectedTokens"
-                          stackId="usage"
-                          radius={[3, 3, 0, 0]}
-                          isAnimationActive={false}
-                          fill="var(--muted-foreground)"
-                          fillOpacity={0.12}
-                        />
-                        <ReferenceLine
-                          y={plan.tokenLimit / Number(bounds.last.slice(-2))}
-                          stroke="var(--muted-foreground)"
-                          strokeDasharray="3 3"
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <DailyPaceChart
+                      data={days}
+                      actualKey="tokens"
+                      projectedKey="projectedTokens"
+                      today={today}
+                      pace={plan.tokenLimit / Number(bounds.last.slice(-2))}
+                      tooltip={<DailyUsageTooltip />}
+                    />
                   </div>
                   <div className="mt-2 flex flex-wrap justify-between gap-2 vestry-type-small text-muted-foreground">
                     <span>{usageDateLabel(bounds.start)}</span>

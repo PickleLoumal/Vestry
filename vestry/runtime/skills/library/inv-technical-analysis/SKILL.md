@@ -2,7 +2,7 @@
 name: inv-technical-analysis
 display_name: Technical analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 58
 description: "Analyze evidenced price and volume history with reproducible trend, momentum, volatility, level, and multi-timeframe calculations."
 when_to_use: "Use for technical trend, momentum, support/resistance, volatility, chart-pattern, volume-profile, or trade-setup analysis of a public security."
@@ -21,7 +21,7 @@ allowed_tools:
 Read [domain-method.md](domain-method.md) before calculating or interpreting
 technical evidence. It is mandatory and owns price-series definitions,
 indicator formulas, multi-timeframe ordering, validation, limitations, and
-evidence output.
+evidence.
 
 Confirm the security, venue, currency, as-of time, adjusted/unadjusted price
 basis, requested horizon, trading style, and benchmark. Fetch one widest required
@@ -57,9 +57,7 @@ unavailable.
 
 ## Decision framing
 
-Report the primary trend, momentum and volatility regime, key levels, volume
-confirmation, relative-strength context, and agreement or conflict across
-timeframes. A setup must include entry condition, invalidation/stop logic,
+A setup must include entry condition, invalidation/stop logic,
 target method, risk/reward, horizon, and the evidence date. Distinguish observed
 facts, calculated indicators, pattern hypotheses, and trading judgments. Avoid
 guarantees and explain gap, slippage, liquidity, event, and parameter sensitivity.

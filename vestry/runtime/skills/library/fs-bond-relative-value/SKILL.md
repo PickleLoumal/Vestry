@@ -2,7 +2,7 @@
 name: fs-bond-relative-value
 display_name: Bond relative value
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Compare bonds on an evidenced, like-for-like basis using public terms, prices, curves, peers, and traceable Python calculations."
 when_to_use: "Use for bond richness or cheapness, peer spread comparison, curve-relative value, duration and convexity stress, or relative-value screening."
@@ -42,9 +42,7 @@ one of these. A residual versus a credit curve is an analytical difference, not
 proof of liquidity value or mispricing. Historical z-scores require an actual
 repeat-observation spread series on a consistent basis.
 
-Report the comparison contract and availability, sourced terms and prices,
-like-for-like spread table, supported scenarios, material structural
-differences, and a conditional rich/fair/cheap assessment. Include the spread
+Include the spread
 move or assumption that would reverse the assessment. Do not give false
 precision or an unconditional trade call when source dates, conventions, or
 bond structures are not comparable.

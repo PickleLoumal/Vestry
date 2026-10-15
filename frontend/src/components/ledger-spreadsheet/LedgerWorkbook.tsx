@@ -1,4 +1,4 @@
-import { CommandType } from '@univerjs/core'
+import { CommandType, ICommandService } from '@univerjs/core'
 import { getPatternPreview } from '@univerjs/preset-sheets-core'
 import coreEnUS from '@univerjs/preset-sheets-core/locales/en-US'
 import { UniverSheetsFilterPreset } from '@univerjs/preset-sheets-filter'
@@ -12,10 +12,11 @@ import {
   defaultTheme,
   mergeLocales,
 } from '@univerjs/presets'
-import { IRenderManagerService, type IRender } from '@univerjs/engine-render'
+import { IRenderManagerService, sheetContentViewportKeys, type IRender } from '@univerjs/engine-render'
 import { SheetSkeletonManagerService, getViewportByCell } from '@univerjs/sheets-ui'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
+import { getPageVisibility, usePageVisibility } from '@/lib/pageVisibility'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import '@univerjs/preset-sheets-core/lib/index.css'
@@ -30,6 +31,7 @@ import {
 import type { LedgerSheet, Lookup } from './model'
 import { workbookCorePreset } from './workbookCorePreset'
 import { bindWorkbookViewport } from './workbookViewport'
+import { bindWorkbookWorkerRendering } from './workbookWorkerRendering'
 
 export type LedgerWorkbookHandle = {
   read: () => Promise<IWorkbookData>
@@ -41,6 +43,7 @@ type Props = {
   sheets: LedgerSheet[]
   lookup: Lookup
   editable: boolean
+  active?: boolean
   onReady: (handle: LedgerWorkbookHandle | null) => void
   onChange?: () => void
 }
@@ -52,11 +55,14 @@ type PickerCell = {
   row: number
   signature: string
   geometry?: string
+  coordinates?: { startX: number; startY: number; endX: number; endY: number }
+  coordinateRevision?: number
   selectCell: () => void
 }
 
 /** The workbook owns cell editing, formulas, clipboard and undo history. */
 export default function LedgerWorkbook(props: Props) {
+  const visibility = usePageVisibility()
   const { resolvedTheme } = useTheme()
   const darkMode = resolvedTheme === 'dark'
   const initialDarkMode = useRef(darkMode)
@@ -68,6 +74,7 @@ export default function LedgerWorkbook(props: Props) {
   const handle = useRef<LedgerWorkbookHandle | null>(null)
   const [pickers, setPickers] = useState<Map<string, PickerCell>>(() => new Map())
   const refreshPickers = useRef<() => void>(() => {})
+  const setRenderActive = useRef<() => void>(() => {})
 
   useEffect(() => {
     if (!container.current) return
@@ -130,6 +137,14 @@ export default function LedgerWorkbook(props: Props) {
         },
       ])
     )
+    const lookupIds = Object.fromEntries(Object.entries(lookup).map(([field, options]) => {
+      const ids = new Map<string, string>()
+      for (const option of options ?? []) {
+        if (!ids.has(option.label)) ids.set(option.label, option.id)
+        if (!ids.has(option.id)) ids.set(option.id, option.id)
+      }
+      return [field, ids]
+    }))
     type RowContent = {
       item: LedgerSheet['items'][number]
       values: WorkbookCellPickerProps['values']
@@ -138,10 +153,17 @@ export default function LedgerWorkbook(props: Props) {
     // Only retain the visible rows. Native mutations cover edits, formula results,
     // sorting, structural changes and undo/redo; scrolling is an operation.
     let visibleRows = new Map<string, RowContent>()
+    let revision = 0
+    let paintedRange = ''
+    let paintedSkeleton: unknown
     const mutations = univerAPI.onCommandExecuted((command) => {
-      if (command.type === CommandType.MUTATION) visibleRows.clear()
+      if (command.type === CommandType.MUTATION) {
+        visibleRows.clear()
+        revision++
+      }
     })
     let viewport: ReturnType<typeof bindWorkbookViewport> = null
+    let workerRendering: ReturnType<typeof bindWorkbookWorkerRendering> | null = null
     const syncPickers = (layer: HTMLDivElement, render: IRender) => {
       const worksheet = workbook.getActiveSheet()
       const definition = definitions.get(worksheet.getSheetId())
@@ -152,11 +174,74 @@ export default function LedgerWorkbook(props: Props) {
         content: HTMLDivElement
         clip: { left: number; top: number; right: number; bottom: number }
       }>()
+      const paintViewport = (view: Viewport, scaleX: number, scaleY: number) => {
+        let paintedViewport = paintedViewports.get(view)
+        if (!paintedViewport) {
+          // One clipping/translation owner per native pane, including frozen panes.
+          const clip = {
+            left: Math.max(0, view.left),
+            top: Math.max(0, view.top),
+            right: Math.min(render.engine.width, view.left + (view.width ?? 0)),
+            bottom: Math.min(render.engine.height, view.top + (view.height ?? 0)),
+          }
+          let pane = viewports.get(view)
+          if (!pane) {
+            const element = document.createElement('div')
+            element.className = 'vestry-workbook-viewport'
+            const content = document.createElement('div')
+            content.className = 'vestry-workbook-viewport-content'
+            element.append(content)
+            layer.append(element)
+            pane = { element, content }
+            viewports.set(view, pane)
+          }
+          // Match the cell's existing one-pixel inset at clipped grid edges.
+          const bounds = `${clip.left}:${clip.top}:${clip.right}:${clip.bottom}`
+          if (pane.bounds !== bounds) {
+            pane.bounds = bounds
+            Object.assign(pane.element.style, {
+              left: `${clip.left + 1}px`, top: `${clip.top + 1}px`,
+              width: `${Math.max(0, clip.right - clip.left - 2)}px`,
+              height: `${Math.max(0, clip.bottom - clip.top - 2)}px`,
+            })
+          }
+          const translation = `translate(${-view.viewportScrollX * scaleX - clip.left - 1}px, ${-view.viewportScrollY * scaleY - clip.top - 1}px)`
+          if (pane.translation !== translation) {
+            pane.translation = translation
+            pane.content.style.transform = translation
+          }
+          paintedViewport = { content: pane.content, clip }
+          paintedViewports.set(view, paintedViewport)
+        }
+        return paintedViewport
+      }
       let changed = false
       if (definition && skeleton) {
         const sheet = worksheet.getSheet()
         const { scaleX, scaleY } = render.scene.getAncestorScale()
-        for (const bounds of skeleton.getVisibleRanges().values()) {
+        if (paintedSkeleton !== skeleton) {
+          paintedSkeleton = skeleton
+          visibleRows.clear()
+          revision++
+        }
+        // Pickers belong to the live workbook viewport, not a raster cache.
+        // Cached layers and worker frames can skip Spreadsheet.render; derive
+        // the cell window from native geometry even when no cells were painted.
+        const ranges = new Map(render.scene.getViewports().flatMap((view) =>
+          view.isActive && view.viewBound && sheetContentViewportKeys.includes(view.viewportKey as typeof sheetContentViewportKeys[number])
+            ? [[view.viewportKey, skeleton.getRangeByViewBound(view.viewBound)] as const]
+            : []
+        ))
+        const rangeKey = `${definition.id}:${revision}:${callbacks.current.editable}:${scaleX}:${scaleY}:` +
+          Array.from(ranges, ([key, range]) => `${key}:${range.startRow}:${range.endRow}:${range.startColumn}:${range.endColumn}`).join('|')
+        if (rangeKey === paintedRange) {
+          // Scrolling within the same cell window only moves native panes. Selection
+          // animation and canvas repaint must not reconcile every React cell again.
+          for (const view of viewports.keys()) paintViewport(view, scaleX, scaleY)
+          return
+        }
+        paintedRange = rangeKey
+        for (const bounds of ranges.values()) {
           for (let row = Math.max(1, bounds.startRow); row <= bounds.endRow; row++) {
             if (!sheet.getRowVisible(row)) continue
             const rowKey = `${definition.id}:${row}`
@@ -175,10 +260,7 @@ export default function LedgerWorkbook(props: Props) {
                     field.kind === 'date' && typeof raw === 'number'
                       ? getPatternPreview('yyyy-mm-dd', raw).result
                       : String(raw ?? '')
-                  const option = lookup[field.key]?.find(
-                    (choice) => choice.label === text || choice.id === text
-                  )
-                  return [field.key, option?.id ?? text]
+                  return [field.key, lookupIds[field.key]?.get(text) ?? text]
                 })
               )
               content = { item, values, signature: JSON.stringify(values) }
@@ -205,58 +287,12 @@ export default function LedgerWorkbook(props: Props) {
                 continue
               const view = getViewportByCell(row, column, render.scene, sheet)
               if (!view?.isActive) continue
-              const geometry = skeleton.getCellWithCoordByIndex(row, column)
-              const left = (geometry.startX - view.viewportScrollX) * scaleX
-              const top = (geometry.startY - view.viewportScrollY) * scaleY
-              const right = (geometry.endX - view.viewportScrollX) * scaleX
-              const bottom = (geometry.endY - view.viewportScrollY) * scaleY
-              let paintedViewport = paintedViewports.get(view)
-              if (!paintedViewport) {
-                // One clipping/translation owner per native pane, including frozen panes.
-                const clip = {
-                  left: Math.max(0, (view.viewBound.left - view.viewportScrollX) * scaleX),
-                  top: Math.max(0, (view.viewBound.top - view.viewportScrollY) * scaleY),
-                  right: Math.min(render.engine.width, (view.viewBound.right - view.viewportScrollX) * scaleX),
-                  bottom: Math.min(render.engine.height, (view.viewBound.bottom - view.viewportScrollY) * scaleY),
-                }
-                let pane = viewports.get(view)
-                if (!pane) {
-                  const element = document.createElement('div')
-                  element.className = 'vestry-workbook-viewport'
-                  const content = document.createElement('div')
-                  content.className = 'vestry-workbook-viewport-content'
-                  element.append(content)
-                  layer.append(element)
-                  pane = { element, content }
-                  viewports.set(view, pane)
-                }
-                // Match the cell's existing one-pixel inset at clipped grid edges.
-                const bounds = `${clip.left}:${clip.top}:${clip.right}:${clip.bottom}`
-                if (pane.bounds !== bounds) {
-                  pane.bounds = bounds
-                  Object.assign(pane.element.style, {
-                    left: `${clip.left + 1}px`, top: `${clip.top + 1}px`,
-                    width: `${Math.max(0, clip.right - clip.left - 2)}px`,
-                    height: `${Math.max(0, clip.bottom - clip.top - 2)}px`,
-                  })
-                }
-                const translation = `translate(${-view.viewportScrollX * scaleX - clip.left - 1}px, ${-view.viewportScrollY * scaleY - clip.top - 1}px)`
-                if (pane.translation !== translation) {
-                  pane.translation = translation
-                  pane.content.style.transform = translation
-                }
-                paintedViewport = { content: pane.content, clip }
-                paintedViewports.set(view, paintedViewport)
-              }
-              const { clip } = paintedViewport
-              if (
-                right <= clip.left ||
-                bottom <= clip.top ||
-                left >= clip.right ||
-                top >= clip.bottom
-              )
-                continue
               const key = `${definition.id}:${itemId}:${field.key}`
+              const existing = cells.get(key)
+              const geometry = existing?.row === row && existing.coordinateRevision === revision && existing.coordinates
+                ? existing.coordinates
+                : skeleton.getCellWithCoordByIndex(row, column)
+              const paintedViewport = paintViewport(view, scaleX, scaleY)
               if (keep.has(key)) continue
               keep.add(key)
               let cell = cells.get(key)
@@ -312,6 +348,8 @@ export default function LedgerWorkbook(props: Props) {
               if (cell.element.parentElement !== paintedViewport.content)
                 paintedViewport.content.append(cell.element)
               cell.row = row
+              cell.coordinates = geometry
+              cell.coordinateRevision = revision
               if (cell.signature !== signature) {
                 cell.signature = signature
                 cell.props = { ...cell.props, values, disabled }
@@ -332,6 +370,7 @@ export default function LedgerWorkbook(props: Props) {
           }
         }
       }
+      if (!definition || !skeleton) paintedRange = ''
       visibleRows = nextRows
       for (const [key, cell] of cells) {
         if (keep.has(key)) continue
@@ -352,7 +391,25 @@ export default function LedgerWorkbook(props: Props) {
         .__getInjector()
         .get(IRenderManagerService)
         .getRenderById(workbook.getId())
-      if (render) viewport = bindWorkbookViewport(render, (layer) => syncPickers(layer, render))
+      if (render?.mainComponent && render.engine.getCanvasElement().parentElement) {
+        viewport = bindWorkbookViewport(render, (layer) => syncPickers(layer, render))
+        workerRendering = bindWorkbookWorkerRendering(render, workbook.getWorkbook(), univer, univer.__getInjector().get(ICommandService))
+        let active: boolean | undefined
+        setRenderActive.current = () => {
+          const next = callbacks.current.active !== false && getPageVisibility().visible
+          if (next === active) return
+          active = next
+          workerRendering?.setActive(next)
+          if (next) {
+            render.activate()
+            render.engine.resize()
+            viewport?.invalidate()
+          } else {
+            render.deactivate()
+          }
+        }
+        setRenderActive.current()
+      }
       viewport?.invalidate()
     }
     const lifecycle = univerAPI.addEvent(univerAPI.Event.LifeCycleChanged, bindViewport)
@@ -395,7 +452,9 @@ export default function LedgerWorkbook(props: Props) {
       mutations.dispose()
       subscription.dispose()
       lifecycle.dispose()
+      workerRendering?.dispose()
       viewport?.dispose()
+      setRenderActive.current = () => {}
       cells.clear()
       viewports.clear()
       setPickers(new Map())
@@ -408,6 +467,10 @@ export default function LedgerWorkbook(props: Props) {
       queueMicrotask(() => univer.dispose())
     }
   }, [])
+
+  useEffect(() => {
+    setRenderActive.current()
+  }, [props.active, visibility.visible])
 
   useEffect(() => {
     // Update the existing renderer; remounting would discard edits and undo history.
@@ -423,20 +486,7 @@ export default function LedgerWorkbook(props: Props) {
       <div ref={container} className="vestry-ledger-workbook h-full min-h-0 w-full" />
       {Array.from(pickers, ([key, picker]) =>
         createPortal(
-          <div
-            className="vestry-workbook-cell-picker-content"
-            onPointerDownCapture={(event) => {
-              // Portalled menu events must not move the sheet selection again.
-              if (event.currentTarget.contains(event.target as Node)) picker.selectCell()
-            }}
-            style={{
-              transform: `scale(${picker.zoom})`,
-              width: `${100 / picker.zoom}%`,
-              height: `${100 / picker.zoom}%`,
-            }}
-          >
-            <WorkbookCellPicker {...picker.props} />
-          </div>,
+          <PickerPortalContent picker={picker} pickerProps={picker.props} zoom={picker.zoom} />,
           picker.element,
           key
         )
@@ -444,3 +494,23 @@ export default function LedgerWorkbook(props: Props) {
     </>
   )
 }
+
+// Stable rows bypass React reconciliation when only entering/leaving cells change.
+const PickerPortalContent = memo(function PickerPortalContent({ picker, pickerProps, zoom }: {
+  picker: PickerCell
+  pickerProps: WorkbookCellPickerProps
+  zoom: number
+}) {
+  return (
+    <div
+      className="vestry-workbook-cell-picker-content"
+      onPointerDownCapture={(event) => {
+        // Portalled menu events must not move the sheet selection again.
+        if (event.currentTarget.contains(event.target as Node)) picker.selectCell()
+      }}
+      style={{ transform: `scale(${zoom})`, width: `${100 / zoom}%`, height: `${100 / zoom}%` }}
+    >
+      <WorkbookCellPicker {...pickerProps} />
+    </div>
+  )
+})

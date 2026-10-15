@@ -1,0 +1,546 @@
+diff --git a/node_modules/@univerjs/engine-render/lib/es/index.js b/node_modules/@univerjs/engine-render/lib/es/index.js
+--- a/node_modules/@univerjs/engine-render/lib/es/index.js
++++ b/node_modules/@univerjs/engine-render/lib/es/index.js
+@@ -182,7 +182,7 @@
+ * @returns frame number
+ */
+ const requestNewFrame = (func, requester) => {
+-	if (!requester) requester = window;
++	if (!requester) requester = globalThis;
+ 	if (requester.requestPostAnimationFrame) return requester.requestPostAnimationFrame(func);
+ 	if (requester.requestAnimationFrame) return requester.requestAnimationFrame(func);
+ 	if (requester.msRequestAnimationFrame) return requester.msRequestAnimationFrame(func);
+@@ -192,7 +192,7 @@
+ 	return setTimeout(func, ONE_FRAME_NUMBER);
+ };
+ const cancelRequestFrame = (requestID, requester) => {
+-	if (!requester) requester = window;
++	if (!requester) requester = globalThis;
+ 	if (requester.requestPostAnimationFrame) return requester.cancelPostAnimationFrame(requestID);
+ 	if (requester.requestAnimationFrame) return requester.cancelAnimationFrame(requestID);
+ 	if (requester.msRequestAnimationFrame) return requester.msCancelAnimationFrame(requestID);
+@@ -202,9 +202,9 @@
+ 	return clearTimeout(requestID);
+ };
+ const createCanvasElement = () => {
+-	const canvas = document.createElement("canvas");
++	const canvas = typeof document === "undefined" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+ 	try {
+-		canvas.style = canvas.style || {};
++		if ("style" in canvas) canvas.style = canvas.style || {};
+ 	} catch (e) {
+ 		console.error(e);
+ 	}
+@@ -234,7 +234,7 @@
+ };
+ const GENERATE_RANDOM_KEY_DEFAULT_LENGTH = 4;
+ const generateRandomKey = (prefix = "obj", keyLength = GENERATE_RANDOM_KEY_DEFAULT_LENGTH) => {
+-	const userAgent = window.navigator.userAgent.replace(/[^a-zA-Z0-9]/g, "").split("");
++	const userAgent = navigator.userAgent.replace(/[^a-zA-Z0-9]/g, "").split("");
+ 	let mid = "";
+ 	for (let i = 0; i < keyLength; i++) mid += userAgent[Math.round(Math.random() * (userAgent.length - 1))];
+ 	const time = (/* @__PURE__ */ new Date()).getTime();
+@@ -423,6 +423,7 @@
+ const one_thousand = 1e3;
+ let dpi_cache;
+ function getDPI() {
++	if (typeof matchMedia === "undefined") return Math.ceil(96 * getDevicePixelRatio());
+ 	if (dpi_cache) return dpi_cache;
+ 	let i = 56;
+ 	for (; i < one_thousand * 2; i++) if (matchMedia(`(max-resolution: ${i}dpi)`).matches === true) return i;
+@@ -813,7 +814,7 @@
+ 	*/
+ 	static getMeasureText(content, fontString) {
+ 		if (!this._context) {
+-			const canvas = document.createElement("canvas");
++			const canvas = typeof document === "undefined" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+ 			this._context = canvas.getContext("2d");
+ 		}
+ 		if (!this._context) return {
+@@ -1688,7 +1689,7 @@
+ 	let _pixelRatio = 1;
+ 	const context = createCanvasElement().getContext("2d");
+ 	_pixelRatio = (() => {
+-		return (window.devicePixelRatio || 1) / (context.webkitBackingStorePixelRatio || context.mozBackingStorePixelRatio || context.msBackingStorePixelRatio || context.oBackingStorePixelRatio || context.backingStorePixelRatio || 1);
++		return (globalThis.devicePixelRatio || 1) / (context.webkitBackingStorePixelRatio || context.mozBackingStorePixelRatio || context.msBackingStorePixelRatio || context.oBackingStorePixelRatio || context.backingStorePixelRatio || 1);
+ 	})();
+ 	if (_pixelRatio < 1) return 1;
+ 	return _pixelRatio;
+@@ -4466,18 +4467,20 @@
+ 		_defineProperty(this, "_height", 0);
+ 		const props = _props || {};
+ 		this._canvasEle = createCanvasElement();
+-		this._canvasEle.style.padding = "0";
+-		this._canvasEle.style.margin = "0";
+-		this._canvasEle.style.border = "0";
+-		this._canvasEle.style.background = "transparent";
+-		this._canvasEle.style.position = "absolute";
+-		this._canvasEle.style.top = "0";
+-		this._canvasEle.style.left = "0";
+-		this._canvasEle.style.zIndex = "8";
+-		this._canvasEle.dataset.uComp = "render-canvas";
+-		this._canvasEle.tabIndex = 1;
+-		this._canvasEle.style.touchAction = "none";
+-		this._canvasEle.style.outline = "0";
++		if ("style" in this._canvasEle) {
++			this._canvasEle.style.padding = "0";
++			this._canvasEle.style.margin = "0";
++			this._canvasEle.style.border = "0";
++			this._canvasEle.style.background = "transparent";
++			this._canvasEle.style.position = "absolute";
++			this._canvasEle.style.top = "0";
++			this._canvasEle.style.left = "0";
++			this._canvasEle.style.zIndex = "8";
++			this._canvasEle.dataset.uComp = "render-canvas";
++			this._canvasEle.tabIndex = 1;
++			this._canvasEle.style.touchAction = "none";
++			this._canvasEle.style.outline = "0";
++		}
+ 		const context = this._canvasEle.getContext("2d");
+ 		if (context == null) throw new Error("context is not support");
+ 		if (props.mode === 1) this._context = new UniverPrintingContext(context);
+@@ -4520,12 +4523,12 @@
+ 		if (canvasElement && width !== void 0) {
+ 			canvasElement.width = width * this._pixelRatio;
+ 			this._width = canvasElement.width / this._pixelRatio;
+-			canvasElement.style.width = `${this._width}px`;
++			if ("style" in canvasElement) canvasElement.style.width = `${this._width}px`;
+ 		}
+ 		if (canvasElement && height !== void 0) {
+ 			canvasElement.height = height * this._pixelRatio;
+ 			this._height = canvasElement.height / this._pixelRatio;
+-			canvasElement.style.height = `${this._height}px`;
++			if ("style" in canvasElement) canvasElement.style.height = `${this._height}px`;
+ 		}
+ 		(_this$getContext = this.getContext()) === null || _this$getContext === void 0 || _this$getContext.setTransform(this._pixelRatio, 0, 0, this._pixelRatio, 0, 0);
+ 	}
+@@ -4537,7 +4540,7 @@
+ 	dispose() {
+ 		var _this$_canvasEle;
+ 		this.clear();
+-		(_this$_canvasEle = this._canvasEle) === null || _this$_canvasEle === void 0 || _this$_canvasEle.remove();
++		(_this$_canvasEle = this._canvasEle) === null || _this$_canvasEle === void 0 || _this$_canvasEle.remove?.();
+ 		this._canvasEle = null;
+ 		this._context = null;
+ 	}
+@@ -17564,6 +17567,9 @@
+ 	getFont(rowIndex, columnIndex) {
+ 		const fontCache = this.stylesCache.fontMatrix;
+ 		if (!fontCache) return null;
++		// Off-thread painting still needs native text geometry for hovered cells.
++		// Populate only the requested cell, never the entire visible sheet.
++		if (this._layoutOnDemand && !fontCache.getValue(rowIndex, columnIndex)) this._setStylesCacheForOneCell(rowIndex, columnIndex, { cacheItem: { bg: false, border: false } });
+ 		const fontItem = fontCache.getValue(rowIndex, columnIndex);
+ 		if (fontItem) return fontItem;
+ 		return null;
+@@ -17594,8 +17600,8 @@
+ 	* Clear cache out of visible range when browser are free.
+ 	*/
+ 	_clearCacheOutOfVisibleRange(visibleStartRow, visibleEndRow, visibleStartColumn, visibleEndColumn) {
+-		if (this._clearTaskId) cancelIdleCallback(this._clearTaskId);
+-		this._clearTaskId = requestIdleCallback(() => {
++		if (this._clearTaskId) (globalThis.cancelIdleCallback ?? clearTimeout)(this._clearTaskId);
++		this._clearTaskId = (globalThis.requestIdleCallback ?? ((callback) => setTimeout(callback, 0)))(() => {
+ 			this._stylesCache.fontMatrix.forValue((row, col) => {
+ 				if (row < visibleStartRow - CACHE_COUNT || row > visibleEndRow + CACHE_COUNT || col < visibleStartColumn - CACHE_COUNT || col > visibleEndColumn + CACHE_COUNT) this._stylesCache.fontMatrix.realDeleteValue(row, col);
+ 			});
+@@ -18599,9 +18605,16 @@
+ 		super();
+ 		_defineProperty(this, "uKey", UNIQUE_KEY$6);
+ 		_defineProperty(this, "Z_INDEX", 45);
+-		_defineProperty(this, "_imageFallback", new Image());
+-		this._imageFallback.src = IMAGE_FALLBACK_SRC;
+-	}
++		_defineProperty(this, "_imageFallback", typeof Image === "undefined" ? null : new Image());
++		if (this._imageFallback) this._imageFallback.src = IMAGE_FALLBACK_SRC;
++	}
++	getFallbackImage() {
++		return this._imageFallback;
++	}
++	setFallbackImage(image) {
++		this._imageFallback = image;
++	}
++
+ 	getDocuments() {
+ 		const parent = this.parent;
+ 		return parent === null || parent === void 0 ? void 0 : parent.getDocuments();
+@@ -18611,7 +18624,7 @@
+ 	* If not loaded, draw a simple gray rectangle as placeholder.
+ 	*/
+ 	_drawFallbackImage(ctx, x, y, width, height) {
+-		if (this._imageFallback.complete && this._imageFallback.naturalWidth > 0) try {
++		if (this._imageFallback && ("complete" in this._imageFallback ? this._imageFallback.complete && this._imageFallback.naturalWidth > 0 : this._imageFallback.width > 0)) try {
+ 			ctx.drawImage(this._imageFallback, x, y, width, height);
+ 		} catch (e) {
+ 			console.error("Failed to draw fallback image:", e);
+@@ -22674,6 +22687,11 @@
+ 		this.draw(cacheCtx, viewportInfo);
+ 		cacheCtx.restore();
+ 	}
++	setRenderDelegate(delegate) {
++		this._renderDelegate = delegate;
++		this.makeForceDirty();
++	}
++
+ 	render(mainCtx, viewportInfo) {
+ 		var _this$getScene;
+ 		if (!this.visible) {
+@@ -22682,6 +22700,13 @@
+ 		}
+ 		const spreadsheetSkeleton = this.getSkeleton();
+ 		if (!spreadsheetSkeleton) return;
++		spreadsheetSkeleton._layoutOnDemand = !!this._renderDelegate;
++		if (this._renderDelegate) {
++			spreadsheetSkeleton.updateVisibleRange(viewportInfo);
++			this.getScene()?.updateTransformerZero(spreadsheetSkeleton.rowHeaderWidthAndMarginLeft, spreadsheetSkeleton.columnHeaderHeightAndMarginTop);
++			this._renderDelegate(mainCtx, viewportInfo);
++			return this;
++		}
+ 		spreadsheetSkeleton.setStylesCache(viewportInfo);
+ 		const segment = spreadsheetSkeleton.rowColumnSegment;
+ 		if (!segment) return;
+@@ -24364,10 +24389,12 @@
+ 			colorService: this.canvasColorService
+ 		});
+ 		this._performanceMonitor = new PerformanceMonitor();
+-		this._handleKeyboardAction();
+-		this._handlePointerAction();
+-		this._handleDragAction();
+-		if (options.renderMode !== 1) this._matchMediaHandler();
++		if (typeof document !== "undefined") {
++			this._handleKeyboardAction();
++			this._handlePointerAction();
++			this._handleDragAction();
++			if (options.renderMode !== 1) this._matchMediaHandler();
++		}
+ 	}
+ 	getScenes() {
+ 		return this._scenes;
+@@ -24519,23 +24546,25 @@
+ 			scenes[key].dispose();
+ 		});
+ 		this._scenes = {};
+-		const eventPrefix = getPointerPrefix();
+-		const canvasEle = this.getCanvasElement();
+-		canvasEle.removeEventListener("click", this._pointerClickEvent);
+-		canvasEle.removeEventListener("dblclick", this._pointerDblClickEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}leave`, this._pointerLeaveEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}enter`, this._pointerEnterEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}move`, this._pointerMoveEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}down`, this._pointerDownEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}up`, this._pointerUpEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}out`, this._pointerOutEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}cancel`, this._pointerCancelEvent);
+-		canvasEle.removeEventListener("blur", this._pointerBlurEvent);
+-		canvasEle.removeEventListener("dragenter", this._dragEnterEvent);
+-		canvasEle.removeEventListener("dragleave", this._dragLeaveEvent);
+-		canvasEle.removeEventListener("dragover", this._dragOverEvent);
+-		canvasEle.removeEventListener("drop", this._dropEvent);
+-		canvasEle.removeEventListener(this._getWheelEventName(), this._pointerWheelEvent);
++		if (typeof document !== "undefined") {
++			const eventPrefix = getPointerPrefix();
++			const canvasEle = this.getCanvasElement();
++			canvasEle.removeEventListener("click", this._pointerClickEvent);
++			canvasEle.removeEventListener("dblclick", this._pointerDblClickEvent);
++			canvasEle.removeEventListener(`${eventPrefix}leave`, this._pointerLeaveEvent);
++			canvasEle.removeEventListener(`${eventPrefix}enter`, this._pointerEnterEvent);
++			canvasEle.removeEventListener(`${eventPrefix}move`, this._pointerMoveEvent);
++			canvasEle.removeEventListener(`${eventPrefix}down`, this._pointerDownEvent);
++			canvasEle.removeEventListener(`${eventPrefix}up`, this._pointerUpEvent);
++			canvasEle.removeEventListener(`${eventPrefix}out`, this._pointerOutEvent);
++			canvasEle.removeEventListener(`${eventPrefix}cancel`, this._pointerCancelEvent);
++			canvasEle.removeEventListener("blur", this._pointerBlurEvent);
++			canvasEle.removeEventListener("dragenter", this._dragEnterEvent);
++			canvasEle.removeEventListener("dragleave", this._dragLeaveEvent);
++			canvasEle.removeEventListener("dragover", this._dragOverEvent);
++			canvasEle.removeEventListener("drop", this._dropEvent);
++			canvasEle.removeEventListener(this._getWheelEventName(), this._pointerWheelEvent);
++		}
+ 		this._renderFrameTasks = [];
+ 		this._performanceMonitor.dispose();
+ 		this.getCanvas().dispose();
+diff --git a/node_modules/@univerjs/engine-render/lib/cjs/index.js b/node_modules/@univerjs/engine-render/lib/cjs/index.js
+--- a/node_modules/@univerjs/engine-render/lib/cjs/index.js
++++ b/node_modules/@univerjs/engine-render/lib/cjs/index.js
+@@ -207,7 +207,7 @@
+ * @returns frame number
+ */
+ const requestNewFrame = (func, requester) => {
+-	if (!requester) requester = window;
++	if (!requester) requester = globalThis;
+ 	if (requester.requestPostAnimationFrame) return requester.requestPostAnimationFrame(func);
+ 	if (requester.requestAnimationFrame) return requester.requestAnimationFrame(func);
+ 	if (requester.msRequestAnimationFrame) return requester.msRequestAnimationFrame(func);
+@@ -217,7 +217,7 @@
+ 	return setTimeout(func, ONE_FRAME_NUMBER);
+ };
+ const cancelRequestFrame = (requestID, requester) => {
+-	if (!requester) requester = window;
++	if (!requester) requester = globalThis;
+ 	if (requester.requestPostAnimationFrame) return requester.cancelPostAnimationFrame(requestID);
+ 	if (requester.requestAnimationFrame) return requester.cancelAnimationFrame(requestID);
+ 	if (requester.msRequestAnimationFrame) return requester.msCancelAnimationFrame(requestID);
+@@ -227,9 +227,9 @@
+ 	return clearTimeout(requestID);
+ };
+ const createCanvasElement = () => {
+-	const canvas = document.createElement("canvas");
++	const canvas = typeof document === "undefined" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+ 	try {
+-		canvas.style = canvas.style || {};
++		if ("style" in canvas) canvas.style = canvas.style || {};
+ 	} catch (e) {
+ 		console.error(e);
+ 	}
+@@ -259,7 +259,7 @@
+ };
+ const GENERATE_RANDOM_KEY_DEFAULT_LENGTH = 4;
+ const generateRandomKey = (prefix = "obj", keyLength = GENERATE_RANDOM_KEY_DEFAULT_LENGTH) => {
+-	const userAgent = window.navigator.userAgent.replace(/[^a-zA-Z0-9]/g, "").split("");
++	const userAgent = navigator.userAgent.replace(/[^a-zA-Z0-9]/g, "").split("");
+ 	let mid = "";
+ 	for (let i = 0; i < keyLength; i++) mid += userAgent[Math.round(Math.random() * (userAgent.length - 1))];
+ 	const time = (/* @__PURE__ */ new Date()).getTime();
+@@ -448,6 +448,7 @@
+ const one_thousand = 1e3;
+ let dpi_cache;
+ function getDPI() {
++	if (typeof matchMedia === "undefined") return Math.ceil(96 * getDevicePixelRatio());
+ 	if (dpi_cache) return dpi_cache;
+ 	let i = 56;
+ 	for (; i < one_thousand * 2; i++) if (matchMedia(`(max-resolution: ${i}dpi)`).matches === true) return i;
+@@ -838,7 +839,7 @@
+ 	*/
+ 	static getMeasureText(content, fontString) {
+ 		if (!this._context) {
+-			const canvas = document.createElement("canvas");
++			const canvas = typeof document === "undefined" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+ 			this._context = canvas.getContext("2d");
+ 		}
+ 		if (!this._context) return {
+@@ -1713,7 +1714,7 @@
+ 	let _pixelRatio = 1;
+ 	const context = createCanvasElement().getContext("2d");
+ 	_pixelRatio = (() => {
+-		return (window.devicePixelRatio || 1) / (context.webkitBackingStorePixelRatio || context.mozBackingStorePixelRatio || context.msBackingStorePixelRatio || context.oBackingStorePixelRatio || context.backingStorePixelRatio || 1);
++		return (globalThis.devicePixelRatio || 1) / (context.webkitBackingStorePixelRatio || context.mozBackingStorePixelRatio || context.msBackingStorePixelRatio || context.oBackingStorePixelRatio || context.backingStorePixelRatio || 1);
+ 	})();
+ 	if (_pixelRatio < 1) return 1;
+ 	return _pixelRatio;
+@@ -4491,18 +4492,20 @@
+ 		_defineProperty(this, "_height", 0);
+ 		const props = _props || {};
+ 		this._canvasEle = createCanvasElement();
+-		this._canvasEle.style.padding = "0";
+-		this._canvasEle.style.margin = "0";
+-		this._canvasEle.style.border = "0";
+-		this._canvasEle.style.background = "transparent";
+-		this._canvasEle.style.position = "absolute";
+-		this._canvasEle.style.top = "0";
+-		this._canvasEle.style.left = "0";
+-		this._canvasEle.style.zIndex = "8";
+-		this._canvasEle.dataset.uComp = "render-canvas";
+-		this._canvasEle.tabIndex = 1;
+-		this._canvasEle.style.touchAction = "none";
+-		this._canvasEle.style.outline = "0";
++		if ("style" in this._canvasEle) {
++			this._canvasEle.style.padding = "0";
++			this._canvasEle.style.margin = "0";
++			this._canvasEle.style.border = "0";
++			this._canvasEle.style.background = "transparent";
++			this._canvasEle.style.position = "absolute";
++			this._canvasEle.style.top = "0";
++			this._canvasEle.style.left = "0";
++			this._canvasEle.style.zIndex = "8";
++			this._canvasEle.dataset.uComp = "render-canvas";
++			this._canvasEle.tabIndex = 1;
++			this._canvasEle.style.touchAction = "none";
++			this._canvasEle.style.outline = "0";
++		}
+ 		const context = this._canvasEle.getContext("2d");
+ 		if (context == null) throw new Error("context is not support");
+ 		if (props.mode === 1) this._context = new UniverPrintingContext(context);
+@@ -4545,12 +4548,12 @@
+ 		if (canvasElement && width !== void 0) {
+ 			canvasElement.width = width * this._pixelRatio;
+ 			this._width = canvasElement.width / this._pixelRatio;
+-			canvasElement.style.width = `${this._width}px`;
++			if ("style" in canvasElement) canvasElement.style.width = `${this._width}px`;
+ 		}
+ 		if (canvasElement && height !== void 0) {
+ 			canvasElement.height = height * this._pixelRatio;
+ 			this._height = canvasElement.height / this._pixelRatio;
+-			canvasElement.style.height = `${this._height}px`;
++			if ("style" in canvasElement) canvasElement.style.height = `${this._height}px`;
+ 		}
+ 		(_this$getContext = this.getContext()) === null || _this$getContext === void 0 || _this$getContext.setTransform(this._pixelRatio, 0, 0, this._pixelRatio, 0, 0);
+ 	}
+@@ -4562,7 +4565,7 @@
+ 	dispose() {
+ 		var _this$_canvasEle;
+ 		this.clear();
+-		(_this$_canvasEle = this._canvasEle) === null || _this$_canvasEle === void 0 || _this$_canvasEle.remove();
++		(_this$_canvasEle = this._canvasEle) === null || _this$_canvasEle === void 0 || _this$_canvasEle.remove?.();
+ 		this._canvasEle = null;
+ 		this._context = null;
+ 	}
+@@ -17589,6 +17592,9 @@
+ 	getFont(rowIndex, columnIndex) {
+ 		const fontCache = this.stylesCache.fontMatrix;
+ 		if (!fontCache) return null;
++		// Off-thread painting still needs native text geometry for hovered cells.
++		// Populate only the requested cell, never the entire visible sheet.
++		if (this._layoutOnDemand && !fontCache.getValue(rowIndex, columnIndex)) this._setStylesCacheForOneCell(rowIndex, columnIndex, { cacheItem: { bg: false, border: false } });
+ 		const fontItem = fontCache.getValue(rowIndex, columnIndex);
+ 		if (fontItem) return fontItem;
+ 		return null;
+@@ -17619,8 +17625,8 @@
+ 	* Clear cache out of visible range when browser are free.
+ 	*/
+ 	_clearCacheOutOfVisibleRange(visibleStartRow, visibleEndRow, visibleStartColumn, visibleEndColumn) {
+-		if (this._clearTaskId) cancelIdleCallback(this._clearTaskId);
+-		this._clearTaskId = requestIdleCallback(() => {
++		if (this._clearTaskId) (globalThis.cancelIdleCallback ?? clearTimeout)(this._clearTaskId);
++		this._clearTaskId = (globalThis.requestIdleCallback ?? ((callback) => setTimeout(callback, 0)))(() => {
+ 			this._stylesCache.fontMatrix.forValue((row, col) => {
+ 				if (row < visibleStartRow - CACHE_COUNT || row > visibleEndRow + CACHE_COUNT || col < visibleStartColumn - CACHE_COUNT || col > visibleEndColumn + CACHE_COUNT) this._stylesCache.fontMatrix.realDeleteValue(row, col);
+ 			});
+@@ -18624,9 +18630,16 @@
+ 		super();
+ 		_defineProperty(this, "uKey", UNIQUE_KEY$6);
+ 		_defineProperty(this, "Z_INDEX", 45);
+-		_defineProperty(this, "_imageFallback", new Image());
+-		this._imageFallback.src = IMAGE_FALLBACK_SRC;
+-	}
++		_defineProperty(this, "_imageFallback", typeof Image === "undefined" ? null : new Image());
++		if (this._imageFallback) this._imageFallback.src = IMAGE_FALLBACK_SRC;
++	}
++	getFallbackImage() {
++		return this._imageFallback;
++	}
++	setFallbackImage(image) {
++		this._imageFallback = image;
++	}
++
+ 	getDocuments() {
+ 		const parent = this.parent;
+ 		return parent === null || parent === void 0 ? void 0 : parent.getDocuments();
+@@ -18636,7 +18649,7 @@
+ 	* If not loaded, draw a simple gray rectangle as placeholder.
+ 	*/
+ 	_drawFallbackImage(ctx, x, y, width, height) {
+-		if (this._imageFallback.complete && this._imageFallback.naturalWidth > 0) try {
++		if (this._imageFallback && ("complete" in this._imageFallback ? this._imageFallback.complete && this._imageFallback.naturalWidth > 0 : this._imageFallback.width > 0)) try {
+ 			ctx.drawImage(this._imageFallback, x, y, width, height);
+ 		} catch (e) {
+ 			console.error("Failed to draw fallback image:", e);
+@@ -22699,6 +22712,11 @@
+ 		this.draw(cacheCtx, viewportInfo);
+ 		cacheCtx.restore();
+ 	}
++	setRenderDelegate(delegate) {
++		this._renderDelegate = delegate;
++		this.makeForceDirty();
++	}
++
+ 	render(mainCtx, viewportInfo) {
+ 		var _this$getScene;
+ 		if (!this.visible) {
+@@ -22707,6 +22725,13 @@
+ 		}
+ 		const spreadsheetSkeleton = this.getSkeleton();
+ 		if (!spreadsheetSkeleton) return;
++		spreadsheetSkeleton._layoutOnDemand = !!this._renderDelegate;
++		if (this._renderDelegate) {
++			spreadsheetSkeleton.updateVisibleRange(viewportInfo);
++			this.getScene()?.updateTransformerZero(spreadsheetSkeleton.rowHeaderWidthAndMarginLeft, spreadsheetSkeleton.columnHeaderHeightAndMarginTop);
++			this._renderDelegate(mainCtx, viewportInfo);
++			return this;
++		}
+ 		spreadsheetSkeleton.setStylesCache(viewportInfo);
+ 		const segment = spreadsheetSkeleton.rowColumnSegment;
+ 		if (!segment) return;
+@@ -24389,10 +24414,12 @@
+ 			colorService: this.canvasColorService
+ 		});
+ 		this._performanceMonitor = new PerformanceMonitor();
+-		this._handleKeyboardAction();
+-		this._handlePointerAction();
+-		this._handleDragAction();
+-		if (options.renderMode !== 1) this._matchMediaHandler();
++		if (typeof document !== "undefined") {
++			this._handleKeyboardAction();
++			this._handlePointerAction();
++			this._handleDragAction();
++			if (options.renderMode !== 1) this._matchMediaHandler();
++		}
+ 	}
+ 	getScenes() {
+ 		return this._scenes;
+@@ -24544,23 +24571,25 @@
+ 			scenes[key].dispose();
+ 		});
+ 		this._scenes = {};
+-		const eventPrefix = getPointerPrefix();
+-		const canvasEle = this.getCanvasElement();
+-		canvasEle.removeEventListener("click", this._pointerClickEvent);
+-		canvasEle.removeEventListener("dblclick", this._pointerDblClickEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}leave`, this._pointerLeaveEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}enter`, this._pointerEnterEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}move`, this._pointerMoveEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}down`, this._pointerDownEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}up`, this._pointerUpEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}out`, this._pointerOutEvent);
+-		canvasEle.removeEventListener(`${eventPrefix}cancel`, this._pointerCancelEvent);
+-		canvasEle.removeEventListener("blur", this._pointerBlurEvent);
+-		canvasEle.removeEventListener("dragenter", this._dragEnterEvent);
+-		canvasEle.removeEventListener("dragleave", this._dragLeaveEvent);
+-		canvasEle.removeEventListener("dragover", this._dragOverEvent);
+-		canvasEle.removeEventListener("drop", this._dropEvent);
+-		canvasEle.removeEventListener(this._getWheelEventName(), this._pointerWheelEvent);
++		if (typeof document !== "undefined") {
++			const eventPrefix = getPointerPrefix();
++			const canvasEle = this.getCanvasElement();
++			canvasEle.removeEventListener("click", this._pointerClickEvent);
++			canvasEle.removeEventListener("dblclick", this._pointerDblClickEvent);
++			canvasEle.removeEventListener(`${eventPrefix}leave`, this._pointerLeaveEvent);
++			canvasEle.removeEventListener(`${eventPrefix}enter`, this._pointerEnterEvent);
++			canvasEle.removeEventListener(`${eventPrefix}move`, this._pointerMoveEvent);
++			canvasEle.removeEventListener(`${eventPrefix}down`, this._pointerDownEvent);
++			canvasEle.removeEventListener(`${eventPrefix}up`, this._pointerUpEvent);
++			canvasEle.removeEventListener(`${eventPrefix}out`, this._pointerOutEvent);
++			canvasEle.removeEventListener(`${eventPrefix}cancel`, this._pointerCancelEvent);
++			canvasEle.removeEventListener("blur", this._pointerBlurEvent);
++			canvasEle.removeEventListener("dragenter", this._dragEnterEvent);
++			canvasEle.removeEventListener("dragleave", this._dragLeaveEvent);
++			canvasEle.removeEventListener("dragover", this._dragOverEvent);
++			canvasEle.removeEventListener("drop", this._dropEvent);
++			canvasEle.removeEventListener(this._getWheelEventName(), this._pointerWheelEvent);
++		}
+ 		this._renderFrameTasks = [];
+ 		this._performanceMonitor.dispose();
+ 		this.getCanvas().dispose();
+diff --git a/node_modules/@univerjs/engine-render/lib/types/components/sheets/spreadsheet.d.ts b/node_modules/@univerjs/engine-render/lib/types/components/sheets/spreadsheet.d.ts
+--- a/node_modules/@univerjs/engine-render/lib/types/components/sheets/spreadsheet.d.ts
++++ b/node_modules/@univerjs/engine-render/lib/types/components/sheets/spreadsheet.d.ts
+@@ -82,6 +82,8 @@
+      * Redraw the entire viewport.
+      */
+     refreshCacheCanvas(viewportInfo: IViewportInfo, param: IPaintForRefresh): void;
++    /** Delegate sheet content painting while keeping native geometry and input ownership. */
++    setRenderDelegate(delegate: ((context: UniverRenderingContext2D, viewport: IViewportInfo) => void) | null): void;
+     render(mainCtx: UniverRenderingContext2D, viewportInfo: IViewportInfo): this | undefined;
+     /**
+      * applyCache from cache canvas
+diff --git a/node_modules/@univerjs/engine-render/lib/types/components/sheets/extensions/font.d.ts b/node_modules/@univerjs/engine-render/lib/types/components/sheets/extensions/font.d.ts
+--- a/node_modules/@univerjs/engine-render/lib/types/components/sheets/extensions/font.d.ts
++++ b/node_modules/@univerjs/engine-render/lib/types/components/sheets/extensions/font.d.ts
+@@ -56,6 +56,8 @@
+     Z_INDEX: number;
+     private _imageFallback;
+     constructor();
++    getFallbackImage(): HTMLImageElement | ImageBitmap | null;
++    setFallbackImage(image: ImageBitmap): void;
+     getDocuments(): any;
+     /**
+      * Safely draw fallback image, checking if it's fully loaded first.

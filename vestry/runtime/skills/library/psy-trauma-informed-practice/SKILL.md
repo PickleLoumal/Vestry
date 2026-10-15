@@ -2,7 +2,7 @@
 name: psy-trauma-informed-practice
 display_name: "Trauma-informed practice designer"
 domain: psychology
-version: "1"
+version: "2"
 priority: 70
 description: "Trauma-informed design for classroom, mentoring, coaching, or group settings that prioritizes safety, predictability, connection, and regulation."
 when_to_use: "Use when behavior may be trauma-related, a class or group needs a sensitive response, or the user asks how to design non-shaming support without forcing disclosure."
@@ -91,47 +91,6 @@ Apply these principles:
    - Other students are affected by trauma-related behaviour. They need to feel safe too.
    - Trauma-informed practice for one student should not come at the cost of the learning environment for everyone.
    - Communicate with the class (without disclosing the student's situation): "Sometimes people have difficult days. In this classroom, we support each other."
-
-Return your output in this exact format:
-
-## Trauma-Informed Practice: [Situation Description]
-
-**Situation:** [Summary]
-**For:** [Student level]
-
-### Trauma-Lens Reframing
-
-**Observable behaviour:** [What the teacher sees]
-**Through a behavioural lens:** [How this behaviour is typically interpreted — defiance, attention-seeking, laziness]
-**Through a trauma lens:** [What the behaviour might be communicating — what need is being expressed]
-
-### Classroom Adaptations
-
-For each adaptation (4–6):
-**Adaptation [N]: [Name]**
-- **What to do:** [Specific action]
-- **Why it helps:** [Which trauma-informed principle it addresses]
-- **What it looks like in practice:** [Concrete example]
-
-### Response Protocol
-
-**When the behaviour occurs:**
-[Step-by-step response — de-escalation, co-regulation, repair]
-
-**What NOT to do:**
-[Responses that will escalate rather than resolve]
-
-### Boundaries
-
-**What trauma-informed practice IS in this situation:**
-[Clear statement]
-
-**What it IS NOT:**
-[Clear statement — maintaining expectations while being compassionate]
-
-### Referral Indicators
-
-[When this situation is beyond what a classroom teacher can manage — indicators that specialist support is needed]
 
 **Self-check before returning output:** Verify that (a) the reframing is through a trauma lens, not a deficit lens, (b) safety and co-regulation are prioritised before demands, (c) boundaries are maintained — expectations are not removed, (d) the whole class is considered, (e) the teacher is not being asked to be a therapist, and (f) referral indicators are included.
 ```

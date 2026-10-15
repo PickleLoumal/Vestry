@@ -1,14 +1,15 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { createPortal } from 'react-dom'
 import { UploadCardIllustration } from '@/components/ui/UploadCardIllustration'
 import {
-  ArrowUp02Icon,
   Cancel01Icon,
   PlusSignIcon,
   SchoolTieIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowUp02Icon } from '@/components/common/sharpArrowIcons'
 import { ChatAttachmentIcon, CsvPreviewButton, useWorkspaceUploads } from './ChatCsvPreview'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import type {
@@ -26,7 +27,6 @@ import {
   discardChatAttachments,
   uploadChatAttachment,
 } from '@/shared/api/chatAttachments'
-import { AgentActivityPill, type AgentActivityState } from './AgentActivityPill'
 import { ChatInputQueue } from './ChatInputQueue'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import type { ChatModelProvider } from './chatModelSelection'
@@ -164,7 +164,7 @@ function TurnSubmitButton({
       disabled={!canSend}
       className={cn(
         'group flex size-7 items-center justify-center rounded-full text-inverse-foreground transition-colors duration-150',
-        canSend ? 'bg-inverse hover:bg-inverse/90' : 'cursor-not-allowed bg-zinc-400'
+        canSend ? 'bg-inverse hover:bg-inverse/90' : 'cursor-not-allowed bg-zinc-400 dark:bg-disabled'
       )}
       aria-label="Send message"
     >
@@ -209,26 +209,8 @@ function MissionModeIndicator({ onClear }: { onClear: () => void }) {
   )
 }
 
-function ActivityPillRow({
-  agentActivityState,
-  financialMission,
-  isProcessing,
-}: {
-  agentActivityState: AgentActivityState | null
-  financialMission: FinancialMission | null
-  isProcessing: boolean
-}) {
-  return (
-    // Always mounted: each pill animates its own enter/exit via AnimatePresence,
-    // so unmounting this row would cut the exit animation short.
-    <div className="mb-4 flex items-center justify-center gap-2 empty:hidden">
-      <AgentActivityPill state={agentActivityState} />
-      <FinancialMissionPlanChip mission={isProcessing ? financialMission : null} />
-    </div>
-  )
-}
-
 interface ChatInputProps {
+  approvalModeControl?: ReactNode
   dropOverlayContainer?: HTMLElement | null
   sessionId?: string
   input: string
@@ -260,9 +242,7 @@ interface ChatInputProps {
   /** `welcome` — empty session (money + @). `followUp` — ongoing transcript. */
   composerPlaceholderVariant?: ChatComposerPlaceholderVariant
   composerPlaceholder?: string | null
-  /** Live agent phase rendered directly above the composer. */
-  agentActivityState?: AgentActivityState | null
-  /** Active Financial Mission for this chat — shown beside the activity pill. */
+  /** Active Financial Mission for this chat, shown above the composer. */
   financialMission?: FinancialMission | null
   /** Latest provider-observed usage for the active session context. */
   contextWindowUsage?: ContextWindowUsage | null
@@ -272,6 +252,7 @@ interface ChatInputProps {
 }
 
 export const ChatInput = memo(function ChatInput({
+  approvalModeControl,
   dropOverlayContainer,
   sessionId,
   input: externalInput,
@@ -301,7 +282,6 @@ export const ChatInput = memo(function ChatInput({
   containerClassName,
   composerPlaceholderVariant = 'followUp',
   composerPlaceholder = null,
-  agentActivityState = null,
   financialMission = null,
   contextWindowUsage = null,
   missionArmed = false,
@@ -564,11 +544,9 @@ export const ChatInput = memo(function ChatInput({
   return (
     <div className="pointer-events-none relative flex w-full flex-col items-center">
       <div className="pointer-events-auto absolute inset-x-0 bottom-full z-10 flex justify-center">
-        <ActivityPillRow
-          agentActivityState={agentActivityState}
-          financialMission={financialMission}
-          isProcessing={isProcessing}
-        />
+        <div className="mb-4 flex items-center justify-center gap-2 empty:hidden">
+          <FinancialMissionPlanChip mission={isProcessing ? financialMission : null} />
+        </div>
       </div>
       <div className={cn('pointer-events-auto relative w-full max-w-3xl', containerClassName)}>
         {turnQueue ? (
@@ -597,12 +575,12 @@ export const ChatInput = memo(function ChatInput({
               className="pointer-events-none absolute inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden rounded-[inherit] bg-background/70 text-muted-foreground"
               data-composer-file-drop-overlay
             >
-              <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-gradient-to-b from-[#587DBA]/[0.02] to-transparent" />
+              <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-gradient-to-b from-[#587DBA]/[0.02] dark:from-foreground/[0.02] to-transparent" />
               <span
                 aria-hidden
-                className="absolute inset-0 rounded-[inherit] p-px"
+                className="absolute inset-0 rounded-[inherit] p-px dark:[--drop-edge:rgb(255_255_255_/_0.25)]"
                 style={{
-                  background: 'linear-gradient(to bottom, rgb(88 125 186 / 0.25), rgb(88 125 186 / 0))',
+                  background: 'linear-gradient(to bottom, var(--drop-edge, rgb(88 125 186 / 0.25)), transparent)',
                   mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
                   maskComposite: 'exclude',
                 }}
@@ -755,26 +733,35 @@ export const ChatInput = memo(function ChatInput({
             </div>
           </div>
 
-          <div className="flex items-center justify-between px-1.5 pb-1.5 pt-0">
+          <div className="@container/composer-footer flex items-center justify-between px-1.5 pb-1.5 pt-0">
             {/* Left: Mention picker */}
             <div className="flex items-center gap-[5px]">
-              <button
-                type="button"
-                className="group flex items-center justify-center size-8 rounded-full text-subtle hover:text-secondary-text hover:bg-muted transition-colors"
-                aria-label="Add files or mentions"
-                aria-expanded={mentionMenuOpen}
-                aria-haspopup="listbox"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setMentionMenuOpenKey((current) => current + 1)}
-              >
-                <HugeiconsIcon
-                  icon={PlusSignIcon}
-                  size={16}
-                  strokeWidth={1.5}
-                  className="transition-opacity"
-                  aria-hidden
-                />
-              </button>
+              <Tooltip triggerPopupOpen={mentionMenuOpen}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    className="group flex items-center justify-center size-8 rounded-full text-foreground hover:bg-control-hover transition-colors"
+                    data-mention-trigger=""
+                    aria-label="Add files or mentions"
+                    aria-expanded={mentionMenuOpen}
+                    aria-haspopup="listbox"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => setMentionMenuOpenKey((current) => current + 1)}
+                  >
+                    <HugeiconsIcon
+                      icon={PlusSignIcon}
+                      size={16}
+                      strokeWidth={1.5}
+                      className="transition-opacity"
+                      aria-hidden
+                    />
+                  </button>
+                </TooltipTrigger>
+                {!mentionMenuOpen && (
+                  <TooltipContent side="top" className="mb-0.5" shortcut="@">Add files and more</TooltipContent>
+                )}
+              </Tooltip>
+              {approvalModeControl}
               {missionArmed && onMissionArmedChange ? (
                 <>
                   <div className="h-4 w-px bg-surface-pressed/70" aria-hidden />
@@ -795,6 +782,7 @@ export const ChatInput = memo(function ChatInput({
                   onModelChange={onModelChange}
                   dropUp={dropUp}
                   pillSize="compact"
+                  enableShortcut
                 />
               </div>
 

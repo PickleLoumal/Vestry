@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
@@ -77,22 +76,31 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.infrastructure.runtime_store import (
+        assistant_stream_phase_migration,
         automation_model_mode_migration,
         chat_hardcut_migration,
         deepseek_flash_vision_migration,
         deepseek_reasoning_migration,
         goal_automation_capability_migration,
-        responses_loop_state_migration,
         memory_v2_migration,
+        responses_loop_state_migration,
     )
 
     memory = RuntimeStore()
     memory._schema_bootstrap_enabled = True
     calls: list[str] = []
 
+    class Connection:
+        async def execute(self, sql: str) -> None:
+            from vestry import notifications
+
+            schema = Path(notifications.__file__).with_name("schema.sql").read_text()
+            assert sql == schema
+            calls.append("notifications")
+
     @asynccontextmanager
-    async def use_connection() -> AsyncIterator[object]:
-        yield object()
+    async def use_connection() -> AsyncIterator[Connection]:
+        yield Connection()
 
     async def legacy(_memory: RuntimeStore) -> bool:
         calls.append("legacy")
@@ -105,6 +113,10 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     async def phase(_memory: RuntimeStore) -> AssistantPhaseHardcutReport:
         calls.append("phase")
         return AssistantPhaseHardcutReport(applied=False)
+
+    async def stream_phase(_memory: RuntimeStore) -> bool:
+        calls.append("stream_phase")
+        return True
 
     async def deepseek(_memory: RuntimeStore) -> bool:
         calls.append("deepseek")
@@ -139,6 +151,11 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         phase,
     )
     monkeypatch.setattr(
+        assistant_stream_phase_migration,
+        "migrate_assistant_stream_phase",
+        stream_phase,
+    )
+    monkeypatch.setattr(
         deepseek_reasoning_migration,
         "migrate_deepseek_reasoning_effort",
         deepseek,
@@ -164,11 +181,15 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         goal_automation,
     )
 
-    for version in (11, 12, 13):
+    for version in (11, 12, 13, 14):
         async def migrate(_memory, version=version):
             calls.append(f"loop_state_v{version}")
             return True
-        monkeypatch.setattr(responses_loop_state_migration, f"migrate_responses_loop_state_v{version}", migrate)
+        monkeypatch.setattr(
+            responses_loop_state_migration,
+            f"migrate_responses_loop_state_v{version}",
+            migrate,
+        )
     async def native_memory(_memory):
         calls.append("memory_v2")
     monkeypatch.setattr(memory_v2_migration, "migrate_memory_v2", native_memory)
@@ -177,6 +198,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
 
     assert calls == [
         "phase",
+        "stream_phase",
         "legacy",
         "replay",
         "deepseek",
@@ -186,8 +208,10 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         "loop_state_v11",
         "loop_state_v12",
         "loop_state_v13",
+        "loop_state_v14",
         "goal_automation",
         "memory_v2",
+        "notifications",
     ]
 
 

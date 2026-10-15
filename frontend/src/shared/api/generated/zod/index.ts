@@ -10,6 +10,10 @@ import * as zod from 'zod'
 /**
  * @summary Reset Account
  */
+export const getAiUsageAiUsageGetResponseMonthlyTokenLimitExclusiveMin = 0
+
+export const getAiTokenTotalsAiUsageTokensGetResponseMonthlyTokenLimitExclusiveMin = 0
+
 export const ResetAccountAccountResetPostHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
@@ -789,6 +793,7 @@ export const getAiUsageAiUsageGetResponsePageDefault = 1
 export const getAiUsageAiUsageGetResponsePageSizeDefault = 100
 
 export const GetAiUsageAiUsageGetResponse = zod.object({
+  monthly_token_limit: zod.number().gt(getAiUsageAiUsageGetResponseMonthlyTokenLimitExclusiveMin),
   range: zod.union([zod.enum(['7d', '30d', '90d', 'all']), zod.null()]).optional(),
   start_date: zod.union([zod.string(), zod.null()]).optional(),
   end_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -1084,6 +1089,88 @@ export const GetAiUsageAiUsageGetResponse = zod.object({
   page_size: zod
     .union([zod.literal(25), zod.literal(50), zod.literal(100), zod.literal(200)])
     .default(getAiUsageAiUsageGetResponsePageSizeDefault),
+})
+
+/**
+ * @summary Get Ai Token Totals
+ */
+export const GetAiTokenTotalsAiUsageTokensGetQueryParams = zod.object({
+  start_date: zod.string().date(),
+  end_date: zod.string().date(),
+})
+
+export const GetAiTokenTotalsAiUsageTokensGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getAiTokenTotalsAiUsageTokensGetResponseTotalTokensMin = 0
+
+export const GetAiTokenTotalsAiUsageTokensGetResponse = zod.object({
+  monthly_token_limit: zod
+    .number()
+    .gt(getAiTokenTotalsAiUsageTokensGetResponseMonthlyTokenLimitExclusiveMin),
+  start_date: zod.string().date(),
+  end_date: zod.string().date(),
+  timezone: zod.string(),
+  total_tokens: zod.number().min(getAiTokenTotalsAiUsageTokensGetResponseTotalTokensMin),
+})
+
+/**
+ * @summary Get Ai Session Token Totals
+ */
+export const GetAiSessionTokenTotalsAiUsageSessionsSessionIdTokensGetParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const GetAiSessionTokenTotalsAiUsageSessionsSessionIdTokensGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getAiSessionTokenTotalsAiUsageSessionsSessionIdTokensGetResponseTotalTokensMin = 0
+
+export const GetAiSessionTokenTotalsAiUsageSessionsSessionIdTokensGetResponse = zod.object({
+  total_tokens: zod
+    .number()
+    .min(getAiSessionTokenTotalsAiUsageSessionsSessionIdTokensGetResponseTotalTokensMin),
+})
+
+/**
+ * Display conversion only. Original provider accounting remains in USD.
+ * @summary Get Ai Reporting Currency
+ */
+export const GetAiReportingCurrencyAiUsageReportingCurrencyGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const GetAiReportingCurrencyAiUsageReportingCurrencyGetResponse = zod.object({
+  currency: zod.union([zod.string(), zod.null()]).optional(),
+  usd_rate: zod.union([zod.string(), zod.null()]).optional(),
+  as_of: zod.string().date(),
+})
+
+/**
+ * @summary Get Ai Token Activity
+ */
+export const GetAiTokenActivityAiUsageActivityGetQueryParams = zod.object({
+  start_date: zod.string().date(),
+  end_date: zod.string().date(),
+})
+
+export const GetAiTokenActivityAiUsageActivityGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getAiTokenActivityAiUsageActivityGetResponseDaysItemCountMin = 0
+
+export const GetAiTokenActivityAiUsageActivityGetResponse = zod.object({
+  start_date: zod.string(),
+  end_date: zod.string(),
+  days: zod.array(
+    zod.object({
+      date: zod.string(),
+      count: zod.number().min(getAiTokenActivityAiUsageActivityGetResponseDaysItemCountMin),
+    })
+  ),
 })
 
 /**
@@ -2655,84 +2742,6 @@ export const AdminMeAdminAuthMeGetResponse = zod
   )
 
 /**
- * @summary Admin Import Cookie
- */
-export const AdminImportCookieAdminImportCookiePostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminImportCookieAdminImportCookiePostBody = zod.object({
-  file: zod.instanceof(File).describe('Cookie CSV file'),
-})
-
-export const AdminImportCookieAdminImportCookiePostResponse = zod
-  .object({
-    path: zod.union([zod.string(), zod.null()]).optional(),
-    rows_total: zod.union([zod.number(), zod.null()]).optional(),
-    transactions_created: zod.union([zod.number(), zod.null()]).optional(),
-    transactions_existing: zod.union([zod.number(), zod.null()]).optional(),
-    skipped: zod.union([zod.number(), zod.null()]).optional(),
-    ledgers: zod.union([zod.number(), zod.null()]).optional(),
-    accounts: zod.union([zod.number(), zod.null()]).optional(),
-    errors: zod.array(zod.string()).optional(),
-    error: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Response for Cookie CSV import.')
-
-/**
- * @summary Admin Reset Run
- */
-export const AdminResetRunAdminResetRunPostHeader = zod.object({
-  'X-Vestry-Admin-Confirm': zod
-    .union([zod.string(), zod.null()])
-    .optional()
-    .describe('Must be RESET when apply=true'),
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const adminResetRunAdminResetRunPostBodyOwnerUserIdMax = 64
-
-export const adminResetRunAdminResetRunPostBodyApplyDefault = false
-
-export const AdminResetRunAdminResetRunPostBody = zod.object({
-  file: zod.instanceof(File).describe('Cookie CSV file'),
-  owner_user_id: zod
-    .string()
-    .min(1)
-    .max(adminResetRunAdminResetRunPostBodyOwnerUserIdMax)
-    .describe('Owner user ID for the exact ledger being reset'),
-  ledger_id: zod.string().uuid().describe('Exact owned ledger ID to reset'),
-  apply: zod
-    .boolean()
-    .default(adminResetRunAdminResetRunPostBodyApplyDefault)
-    .describe('Set true to execute destructive reset'),
-})
-
-export const AdminResetRunAdminResetRunPostResponse = zod
-  .object({
-    dry_run: zod.boolean(),
-    owner_user_id: zod.union([zod.string(), zod.null()]).optional(),
-    ledger_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-    rows_total: zod.number(),
-    month_counts: zod.record(zod.string(), zod.number()),
-    normal_transactions: zod.number(),
-    transfer_transactions: zod.number(),
-    total_insert_rows: zod.number(),
-    categories_count: zod.number(),
-    source_ledger_tags: zod.array(zod.string()),
-    opening_balances: zod.record(zod.string(), zod.unknown()),
-    deleted_counts: zod.union([zod.record(zod.string(), zod.number()), zod.null()]).optional(),
-    ledger_created: zod.union([zod.string(), zod.null()]).optional(),
-    accounts_created: zod.union([zod.number(), zod.null()]).optional(),
-    categories_created: zod.union([zod.number(), zod.null()]).optional(),
-    transactions_inserted: zod.union([zod.number(), zod.null()]).optional(),
-    transactions_skipped: zod.union([zod.number(), zod.null()]).optional(),
-  })
-  .describe('Response for destructive reset command.')
-
-/**
  * @summary Admin Diag Month
  */
 export const adminDiagMonthAdminDiagMonthGetQueryYearDefault = 2026
@@ -3481,53 +3490,61 @@ export const listTransactionsTransactionsListGetQueryCategoryOperatorDefault = `
 export const listTransactionsTransactionsListGetQueryIncludeDescendantsDefault = true
 
 export const ListTransactionsTransactionsListGetQueryParams = zod.object({
-  page: zod
-    .number()
-    .min(1)
-    .default(listTransactionsTransactionsListGetQueryPageDefault)
-    .describe('Page number'),
-  limit: zod
-    .number()
-    .min(1)
-    .max(listTransactionsTransactionsListGetQueryLimitMax)
-    .default(listTransactionsTransactionsListGetQueryLimitDefault)
-    .describe('Records per page'),
-  account_id: zod
-    .union([zod.string().uuid(), zod.null()])
-    .optional()
-    .describe('Filter by source or destination account before pagination'),
-  start_date: zod
-    .union([zod.string().date(), zod.null()])
-    .optional()
-    .describe('Filter by start date'),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
-  tag: zod
-    .union([zod.array(zod.string()), zod.null()])
-    .optional()
-    .describe(
-      'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
-    ),
-  category_id: zod
-    .union([zod.array(zod.string()), zod.null()])
-    .optional()
-    .describe('Filter by category id (Accounts matrix drill-down)'),
-  root_category_id: zod
-    .union([zod.string().uuid(), zod.null()])
-    .optional()
-    .describe('Filter by the root category saved at booking time'),
-  tag_operator: zod
-    .enum(['any', 'not'])
-    .default(listTransactionsTransactionsListGetQueryTagOperatorDefault)
-    .describe('Include or exclude the selected tag values.'),
-  category_operator: zod
-    .enum(['any', 'not'])
-    .default(listTransactionsTransactionsListGetQueryCategoryOperatorDefault)
-    .describe('Include or exclude the selected category subtrees.'),
-  include_descendants: zod
-    .boolean()
-    .default(listTransactionsTransactionsListGetQueryIncludeDescendantsDefault)
-    .describe('When category_id is set, include all descendant categories.'),
-})
+	page: zod
+		.number()
+		.min(1)
+		.default(listTransactionsTransactionsListGetQueryPageDefault)
+		.describe("Page number"),
+	limit: zod
+		.number()
+		.min(1)
+		.max(listTransactionsTransactionsListGetQueryLimitMax)
+		.default(listTransactionsTransactionsListGetQueryLimitDefault)
+		.describe("Records per page"),
+	account_id: zod
+		.union([zod.string().uuid(), zod.null()])
+		.optional()
+		.describe("Filter by source or destination account before pagination"),
+	subscription_id: zod
+		.union([zod.string().uuid(), zod.null()])
+		.optional()
+		.describe("Filter by subscription before pagination"),
+	start_date: zod
+		.union([zod.string().date(), zod.null()])
+		.optional()
+		.describe("Filter by start date"),
+	end_date: zod
+		.union([zod.string().date(), zod.null()])
+		.optional()
+		.describe("Filter by end date"),
+	tag: zod
+		.union([zod.array(zod.string()), zod.null()])
+		.optional()
+		.describe(
+			"Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.",
+		),
+	category_id: zod
+		.union([zod.array(zod.string()), zod.null()])
+		.optional()
+		.describe("Filter by category id (Accounts matrix drill-down)"),
+	root_category_id: zod
+		.union([zod.string().uuid(), zod.null()])
+		.optional()
+		.describe("Filter by the root category saved at booking time"),
+	tag_operator: zod
+		.enum(["any", "not"])
+		.default(listTransactionsTransactionsListGetQueryTagOperatorDefault)
+		.describe("Include or exclude the selected tag values."),
+	category_operator: zod
+		.enum(["any", "not"])
+		.default(listTransactionsTransactionsListGetQueryCategoryOperatorDefault)
+		.describe("Include or exclude the selected category subtrees."),
+	include_descendants: zod
+		.boolean()
+		.default(listTransactionsTransactionsListGetQueryIncludeDescendantsDefault)
+		.describe("When category_id is set, include all descendant categories."),
+});
+
 
 export const ListTransactionsTransactionsListGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
@@ -4444,6 +4461,18 @@ export const createTransactionTransactionsPostBodyNotesOneMax = 1000
 export const createTransactionTransactionsPostBodyIdempotencyKeyOneMin = 8
 export const createTransactionTransactionsPostBodyIdempotencyKeyOneMax = 255
 
+export const createTransactionTransactionsPostBodyImportSourceOneProviderMax = 48
+
+export const createTransactionTransactionsPostBodyImportSourceOneProviderRegExp = new RegExp(
+  '^[a-z0-9_-]+$'
+)
+export const createTransactionTransactionsPostBodyImportSourceOneExternalIdMax = 255
+
+export const createTransactionTransactionsPostBodyImportSourceOneDestinationExternalIdOneMax = 255
+
+export const createTransactionTransactionsPostBodyImportSourceOneRecordKindDefault = `transaction`
+export const createTransactionTransactionsPostBodyImportSourceOneBalanceEffectDefault = `movement`
+
 export const CreateTransactionTransactionsPostBody = zod
   .object({
     type: zod
@@ -4571,6 +4600,44 @@ export const CreateTransactionTransactionsPostBody = zod
       .describe(
         'Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected.'
       ),
+    import_source: zod
+      .union([
+        zod.object({
+          provider: zod
+            .string()
+            .min(1)
+            .max(createTransactionTransactionsPostBodyImportSourceOneProviderMax)
+            .regex(createTransactionTransactionsPostBodyImportSourceOneProviderRegExp),
+          external_id: zod
+            .string()
+            .min(1)
+            .max(createTransactionTransactionsPostBodyImportSourceOneExternalIdMax),
+          destination_external_id: zod
+            .union([
+              zod
+                .string()
+                .min(1)
+                .max(
+                  createTransactionTransactionsPostBodyImportSourceOneDestinationExternalIdOneMax
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe('The destination-side source occurrence of a merged transfer'),
+          record_kind: zod
+            .enum(['transaction', 'balance_adjustment'])
+            .default(createTransactionTransactionsPostBodyImportSourceOneRecordKindDefault),
+          balance_effect: zod
+            .enum(['movement', 'backfill'])
+            .default(createTransactionTransactionsPostBodyImportSourceOneBalanceEffectDefault)
+            .describe(
+              'Backfill requires approved preservation of dated balances; ordinary movement changes balances.'
+            ),
+        }),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Original source occurrence; merged transfers retain both sides'),
   })
   .describe('Request schema for creating a transaction.')
 
@@ -4788,6 +4855,7 @@ export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreview
 export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostBody =
   zod.object({
     target_balance: zod.string(),
+    as_of: zod.union([zod.string().date(), zod.null()]).optional(),
   })
 
 export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostResponse =
@@ -8489,6 +8557,131 @@ export const DeleteCategoryCategoriesCategoryIdDeleteResponse = zod
     undo_token: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Deletion response for categories.')
+
+/**
+ * @summary Preview Ledger History
+ */
+export const PreviewLedgerHistoryLedgersHistoryPreviewPostQueryParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const PreviewLedgerHistoryLedgersHistoryPreviewPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const PreviewLedgerHistoryLedgersHistoryPreviewPostBody = zod.object({
+  as_of: zod.string().date(),
+  coverage_start: zod
+    .union([zod.string().date(), zod.null()])
+    .optional()
+    .describe(
+      'Rehearse reconstruction from this date, preserving current native balances. No changes are committed.'
+    ),
+})
+
+export const PreviewLedgerHistoryLedgersHistoryPreviewPostResponse = zod.object({
+  query_scope: zod.record(zod.string(), zod.unknown()),
+  source_revision: zod.string(),
+  records: zod.record(zod.string(), zod.unknown()),
+  availability: zod.string(),
+  as_of: zod.string(),
+  summary: zod.record(zod.string(), zod.unknown()),
+  monthly_coverage: zod.array(zod.record(zod.string(), zod.unknown())),
+  repair_candidate: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]),
+  account_coverage: zod.array(zod.record(zod.string(), zod.unknown())),
+  preview: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
+  preview_ref: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+/**
+ * @summary Propose Ledger History Repair
+ */
+export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostQueryParams = zod.object({
+  session_id: zod.string().uuid(),
+})
+
+export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const proposeLedgerHistoryRepairLedgersHistoryProposalsPostBodyPreviewRefRegExp = new RegExp(
+  '^tr_[a-z0-9]+$'
+)
+
+export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostBody = zod.object({
+  preview_ref: zod
+    .string()
+    .regex(proposeLedgerHistoryRepairLedgersHistoryProposalsPostBodyPreviewRefRegExp),
+})
+
+export const proposeLedgerHistoryRepairLedgersHistoryProposalsPostResponseProposalGroupApprovalGrantOneModeDefault = `manual`
+
+export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostResponse = zod
+  .object({
+    summary: zod.string(),
+    proposal_group: zod.object({
+      group_id: zod.string().min(1),
+      kind: zod.string().min(1),
+      status: zod.enum([
+        'pending',
+        'approved',
+        'partially_approved',
+        'rejected',
+        'expired',
+        'failed',
+      ]),
+      title: zod.string(),
+      summary: zod.string(),
+      version: zod.number().min(1),
+      created_at: zod.string().min(1),
+      approved_at: zod.union([zod.string(), zod.null()]),
+      executed_at: zod.union([zod.string(), zod.null()]),
+      expires_at: zod.union([zod.string(), zod.null()]),
+      approval_grant: zod
+        .union([
+          zod.object({
+            mode: zod
+              .enum(['manual', 'approve_for_me', 'unlimited'])
+              .default(
+                proposeLedgerHistoryRepairLedgersHistoryProposalsPostResponseProposalGroupApprovalGrantOneModeDefault
+              ),
+            grant_id: zod.union([zod.string(), zod.null()]).optional(),
+            updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      automatic_approval_error: zod.union([zod.string(), zod.null()]).optional(),
+      items: zod
+        .array(
+          zod.object({
+            item_id: zod.string().min(1),
+            display_order: zod.number().min(1),
+            action_type: zod.string().min(1),
+            status: zod.enum(['pending', 'approved', 'rejected', 'failed', 'superseded']),
+            execution_result: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]),
+            current_revision: zod.object({
+              revision_id: zod.string().min(1),
+              supersedes_revision_id: zod.union([zod.string(), zod.null()]),
+              summary: zod.string(),
+              details: zod.record(zod.string(), zod.unknown()),
+              impact_snapshot: zod.record(zod.string(), zod.unknown()),
+              payload: zod.record(zod.string(), zod.unknown()),
+              status: zod.enum(['pending', 'approved', 'rejected', 'failed', 'superseded']),
+              created_at: zod.string().min(1),
+            }),
+          })
+        )
+        .min(1),
+    }),
+    answer_part: zod.object({
+      type: zod.literal('proposal_ref'),
+      group_id: zod.string().min(1),
+    }),
+    answer_token: zod.string().min(1),
+    render_contract: zod.string().min(1),
+  })
+  .describe('Exact server-owned proposal interaction returned to the tool runtime.')
 
 /**
  * @summary List Ledgers
@@ -17883,6 +18076,7 @@ export const ReadSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.o
     })
   ),
   count: zod.number(),
+  state_counts: zod.record(zod.string(), zod.number()).optional(),
   active_only: zod.boolean(),
   as_of: zod.string(),
   query_scope: zod.object({
@@ -19072,7 +19266,7 @@ export const QuantPositionQuantPositionGetHeader = zod.object({
 export const QuantPositionQuantPositionGetResponse = zod
   .object({
     as_of: zod.string().date(),
-    net_worth: zod.number(),
+    net_worth: zod.union([zod.number(), zod.null()]),
     liquid_assets: zod.union([zod.number(), zod.null()]),
     reporting_currency: zod.string(),
   })
@@ -19104,7 +19298,7 @@ export const QuantOverviewPeriodQuantOverviewPeriodGetResponse = zod
       zod
         .object({
           date: zod.string().date(),
-          net_worth: zod.number(),
+          net_worth: zod.union([zod.number(), zod.null()]),
           liquid_assets: zod.union([zod.number(), zod.null()]),
         })
         .describe('Actual end-of-day position used by the Overview stock chart.')
@@ -20274,6 +20468,50 @@ export const GlobalSearchSearchGlobalGetResponse = zod.object({
 })
 
 /**
+ * @summary Get Proposal Approval Preferences
+ */
+export const GetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetResponseModeDefault = `manual`
+
+export const GetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetResponse =
+  zod.object({
+    mode: zod
+      .enum(['manual', 'approve_for_me', 'unlimited'])
+      .default(
+        getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetResponseModeDefault
+      ),
+    grant_id: zod.union([zod.string(), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  })
+
+/**
+ * @summary Set Proposal Approval Preferences
+ */
+export const SetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const SetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutBody = zod.object({
+  mode: zod.enum(['manual', 'approve_for_me', 'unlimited']),
+})
+
+export const setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutResponseModeDefault = `manual`
+
+export const SetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutResponse =
+  zod.object({
+    mode: zod
+      .enum(['manual', 'approve_for_me', 'unlimited'])
+      .default(
+        setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutResponseModeDefault
+      ),
+    grant_id: zod.union([zod.string(), zod.null()]).optional(),
+    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  })
+
+/**
  * Stage one immutable file until a turn that references it is admitted.
  * @summary Upload Chat Attachment
  */
@@ -20303,6 +20541,7 @@ export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseR
 
 export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseSha256RegExp =
   new RegExp('^[a-f0-9]{64}$')
+export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseByteLengthMin = 0
 
 export const uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseContentHrefMax = 1024
 
@@ -20332,13 +20571,86 @@ export const UploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponse 
     sha256: zod
       .string()
       .regex(uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseSha256RegExp),
-    byteLength: zod.number().min(1),
+    byteLength: zod
+      .number()
+      .min(uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseByteLengthMin),
     contentHref: zod
       .string()
       .min(1)
       .max(uploadChatAttachmentAgentsSessionsSessionIdAttachmentsPostResponseContentHrefMax),
   })
-  .describe('An immutable file installed in the authenticated Chat data workspace.')
+  .describe('An immutable upload or published artifact in the authenticated Chat workspace.')
+
+/**
+ * List committed uploads and published outputs from the owned session catalog.
+ * @summary List Chat Artifacts
+ */
+export const ListChatArtifactsAgentsSessionsSessionIdArtifactsGetParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const ListChatArtifactsAgentsSessionsSessionIdArtifactsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseIdMax = 96
+
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseIdRegExp = new RegExp(
+  '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+)
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseNameMax = 255
+
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseMediaTypeMax = 255
+
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSourceIdMax = 128
+
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseRelativePathMax = 512
+
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSha256RegExp = new RegExp(
+  '^[a-f0-9]{64}$'
+)
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseByteLengthMin = 0
+
+export const listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseContentHrefMax = 1024
+
+export const ListChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseItem = zod
+  .object({
+    id: zod
+      .string()
+      .min(1)
+      .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseIdMax)
+      .regex(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseIdRegExp),
+    name: zod
+      .string()
+      .min(1)
+      .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseNameMax),
+    mediaType: zod
+      .string()
+      .min(1)
+      .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseMediaTypeMax),
+    sourceId: zod
+      .string()
+      .min(1)
+      .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSourceIdMax),
+    relativePath: zod
+      .string()
+      .min(1)
+      .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseRelativePathMax),
+    sha256: zod
+      .string()
+      .regex(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseSha256RegExp),
+    byteLength: zod
+      .number()
+      .min(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseByteLengthMin),
+    contentHref: zod
+      .string()
+      .min(1)
+      .max(listChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseContentHrefMax),
+  })
+  .describe('An immutable upload or published artifact in the authenticated Chat workspace.')
+export const ListChatArtifactsAgentsSessionsSessionIdArtifactsGetResponse = zod.array(
+  ListChatArtifactsAgentsSessionsSessionIdArtifactsGetResponseItem
+)
 
 /**
  * Discard a staged attachment that has not entered canonical history.
@@ -21195,7 +21507,7 @@ export const DeleteSessionAgentsSessionsSessionIdDeleteResponse = zod
  * Get conversation history for a specific session.
  *
  * Returns:
- *     List of interactions (query + response_summary) ordered by time.
+ *     Interactions with query, canonical document and attribution, ordered by time.
  * @summary Get Session History
  */
 export const GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams = zod.object({
@@ -21203,9 +21515,14 @@ export const GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams = zod.obje
 })
 
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault = 50
+export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryPreviewDefault = false
 
 export const GetSessionHistoryAgentsSessionsSessionIdHistoryGetQueryParams = zod.object({
+  document_id: zod.union([zod.string(), zod.null()]).optional(),
   limit: zod.number().default(getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault),
+  preview: zod
+    .boolean()
+    .default(getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryPreviewDefault),
 })
 
 export const GetSessionHistoryAgentsSessionsSessionIdHistoryGetHeader = zod.object({
@@ -38008,40 +38325,219 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
 })
 
 /**
- * Display conversion only. Original provider accounting remains in USD.
- * @summary Get Ai Reporting Currency
+ * @summary Account Balance History
  */
-export const GetAiReportingCurrencyAiUsageReportingCurrencyGetHeader = zod.object({
+export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetParams = zod.object({
+  account_id: zod.string(),
+})
+
+export const accountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryPeriodDefault = `1m`
+
+export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryParams = zod.object({
+  period: zod
+    .enum(['1m', '3m', '6m', 'all'])
+    .default(accountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryPeriodDefault),
+})
+
+export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const GetAiReportingCurrencyAiUsageReportingCurrencyGetResponse = zod.object({
-  currency: zod.union([zod.string(), zod.null()]).optional(),
-  usd_rate: zod.union([zod.string(), zod.null()]).optional(),
-  as_of: zod.string().date(),
-})
-
-/**
- * @summary Get Ai Token Activity
- */
-export const GetAiTokenActivityAiUsageActivityGetQueryParams = zod.object({
-  start_date: zod.string().date(),
-  end_date: zod.string().date(),
-})
-
-export const GetAiTokenActivityAiUsageActivityGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const getAiTokenActivityAiUsageActivityGetResponseDaysItemCountMin = 0
-
-export const GetAiTokenActivityAiUsageActivityGetResponse = zod.object({
-  start_date: zod.string(),
-  end_date: zod.string(),
-  days: zod.array(
+export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetResponse = zod.object({
+  account_id: zod.string(),
+  currency: zod.string(),
+  covered_from: zod.union([zod.string().date(), zod.null()]),
+  points: zod.array(
     zod.object({
-      date: zod.string(),
-      count: zod.number().min(getAiTokenActivityAiUsageActivityGetResponseDaysItemCountMin),
+      date: zod.string().date(),
+      balance: zod.union([zod.number(), zod.null()]),
     })
   ),
+})
+
+export const listNotificationsNotificationsGetQueryUnreadDefault = false;
+export const listNotificationsNotificationsGetQueryFavoriteDefault = false;
+export const listNotificationsNotificationsGetQueryShowSnoozedDefault = false;
+export const listNotificationsNotificationsGetQueryBeforeOneExclusiveMin = 0;
+
+export const listNotificationsNotificationsGetQueryLimitDefault = 50;
+export const listNotificationsNotificationsGetQueryLimitMax = 100;
+
+
+
+export const ListNotificationsNotificationsGetQueryParams = zod.object({
+  "category": zod.union([zod.array(zod.enum(['memory', 'subscription', 'installment', 'budget', 'usage', 'automation'])),zod.null()]).optional(),
+  "unread": zod.boolean().default(listNotificationsNotificationsGetQueryUnreadDefault),
+  "favorite": zod.boolean().default(listNotificationsNotificationsGetQueryFavoriteDefault),
+  "show_snoozed": zod.boolean().default(listNotificationsNotificationsGetQueryShowSnoozedDefault),
+  "before": zod.union([zod.number().gt(listNotificationsNotificationsGetQueryBeforeOneExclusiveMin),zod.null()]).optional(),
+  "limit": zod.number().min(1).max(listNotificationsNotificationsGetQueryLimitMax).default(listNotificationsNotificationsGetQueryLimitDefault)
+})
+
+export const ListNotificationsNotificationsGetHeader = zod.object({
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const listNotificationsNotificationsGetResponseItemsItemEventKeyMax = 255;
+
+export const listNotificationsNotificationsGetResponseItemsItemSeverityDefault = `info`;
+export const listNotificationsNotificationsGetResponseItemsItemHrefRegExp = new RegExp('^/[^/]');
+export const listNotificationsNotificationsGetResponseItemsItemFavoriteDefault = false;
+
+export const ListNotificationsNotificationsGetResponse = zod.object({
+  "items": zod.array(zod.object({
+  "event_key": zod.string().min(1).max(listNotificationsNotificationsGetResponseItemsItemEventKeyMax),
+  "category": zod.enum(['memory', 'subscription', 'installment', 'budget', 'usage', 'automation']),
+  "severity": zod.enum(['info', 'warning', 'error']).default(listNotificationsNotificationsGetResponseItemsItemSeverityDefault),
+  "title": zod.string(),
+  "body": zod.string(),
+  "href": zod.string().regex(listNotificationsNotificationsGetResponseItemsItemHrefRegExp),
+  "occurred_at": zod.string().datetime({"offset":true}),
+  "source_id": zod.union([zod.string(),zod.null()]).optional(),
+  "payment_amount": zod.union([zod.number(),zod.null()]).optional(),
+  "payment_currency": zod.union([zod.string(),zod.null()]).optional(),
+  "payment_date": zod.union([zod.string().date(),zod.null()]).optional(),
+  "id": zod.number(),
+  "read_at": zod.union([zod.string().datetime({"offset":true}),zod.null()]),
+  "favorite": zod.boolean().default(listNotificationsNotificationsGetResponseItemsItemFavoriteDefault),
+  "snoozed_until": zod.union([zod.string().datetime({"offset":true}),zod.null()]).optional()
+})),
+  "next_cursor": zod.union([zod.number(),zod.null()]),
+  "unread_count": zod.number()
+})
+
+
+/**
+ * @summary Mark Notifications Read
+ */
+
+export const MarkNotificationsReadNotificationsReadPatchHeader = zod.object({
+  "X-Vestry-User": zod.union([zod.string(),zod.null()]).optional(),
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const markNotificationsReadNotificationsReadPatchBodyIdsItemExclusiveMin = 0;
+
+export const markNotificationsReadNotificationsReadPatchBodyIdsMax = 500;
+
+export const markNotificationsReadNotificationsReadPatchBodyReadDefault = true;
+
+export const MarkNotificationsReadNotificationsReadPatchBody = zod.object({
+  "ids": zod.array(zod.number().gt(markNotificationsReadNotificationsReadPatchBodyIdsItemExclusiveMin)).min(1).max(markNotificationsReadNotificationsReadPatchBodyIdsMax),
+  "read": zod.boolean().default(markNotificationsReadNotificationsReadPatchBodyReadDefault)
+})
+
+export const markNotificationsReadNotificationsReadPatchResponseSuccessDefault = true;
+
+export const MarkNotificationsReadNotificationsReadPatchResponse = zod.object({
+  "success": zod.boolean().default(markNotificationsReadNotificationsReadPatchResponseSuccessDefault)
+})
+
+
+/**
+ * @summary Update Notifications
+ */
+
+export const UpdateNotificationsNotificationsStatePatchHeader = zod.object({
+  "X-Vestry-User": zod.union([zod.string(),zod.null()]).optional(),
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const updateNotificationsNotificationsStatePatchBodyIdsItemExclusiveMin = 0;
+
+export const updateNotificationsNotificationsStatePatchBodyIdsMax = 500;
+
+export const updateNotificationsNotificationsStatePatchBodyDeleteDefault = false;
+
+export const UpdateNotificationsNotificationsStatePatchBody = zod.object({
+  "ids": zod.array(zod.number().gt(updateNotificationsNotificationsStatePatchBodyIdsItemExclusiveMin)).min(1).max(updateNotificationsNotificationsStatePatchBodyIdsMax),
+  "favorite": zod.union([zod.boolean(),zod.null()]).optional(),
+  "snoozed_until": zod.union([zod.string().datetime({"offset":true}),zod.null()]).optional(),
+  "delete": zod.boolean().default(updateNotificationsNotificationsStatePatchBodyDeleteDefault)
+})
+
+export const updateNotificationsNotificationsStatePatchResponseSuccessDefault = true;
+
+export const UpdateNotificationsNotificationsStatePatchResponse = zod.object({
+  "success": zod.boolean().default(updateNotificationsNotificationsStatePatchResponseSuccessDefault)
+})
+
+
+/**
+ * @summary Notification Next Cycle
+ */
+
+export const NotificationNextCycleNotificationsNotificationIdNextCycleGetParams = zod.object({
+  "notification_id": zod.number()
+})
+
+export const NotificationNextCycleNotificationsNotificationIdNextCycleGetHeader = zod.object({
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const NotificationNextCycleNotificationsNotificationIdNextCycleGetResponse = zod.object({
+  "at": zod.union([zod.string().datetime({"offset":true}),zod.null()])
+})
+
+
+/**
+ * @summary Notification Memory Changes
+ */
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetParams = zod.object({
+  "notification_id": zod.number()
+})
+
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetHeader = zod.object({
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesAddedDefault = 0;
+export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesRemovedDefault = 0;
+
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseItem = zod.object({
+  "id": zod.string(),
+  "title": zod.string(),
+  "kind": zod.enum(['added', 'updated', 'deleted']),
+  "diff": zod.string(),
+  "sources_added": zod.number().default(notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesAddedDefault),
+  "sources_removed": zod.number().default(notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesRemovedDefault)
+})
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponse = zod.array(NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseItem)
+
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetDefault = 0;
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetMin = 0;
+
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryLimitDefault = 30;
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryLimitMax = 100;
+
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryHeadOneRegExp = new RegExp('^[0-9a-f]{40}$');
+
+
+export const MemoryTopicHistoryMemoryTopicHistoryGetQueryParams = zod.object({
+  "page_id": zod.string(),
+  "offset": zod.number().min(memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetMin).default(memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetDefault),
+  "limit": zod.number().min(1).max(memoryTopicHistoryMemoryTopicHistoryGetQueryLimitMax).default(memoryTopicHistoryMemoryTopicHistoryGetQueryLimitDefault),
+  "head": zod.union([zod.string().regex(memoryTopicHistoryMemoryTopicHistoryGetQueryHeadOneRegExp),zod.null()]).optional()
+})
+
+export const MemoryTopicHistoryMemoryTopicHistoryGetHeader = zod.object({
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const MemoryTopicHistoryMemoryTopicHistoryGetResponse = zod.object({
+  "head": zod.union([zod.string(),zod.null()]),
+  "items": zod.array(zod.object({
+  "additions": zod.number(),
+  "deletions": zod.number(),
+  "commit": zod.string(),
+  "occurred_at": zod.number(),
+  "author": zod.string(),
+  "changes": zod.array(zod.string()).optional(),
+  "message": zod.string()
+})),
+  "next_offset": zod.union([zod.number(),zod.null()])
+})
+
+export const ListAutomationRunsAutomationsAutomationIdRunsGetQueryParams = zod.object({
+  "run_id": zod.union([zod.string().uuid(),zod.null()]).optional()
 })

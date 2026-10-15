@@ -358,6 +358,60 @@ def test_turn_coordinator_rejects_conflicting_artifacts_before_persistence() -> 
 
 
 @pytest.mark.asyncio
+async def test_completion_is_persisted_before_consumer_closes_at_terminal() -> None:
+    memory = SimpleNamespace(
+        register_session=AsyncMock(), store_interaction_history=AsyncMock()
+    )
+    coordinator = TurnCoordinator(
+        loop=_FakeLoop(_completed_outcome),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=memory,
+    )
+    stream = coordinator.stream(
+        query="Record dinner", session_id="sess-terminal-close",
+        provider="xai", provider_model="grok-test", actor="dev-token",
+    )
+    async for event in stream:
+        if isinstance(event, RunCompletedEvent):
+            memory.store_interaction_history.assert_awaited_once()
+            stored = memory.store_interaction_history.await_args.args[0]
+            assert stored.success
+            assert stored.document == event.output.document
+            assert stored.attribution == event.output.attribution
+            break
+    await stream.aclose()
+
+
+@pytest.mark.asyncio
+async def test_pending_history_row_does_not_count_as_completed_persistence() -> None:
+    memory = SimpleNamespace(
+        get_interaction=AsyncMock(
+            return_value=SimpleNamespace(
+                success=False,
+                document=None,
+                attribution=None,
+            )
+        ),
+        recover_completed_interaction_from_events=AsyncMock(),
+    )
+    coordinator = TurnCoordinator(
+        loop=_FakeLoop(_completed_outcome),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=memory,
+    )
+    assert await coordinator.ensure_completed_interaction_persisted(
+        session_id="session",
+        interaction_id="turn",
+        user_id="owner",
+    )
+    memory.recover_completed_interaction_from_events.assert_awaited_once_with(
+        session_id="session",
+        interaction_id="turn",
+        user_id="owner",
+    )
+
+
+@pytest.mark.asyncio
 async def test_turn_coordinator_persists_failure_terminal_without_answer() -> None:
     memory = SimpleNamespace(
         register_session=AsyncMock(), store_interaction_history=AsyncMock()

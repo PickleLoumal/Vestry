@@ -400,6 +400,8 @@ function proposalGroupPayloadToView(g: ProposalGroupPayload): ProposalGroupView 
     approved_at: g.approved_at ?? null,
     executed_at: g.executed_at ?? null,
     expires_at: g.expires_at ?? null,
+    approval_grant: g.approval_grant ?? null,
+    automatic_approval_error: g.automatic_approval_error ?? null,
     items: g.items.map((it) => ({
       item_id: it.item_id,
       display_order: it.display_order,
@@ -942,13 +944,24 @@ export const mergeRunTimelineItems = (
   existing: RunTimelineItem[] | null | undefined,
   next: RunTimelineItem[] | null | undefined
 ): RunTimelineItem[] => {
-  let merged = [...(existing ?? [])].filter((item) => isRenderableRunTimelineItem(item))
+  const merged = [...(existing ?? [])].filter((item) => isRenderableRunTimelineItem(item))
+  // Own one mutable batch result; published inputs and unchanged items stay shared.
+  const indexByKey = new Map<string, number>()
+  const indexItems = () => {
+    indexByKey.clear()
+    merged.forEach((item, index) => {
+      const key = runTimelineItemKey(item)
+      if (!indexByKey.has(key)) indexByKey.set(key, index)
+    })
+  }
+  indexItems()
   for (const nextItem of next ?? []) {
     const key = runTimelineItemKey(nextItem)
-    let index = merged.findIndex((item) => runTimelineItemKey(item) === key)
+    let index = indexByKey.get(key) ?? -1
     if (!isRenderableRunTimelineItem(nextItem)) {
       if (index >= 0) {
-        merged = merged.filter((_, itemIndex) => itemIndex !== index)
+        merged.splice(index, 1)
+        indexItems()
       }
       continue
     }
@@ -971,7 +984,8 @@ export const mergeRunTimelineItems = (
       }
     }
     if (index < 0) {
-      merged = [...merged, nextItem]
+      indexByKey.set(key, merged.length)
+      merged.push(nextItem)
       continue
     }
     const previousItem = merged[index]
@@ -1014,7 +1028,9 @@ export const mergeRunTimelineItems = (
       const permission = upsertToolPermissions([previousItem.permission], nextItem.permission)[0]
       replacement = permission ? { ...previousItem, ...nextItem, permission } : nextItem
     }
-    merged = merged.map((item, itemIndex) => (itemIndex === index ? replacement : item))
+    const previousKey = runTimelineItemKey(previousItem)
+    merged[index] = replacement
+    if (runTimelineItemKey(replacement) !== previousKey) indexItems()
   }
   return merged
 }

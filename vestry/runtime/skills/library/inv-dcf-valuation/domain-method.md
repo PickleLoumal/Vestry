@@ -99,19 +99,3 @@
 - Current market price is a comparison point, not an input used to tune
   assumptions. Consensus is a cross-check, not evidence that a forecast is
   correct.
-
-## Evidence-bearing output requirements
-
-- Show source-period base metrics, normalized historical drivers, and an
-  assumption ledger identifying fact, benchmark, user, or analyst provenance.
-- Present forecast tables, WACC build, discount factors, terminal calculation,
-  enterprise-to-equity bridge, diluted per-share range, and current-price
-  comparison with units and currency.
-- Include scenario definitions and probabilities, sensitivity tables, terminal-
-  value share, major failure conditions, and the unavailable inputs that limit
-  confidence.
-- Every displayed derived value must map to its formula and cited inputs.
-  Tables, charts, and downloadable artifacts must reconcile to the same model.
-- Phrase the result as a conditional range and explain what evidence would move
-  the range; do not publish an uncited point target or hide assumption-only
-  illustrations among reported facts.

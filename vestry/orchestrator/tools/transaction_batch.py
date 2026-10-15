@@ -151,6 +151,11 @@ def make_transaction_batch_tool(workspace, market_data_provider, *, store=None):
         if args.limit is not None:
             selected = selected[: args.limit]
         candidate_items = [items[i - 1] for i in selected]
+        if len(candidate_items) <= 100:
+            raise ValueError(
+                "Batch classification requires more than 100 selected transactions; "
+                f"this request contains {len(candidate_items)}."
+            )
         jev_binding = resolve_binding(ModelSlot.TRANSACTION_DEFAULTS)
         fallback_binding = resolve_binding(ModelSlot.CSV_IMPORT)
         key = hashlib.sha256(
@@ -329,7 +334,9 @@ def make_transaction_batch_tool(workspace, market_data_provider, *, store=None):
         handler=handler,
         description_builder="Match import sources and classify categories and budget tags for normalized transaction "
         "rows in one registered JSON {items:[...]} artifact. Use once after account/type "
-        "decisions and category setup. Does not parse CSV or change accounts, dates, amounts, "
+        "decisions and category setup. Requires more than 100 selected transactions "
+        "after source matching, exclusions and limit. Does not parse CSV or change "
+        "accounts, dates, amounts, "
         "types or source IDs. Uses batched Jev and one bounded fallback for unresolved fields. "
         "The runtime matches source occurrences against the ledger, excludes proven duplicates and "
         "selects up to limit rows in artifact order. Normalize the full requested source range, including "

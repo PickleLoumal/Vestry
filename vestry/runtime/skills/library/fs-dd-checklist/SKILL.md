@@ -2,7 +2,7 @@
 name: fs-dd-checklist
 display_name: Due diligence checklist
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Build an evidence-backed due diligence request list, status tracker, red-flag register, and completion analysis tailored to a deal."
 when_to_use: "Use for diligence scoping, data-room gap analysis, request-list tracking, workstream status, or red-flag escalation."
@@ -36,9 +36,7 @@ Use `analysis_exec` to normalize data-room inventories, match documents to
 requests, calculate status counts and completion rates, identify duplicates and
 gaps, age outstanding requests, and rank red flags under an explicit scoring
 policy. Preserve the distinction between a missing document, an open review,
-an analyst hypothesis, and a confirmed finding. Return the scoped checklist,
-coverage summary, gating items, red-flag register, and next-request queue. If
-requested, generate a new CSV or `.xlsx` tracker artifact from the same data;
+an analyst hypothesis, and a confirmed finding. If requested, generate a new CSV or `.xlsx` tracker artifact from the same data;
 do not claim to update an external data room. For a later status cycle, require
 the prior tracker as evidence and produce a new version with an explicit change
 log.

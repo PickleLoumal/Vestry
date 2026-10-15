@@ -14,20 +14,27 @@
  * barrier before any forwarded mutation or queued follow-up can use transport.
  */
 
+import { useQueryClient } from '@tanstack/react-query'
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   invalidateChatSessionList,
   isChatSessionAttentionEvent,
   isChatTerminalAttentionStatus,
 } from '@/features/chat/sessionListLifecycle'
-import { projectFinancialMissionProjection } from '@/features/missions/useFinancialMission'
+import {
+  createFinancialMissionReplay,
+  projectFinancialMissionProjection,
+} from '@/features/missions/useFinancialMission'
 import { captureTelemetryEvent } from '@/lib/telemetry'
 import {
   type ChatTranscriptReplica,
+  CHAT_TRANSCRIPT_PROJECTION_VERSION,
   ChatTranscriptStore,
 } from '@/pages/ChatPage/chatTranscriptStore'
 import { chatMentionPath } from '@/pages/ChatPage/mentions/types'
 import { discardChatAttachments } from '@/shared/api/chatAttachments'
+import { safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import {
   type ChatClientRequest,
   type ChatTurnWire,
@@ -36,14 +43,7 @@ import {
   ChatWsRequestError,
   type ChatWsStatus,
 } from '@/shared/api/ws'
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   type ChatQueueingPreference,
   type ChatTurnSubmission,
@@ -224,6 +224,7 @@ export interface ChatStreamContextValue {
 }
 
 export function ChatStreamProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const { me } = useUserAuth()
   const clientsRef = useRef<Map<string, ChatWsClient>>(new Map())
   const windowCoordinatorRef = useRef(new ChatWindowCoordinator())
@@ -260,6 +261,11 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       >
     ) => Promise<boolean>
   >(async () => false)
+  const refreshSnapshotRef = useRef<(sessionId: string) => Promise<ChatTranscriptReplica>>(async () => { throw new Error('Transcript recovery is not ready') })
+  const refreshingSnapshotsRef = useRef(new Map<string, Promise<ChatTranscriptReplica>>())
+  const recoverTranscriptRef = useRef<(sessionId: string) => Promise<void>>(async () => undefined)
+  const recoveringTranscriptsRef = useRef(new Map<string, Promise<void>>())
+  const replacedStoreRef = useRef<ChatTranscriptStore | null>(null)
   const connectOwnerRef = useRef<(sessionId: string) => void>(() => undefined)
   const activeClientRef = useRef<ChatWsClient | null>(null)
   const storeRef = useRef<ChatTranscriptStore | null>(null)
@@ -278,8 +284,34 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   )
   const [status, setStatus] = useState<ChatWsStatus>('idle')
 
-  if (storeRef.current === null) {
+  if (storeRef.current === null ||
+    !(storeRef.current instanceof ChatTranscriptStore) ||
+    storeRef.current.projectionVersion !== CHAT_TRANSCRIPT_PROJECTION_VERSION) {
+    replacedStoreRef.current = storeRef.current
     storeRef.current = new ChatTranscriptStore({
+      createReplayEffects: () => {
+        const missions = createFinancialMissionReplay()
+        let changedScope: 'ledger' | 'all' | undefined
+        return {
+          onDataChanged: (scope) => {
+            if (changedScope !== 'all') changedScope = scope ?? 'ledger'
+          },
+          onFinancialMissionUpdated: (...args) => missions.add(...args),
+          prepare: async (isCurrent) => {
+            const commit = await missions.prepare(isCurrent)
+            return () => {
+              if (!commit()) return false
+              if (changedScope === 'all') void queryClient.invalidateQueries()
+              else if (changedScope) void invalidateLedgerDerivedQueries(queryClient)
+              return true
+            }
+          },
+        }
+      },
+      onDataChanged: (scope) => {
+        if (scope === 'all') void queryClient.invalidateQueries()
+        else void invalidateLedgerDerivedQueries(queryClient)
+      },
       onFinancialMissionUpdated: (sessionId, projection, globalSeq, runId) => {
         projectFinancialMissionProjection(sessionId, projection, globalSeq, runId)
       },
@@ -296,6 +328,13 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         void windowCoordinatorRef.current.releaseThread(sessionId)
       },
     })
+    const previous = replacedStoreRef.current
+    if (previous?.projectionVersion === CHAT_TRANSCRIPT_PROJECTION_VERSION) {
+      const sessionIds = new Set(clientsRef.current.keys())
+      if (currentSessionIdRef.current) sessionIds.add(currentSessionIdRef.current)
+      for (const sessionId of sessionIds)
+        storeRef.current.importReplica(sessionId, previous.exportReplica(sessionId))
+    }
   }
 
   const store = storeRef.current
@@ -325,7 +364,34 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   windowCoordinatorRef.current.setIntentHandler((sessionId, intent) =>
     ownerIntentHandlerRef.current(sessionId, intent as ChatOwnerIntent)
   )
-  windowCoordinatorRef.current.setSnapshotProvider((sessionId) => store.exportReplica(sessionId))
+  windowCoordinatorRef.current.setSnapshotProvider((sessionId, forceReplay) =>
+    forceReplay ? refreshSnapshotRef.current(sessionId) : store.exportReplica(sessionId)
+  )
+  const importOrRecoverReplica = useCallback(async (sessionId: string, replica: ChatTranscriptReplica) => {
+    if (store.importReplica(sessionId, replica)) return
+    await recoverTranscriptRef.current(sessionId)
+  }, [store])
+  recoverTranscriptRef.current = (sessionId) => {
+    const pending = recoveringTranscriptsRef.current.get(sessionId)
+    if (pending) return pending
+    // Every window asks the elected owner. Only that owner's existing socket
+    // resets its cursor; a follower never opens a parallel recovery transport.
+    const recovery = (async () => {
+      try {
+        const refreshed = await windowCoordinatorRef.current.requestThreadSnapshot<ChatTranscriptReplica>(sessionId, { forceReplay: true })
+        if (disposedRef.current || storeRef.current !== store) return
+        if (!store.importReplica(sessionId, refreshed)) throw new Error('Incompatible transcript replica')
+      } catch {
+        if (!disposedRef.current && storeRef.current === store)
+          store.failReplay(sessionId, 'Unable to load this conversation. Please try again.', true)
+      }
+    })().finally(() => {
+      if (recoveringTranscriptsRef.current.get(sessionId) === recovery)
+        recoveringTranscriptsRef.current.delete(sessionId)
+    })
+    recoveringTranscriptsRef.current.set(sessionId, recovery)
+    return recovery
+  }
 
   useEffect(() => {
     for (const gate of ownerReplayGatesRef.current.values()) gate.resolve()
@@ -346,11 +412,22 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         if (frame.kind === 'canonical') {
           store.ingestCanonical(sessionId, frame.message, frame.globalSeq)
         } else if (frame.kind === 'sidecar') {
-          store.ingestSidecarEnvelope(sessionId, frame.envelope)
+          // BroadcastChannel structured clones are another external boundary.
+          // WS events are validated by ChatWsClient before its callback below.
+          const envelope = frame.envelope
+          if (!envelope || !Number.isSafeInteger(envelope.globalSeq) || envelope.globalSeq < 0) return
+          const parsed = safeParseRuntimeStreamEvent(envelope.event)
+          if (!parsed.success) {
+            store.reportProtocolViolation(sessionId,
+              typeof envelope.event?.run_id === 'string' ? envelope.event.run_id : null,
+              'Invalid runtime event contract', envelope.globalSeq)
+            return
+          }
+          store.ingestSidecarEnvelope(sessionId, { ...envelope, event: parsed.data })
         } else if (frame.kind === 'session-state') {
           store.applySessionState(sessionId, frame.message)
         } else if (frame.kind === 'replica') {
-          store.importReplica(sessionId, frame.replica)
+          void importOrRecoverReplica(sessionId, frame.replica)
         } else if (frame.kind === 'local-start') {
           store.startLocalTurn(sessionId, {
             requestId: frame.submission.clientUserMessageId,
@@ -379,7 +456,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           store.reportProtocolViolation(sessionId, frame.runId, frame.message, frame.globalSeq)
         }
       }),
-    [store]
+    [store, importOrRecoverReplica]
   )
 
   const getOrCreateClient = useCallback(
@@ -388,12 +465,37 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       if (existing) return existing
 
       const client = new ChatWsClient()
+      let connectionEpoch = 0
+      const observeFirstAnswerPaint = (runId: string) => {
+        if (scheduledPaintRunIdsRef.current.has(runId)) return
+        const clientTurnId = runClientTurnIdsRef.current.get(runId)
+        const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
+        if (!clientTurnId || !timing || timing.sessionId !== sessionId) return
+        scheduledPaintRunIdsRef.current.add(runId)
+        afterNextBrowserPaint(() => {
+          const elapsedMs = Math.min(30 * 60 * 1000, monotonicNow() - timing.startedAt)
+          void client.request({
+            id: crypto.randomUUID(), method: 'vestry/latencyObservation',
+            params: { runId, clientTurnId, milestone: 'browser_first_agent_message_paint',
+              elapsedMs: Math.max(0, Number(elapsedMs.toFixed(3))) },
+          })
+          clientTurnTimingsRef.current.delete(clientTurnId)
+          runClientTurnIdsRef.current.delete(runId)
+          scheduledPaintRunIdsRef.current.delete(runId)
+        })
+      }
       const handlers: ChatWsHandlers = {
         onSidecarEnvelope: (envelope) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
           activeStore.ingestSidecarEnvelope(sessionId, envelope)
+          const event = envelope.event
+          if (event.event === 'answer_document' && !replayingSessionIdsRef.current.has(sessionId)) {
+            const published = activeStore.getSnapshot(sessionId).messages.some(message =>
+              message.attribution?.run_id === event.run_id && message.document?.digest === event.document.digest)
+            if (published) observeFirstAnswerPaint(event.run_id)
+          }
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {
             kind: 'sidecar',
             envelope,
@@ -414,40 +516,33 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
             message,
             globalSeq,
           } satisfies ChatThreadFrame)
-          if (
-            message.type !== 'item/agentMessage/delta' ||
-            scheduledPaintRunIdsRef.current.has(message.turnId)
-          ) {
-            return
-          }
-          const clientTurnId = runClientTurnIdsRef.current.get(message.turnId)
-          const timing = clientTurnId ? clientTurnTimingsRef.current.get(clientTurnId) : undefined
-          if (!clientTurnId || !timing || timing.sessionId !== sessionId) return
-
-          scheduledPaintRunIdsRef.current.add(message.turnId)
-          afterNextBrowserPaint(() => {
-            const elapsedMs = Math.min(30 * 60 * 1000, monotonicNow() - timing.startedAt)
-            void client.request({
-              id: crypto.randomUUID(),
-              method: 'vestry/latencyObservation',
-              params: {
-                runId: message.turnId,
-                clientTurnId,
-                milestone: 'browser_first_agent_message_paint',
-                elapsedMs: Math.max(0, Number(elapsedMs.toFixed(3))),
-              },
-            })
-            clientTurnTimingsRef.current.delete(clientTurnId)
-            runClientTurnIdsRef.current.delete(message.turnId)
-            scheduledPaintRunIdsRef.current.delete(message.turnId)
-          })
+          if (message.type === 'item/agentMessage/delta') observeFirstAnswerPaint(message.turnId)
         },
-        onReplayComplete: (seq) => {
+        onReplayComplete: async (seq) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
 
-          activeStore.completeReplay(sessionId, seq)
+          const epoch = connectionEpoch
+          let replayCompleted = false
+          try {
+            replayCompleted = await activeStore.completeReplayAsync(
+              sessionId,
+              seq,
+              () => epoch === connectionEpoch && windowCoordinatorRef.current.isOwner(sessionId)
+            )
+          } catch {
+            activeStore.failReplay(sessionId, 'Unable to load this conversation. Please try again.', true)
+            replayingSessionIdsRef.current.delete(sessionId)
+            completeOwnerReplay(sessionId)
+            windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+              kind: 'replica', replica: activeStore.exportReplica(sessionId),
+            } satisfies ChatThreadFrame)
+            return
+          }
+          if (!replayCompleted) return
+          if (storeRef.current !== activeStore || !windowCoordinatorRef.current.isOwner(sessionId))
+            return
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {
             kind: 'replica',
             replica: activeStore.exportReplica(sessionId),
@@ -518,7 +613,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         onTurnCompleted: (message) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           if (message.turn.status === 'inProgress') return
-          reportTurnCompletedTelemetry(sessionId, message, store, reportedTelemetryKeysRef.current)
+          reportTurnCompletedTelemetry(sessionId, message, storeRef.current ?? store, reportedTelemetryKeysRef.current)
           handleTerminalAttention(
             sessionId,
             message.turn.status,
@@ -567,6 +662,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           } satisfies ChatThreadFrame)
         },
         onStatusChange: (nextStatus) => {
+          connectionEpoch += 1
           if (nextStatus === 'connecting') {
             // Every socket open starts with an after_seq replay, including the
             // transport's own automatic reconnects.
@@ -640,6 +736,36 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     [completeOwnerReplay, getOrCreateClient, requireOwnerReplay]
   )
   connectOwnerRef.current = connectOwner
+  refreshSnapshotRef.current = (sessionId) => {
+    const pending = refreshingSnapshotsRef.current.get(sessionId)
+    if (pending) return pending
+    const recovery = (async () => {
+      requireOwnerReplay(sessionId)
+      clientsRef.current.get(sessionId)?.close()
+      clientsRef.current.get(sessionId)?.resetSessionSeq(sessionId)
+      store.beginReplay(sessionId)
+      connectOwner(sessionId)
+      await waitForOwnerReplay(sessionId)
+      return store.exportReplica(sessionId)
+    })().finally(() => {
+      if (refreshingSnapshotsRef.current.get(sessionId) === recovery)
+        refreshingSnapshotsRef.current.delete(sessionId)
+    })
+    refreshingSnapshotsRef.current.set(sessionId, recovery)
+    return recovery
+  }
+
+  useEffect(() => {
+    const previous = replacedStoreRef.current
+    if (!previous) return
+    replacedStoreRef.current = null
+    const sessionIds = new Set(clientsRef.current.keys())
+    if (currentSessionIdRef.current) sessionIds.add(currentSessionIdRef.current)
+    recoveringTranscriptsRef.current.clear()
+    refreshingSnapshotsRef.current.clear()
+    previous.clearAll()
+    for (const sessionId of sessionIds) void recoverTranscriptRef.current(sessionId)
+  }, [store])
 
   useEffect(
     () =>
@@ -682,10 +808,10 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         }
         const replica =
           await windowCoordinatorRef.current.requestThreadSnapshot<ChatTranscriptReplica>(sessionId)
-        activeStore.importReplica(sessionId, replica)
+        await importOrRecoverReplica(sessionId, replica)
       })
     },
-    [connectOwner]
+    [connectOwner, importOrRecoverReplica]
   )
 
   const projectStart = useCallback(

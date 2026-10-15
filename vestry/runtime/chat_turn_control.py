@@ -24,12 +24,15 @@ from uuid import UUID
 from vestry.runtime.chat_protocol_error import project_codex_turn_error
 from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
 from vestry.runtime.contracts import (
+    AnswerDocumentEvent,
     RunCompletedEvent,
     RunFailedEvent,
     RunInterruptedEvent,
+    WorkActivityEvent,
 )
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
+    DurableIntentLeaseLost,
     IntentFrontierCheckpoint,
     stable_payload_sha256,
 )
@@ -133,8 +136,6 @@ def _unfinished_fork_markers(
     inputs: Sequence[ChatTurnInput],
     checkpoint: IntentFrontierCheckpoint | None,
 ) -> list[dict[str, Any]]:
-    from vestry.attribution.contracts import AttributionRunSnapshot
-    from vestry.runtime.json_types import thaw_json_object
     from vestry.runtime.transcript_items import AttributionFrontierItem
 
     initial = next((item.input for item in inputs if item.ordinal == 0), ())
@@ -156,9 +157,7 @@ def _unfinished_fork_markers(
         for item in items
     ]
     if checkpoint and checkpoint.attribution_snapshot is not None:
-        snapshot = AttributionRunSnapshot.model_validate_json(
-            json.dumps(thaw_json_object(checkpoint.attribution_snapshot))
-        )
+        snapshot = checkpoint.attribution_snapshot
         markers.append(
             {
                 "markerKind": "attribution_frontier",
@@ -283,6 +282,19 @@ class ChatProtocolRecord:
     payload: dict[str, Any]
     context_only: bool
     created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ChatReplaySnapshot:
+    """Display lifecycle at one canonical publication watermark.
+
+    Raw turn ownership may already be terminal while its canonical publication
+    is pending. Never combine that newer raw state with this history prefix.
+    """
+
+    through_sequence: int
+    visible_turn_ids: tuple[str, ...]
+    active_turn_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,6 +436,19 @@ class ChatTurnControl(Protocol):
         records: Sequence[ChatProtocolRecordWrite],
     ) -> tuple[ChatProtocolRecord, ...]: ...
 
+    async def replay_snapshot(
+        self, *, user_id: str, thread_id: str
+    ) -> ChatReplaySnapshot: ...
+
+    def history_record_pages(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        after_sequence: int = 0,
+        through_sequence: int | None = None,
+    ): ...
+
     async def protocol_records(
         self,
         *,
@@ -432,6 +457,8 @@ class ChatTurnControl(Protocol):
         turn_ids: Sequence[str] | None = None,
         after_sequence: int | None = None,
         include_context: bool = True,
+        record_kinds: Sequence[ProtocolRecordKind] | None = None,
+        item_id: str | None = None,
     ) -> tuple[ChatProtocolRecord, ...]: ...
 
     async def fork_thread(
@@ -481,6 +508,8 @@ class ChatTurnControl(Protocol):
         turn_id: str,
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+        intent_lease_id: str | None = None,
+        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]: ...
 
 
@@ -1092,11 +1121,42 @@ class PostgresChatTurnControl:
                     thread_id,
                     next_sequence + len(new_rows),
                 )
+                if any(row[6] == "turn_completed" for row in new_rows):
+                    from vestry.runtime.chat_history_projection import (
+                        materialize_turn_history,
+                    )
+
+                    await materialize_turn_history(conn, user_id, thread_id, turn_id)
         return tuple(
             sorted(
                 (allocated[source_id] for source_id in source_ids),
                 key=lambda record: record.sequence,
             )
+        )
+
+    async def replay_snapshot(
+        self, *, user_id: str, thread_id: str
+    ) -> ChatReplaySnapshot:
+        from vestry.runtime.chat_history_projection import replay_snapshot
+
+        return await replay_snapshot(self._memory, user_id, thread_id)
+
+    def history_record_pages(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        after_sequence: int = 0,
+        through_sequence: int | None = None,
+    ):
+        from vestry.runtime.chat_history_projection import history_record_pages
+
+        return history_record_pages(
+            self._memory,
+            user_id,
+            thread_id,
+            after_sequence=after_sequence,
+            through_sequence=through_sequence,
         )
 
     async def protocol_records(
@@ -1107,6 +1167,8 @@ class PostgresChatTurnControl:
         turn_ids: Sequence[str] | None = None,
         after_sequence: int | None = None,
         include_context: bool = True,
+        record_kinds: Sequence[ProtocolRecordKind] | None = None,
+        item_id: str | None = None,
     ) -> tuple[ChatProtocolRecord, ...]:
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
@@ -1122,6 +1184,10 @@ class PostgresChatTurnControl:
                   AND ($4::bigint IS NULL OR record.sequence > $4)
                   AND ($5::boolean OR (NOT record.context_only
                        AND record.record_kind != 'context_marker'))
+                  AND ($6::text[] IS NULL OR record.record_kind = ANY($6::text[]))
+                  AND ($7::text IS NULL
+                       OR record.payload #>> '{item,id}' = $7
+                       OR record.payload ->> 'itemId' = $7)
                 ORDER BY record.sequence
                 """,
                 user_id,
@@ -1129,6 +1195,8 @@ class PostgresChatTurnControl:
                 list(turn_ids) if turn_ids is not None else None,
                 after_sequence,
                 include_context,
+                list(record_kinds) if record_kinds is not None else None,
+                item_id,
             )
         return tuple(_protocol_record_from_row(row) for row in rows)
 
@@ -1139,24 +1207,34 @@ class PostgresChatTurnControl:
 
         All records for one event are appended atomically. A rollout record for
         its globally unique source sequence proves that event was projected.
+        Compare the two sets of identities before reading event payloads. A
+        correlated probe by source_sequence cannot use the protocol's sequence
+        index and can repeatedly scan an entire turn's projection during cold
+        recovery (including turns whose every event is already projected).
         """
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
                 """
+                WITH missing_sources AS MATERIALIZED (
+                    SELECT event.run_id, event.global_seq
+                    FROM chat_run_events AS event
+                    JOIN chat_turns AS turn
+                      ON turn.user_id = event.user_id
+                     AND turn.session_id = $2 AND turn.turn_id = event.run_id
+                    WHERE event.user_id = $1 AND event.session_id = $2
+                      AND event.item_kind IN ('emitted_event', 'thread_item')
+                    EXCEPT
+                    SELECT projected.turn_id, projected.source_sequence
+                    FROM chat_protocol_records AS projected
+                    WHERE projected.user_id = $1 AND projected.thread_id = $2
+                      AND projected.source_key LIKE 'rollout:%'
+                )
                 SELECT event.*
-                FROM chat_run_events AS event
-                JOIN chat_turns AS turn
-                  ON turn.user_id = event.user_id
-                 AND turn.session_id = $2 AND turn.turn_id = event.run_id
+                FROM missing_sources AS missing
+                JOIN chat_run_events AS event
+                  ON event.global_seq = missing.global_seq
+                 AND event.run_id = missing.run_id
                 WHERE event.user_id = $1 AND event.session_id = $2
-                  AND event.item_kind IN ('emitted_event', 'thread_item')
-                  AND NOT EXISTS (
-                      SELECT 1 FROM chat_protocol_records AS projected
-                      WHERE projected.user_id = $1 AND projected.thread_id = $2
-                        AND projected.turn_id = event.run_id
-                        AND projected.source_sequence = event.global_seq
-                        AND projected.source_key LIKE 'rollout:%'
-                  )
                 ORDER BY event.global_seq
                 """,
                 user_id,
@@ -1697,7 +1775,7 @@ class PostgresChatTurnControl:
                 user_id,
                 thread_id,
             )
-            if row is None:
+            if row is None or row["status"] != "inProgress":
                 return None
             actual_turn_id = str(row["turn_id"])
             if turn_id and turn_id != actual_turn_id:
@@ -1739,6 +1817,8 @@ class PostgresChatTurnControl:
         turn_id: str,
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+        intent_lease_id: str | None = None,
+        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         if terminal.run_id != turn_id:
             raise ValueError("terminal run identity must match the turn identity")
@@ -1754,10 +1834,37 @@ class PostgresChatTurnControl:
             status = "failed"
             error = project_codex_turn_error(terminal.error)
         async with self._memory._connection() as conn, conn.transaction():
+            # Match frontier writes: lock the intent before the event journal.
+            # Hold ownership through terminal publication, not a preflight read.
+            lease = None
+            if intent_lease_id is not None:
+                lease = await conn.fetchrow(
+                    """
+                    SELECT status, lease_id, lease_expires_at
+                    FROM rag_intent_checkpoints
+                    WHERE user_id = $1 AND session_id = $2 AND run_id = $3
+                    FOR UPDATE
+                    """,
+                    user_id,
+                    thread_id,
+                    turn_id,
+                )
             existing_terminal = await self._event_store.terminal_record_on_connection(
                 conn,
                 run_id=turn_id,
             )
+            if intent_lease_id is not None and existing_terminal is None:
+                now = await conn.fetchval("SELECT clock_timestamp()")
+                if (
+                    lease is None
+                    or lease["status"] != "claimed"
+                    or str(lease["lease_id"]) != intent_lease_id
+                    or lease["lease_expires_at"] is None
+                    or lease["lease_expires_at"] <= now
+                ):
+                    raise DurableIntentLeaseLost(
+                        "Terminal publisher no longer owns the intent lease"
+                    )
             if existing_terminal is not None:
                 stored_projection = existing_terminal.event.get("financial_mission")
                 if stored_projection is not None and not isinstance(
@@ -1791,6 +1898,7 @@ class PostgresChatTurnControl:
                 user_id=user_id,
                 items=items,
                 terminal=terminal,
+                **({"preceding_events": preceding_events} if preceding_events else {}),
             )
             await self._finish_on_connection(
                 conn,
@@ -1834,6 +1942,10 @@ class PostgresChatTurnControl:
                 data={"turnId": turn_id},
             )
         if status == "completed":
+            if locked_turn["interrupt_requested_at"] is not None:
+                raise ChatTurnControlError(
+                    "TURN_INTERRUPTED", "turn was interrupted before final publication"
+                )
             pending = await conn.fetchval(
                 """
                 SELECT EXISTS (
@@ -2223,6 +2335,65 @@ class InMemoryChatTurnControl:
                 )
             )
 
+    async def replay_snapshot(
+        self, *, user_id: str, thread_id: str
+    ) -> ChatReplaySnapshot:
+        async with self._lock:
+            records = sorted(
+                self._protocol_records.get((user_id, thread_id), {}).values(),
+                key=lambda record: record.sequence,
+            )
+            visible: dict[str, str | None] = {}
+            for record in records:
+                visible.setdefault(record.turn_id, None)
+                if record.record_kind in {"turn_started", "turn_completed"}:
+                    visible[record.turn_id] = record.record_kind
+            tip = next(reversed(visible), None)
+            return ChatReplaySnapshot(
+                through_sequence=records[-1].sequence if records else 0,
+                visible_turn_ids=tuple(visible),
+                active_turn_id=(
+                    tip
+                    if tip is not None and visible[tip] != "turn_completed"
+                    else None
+                ),
+            )
+
+    async def history_record_pages(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        after_sequence: int = 0,
+        through_sequence: int | None = None,
+    ):
+        from vestry.runtime.chat_history_projection import compact_terminal_prefix
+
+        records = await self.protocol_records(
+            user_id=user_id,
+            thread_id=thread_id,
+            after_sequence=after_sequence,
+            include_context=False,
+        )
+        if through_sequence is not None:
+            records = tuple(r for r in records if r.sequence <= through_sequence)
+        if not after_sequence:
+            turns: dict[str, list[ChatProtocolRecord]] = {}
+            for record in records:
+                turns.setdefault(record.turn_id, []).append(record)
+            records = tuple(
+                sorted(
+                    (
+                        record
+                        for turn in turns.values()
+                        for record in compact_terminal_prefix(turn)
+                    ),
+                    key=lambda record: record.sequence,
+                )
+            )
+        for offset in range(0, len(records), 256):
+            yield records[offset : offset + 256]
+
     async def protocol_records(
         self,
         *,
@@ -2231,6 +2402,8 @@ class InMemoryChatTurnControl:
         turn_ids: Sequence[str] | None = None,
         after_sequence: int | None = None,
         include_context: bool = True,
+        record_kinds: Sequence[ProtocolRecordKind] | None = None,
+        item_id: str | None = None,
     ) -> tuple[ChatProtocolRecord, ...]:
         async with self._lock:
             selected = set(turn_ids) if turn_ids is not None else None
@@ -2242,6 +2415,13 @@ class InMemoryChatTurnControl:
                     continue
                 if not include_context and (
                     record.context_only or record.record_kind == "context_marker"
+                ):
+                    continue
+                if record_kinds is not None and record.record_kind not in record_kinds:
+                    continue
+                if item_id is not None and not (
+                    (record.payload.get("item") or {}).get("id") == item_id
+                    or record.payload.get("itemId") == item_id
                 ):
                     continue
                 if after_sequence is None or sequence > after_sequence:
@@ -2570,6 +2750,8 @@ class InMemoryChatTurnControl:
         turn_id: str,
         items: Sequence[ModelRolloutItem],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+        intent_lease_id: str | None = None,
+        preceding_events: Sequence[WorkActivityEvent | AnswerDocumentEvent] = (),
     ) -> list[ChatRunEventRecord]:
         if terminal.run_id != turn_id:
             raise ValueError("terminal run identity must match the turn identity")
@@ -2593,12 +2775,34 @@ class InMemoryChatTurnControl:
                     "terminal turn does not exist",
                     data={"turnId": turn_id},
                 )
+            if status == "completed" and turn.interrupt_requested:
+                raise ChatTurnControlError(
+                    "TURN_INTERRUPTED", "turn was interrupted before final publication"
+                )
             if status == "completed" and any(
                 item.state == "pending" for item in self._inputs.get(key, ())
             ):
                 raise ChatTurnControlError(
                     "PENDING_STEER_INPUT",
                     "turn cannot complete before accepted steer input is committed",
+                )
+            if (
+                intent_lease_id is not None
+                and turn.status
+                not in {
+                    ChatTurnStatus.COMPLETED,
+                    ChatTurnStatus.FAILED,
+                    ChatTurnStatus.INTERRUPTED,
+                }
+                and not await self.intent_store.owns_lease(
+                    user_id=user_id,
+                    session_id=thread_id,
+                    run_id=turn_id,
+                    lease_id=intent_lease_id,
+                )
+            ):
+                raise DurableIntentLeaseLost(
+                    "Terminal publisher no longer owns the intent lease"
                 )
             # Hold the admission lock through journal commit and lifecycle finish.
             # Otherwise steer can be accepted after the pending-input check.
@@ -2608,6 +2812,7 @@ class InMemoryChatTurnControl:
                 user_id=user_id,
                 items=items,
                 terminal=terminal,
+                **({"preceding_events": preceding_events} if preceding_events else {}),
             )
             if status != "completed":
                 self._inputs[key] = [

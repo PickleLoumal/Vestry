@@ -468,6 +468,9 @@ def _goal_factor_projection(
                 "signed_gap_to_healthy": evidence_by_locator.get(
                     f"{assessment_locator}.signed_gap"
                 ),
+                "shortfall_to_healthy": evidence_by_locator.get(
+                    f"{assessment_locator}.shortfall_to_healthy"
+                ),
                 "normalized_margin": evidence_by_locator.get(
                     f"{assessment_locator}.normalized_margin"
                 ),
@@ -591,12 +594,23 @@ def _goal_projection(
         }
     return {
         "goal_id": goal.get("id"),
-        "title": definition.get("title"),
-        "purpose": definition.get("purpose"),
-        "priority": definition.get("priority"),
-        "effective_from": definition.get("effective_from"),
+        "title": evidence_by_locator.get(
+            f"{goal_locator}.definition.title", definition.get("title")
+        ),
+        "purpose": evidence_by_locator.get(
+            f"{goal_locator}.definition.purpose", definition.get("purpose")
+        ),
+        "priority": evidence_by_locator.get(
+            f"{goal_locator}.definition.priority", definition.get("priority")
+        ),
+        "effective_from": evidence_by_locator.get(
+            f"{goal_locator}.definition.effective_from",
+            definition.get("effective_from"),
+        ),
         "definition_revision_id": definition.get("id"),
-        "lifecycle_state": goal.get("lifecycle_state"),
+        "lifecycle_state": evidence_by_locator.get(
+            f"{goal_locator}.lifecycle_state", goal.get("lifecycle_state")
+        ),
         "allowed_lifecycle_targets": goal.get("allowed_lifecycle_targets"),
         "health": evidence_by_locator.get(f"{goal_locator}.assessment.health"),
         "completeness": evidence_by_locator.get(
@@ -1047,7 +1061,10 @@ def project_budget_plan_for_model(output: Any) -> Any:
         categories.append(
             {
                 "category_id": category_id,
-                "name": item.get("category_name"),
+                "name": index.get(
+                    (f"category:{category_id}", "category_name"),
+                    item.get("category_name"),
+                ),
                 "metrics": _selected_metrics(
                     index,
                     entity_scope=f"category:{category_id}",
@@ -1074,7 +1091,7 @@ def project_budget_plan_for_model(output: Any) -> Any:
         )
         tags.append(
             {
-                "tag": tag,
+                "tag": index.get((entity_scope, "tag"), tag),
                 "metrics": _selected_metrics(
                     index,
                     entity_scope=entity_scope,
@@ -1140,7 +1157,12 @@ def _project_execution_scopes(
         if kind == "category":
             scope_id = str(item.get("category_id") or "").strip()
             entity_scope = f"category:{scope_id}"
-            identity = {"category_id": scope_id, "name": item.get("category_name")}
+            identity = {
+                "category_id": scope_id,
+                "name": index.get(
+                    (entity_scope, "category_name"), item.get("category_name")
+                ),
+            }
             is_focused = (
                 scope_id.casefold() in focus
                 or str(item.get("category_name") or "").strip().casefold() in focus
@@ -1158,7 +1180,7 @@ def _project_execution_scopes(
                 ),
                 f"budget_tag:{scope_id}",
             )
-            identity = {"tag": scope_id}
+            identity = {"tag": index.get((entity_scope, "tag"), scope_id)}
             is_focused = scope_id.casefold() in focus
         status = _execution_status(item)
         reasons = []
@@ -1276,6 +1298,22 @@ def project_budget_execution_for_model(output: Any) -> Any:
     return projected
 
 
+def _project_bound_fields(value: Any, path: str, locators: dict[str, Any]) -> Any:
+    if path in locators:
+        return locators[path]
+    if isinstance(value, dict):
+        return {
+            key: _project_bound_fields(child, f"{path}.{key}", locators)
+            for key, child in value.items()
+        }
+    if isinstance(value, list):
+        return [
+            _project_bound_fields(child, f"{path}.{idx}", locators)
+            for idx, child in enumerate(value)
+        ]
+    return value
+
+
 def project_subscriptions_for_model(output: Any) -> Any:
     """Group each recurring charge ref with its subscription cadence."""
 
@@ -1284,8 +1322,9 @@ def project_subscriptions_for_model(output: Any) -> Any:
     evidence = _materialized_evidence(output)
     index = _metric_index(evidence)
     locators = _locator_index(evidence)
+
     subscriptions: list[dict[str, Any]] = []
-    for item in output.get("subscriptions") or []:
+    for position, item in enumerate(output.get("subscriptions") or []):
         if not isinstance(item, dict):
             continue
         subscription_id = str(item.get("id") or "").strip()
@@ -1295,7 +1334,9 @@ def project_subscriptions_for_model(output: Any) -> Any:
                 # producer-owned state and schedule beside it: absence from a
                 # simplified amount view must not imply an active commitment.
                 **{
-                    key: value
+                    key: _project_bound_fields(
+                        value, f"subscriptions.{position}.{key}", locators
+                    )
                     for key, value in item.items()
                     if key
                     not in {
@@ -1309,8 +1350,14 @@ def project_subscriptions_for_model(output: Any) -> Any:
                     }
                 },
                 "subscription_id": subscription_id,
-                "frequency": item.get("frequency")
-                or (item.get("schedule") or {}).get("frequency"),
+                "frequency": locators.get(
+                    f"subscriptions.{position}.frequency",
+                    locators.get(
+                        f"subscriptions.{position}.schedule.frequency",
+                        item.get("frequency")
+                        or (item.get("schedule") or {}).get("frequency"),
+                    ),
+                ),
                 "current_charge": index.get(
                     (
                         f"subscription:{subscription_id}",
@@ -1349,6 +1396,18 @@ def project_subscriptions_for_model(output: Any) -> Any:
             "query": output.get("query"),
         },
         "count": locators.get("count"),
+        "state_counts": {
+            state: locators[f"state_counts.{state}"]
+            for state in output.get("state_counts", {})
+        },
+        "frequency_currency_totals": [
+            _project_bound_fields(
+                group, f"frequency_currency_totals.{position}", locators
+            )
+            for position, group in enumerate(
+                output.get("frequency_currency_totals") or []
+            )
+        ],
         "subscriptions": subscriptions,
         "duplicate_groups": duplicate_groups,
     }
@@ -1371,13 +1430,21 @@ def project_transactions_query_for_model(output: Any) -> Any:
             key: value
             for key, value in cell.items()
             if key
-            not in {
-                "ledger_id",
-                "entity_scope",
-                "semantic_role",
-                "exclude_from_ei",
-                "exclude_from_budget",
-                "definition",
+            in {
+                "ref",
+                "value_marker",
+                "citation_marker",
+                "field_id",
+                "label",
+                "datatype",
+                "field_label",
+                "unit",
+                "currency",
+                "dimension",
+                "per_unit",
+                "measure",
+                "aggregation",
+                "scenario_id",
             }
         }
 
@@ -1477,7 +1544,7 @@ def project_transactions_query_for_model(output: Any) -> Any:
         ],
         "pagination": {
             "cursor_offset": query_scope["cursor_offset"],
-            "returned_count": output["returned_count"],
+            "returned_count": locators.get("returned_count"),
             "has_more": output.get("has_more"),
             "next_cursor": output.get("next_cursor"),
             "continuation_tool": "ledger_transactions_query",
@@ -1497,8 +1564,12 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "installment_source_plan_ids": item.get(
                     "installment_source_plan_ids", []
                 ),
-                "installment_payment_number": item.get("installment_payment_number"),
-                "installment_payments_total": item.get("installment_payments_total"),
+                "installment_payment_number": locators.get(
+                    f"items.{position}.installment_payment_number"
+                ),
+                "installment_payments_total": locators.get(
+                    f"items.{position}.installment_payments_total"
+                ),
                 "record": records.get(record_key_by_position.get(position, "")),
                 "currency": item.get("currency"),
                 **(
@@ -1514,7 +1585,7 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "category": item.get("category"),
                 "category_id": item.get("category_id"),
                 "account_id": item.get("account_id"),
-                "account_name": item.get("account_name"),
+                "account_name": locators.get(f"items.{position}.account_name"),
                 "card_network": item.get("card_network"),
                 "card_last4": item.get("card_last4"),
                 **(
@@ -1556,7 +1627,7 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
         return {
             "rank": locators.get(f"{locator_root}.rank"),
             "merchant_key": item.get("merchant_key"),
-            "merchant": item.get("merchant"),
+            "merchant": locators.get(f"{locator_root}.merchant", item.get("merchant")),
             "currency": item.get("currency"),
             "total_amount": locators.get(f"{locator_root}.total_amount"),
             "transaction_count": locators.get(f"{locator_root}.transaction_count"),
@@ -1569,7 +1640,9 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
             "last_transaction_date": locators.get(
                 f"{locator_root}.last_transaction_date"
             ),
-            "is_repeated": item.get("is_repeated"),
+            "is_repeated": locators.get(
+                f"{locator_root}.is_repeated", item.get("is_repeated")
+            ),
         }
 
     merchants = []
@@ -1602,6 +1675,28 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
             if isinstance(item, dict)
         ],
         "merchants": merchants,
+    }
+
+
+def project_categories_read_for_model(output: Any) -> Any:
+    """Keep category IDs for actions and source refs for category facts."""
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    return {
+        **{
+            key: value
+            for key, value in output.items()
+            if key not in {"items", "evidence"}
+        },
+        "total": locators.get("total", output.get("total")),
+        "items": [
+            {
+                key: locators.get(f"items.{index}.{key}", value)
+                for key, value in item.items()
+            }
+            for index, item in enumerate(output.get("items") or [])
+        ],
     }
 
 
@@ -1643,15 +1738,26 @@ def project_account_snapshot_for_model(output: Any) -> Any:
         "summary_text": output.get("summary_text")
         or "The selected account snapshot was retrieved.",
         "availability": output.get("availability"),
+        "query_scope": output.get("query_scope"),
         "account": {
             "id": account.get("id"),
-            "name": account.get("name"),
-            "type": account.get("type"),
-            "account_role": account.get("account_role"),
-            "currency_code": account.get("currency_code"),
-            "include_net_worth": account.get("include_net_worth"),
-            "card_network": account.get("card_network"),
-            "last_activity_date": account.get("last_activity_date"),
+            "name": locators.get("account.name", account.get("name")),
+            "type": locators.get("account.type", account.get("type")),
+            "account_role": locators.get(
+                "account.account_role", account.get("account_role")
+            ),
+            "currency_code": locators.get(
+                "account.currency_code", account.get("currency_code")
+            ),
+            "include_net_worth": locators.get(
+                "account.include_net_worth", account.get("include_net_worth")
+            ),
+            "card_network": locators.get(
+                "account.card_network", account.get("card_network")
+            ),
+            "last_activity_date": locators.get(
+                "account.last_activity_date", account.get("last_activity_date")
+            ),
             **_account_financial_view(account, locators, prefix="account"),
         },
         "activity_lookup": {
@@ -1678,19 +1784,46 @@ def project_accounts_read_for_model(output: Any) -> Any:
         accounts.append(
             {
                 "account_id": account.get("id"),
-                "name": account.get("name"),
-                "type": account.get("type"),
-                "currency": account.get("currency_code"),
-                "account_role": account.get("account_role"),
-                "liquidity_class": account.get("liquidity_class"),
-                "debt_class": account.get("debt_class"),
-                "include_net_worth": account.get("include_net_worth"),
-                "is_system": account.get("is_system"),
-                "system_purpose": account.get("system_purpose"),
+                "name": locators.get(f"accounts.{position}.name", account.get("name")),
+                "type": locators.get(f"accounts.{position}.type", account.get("type")),
+                "currency": locators.get(
+                    f"accounts.{position}.currency_code", account.get("currency_code")
+                ),
+                "account_role": locators.get(
+                    f"accounts.{position}.account_role", account.get("account_role")
+                ),
+                "liquidity_class": locators.get(
+                    f"accounts.{position}.liquidity_class",
+                    account.get("liquidity_class"),
+                ),
+                "debt_class": locators.get(
+                    f"accounts.{position}.debt_class", account.get("debt_class")
+                ),
+                "include_net_worth": locators.get(
+                    f"accounts.{position}.include_net_worth",
+                    account.get("include_net_worth"),
+                ),
+                "is_system": locators.get(
+                    f"accounts.{position}.is_system", account.get("is_system")
+                ),
+                "system_purpose": locators.get(
+                    f"accounts.{position}.system_purpose", account.get("system_purpose")
+                ),
                 "managed_by_goal_id": account.get("managed_by_goal_id"),
-                "card_network": account.get("card_network"),
-                "card_last4": account.get("card_last4"),
-                "last_activity_date": account.get("last_activity_date"),
+                "card_network": locators.get(
+                    f"accounts.{position}.card_network", account.get("card_network")
+                ),
+                "card_last4": locators.get(
+                    f"accounts.{position}.card_last4", account.get("card_last4")
+                ),
+                "last_activity_date": locators.get(
+                    f"accounts.{position}.last_activity_date",
+                    account.get("last_activity_date"),
+                ),
+                "opening_balance_as_of": locators.get(
+                    f"accounts.{position}.opening_balance_as_of",
+                    account.get("opening_balance_as_of"),
+                ),
                 **_account_financial_view(
                     account, locators, prefix=f"accounts.{position}"
                 ),
@@ -1701,6 +1834,7 @@ def project_accounts_read_for_model(output: Any) -> Any:
         "summary_text": output.get("summary_text") or "Ledger accounts were retrieved.",
         "count": locators.get("count"),
         "accounts": accounts,
+        "query_scope": output.get("query_scope"),
     }
 
 
@@ -1709,19 +1843,6 @@ def project_card_statement_for_model(output: Any) -> Any:
     if not isinstance(output, dict):
         return output
     locators = _locator_index(_materialized_evidence(output))
-    amount_fields = {
-        "previous_balance",
-        "new_charges",
-        "payments_credits",
-        "statement_balance",
-        "paid_amount",
-        "cash_paid_amount",
-        "remaining_due",
-        "minimum_payment_due",
-        "excluded_carry_amount",
-        "planned_payment_amount",
-        "balance_correction_amount",
-    }
     return {
         "tool_name": output.get("tool_name"),
         "summary_text": output.get("summary_text")
@@ -1731,7 +1852,7 @@ def project_card_statement_for_model(output: Any) -> Any:
         "cards": [
             {
                 **{
-                    key: value
+                    key: locators.get(f"cards.{i}.{key}", value)
                     for key, value in card.items()
                     if key
                     not in {
@@ -1748,12 +1869,7 @@ def project_card_statement_for_model(output: Any) -> Any:
                 ),
                 "statements": [
                     {
-                        key: (
-                            locators.get(f"cards.{i}.statements.{j}.{key}")
-                            if key
-                            in amount_fields | {"obligation_state", "reminder_state"}
-                            else value
-                        )
+                        key: locators.get(f"cards.{i}.statements.{j}.{key}", value)
                         for key, value in statement.items()
                         if key != "manually_closed"
                     }
@@ -1784,7 +1900,7 @@ def project_credit_card_payment_options_for_model(output: Any) -> Any:
             prefix = f"cards.{card_position}.payable_statements.{statement_position}"
             statements.append(
                 {
-                    key: statement.get(key)
+                    key: locators.get(f"{prefix}.{key}", statement.get(key))
                     for key in (
                         "statement_id",
                         "closing_date",
@@ -1813,10 +1929,17 @@ def project_credit_card_payment_options_for_model(output: Any) -> Any:
         cards.append(
             {
                 "account_id": card.get("account_id"),
-                "account_name": card.get("account_name"),
-                "card_network": card.get("card_network"),
-                "card_last4": card.get("card_last4"),
-                "currency": card.get("currency"),
+                **{
+                    field: locators.get(
+                        f"cards.{card_position}.{field}", card.get(field)
+                    )
+                    for field in (
+                        "account_name",
+                        "card_network",
+                        "card_last4",
+                        "currency",
+                    )
+                },
                 "default_funding_account_id": card.get("default_funding_account_id"),
                 "payable_statements": statements,
             }
@@ -1828,9 +1951,12 @@ def project_credit_card_payment_options_for_model(output: Any) -> Any:
         funding_accounts.append(
             {
                 "account_id": account.get("account_id"),
-                "account_name": account.get("account_name"),
-                "currency": account.get("currency"),
-                "liquidity_class": account.get("liquidity_class"),
+                **{
+                    field: locators.get(
+                        f"funding_accounts.{position}.{field}", account.get(field)
+                    )
+                    for field in ("account_name", "currency", "liquidity_class")
+                },
                 "managed_by_goal_id": account.get("managed_by_goal_id"),
                 "current_balance": locators.get(
                     f"funding_accounts.{position}.current_balance"
@@ -1868,10 +1994,14 @@ def project_installments_for_model(output: Any) -> Any:
         "scope": output.get("query_scope"),
         "active_only": output.get("active_only"),
         "total": locators.get("total"),
+        "status_counts": {
+            status: locators[f"status_counts.{status}"]
+            for status in output.get("status_counts", {})
+        },
         "items": [
             {
-                progress_fields.get(key, key): locators.get(
-                    f"items.{index}.{key}", value
+                progress_fields.get(key, key): _project_bound_fields(
+                    value, f"items.{index}.{key}", locators
                 )
                 for key, value in plan.items()
                 if key
@@ -1909,6 +2039,7 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
                 "source_type": item.get("source_type"),
                 "source_id": item.get("source_id"),
                 "occurrence_key": item.get("occurrence_key"),
+                "_source_position": position,
                 "name": item.get("name"),
                 "account_type": item.get("account_type"),
                 "payment_effect": item.get("payment_effect"),
@@ -1981,6 +2112,7 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
             occurrence = {
                 key: item.pop(key)
                 for key in (
+                    "_source_position",
                     "occurrence_key",
                     "amount",
                     "status",
@@ -1996,6 +2128,57 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
             identity = json.dumps(item, sort_keys=True)
             bucket = buckets.setdefault(identity, {**item, "occurrences": []})
             bucket["occurrences"].append(occurrence)
+        for bucket in buckets.values():
+            first_position = bucket["occurrences"][0]["_source_position"]
+            for key in ("name", "account_name"):
+                bucket[key] = locators.get(
+                    f"obligations.{first_position}.{key}", bucket.get(key)
+                )
+            for occurrence in bucket["occurrences"]:
+                position = occurrence.pop("_source_position")
+                for key in (
+                    "status",
+                    "due_date",
+                    "scheduled_charge_date",
+                    "projected_statement_date",
+                    "projected_payment_due_date",
+                ):
+                    if key in occurrence:
+                        source_field = (
+                            "due_date" if key == "scheduled_charge_date" else key
+                        )
+                        occurrence[key] = locators.get(
+                            f"obligations.{position}.{source_field}", occurrence[key]
+                        )
+            # Normalize repeated cell context once per unchanged source plan.
+            # Every occurrence retains its own ref, value and varying scope;
+            # shared attributes can reconstruct the original cells losslessly.
+            occurrences = bucket["occurrences"]
+            if len(occurrences) > 1:
+                shared: dict[str, dict[str, Any]] = {}
+                for field in occurrences[0]:
+                    cells = [occurrence.get(field) for occurrence in occurrences]
+                    if not all(isinstance(cell, dict) for cell in cells):
+                        continue
+                    common = {
+                        key: value
+                        for key, value in cells[0].items()
+                        if key
+                        not in {"ref", "value", "value_marker", "citation_marker"}
+                        and all(
+                            cell.get(key) == value and key in cell for cell in cells[1:]
+                        )
+                    }
+                    if common:
+                        shared[field] = common
+                        for occurrence, cell in zip(occurrences, cells, strict=True):
+                            occurrence[field] = {
+                                key: value
+                                for key, value in cell.items()
+                                if key not in common
+                            }
+                if shared:
+                    bucket["shared_occurrence_field_attributes"] = shared
         projected[group_name]["obligations"] = list(buckets.values())
     return projected
 
@@ -2007,6 +2190,7 @@ __all__ = [
     "project_budget_execution_for_model",
     "project_budget_plan_for_model",
     "project_card_statement_for_model",
+    "project_categories_read_for_model",
     "project_goal_result_for_model",
     "project_installments_for_model",
     "project_macro_indicators_for_model",

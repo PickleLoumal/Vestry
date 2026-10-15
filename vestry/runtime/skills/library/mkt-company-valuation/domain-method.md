@@ -84,10 +84,6 @@ Run downside/base/upside cases and sensitivities over the material drivers:
 growth, margin, WACC, terminal growth, peer multiple, net debt, and diluted
 shares. Show both unadjusted and explicitly adjusted comparable results.
 
-## Evidence-bearing output requirements
+## Interpretation boundary
 
-Return the method applicability, input table, forecast or peer assumptions,
-enterprise-to-equity bridge, per-share range, sensitivities, evidence gaps, and
-comparison with the dated market price. Every external input carries a source
-and date; every output names its formula, method, currency, period, and scenario.
-Do not treat a valuation gap as a catalyst, timing forecast, or trade signal.
+A valuation gap is not a catalyst, timing forecast or trade signal.

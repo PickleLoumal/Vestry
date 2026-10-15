@@ -22,32 +22,6 @@ class EvidenceCatalogProjection:
     evidence_ids: frozenset[str]
 
 
-def _expand_evidence_selection(
-    snapshot: AttributionRunSnapshot,
-    evidence_ids: Collection[str],
-) -> frozenset[str]:
-    selected = set(evidence_ids)
-    formula_by_output = {
-        formula.output_evidence_id: formula for formula in snapshot.formulas
-    }
-    records = EvidenceRecordIndex.from_snapshot(snapshot).records
-    changed = True
-    while changed:
-        changed = False
-        for evidence_id in tuple(selected):
-            formula = formula_by_output.get(evidence_id)
-            if formula is not None:
-                before = len(selected)
-                selected.update(formula.input_evidence_ids)
-                changed = changed or len(selected) != before
-        for record in records:
-            if selected.intersection(record.evidence_ids):
-                before = len(selected)
-                selected.update(record.evidence_ids)
-                changed = changed or len(selected) != before
-    return frozenset(selected)
-
-
 def select_initial_evidence_ids(
     snapshot: AttributionRunSnapshot,
     *,
@@ -66,7 +40,7 @@ def select_initial_evidence_ids(
         if item.origin_run_id == snapshot.run_id
         or item.evidence_id in historical_evidence_ids
     }
-    return _expand_evidence_selection(snapshot, selected)
+    return frozenset(selected)
 
 
 def evidence_ids_referenced_by_provider_input(
@@ -81,7 +55,7 @@ def evidence_ids_referenced_by_provider_input(
         for reference in model_references_in(provider_input)
         if (item := references.evidence_by_reference.get(reference)) is not None
     }
-    return _expand_evidence_selection(snapshot, selected)
+    return frozenset(selected)
 
 
 def _catalog_line(
@@ -146,7 +120,12 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-    display = marker if item.quantity else f"{item.display_value} {marker}"
+        qualifiers.append(f"citation_marker={cell['citation_marker']}")
+    display = (
+        f"value={json.dumps(cell['value'], ensure_ascii=False)}; value_marker={marker}"
+        if "value" in cell
+        else marker
+    )
     return f"- {item.label}: {display}; " + "; ".join(qualifiers)
 
 
@@ -158,6 +137,7 @@ def _record_catalog_line(
     qualifiers = [
         f"schema={record.schema_id}",
         f"record_id={record.record_id}",
+        f"origin_run={record.fields[0].evidence.origin_run_id}",
     ]
     if record.collection_label:
         qualifiers.append(f"collection={record.collection_label}")
@@ -168,12 +148,32 @@ def _record_catalog_line(
             raise ValueError("Producer record field has no model reference")
         cell = model_evidence_cell(reference, field.evidence.model_dump(mode="json"))
         marker = cell.get("value_marker") or cell["citation_marker"]
+        display = (
+            f"value={json.dumps(cell['value'], ensure_ascii=False)}; "
+            f"value_marker={marker}"
+            if "value" in cell
+            else marker
+        )
         identity = "; ".join(
             f"{key}={cell[key]}"
-            for key in ("unit", "per_unit", "measure")
+            for key in (
+                "unit",
+                "per_unit",
+                "measure",
+                "temporal_scope",
+                "entity_scope",
+                "aggregation",
+                "scenario_id",
+                "analysis_value_kind",
+                "definition",
+            )
             if key in cell
         )
-        fields.append(f"{field.field_label}: {marker} ({identity})")
+        if field.evidence.source_authority is not None:
+            identity += f"; authority={field.evidence.source_authority}"
+        if field.evidence.literal is not None:
+            identity += f"; citation_marker={cell['citation_marker']}"
+        fields.append(f"{field.field_label}: {display} ({identity})")
     return (
         "- producer_record; "
         + "; ".join(qualifiers)
@@ -195,13 +195,16 @@ def project_evidence_catalog(
         record
         for record in record_index.records
         if selected_ids is None
-        or any(evidence_id in selected_ids for evidence_id in record.evidence_ids)
+        or all(evidence_id in selected_ids for evidence_id in record.evidence_ids)
     ]
+    grouped_evidence_ids = {
+        eid for record in record_candidates for eid in record.evidence_ids
+    }
     candidates = [
         (index, item)
         for index, item in enumerate(snapshot.evidence)
         if references.reference_for_evidence_id(item.evidence_id) is not None
-        and item.evidence_id not in record_index.grouped_evidence_ids
+        and item.evidence_id not in grouped_evidence_ids
         and (selected_ids is None or item.evidence_id in selected_ids)
     ]
     lines: list[tuple[str, tuple[str, ...]]] = []
@@ -224,8 +227,8 @@ def project_evidence_catalog(
         prelude.append(
             "Producer record fields keep their own vN refs. When presenting a "
             "record, keep its scoped fields together and author every visible "
-            "quantity using that field's value_marker link in place of the "
-            "quantity, including counts. The link already displays the value."
+            "quantity using that field's value_marker in place of the "
+            "quantity, including counts. The renderer inserts the value."
         )
     return EvidenceCatalogProjection(
         text="\n".join((*prelude, *(line for line, _ids in lines))),

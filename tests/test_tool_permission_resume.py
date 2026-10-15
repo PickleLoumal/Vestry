@@ -396,8 +396,12 @@ class _FailThenCompleteVestryLoop(_FakeVestryLoop):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "contract_change", ["legacy", "unrelated", "pending", "deferred"]
+)
 async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     monkeypatch: pytest.MonkeyPatch,
+    contract_change: str,
 ) -> None:
     monkeypatch.setattr(
         "vestry.runtime.turn_coordinator.load_actor_provider_credentials",
@@ -653,7 +657,32 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         call_id="call_remember_1",
         actor="dev-token",
     )
-    permission_store.put(replace(pending, tool_snapshot_id=registry.snapshot_id))
+    if contract_change != "legacy":
+        contracts = {
+            ref: registry.get_tool_def_by_ref(ref).contract_digest
+            for ref in {
+                pending.tool_ref,
+                *(call.tool_ref for call in pending.deferred_calls),
+            }
+        }
+        if contract_change in {"pending", "deferred"}:
+            ref = (
+                pending.tool_ref
+                if contract_change == "pending"
+                else pending.deferred_calls[0].tool_ref
+            )
+            contracts[ref] = "sha256:" + "f" * 64
+        pending = replace(
+            pending,
+            runtime_metadata={
+                **pending.runtime_metadata,
+                "pending_tool_contracts": contracts,
+            },
+        )
+        # Deliberately keep the different whole-catalog snapshot.
+        permission_store.put(pending)
+    else:
+        permission_store.put(replace(pending, tool_snapshot_id=registry.snapshot_id))
     loop = _FakeVestryLoop()
 
     async def persist_tool_continuation(**_kwargs: object) -> None:
@@ -718,6 +747,11 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         _intent_lease_id=first_lease,
         _sequence_start=37,
     )
+    if contract_change in {"pending", "deferred"}:
+        with pytest.raises(RuntimeError, match="changed its execution contract"):
+            await anext(event_stream)
+        assert not handler_started.is_set()
+        return
     resolved_event = await anext(event_stream)
     tool_call_event = await asyncio.wait_for(anext(event_stream), timeout=0.5)
     assert resolved_event.event == "tool_permission_resolved"
@@ -794,18 +828,25 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         session_id="sess-memory-1",
         call_id="call_second_approval",
     )
-    second_events = [
-        event
-        async for event in coordinator.resolve_tool_permission_stream(
-            session_id="sess-memory-1",
-            call_id="call_second_approval",
-            approved=True,
-            actor="dev-token",
-            user_id="tenant-1",
-            _intent_lease_id=second_lease,
-            _sequence_start=41,
-        )
-    ]
+    second_stream = coordinator.resolve_tool_permission_stream(
+        session_id="sess-memory-1",
+        call_id="call_second_approval",
+        approved=True,
+        actor="dev-token",
+        user_id="tenant-1",
+        _intent_lease_id=second_lease,
+        _sequence_start=41,
+    )
+    second_events = []
+    async for event in second_stream:
+        second_events.append(event)
+        if isinstance(event, RunCompletedEvent):
+            assert memory.store_interaction_history.await_count == 2
+            stored = memory.store_interaction_history.await_args.args[0]
+            assert stored.success
+            assert stored.document == event.output.document
+            break
+    await second_stream.aclose()
     assert [event.event for event in second_events] == [
         "tool_permission_resolved",
         "tool_call",

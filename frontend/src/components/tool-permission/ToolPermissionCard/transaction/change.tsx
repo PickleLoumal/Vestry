@@ -1,18 +1,17 @@
+import { MoneyParts } from '@/components/common/MoneyParts'
 import {
   WorkbookCellPicker,
   hasWorkbookPicker,
 } from '@/components/ledger-spreadsheet/WorkbookCellPicker'
-import { MoneyParts } from '@/components/common/MoneyParts'
 import {
   TRANSACTION_DESCRIPTION_CLASS,
   TransactionFormLayout,
 } from '@/components/transactions/TransactionFormLayout'
-import { badgeVariants } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import type { ProposalItemView } from '../../proposals/types'
+import { ProposalStatusPill } from '../shared/ProposalStatusPill'
 import { editableFieldsForItem } from '../shared/fieldConfig'
 import { asRecord, formatCellValue } from '../shared/formatters'
-import { proposalStatusBadgeVariant, proposalStatusLabel } from '../shared/statusLabels'
 
 export function TransactionChangeProposal({
   item,
@@ -148,17 +147,7 @@ export function TransactionChangeProposal({
         header={
           <>
             {fields.filter((field) => field.key === 'type').map(renderPicker)}
-            {status !== 'pending' ? (
-              <output
-                className={cn(
-                  badgeVariants({ variant: proposalStatusBadgeVariant(status), size: 'sm' }),
-                  'shrink-0'
-                )}
-                aria-label={proposalStatusLabel(status)}
-              >
-                {proposalStatusLabel(status)}
-              </output>
-            ) : null}
+            {status !== 'pending' ? <ProposalStatusPill status={status} /> : null}
           </>
         }
         footer={

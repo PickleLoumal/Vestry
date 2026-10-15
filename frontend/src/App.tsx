@@ -1,7 +1,9 @@
+import NotificationsPage from '@/features/notifications/NotificationsPage'
 import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
 import { ChatStreamProvider } from '@/components/chat/ChatStreamProvider'
-import { DesktopBackendRecovery } from '@/components/desktop/DesktopBackendRecovery'
+import { DesktopBackendBridge } from '@/components/desktop/DesktopBackendBridge'
+import { DesktopBackupNotifications } from '@/components/desktop/DesktopBackupNotifications'
 import { DesktopMenuBarBridge } from '@/components/desktop/DesktopMenuBarBridge'
 import { DesktopUpdateProgress } from '@/components/desktop/DesktopUpdateProgress'
 import { DevProfiler } from '@/components/dev/PerformanceMonitor'
@@ -20,6 +22,8 @@ import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
 import { SettingsShortcut } from './components/layout/SettingsShortcut'
 import { useMarketData } from './hooks'
+
+const MobilePage = lazy(() => import('./pages/MobilePage'))
 
 const LandingPage = lazy(() =>
   import('./pages/landing').then((module) => ({ default: module.LandingPage }))
@@ -210,7 +214,9 @@ function AppContent() {
                 <Route path="/goals/new" element={<GoalCreatePage />} />
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
                 <Route path="/plugins/*" element={<Navigate to="/chat" replace />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/memory" element={<MemoryManagerPage />} />
+                <Route path="/mobile" element={<MobilePage />} />
                 <Route
                   path="/chat"
                   element={
@@ -267,11 +273,12 @@ function App() {
       <BrowserRouter>
         <DesktopNavigationBridge />
         <DesktopUpdateProgress />
-        <DesktopBackendRecovery />
+        <DesktopBackendBridge />
         <UserAuthProvider>
           <AutomationUpdatesBridge />
           <BetaFeedbackProvider>
             <Toaster />
+            <DesktopBackupNotifications />
             <UserDataCacheBoundary>
               <ChatStreamProvider>
                 <AppContent />

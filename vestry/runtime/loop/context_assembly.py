@@ -13,6 +13,7 @@ import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol
 
 from vestry.attribution.contracts import (
@@ -515,6 +516,7 @@ def _validated_response_items_for_run(
     records: Sequence[Any],
     *,
     checkpoint: ContextCheckpointItem | None = None,
+    completed_outputs: dict[str, RunOutput | None] | None = None,
 ) -> _CommittedRun | None:
     terminals = [
         record.event
@@ -529,7 +531,11 @@ def _validated_response_items_for_run(
     completed = terminals[0]["event"] == "run_completed"
     canonical_answer = None
     if completed:
-        output = _validated_completed_output(run_id, records)
+        output = (
+            completed_outputs.get(run_id)
+            if completed_outputs is not None
+            else _validated_completed_output(run_id, records)
+        )
         if output is None or output.document.visibility != "user":
             return None
         canonical_answer = model_visible_answer_text(
@@ -657,7 +663,10 @@ def _validated_response_items_for_run(
 
 
 def _run_grouped_response_items(
-    records: Sequence[Any], *, checkpoint: ContextCheckpointItem | None = None
+    records: Sequence[Any],
+    *,
+    checkpoint: ContextCheckpointItem | None = None,
+    completed_outputs: dict[str, RunOutput | None] | None = None,
 ) -> list[_CommittedRun]:
     grouped: dict[str, list[Any]] = {}
     order: list[str] = []
@@ -673,7 +682,10 @@ def _run_grouped_response_items(
         if not run_id:
             continue
         committed = _validated_response_items_for_run(
-            run_id, grouped[run_id], checkpoint=checkpoint
+            run_id,
+            grouped[run_id],
+            checkpoint=checkpoint,
+            completed_outputs=completed_outputs,
         )
         if committed is not None:
             runs.append(committed)
@@ -772,6 +784,7 @@ def _rollout_response_items(
     policy: TranscriptReplayPolicy,
     assume_alias_frontiers: bool = False,
     rebind_references: bool = False,
+    completed_outputs: dict[str, RunOutput | None] | None = None,
 ) -> list[ModelRolloutItem]:
     """Reverse-scan the newest checkpoint, then project its committed suffix."""
 
@@ -803,6 +816,7 @@ def _rollout_response_items(
     committed_runs = _run_grouped_response_items(
         replay_records,
         checkpoint=latest_checkpoint[1] if latest_checkpoint is not None else None,
+        completed_outputs=completed_outputs,
     )
     latest_run_id = committed_runs[-1].run_id if committed_runs else None
     suffix: list[ModelRolloutItem] = []
@@ -936,11 +950,15 @@ def _attribution_snapshots_for_replay(
     records: Sequence[Any],
     *,
     policy: TranscriptReplayPolicy,
+    completed_outputs: dict[str, RunOutput | None] | None = None,
 ) -> tuple[AttributionRunSnapshot, ...]:
     """Match every model-visible historical alias to canonical Evidence state."""
 
     model_visible_items = _rollout_response_items(
-        records, policy=policy, rebind_references=True
+        records,
+        policy=policy,
+        rebind_references=True,
+        completed_outputs=completed_outputs,
     )
     model_visible_run_ids = {
         item.run_id for item in model_visible_items if item.run_id is not None
@@ -995,8 +1013,17 @@ def _attribution_snapshots_for_replay(
         raw_graph = output.get("attribution") if isinstance(output, dict) else None
         if not isinstance(raw_graph, dict):
             raise ValueError("Completed run is missing its attribution graph")
-        graph = AttributionGraphSnapshot.model_validate_json(
-            json.dumps(raw_graph, separators=(",", ":"))
+        completed = (
+            completed_outputs.get(record_run_id)
+            if completed_outputs is not None
+            else None
+        )
+        graph = (
+            completed.attribution
+            if completed is not None
+            else AttributionGraphSnapshot.model_validate_json(
+                json.dumps(raw_graph, separators=(",", ":"))
+            )
         )
         if graph.run_id != record_run_id:
             raise ValueError("Completed attribution graph run identity mismatch")
@@ -1068,7 +1095,7 @@ def _rollout_records_from_protocol(
     return tuple(rollout)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class CanonicalChatTranscriptStore:
     """Model context rebuilt only from thread-owned canonical records."""
 
@@ -1105,13 +1132,20 @@ class CanonicalChatTranscriptStore:
             replay_policy=replay_policy or TranscriptReplayPolicy(),
         )
 
-    def latest_artifact(self, mime: str) -> ArtifactPayload | None:
-        """Read the latest published view from the existing committed journal."""
+    @cached_property
+    def _completed_outputs(self) -> dict[str, RunOutput | None]:
+        """Decode each terminal once per immutable transcript snapshot."""
         grouped: dict[str, list[Any]] = defaultdict(list)
         for record in self.records:
             grouped[record.run_id].append(record)
-        for run_id, records in reversed(grouped.items()):
-            output = _validated_completed_output(run_id, records)
+        return {
+            run_id: _validated_completed_output(run_id, records)
+            for run_id, records in grouped.items()
+        }
+
+    def latest_artifact(self, mime: str) -> ArtifactPayload | None:
+        """Read the latest published view from the existing committed journal."""
+        for output in reversed(self._completed_outputs.values()):
             if output is not None:
                 for artifact in reversed(output.artifacts):
                     if artifact.mime == mime:
@@ -1120,7 +1154,11 @@ class CanonicalChatTranscriptStore:
 
     def history_messages(self) -> list[dict[str, Any]]:
         return provider_input_from_response_items(
-            _rollout_response_items(self.records, policy=self.replay_policy)
+            _rollout_response_items(
+                self.records,
+                policy=self.replay_policy,
+                completed_outputs=self._completed_outputs,
+            )
         )
 
     def verification_context_for_replay(self) -> list[dict[str, Any]]:
@@ -1133,19 +1171,18 @@ class CanonicalChatTranscriptStore:
         )
         retained_runs = {
             item.run_id
-            for item in _rollout_response_items(self.records, policy=self.replay_policy)
+            for item in _rollout_response_items(
+                self.records,
+                policy=self.replay_policy,
+                completed_outputs=self._completed_outputs,
+            )
             if isinstance(item, ModelResponseItem)
             and item.role == "assistant"
             and item.phase == "final_answer"
         }
-        grouped: dict[str, list[Any]] = defaultdict(list)
-        for record in self.records:
-            if record.run_id in retained_runs:
-                grouped[record.run_id].append(record)
         states = []
-        for run_id, records in grouped.items():
-            output = _validated_completed_output(run_id, records)
-            if output is None:
+        for run_id, output in self._completed_outputs.items():
+            if run_id not in retained_runs or output is None:
                 continue
             state = answer_verification_state(output.attribution)
             if state is not None:
@@ -1184,9 +1221,7 @@ class CanonicalChatTranscriptStore:
         """
         current = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
         frontiers: dict[str, AttributionRunSnapshot] = {}
-        grouped: dict[str, list[Any]] = defaultdict(list)
         for record in self.records:
-            grouped[record.run_id].append(record)
             if record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER:
                 frontier = AttributionFrontierItem.model_validate_json(
                     json.dumps(record.event)
@@ -1204,16 +1239,15 @@ class CanonicalChatTranscriptStore:
             }
             for run_id, origin in frontiers.items()
         }
-        completed = {
-            run_id: output
-            for run_id, records in grouped.items()
-            if (output := _validated_completed_output(run_id, records)) is not None
-        }
+        completed = self._completed_outputs
         checkpoint = _latest_context_checkpoint(self.records)
         summary = checkpoint[1] if checkpoint is not None else None
         projected: list[ModelRolloutItem] = []
         for item in _rollout_response_items(
-            self.records, policy=self.replay_policy, rebind_references=True
+            self.records,
+            policy=self.replay_policy,
+            rebind_references=True,
+            completed_outputs=self._completed_outputs,
         ):
             if (
                 isinstance(item, ModelResponseItem)
@@ -1302,6 +1336,7 @@ class CanonicalChatTranscriptStore:
         snapshots = _attribution_snapshots_for_replay(
             self.records,
             policy=self.replay_policy,
+            completed_outputs=self._completed_outputs,
         )
         session_ids = {
             record.session_id for record in self.records if record.session_id

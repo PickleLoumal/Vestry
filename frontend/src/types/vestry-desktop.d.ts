@@ -4,7 +4,9 @@
  * always feature-detect via `window.vestryDesktop`.
  */
 
+import type { DesktopBackupResult, DesktopBackupStatus } from '../../../packages/runtime-contracts/src/desktop-backup'
 import type { DiagnosticUser } from '../../../packages/telemetry/sentry'
+export type { DesktopBackupResult, DesktopBackupStatus, DesktopBackupStage } from '../../../packages/runtime-contracts/src/desktop-backup'
 
 export interface DesktopBackendStatus {
   state: 'stopped' | 'starting' | 'ready' | 'failed'
@@ -41,11 +43,6 @@ export interface DesktopPerformanceSnapshot {
     peakWorkingSetSizeKb: number
     privateBytesKb: number
   }>
-}
-
-export interface DesktopBackupResult {
-  status: 'saved' | 'restored' | 'cancelled'
-  filename?: string
 }
 
 export interface DesktopChatImage {
@@ -152,9 +149,11 @@ export interface VestryDesktopApi {
   onNavigate(callback: (path: string) => void): () => void
   onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>
-  restartBackend(): Promise<DesktopBackendStatus | null>
   exportDataBackup(passphrase: string): Promise<DesktopBackupResult>
   restoreDataBackup(passphrase: string): Promise<DesktopBackupResult>
+  getBackupStatus(): Promise<DesktopBackupStatus>
+  acknowledgeBackupStatus(operationId: string): Promise<void>
+  onBackupStatus(callback: (status: DesktopBackupStatus) => void): () => void
   pickChatImages(): Promise<DesktopChatImage[]>
   getNavigationState(): Promise<DesktopNavigationState>
   goBack(): Promise<void>

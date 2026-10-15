@@ -35,7 +35,7 @@ function ActivityTooltip({ label, children }: { label: string; children: ReactNo
           {children}
         </button>
       </TooltipTrigger>
-      <TooltipContent variant="compact">{label}</TooltipContent>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   )
 }

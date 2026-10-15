@@ -1,3 +1,4 @@
+import { useVerticalScrollFade } from '@/hooks/useVerticalScrollFade'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { motion, useReducedMotion } from 'framer-motion'
@@ -6,7 +7,6 @@ import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import {
   COMMENTARY_DISCLOSURE_EASE,
   CommentaryDisclosure,
-  useVerticalScrollFade,
 } from './CommentaryDisclosure'
 import type { RunTimelineItem } from './types'
 

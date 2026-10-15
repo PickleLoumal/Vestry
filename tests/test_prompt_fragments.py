@@ -50,6 +50,9 @@ def test_permissions_fragment_lists_ask_gated_and_propose_hint():
         )
     )
     assert s is not None
+    assert "existing batch input" in s
+    assert "separate explanations" in s
+    assert "explanatory prose between tokens" in s
     assert "propose_transaction" in s
     assert "approval" in s.lower()  # "遇审批暂停是正常的"语义
 

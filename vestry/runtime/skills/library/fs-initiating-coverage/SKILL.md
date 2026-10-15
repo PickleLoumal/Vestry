@@ -2,7 +2,7 @@
 name: fs-initiating-coverage
 display_name: Initiating coverage
 domain: finance
-version: "4"
+version: "6"
 priority: 52
 description: "Develop a sourced equity-research initiation from company research, an integrated forecast, valuation, risks, and decision-relevant charts."
 when_to_use: "Use for initiating coverage, a first full equity-research report, investment thesis development, financial forecasts, valuation, or coverage-launch materials."
@@ -44,8 +44,6 @@ would change the result.
 4. Build DCF and comparable-company valuation with transparent assumptions,
    peer selection, sensitivities, and an enterprise-to-equity bridge.
 5. Generate only decision-relevant charts from the same evidence-backed model.
-6. Assemble the thesis, variant view, forecasts, valuation range, catalysts,
-   risks, monitoring KPIs, and evidence appendix.
 
 Do not fabricate consensus, private data, management biographies, peer metrics,
 or a price target. Separate reported facts, cited external expectations, user

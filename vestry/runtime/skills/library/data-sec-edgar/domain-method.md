@@ -82,12 +82,8 @@ XBRL, custom tags, acquisitions, discontinued operations, fiscal-calendar
 changes, and foreign-issuer forms can make periods incomparable; narrow the
 claim or expose a bridge rather than imputing a value.
 
-## Evidence-bearing output requirements
+## Filing provenance
 
-State issuer, form, accession or stable URL, filed date, covered period, as-of
-date, unit, currency, and amendment/restatement status. For every material
-number identify the filed label and section, whether it is reported or derived,
-and the exact formula and input observations when derived. Comparison tables
-must preserve period and definition notes. Separate filing facts, management
-claims, outside commentary, and analysis, and include an evidence appendix for
-all material conclusions.
+Extracted values retain issuer, form, accession or filing URL, filing and covered
+dates, units, amendment/restatement status, and original label and section.
+Comparison tables preserve period and definition notes.

@@ -1,4 +1,6 @@
+import { installRendererRecovery } from './renderer-recovery'
 import { randomBytes } from 'node:crypto'
+import type { DesktopBackupStatus, DesktopBackupStage } from '../../packages/runtime-contracts/src/desktop-backup'
 import { BusinessUpdates } from './business-updates'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -238,8 +240,22 @@ let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
 let manualUpdateCheck: (() => void) | null = null
 let shuttingDown = false
+let quittingRequested = false
 let pendingNavigationPath: string | null = null
 let desktopUpdateStatus: DesktopUpdateStatus = { phase: 'idle', sequence: 0 }
+let desktopBackupStatus: DesktopBackupStatus = { phase: 'idle', sequence: 0 }
+
+function publishBackupStatus(status: Omit<Exclude<DesktopBackupStatus, { phase: 'idle' }>, 'sequence'>): void {
+  desktopBackupStatus = { ...status, sequence: desktopBackupStatus.sequence + 1 }
+  const win = getLiveMainWindow()
+  if (!win || win.webContents.isDestroyed()) return
+  try {
+    win.webContents.send('data-backup:status', desktopBackupStatus)
+  } catch {
+    // Renderer loss must not interrupt backup/rollback or backend restart.
+    // The next renderer retrieves the retained status through IPC.
+  }
+}
 
 // Matches the native inset used by Linear/Codex-style macOS window chrome.
 // Keep traffic-light geometry in the main process; renderer layout consumes
@@ -274,7 +290,7 @@ const SPLASH_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctyp
   html,body{height:100%;margin:0;background:#F3F3F4;color-scheme:light dark;
     display:flex;align-items:center;justify-content:center;
     -webkit-app-region:drag;-webkit-user-select:none;user-select:none}
-  @media (prefers-color-scheme:dark){html,body{background:#111114}}
+  @media (prefers-color-scheme:dark){html,body{background:#141414}}
   .logo{width:64px;height:auto;overflow:visible;
     filter:drop-shadow(0 2px 3px rgb(0 0 0 / 0.06))}
   .shimmer{animation:shimmer 1700ms cubic-bezier(0.4,0,0.2,1) infinite;
@@ -329,7 +345,7 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
       : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#F3F3F4',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -348,8 +364,13 @@ function createWindow(): BrowserWindow {
     win.once('ready-to-show', () => win.show())
   }
 
-  // External links open in the system browser, never in-app.
+  // Reuse the secured app window factory for same-app source links.
   win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isTrustedAppNavigationUrl(url)) {
+      const child = createWindow()
+      void child.loadURL(url)
+      return { action: 'deny' }
+    }
     openExternalSafely(url)
     return { action: 'deny' }
   })
@@ -368,12 +389,16 @@ function createWindow(): BrowserWindow {
   }
   win.webContents.on('did-navigate', publishNavigationState)
   win.webContents.on('did-navigate-in-page', publishNavigationState)
-  win.webContents.on('render-process-gone', (_event, details) => {
-    Sentry.captureMessage('Renderer process exited', {
-      level: 'error',
-      tags: { reason: details.reason, exit_code: String(details.exitCode) },
-      contexts: { renderer: { url: win.webContents.getURL() }, backend: { ...sidecar?.getStatus() } },
-    })
+  installRendererRecovery(win.webContents, {
+    canReload: () => !quittingRequested && !shuttingDown && !win.isDestroyed() &&
+      isTrustedAppNavigationUrl(win.webContents.getURL()),
+    report: (details) => {
+      Sentry.captureMessage('Renderer process exited', {
+        level: 'error',
+        tags: { reason: details.reason, exit_code: String(details.exitCode) },
+        contexts: { renderer: { url: win.webContents.getURL() }, backend: { ...sidecar?.getStatus() } },
+      })
+    },
   })
 
   return win
@@ -550,24 +575,33 @@ function registerIpc(): void {
   })
   nativeTheme.on('updated', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#111114' : '#F3F3F4')
+      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141414' : '#F3F3F4')
     }
   })
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
-  registerTrustedIpcHandler('backend:restart', async () => {
-    assertRuntimeAvailable()
-    if (!sidecar) return null
-    await sidecar.restart(sidecarEnvironment())
-    return sidecar.getStatus()
+  registerTrustedIpcHandler('data-backup:status:get', () => desktopBackupStatus)
+  registerTrustedIpcHandler('data-backup:status:ack', (_event, operationId: unknown) => {
+    if (desktopBackupStatus.phase !== 'idle' && desktopBackupStatus.phase !== 'running' &&
+      desktopBackupStatus.operationId === operationId) {
+      desktopBackupStatus = { phase: 'idle', sequence: desktopBackupStatus.sequence + 1 }
+    }
   })
 
   registerTrustedIpcHandler('data-backup:export', async (_event, rawPassphrase: unknown) => {
     assertRuntimeAvailable()
     desktopDataOperation = true
+    const operationId = randomBytes(16).toString('hex')
+    let filename: string | undefined
+    let currentStage: DesktopBackupStage = 'choosing-file'
+    const progress = (stage: DesktopBackupStage) => {
+      currentStage = stage
+      publishBackupStatus({ phase: 'running', mode: 'export', operationId, stage, filename })
+    }
     try {
       const passphrase = validateBackupPassphrase(rawPassphrase)
       const win = getLiveMainWindow()
       if (!win || !sidecar) throw new Error('Vestry is not ready to create a backup')
+      progress('choosing-file')
       const date = new Date().toISOString().slice(0, 10)
       const result = await dialog.showSaveDialog(win, {
         title: 'Export encrypted Vestry backup',
@@ -575,31 +609,55 @@ function registerIpc(): void {
         filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
         properties: ['createDirectory', 'showOverwriteConfirmation'],
       })
-      if (result.canceled || !result.filePath) return { status: 'cancelled' as const }
+      if (result.canceled || !result.filePath) {
+        publishBackupStatus({ phase: 'cancelled', mode: 'export', operationId, stage: 'choosing-file' })
+        return { status: 'cancelled' as const }
+      }
       const destination = result.filePath.endsWith('.vestrybackup')
         ? result.filePath
         : `${result.filePath}.vestrybackup`
-      await sidecar.exportEncryptedBackup(destination, passphrase, app.getVersion())
-      return { status: 'saved' as const, filename: path.basename(destination) }
+      filename = path.basename(destination)
+      progress('snapshot')
+      await sidecar.exportEncryptedBackup(destination, passphrase, app.getVersion(), progress)
+      publishBackupStatus({ phase: 'completed', mode: 'export', operationId, stage: 'verifying', filename })
+      return { status: 'saved' as const, filename }
+    } catch (error) {
+      publishBackupStatus({ phase: 'failed', mode: 'export', operationId, stage: currentStage, filename,
+        error: error instanceof Error ? error.message : 'Please try again.' })
+      return { status: 'failed' as const }
     } finally { desktopDataOperation = false }
   })
 
   registerTrustedIpcHandler('data-backup:restore', async (_event, rawPassphrase: unknown) => {
     assertRuntimeAvailable()
     desktopDataOperation = true
+    const operationId = randomBytes(16).toString('hex')
+    let filename: string | undefined
+    let currentStage: DesktopBackupStage = 'choosing-file'
+    const progress = (stage: DesktopBackupStage) => {
+      currentStage = stage
+      publishBackupStatus({ phase: 'running', mode: 'restore', operationId, stage, filename })
+    }
     try {
       const passphrase = validateBackupPassphrase(rawPassphrase)
       const win = getLiveMainWindow()
       if (!win || !sidecar) throw new Error('Vestry is not ready to restore a backup')
+      progress('choosing-file')
       const selection = await dialog.showOpenDialog(win, {
         title: 'Restore encrypted Vestry backup',
         filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
         properties: ['openFile'],
       })
       const source = selection.filePaths[0]
-      if (selection.canceled || !source) return { status: 'cancelled' as const }
+      if (selection.canceled || !source) {
+        publishBackupStatus({ phase: 'cancelled', mode: 'restore', operationId, stage: 'choosing-file' })
+        return { status: 'cancelled' as const }
+      }
 
+      filename = path.basename(source)
+      progress('verifying')
       await sidecar.verifyEncryptedBackup(source, passphrase, app.getVersion())
+      progress('confirming')
       const confirmation = await dialog.showMessageBox(win, {
         type: 'warning',
         title: 'Restore Vestry backup?',
@@ -611,13 +669,25 @@ function registerIpc(): void {
         cancelId: 0,
         noLink: true,
       })
-      if (confirmation.response !== 1) return { status: 'cancelled' as const }
+      if (confirmation.response !== 1) {
+        publishBackupStatus({ phase: 'cancelled', mode: 'restore', operationId, stage: 'confirming', filename })
+        return { status: 'cancelled' as const }
+      }
 
-      await sidecar.restoreEncryptedBackup(source, passphrase, app.getVersion(), sidecarEnvironment())
+      await sidecar.restoreEncryptedBackup(source, passphrase, app.getVersion(), sidecarEnvironment(), progress)
       const status = sidecar.getStatus()
       const appUrl = getAppUrl(status.apiPort)
-      if (appUrl) await win.loadURL(appUrl)
-      return { status: 'restored' as const, filename: path.basename(source) }
+      const liveWin = getLiveMainWindow()
+      if (appUrl && liveWin) {
+        progress('reloading')
+        await liveWin.loadURL(appUrl)
+      }
+      publishBackupStatus({ phase: 'completed', mode: 'restore', operationId, stage: 'reloading', filename })
+      return { status: 'restored' as const, filename }
+    } catch (error) {
+      publishBackupStatus({ phase: 'failed', mode: 'restore', operationId, stage: currentStage, filename,
+        error: error instanceof Error ? error.message : 'Please try again.' })
+      return { status: 'failed' as const }
     } finally { desktopDataOperation = false }
   })
 
@@ -1216,6 +1286,8 @@ app.on('window-all-closed', () => {
   // macOS convention: keep the app (and local services) alive in the Dock.
   if (process.platform !== 'darwin') app.quit()
 })
+
+app.on('before-quit', () => { quittingRequested = true })
 
 app.on('will-quit', (event) => {
   if (shuttingDown || !sidecar) return

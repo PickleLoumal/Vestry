@@ -3,6 +3,8 @@
 import asyncio
 import json
 
+from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.orchestrator.runtime_context import (
     get_runtime_user_id,
     get_suggestion_sources,
@@ -13,7 +15,9 @@ from vestry.orchestrator.tool_contract import (
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
+    ToolEvidenceSpec,
     ToolInputRepairError,
+    ToolResultSnapshotPolicy,
     ToolResultSpec,
     ToolRuntimeSpec,
 )
@@ -37,9 +41,46 @@ from .wiki import (
 )
 
 
+def _read_evidence(output):
+    content = output["content"].strip()
+    if not content:
+        return []
+    return [
+        EvidenceObservation(
+            source="document",
+            source_authority="historical_profile",
+            kind="context",
+            label=output["path"],
+            display_value=content,
+            locator="content",
+            literal=CanonicalLiteral(
+                lexical_value=content,
+                datatype="string",
+                semantic_key=LiteralSemanticKey(
+                    field_id="memory_excerpt", entity_id=output["path"]
+                ),
+            ),
+            metadata={
+                "path": output["path"],
+                "start_line_number": output["start_line_number"],
+                "source_kind": "memory",
+                "historical": True,
+            },
+        )
+    ]
+
+
 def _read_for_model(output):
     """Expose citation-ready source lines; UI and stored results keep raw text."""
     result = dict(output)
+    evidence = result.pop("evidence", ())
+    if evidence:
+        # Content/line metadata retain Memory's existing UI contract. Inline
+        # citations select the same run-owned source/proof as every other tool.
+        result["source_citation"] = {
+            "citation_marker": f"[cite:{evidence[0]['model_ref']}]",
+            "source_authority": "historical_profile",
+        }
     # Use the same physical LF/CRLF lines as LocalMemories.read offsets.
     lines = [line.removesuffix("\r") for line in output["content"].split("\n")]
     if lines[-1] == "":
@@ -170,6 +211,10 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     str(exc) + " List knowledge/ to find existing paths.",
                     details={"path": parsed.path},
                 ) from exc
+            except ValueError as exc:
+                raise ToolInputRepairError(
+                    str(exc), details={"path": parsed.path}
+                ) from exc
 
         write = name in {"save_page", "delete_page"}
         definitions.append(
@@ -193,6 +238,9 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     if write
                     else ExecutionMode.READ
                 ),
+                evidence=ToolEvidenceSpec(extractors=(_read_evidence,))
+                if name == "read"
+                else ToolEvidenceSpec(),
                 results=ToolResultSpec(
                     output_schema=outputs[name].model_json_schema(),
                     validate_output=(
@@ -201,11 +249,14 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     if name == "read"
                     else None,
                     model_projector=_read_for_model if name == "read" else None,
+                    snapshot_policy=ToolResultSnapshotPolicy.REQUIRED
+                    if name == "read"
+                    else ToolResultSnapshotPolicy.WHEN_EVIDENCE,
                 ),
                 catalog=ToolCatalogSpec(
                     namespace="memories",
                     permission_class="read",
-                    contract_version="2" if name == "read" else "1",
+                    contract_version="3" if name == "read" else "1",
                     resource_claims=(
                         lambda _: (
                             ResourceClaim(

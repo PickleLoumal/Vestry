@@ -379,7 +379,7 @@ def build_statement_drafts(
     minimums = confirmed_minimums_by_closing_date or {}
     activities: list[list[dict[str, Any]]] = [[] for _ in cycles]
     cash_flows: list[tuple[date, Decimal]] = []
-    correction_flows: list[tuple[date, Decimal]] = []
+    correction_flows: list[tuple[date, Decimal, date]] = []
     credit_flows: list[tuple[date, Decimal]] = []
     for flow in flows:
         day = flow.get("date")
@@ -400,12 +400,19 @@ def build_statement_drafts(
             **flow,
             "amount": amount,
             "cash": cash,
-            "correction": kind == "reconciliation",
+            "correction": (
+                kind == "reconciliation"
+                or flow.get("record_kind") == "balance_adjustment"
+            ),
         }
         if cash:
             cash_flows.append((day, amount))
         elif item["correction"]:
-            correction_flows.append((day, amount))
+            # An account adjustment is not a payment. Only an explicitly
+            # statement-owned correction may settle that particular obligation.
+            target = flow.get("settlement_closing_date")
+            if target is not None:
+                correction_flows.append((day, amount, target))
         elif amount > 0:
             credit_flows.append((day, amount))
         index = next(
@@ -422,9 +429,11 @@ def build_statement_drafts(
     def settlement_after(closing: date, *, cash_only: bool = False) -> Decimal:
         # A later debit creates new debt; only a void/revision of the original
         # payment can undo settlement. Do not net later debit corrections here.
-        candidates = (
-            cash_flows if cash_only else cash_flows + credit_flows + correction_flows
-        )
+        candidates = cash_flows if cash_only else cash_flows + credit_flows + [
+            (day, amount)
+            for day, amount, target in correction_flows
+            if target == closing
+        ]
         return sum(
             (amount for day, amount in candidates if day > closing and amount > 0),
             Decimal(0),

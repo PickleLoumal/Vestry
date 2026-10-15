@@ -366,3 +366,125 @@ def test_model_visible_cards_keep_one_anchor_grammar_and_original_position():
     assert model_visible_answer_text(document, attribution) == (
         "Before\n\n[proposal:grp-current]\n\n[artifact:chart-current]\n\nAfter"
     )
+
+
+def test_claim_citation_projection_uses_utf8_before_markdown_escaping() -> None:
+    from vestry.runtime.transcript_items import _blocks_markdown
+
+    first = "中文😀 A|B"
+    text = first + "; 末段"
+    blocks = (
+        TableBlock(
+            block_id="table",
+            header=(
+                TableCell(
+                    cell_id="header", inlines=(TextInline(node_id="h", text="Header"),)
+                ),
+            ),
+            rows=(
+                (
+                    TableCell(
+                        cell_id="cell",
+                        inlines=(
+                            TextInline(node_id="leaf", text=text, marks=("strong",)),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    positions = {
+        ("table", "cell"): {
+            "leaf": {
+                len(first.encode("utf-8")): ("v1",),
+                len(text.encode("utf-8")): ("v2",),
+            }
+        }
+    }
+    rendered = _blocks_markdown(blocks, {}, claim_references=positions)
+    assert (
+        rendered
+        == "| Header |\n| --- |\n| **中文😀 A\\|B**[cite:v1]**; 末段**[cite:v2] |"
+    )
+    assert blocks[0].rows[0][0].inlines[0].text == text
+    assert (
+        _blocks_markdown(blocks, {})
+        == "| Header |\n| --- |\n| **中文😀 A\\|B; 末段** |"
+    )
+    # A correct leaf ID alone must not attach a reference in another cell.
+    assert _blocks_markdown(
+        blocks,
+        {},
+        claim_references={("table", "wrong-cell"): positions[("table", "cell")]},
+    ) == _blocks_markdown(blocks, {})
+
+
+def test_claim_citation_split_keeps_emphasis_valid_around_whitespace() -> None:
+    from vestry.runtime.transcript_items import _blocks_markdown
+
+    blocks = (
+        ParagraphBlock(
+            block_id="paragraph",
+            inlines=(
+                TextInline(node_id="leaf", text="First; second", marks=("strong",)),
+            ),
+        ),
+    )
+    rendered = _blocks_markdown(
+        blocks,
+        {},
+        claim_references={
+            ("paragraph", "paragraph"): {"leaf": {len(b"First;"): ("v1",)}}
+        },
+    )
+    assert rendered == "**First;**[cite:v1] **second**"
+
+
+@pytest.mark.parametrize("offset", [1, 99])
+def test_claim_citation_invalid_utf8_endpoint_cannot_bind_other_text(
+    offset: int,
+) -> None:
+    from vestry.runtime.transcript_items import _blocks_markdown
+
+    blocks = (
+        ParagraphBlock(
+            block_id="paragraph", inlines=(TextInline(node_id="leaf", text="中文"),)
+        ),
+    )
+    with pytest.raises(ValueError):
+        _blocks_markdown(
+            blocks,
+            {},
+            claim_references={("paragraph", "paragraph"): {"leaf": {offset: ("v1",)}}},
+        )
+
+
+def test_claim_citation_inside_link_label_keeps_original_href_and_marks() -> None:
+    from vestry.attribution.contracts import LinkInline
+    from vestry.runtime.transcript_items import _blocks_markdown
+
+    blocks = (
+        ParagraphBlock(
+            block_id="p",
+            inlines=(
+                LinkInline(
+                    node_id="link",
+                    text="中文😀; followup",
+                    href="https://example.com/source",
+                    marks=("strong",),
+                ),
+            ),
+        ),
+    )
+    rendered = _blocks_markdown(
+        blocks,
+        {},
+        claim_references={
+            ("p", "p"): {"link": {len("中文😀;".encode()): ("v1",)}}
+        },
+    )
+    assert (
+        rendered
+        == "**[中文😀;](https://example.com/source)**[cite:v1]**[ followup](https://example.com/source)**"
+    )
+    assert blocks[0].inlines[0].text == "中文😀; followup"

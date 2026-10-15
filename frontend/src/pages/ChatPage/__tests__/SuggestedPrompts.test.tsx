@@ -24,9 +24,9 @@ function ready(prefix = 'Personal', count = 3): ChatSuggestionsResponse {
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onSelect = vi.fn()
-  const view = (paused = false) => (
+  const view = (paused = false, visible = true) => (
     <QueryClientProvider client={client}>
-      <SuggestedPrompts onSelect={onSelect} paused={paused} />
+      <SuggestedPrompts onSelect={onSelect} paused={paused} visible={visible} />
     </QueryClientProvider>
   )
   return { client, onSelect, view, ...render(view()) }
@@ -39,6 +39,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('Suggested prompts availability and ownership', () => {
+  it('keeps the cached batch ready while hidden and restores the existing animated rows on intent', async () => {
+    mocks.fetch.mockResolvedValue(ready())
+    const { rerender, view, onSelect } = setup()
+    await screen.findByText('Personal question 0')
+    rerender(view(false, false))
+    expect(screen.queryByLabelText('Suggested prompts')).not.toBeInTheDocument()
+    rerender(view(false, true))
+    fireEvent.click(screen.getByText('Personal question 0'))
+    expect(onSelect).toHaveBeenCalledWith(ready().items?.[0])
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['pending', 'unavailable'])('fills the full fallback prompt while %s', async (status) => {
     mocks.fetch.mockResolvedValue({ status, items: [] })
     const { onSelect } = setup()

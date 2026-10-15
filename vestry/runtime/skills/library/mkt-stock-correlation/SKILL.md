@@ -2,7 +2,7 @@
 name: mkt-stock-correlation
 display_name: Stock correlation
 domain: markets
-version: "3"
+version: "4"
 priority: 50
 description: "Measure relationships among named securities from one verified, aligned price-history window."
 when_to_use: "Use for correlation between named tickers, related-price behavior, pair analysis, or diversification comparisons."

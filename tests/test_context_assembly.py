@@ -323,6 +323,39 @@ def test_chat_run_events_store_pairs_runs_in_order():
     ]
 
 
+def test_transcript_decodes_completed_output_once_per_snapshot(monkeypatch):
+    from vestry.runtime.loop import context_assembly
+
+    records = _committed("r1", "u1", "a1")
+    for record in records:
+        record.session_id = "session-context"
+    decode = context_assembly._validated_completed_output
+    calls = []
+
+    def tracked(run_id, records):
+        calls.append(run_id)
+        return decode(run_id, records)
+
+    monkeypatch.setattr(context_assembly, "_validated_completed_output", tracked)
+    store = CanonicalChatTranscriptStore(records=records)
+    assert _conversation_messages(store)[-1]["content"] == "a1"
+    store.verification_context_for_replay()
+    store.latest_artifact("text/markdown")
+    store.attribution_snapshots_for_replay()
+    store.history_messages_for_attribution(
+        AttributionRun.open(run_id="r2", session_id="session-context").freeze()
+    )
+    assert calls == ["r1"]
+
+    # A new snapshot must validate again, including malformed persisted data.
+    records[-1].event["output"]["document"]["plain_text"] = "tampered"
+    changed = CanonicalChatTranscriptStore(records=records)
+    assert _conversation_messages(changed) == []
+    changed.verification_context_for_replay()
+    changed.latest_artifact("text/markdown")
+    assert calls == ["r1", "r1"]
+
+
 def test_context_assembler_replays_structured_only_completed_turn() -> None:
     structured_answer = "[proposal:grp-bookkeeping]"
     store = CanonicalChatTranscriptStore(

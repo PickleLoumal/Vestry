@@ -68,6 +68,7 @@ def test_source_identity_separates_entity_from_occurrence() -> None:
     ) == {
         "provider": "subscription",
         "source_account_id": account_id,
+        "record_kind": "transaction",
         "entity_id": "sub-1",
         "external_id": "2026-08",
     }
@@ -104,6 +105,7 @@ def test_domain_external_reference_never_overrides_occurrence_identity() -> None
     assert identity == {
         "provider": "subscription",
         "source_account_id": account_id,
+        "record_kind": "transaction",
         "entity_id": "sub-1",
         "external_id": "occurrence-1",
     }
@@ -139,6 +141,7 @@ def test_domain_source_gets_stable_fallback_identity() -> None:
     assert identity == {
         "provider": "goal",
         "source_account_id": account_id,
+        "record_kind": "transaction",
         "entity_id": "goal-1",
         "external_id": "transaction-root-id",
     }
@@ -160,6 +163,7 @@ def test_goal_source_identity_uses_the_goal_command_occurrence() -> None:
     assert identity == {
         "provider": "goal",
         "source_account_id": account_id,
+        "record_kind": "transaction",
         "entity_id": "goal-1",
         "external_id": "goal-transfer-20260808",
     }

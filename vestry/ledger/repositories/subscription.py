@@ -111,7 +111,6 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
         self._market_data_provider = market_data_provider
 
-
     def _get_transaction_module(self) -> LedgerTransactionModule:
         return LedgerTransactionModule(
             self._ledger_id,
@@ -652,7 +651,11 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                         .with_for_update()
                     )
                 ).scalar_one_or_none()
-                if active and pause is not None and schedule_change is None:
+                # Undoing a pause on its business date must not move the billing anchor.
+                if (
+                    active and pause is not None and schedule_change is None
+                    and pause.paused_from != as_of
+                ):
                     revisions, _, _ = await load_subscription_schedule_state(
                         session, row.id
                     )
@@ -818,6 +821,17 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                                 revisions=revisions,
                                 pauses=pauses,
                                 posted_dates=posted_dates,
+                            )
+                            from vestry.notifications.outbox import (
+                                enqueue_recurring_post,
+                            )
+
+                            enqueue_recurring_post(
+                                session,
+                                user_id=self._owner_user_id,
+                                ledger_id=ledger_id,
+                                category="subscription",
+                                item=item,
                             )
                         posted.append(item)
                     except Exception as exc:

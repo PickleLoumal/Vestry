@@ -135,7 +135,7 @@ class LedgerTransactionQueryScope(BaseModel):
     sort_by: TransactionSortField
     sort_direction: SortDirection
     cursor_offset: int = Field(ge=0)
-    limit: int = Field(ge=1, le=100)
+    limit: int | None = Field(default=None, ge=1)
     query_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
     scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -464,7 +464,10 @@ class LedgerTransactionsQueryResponse(BaseModel):
             raise ValueError("transaction query distinct date count mismatch")
         if self.returned_count > self.matched_count:
             raise ValueError("transaction query returned more rows than matched")
-        if self.returned_count > self.query_scope.limit:
+        if (
+            self.query_scope.limit is not None
+            and self.returned_count > self.query_scope.limit
+        ):
             raise ValueError("transaction query returned_count exceeds limit")
         if self.query_scope.cursor_offset > self.matched_count:
             raise ValueError("transaction query cursor exceeds matched rows")
@@ -508,7 +511,7 @@ def make_ledger_transaction_query_scope(
     sort_by: str,
     sort_direction: str,
     cursor_offset: int,
-    limit: int,
+    limit: int | None,
     exclude_from_ei: bool | None = None,
     exclude_from_budget: bool | None = None,
     currencies_exclude: list[str] | None = None,

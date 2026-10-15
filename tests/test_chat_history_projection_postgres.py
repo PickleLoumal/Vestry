@@ -1,0 +1,478 @@
+"""History checkpoint parity through the production schema and SQL adapter."""
+
+import os
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from uuid import uuid4
+
+import asyncpg
+import pytest
+
+from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.runtime.chat_history_projection import (
+    history_record_pages,
+    materialize_turn_history,
+)
+from vestry.runtime.chat_turn_control import (
+    ChatProtocolRecordWrite,
+    PostgresChatTurnControl,
+)
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("VESTRY_HISTORY_TEST_DSN"), reason="Requires isolated PostgreSQL"
+)
+
+
+@pytest.fixture
+async def case():
+    dsn = os.environ["VESTRY_HISTORY_TEST_DSN"]
+    schema = "history_" + uuid4().hex
+    admin = await asyncpg.connect(dsn)
+    await admin.execute(f"CREATE SCHEMA {schema}")
+    pool = await asyncpg.create_pool(
+        dsn, min_size=1, max_size=4, server_settings={"search_path": schema + ",public"}
+    )
+
+    @asynccontextmanager
+    async def connection():
+        async with pool.acquire() as conn:
+            yield conn
+
+    memory = SimpleNamespace(_connection=connection)
+    async with connection() as conn:
+        await RuntimeStore()._create_table_if_needed(conn)
+        await conn.execute("""INSERT INTO chat_turns(
+            user_id,session_id,turn_id,ordinal,kind,status,completed_at)
+            VALUES ('owner','thread','turn',0,'regular','completed',now()),
+                   ('other','thread','turn',0,'regular','completed',now())""")
+    control = PostgresChatTurnControl(memory=memory, event_store=None)
+    try:
+        yield control, memory
+    finally:
+        await pool.close()
+        await admin.execute(f"DROP SCHEMA {schema} CASCADE")
+        await admin.close()
+
+
+def records(delta_count=600):
+    result = [
+        ChatProtocolRecordWrite(
+            "start",
+            0,
+            "item_started",
+            {
+                "item": {
+                    "id": "answer",
+                    "type": "agentMessage",
+                    "phase": "final_answer",
+                    "text": "",
+                }
+            },
+        )
+    ]
+    result += [
+        ChatProtocolRecordWrite(
+            f"delta-{i}",
+            0,
+            "item_delta",
+            {"method": "item/agentMessage/delta", "itemId": "answer", "delta": "x"},
+        )
+        for i in range(delta_count)
+    ]
+    result += [
+        ChatProtocolRecordWrite(
+            "complete",
+            0,
+            "item_completed",
+            {
+                "item": {
+                    "id": "answer",
+                    "type": "agentMessage",
+                    "phase": "final_answer",
+                    "text": "x" * delta_count,
+                }
+            },
+        ),
+        ChatProtocolRecordWrite(
+            "terminal",
+            0,
+            "turn_completed",
+            {"turn": {"id": "turn", "status": "completed"}},
+        ),
+    ]
+    return result
+
+
+async def read(memory, **kwargs):
+    return [
+        r
+        async for page in history_record_pages(memory, "owner", "thread", **kwargs)
+        for r in page
+    ]
+
+
+async def test_checkpoint_atomic_append_cold_warm_late_tail_and_restart(case):
+    control, memory = case
+    raw = await control.append_protocol_records(
+        user_id="owner", thread_id="thread", turn_id="turn", records=records()
+    )
+    cold = await read(memory, page_size=2)
+    assert [r.sequence for r in cold] == [1, 602, 603]
+    assert await read(memory, after_sequence=1, page_size=73) == list(raw[1:])
+    # Another adapter reads the same durable checkpoint after restart.
+    restarted = PostgresChatTurnControl(memory=memory, event_store=None)
+    assert [
+        r
+        async for page in restarted.history_record_pages(
+            user_id="owner", thread_id="thread"
+        )
+        for r in page
+    ] == cold
+    late = await control.append_protocol_records(
+        user_id="owner",
+        thread_id="thread",
+        turn_id="turn",
+        records=[
+            ChatProtocolRecordWrite(
+                "late",
+                0,
+                "item_delta",
+                {
+                    "itemId": "answer",
+                    "method": "item/agentMessage/delta",
+                    "delta": " late",
+                },
+            )
+        ],
+    )
+    assert await read(memory) == cold + list(late)
+    assert [
+        r
+        async for page in control.history_record_pages(
+            user_id="other", thread_id="thread"
+        )
+        for r in page
+    ] == []
+    async with memory._connection() as conn:
+        assert (
+            await conn.fetchval(
+                "SELECT through_sequence FROM chat_turn_history WHERE user_id=$1",
+                "owner",
+            )
+            == 603
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM chat_protocol_records WHERE user_id=$1", "owner"
+            )
+            == 604
+        )
+
+
+async def test_backfill_version_rollback_and_cascade(case):
+    control, memory = case
+    await control.append_protocol_records(
+        user_id="owner", thread_id="thread", turn_id="turn", records=records(5)
+    )
+    async with memory._connection() as conn:
+        await conn.execute("DELETE FROM chat_turn_history")
+        with pytest.raises(RuntimeError):
+            async with conn.transaction():
+                await materialize_turn_history(conn, "owner", "thread", "turn")
+                raise RuntimeError("rollback")
+        assert await conn.fetchval("SELECT count(*) FROM chat_turn_history") == 0
+    assert [r.sequence for r in await read(memory)] == [1, 7, 8]
+    async with memory._connection() as conn:
+        await conn.execute(
+            "UPDATE chat_turn_history SET projector_version=0, "
+            "replay_sequences=ARRAY[1]::bigint[]"
+        )
+    assert [r.sequence for r in await read(memory)] == [1, 7, 8]
+    async with memory._connection() as conn:
+        await conn.execute("DELETE FROM chat_turns WHERE user_id='owner'")
+        assert await conn.fetchval("SELECT count(*) FROM chat_turn_history") == 0
+    assert await read(memory) == []
+
+
+async def test_read_boundary_excludes_concurrent_append_and_keeps_unfinished_deltas(
+    case,
+):
+    control, memory = case
+    await control.append_protocol_records(
+        user_id="owner", thread_id="thread", turn_id="turn", records=records(4)[:-2]
+    )
+    pages = history_record_pages(memory, "owner", "thread", page_size=2)
+    first = await anext(pages)
+    appended = await control.append_protocol_records(
+        user_id="owner", thread_id="thread", turn_id="turn", records=records(4)[-2:]
+    )
+    snapshot = list(first) + [r async for page in pages for r in page]
+    assert [r.sequence for r in snapshot] == [1, 2, 3, 4, 5]
+    assert await read(memory, after_sequence=5) == list(appended)
+
+
+async def test_batch_proposals_use_three_queries_and_match_individual_documents(
+    case, monkeypatch
+):
+    from sqlalchemy import event
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from vestry.application.services.proposal_models import (
+        build_proposal_group_document,
+    )
+    from vestry.ledger.models import (
+        ProposalGroupORM,
+        ProposalItemORM,
+        ProposalRevisionORM,
+    )
+    from vestry.ledger.repositories import proposal_store
+
+    _, memory = case
+    async with memory._connection() as conn:
+        schema = await conn.fetchval("SELECT current_schema()")
+    engine = create_async_engine(
+        os.environ["VESTRY_HISTORY_TEST_DSN"].replace(
+            "postgresql://", "postgresql+asyncpg://"
+        ),
+        connect_args={"server_settings": {"search_path": schema + ",public"}},
+    )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def session_scope():
+        async with sessions() as session, session.begin():
+            yield session
+
+    monkeypatch.setattr(proposal_store, "session_scope", session_scope)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(
+                lambda c: ProposalGroupORM.metadata.create_all(
+                    c,
+                    tables=[
+                        ProposalGroupORM.__table__,
+                        ProposalItemORM.__table__,
+                        ProposalRevisionORM.__table__,
+                    ],
+                )
+            )
+        store = proposal_store.PostgresProposalStore()
+        documents = [
+            build_proposal_group_document(
+                session_id="thread",
+                actor=owner,
+                title="History proposal",
+                summary="",
+                entries=[
+                    {
+                        "action_type": "create_transaction",
+                        "payload": {},
+                        "summary": str(index),
+                    }
+                    for index in range(3)
+                ],
+            )
+            for owner in ["owner", "owner", "other"]
+        ]
+        for doc in documents:
+            await store.save_group(doc.model_dump(mode="python"))
+        expected = {
+            doc.group_id: await store.get_group(doc.group_id, actor="owner")
+            for doc in documents[:2]
+        }
+        queries = []
+        event.listen(
+            engine.sync_engine,
+            "before_cursor_execute",
+            lambda *args: queries.append(args[2]),
+        )
+        actual = await store.get_groups(
+            [doc.group_id for doc in reversed(documents)]
+            + [documents[0].group_id, "missing"],
+            actor="owner",
+        )
+        assert actual == expected
+        assert len(queries) == 3
+    finally:
+        await engine.dispose()
+
+
+async def test_cloud_migration_targets_memory_schema(case):
+    from pathlib import Path
+
+    _, memory = case
+    async with memory._connection() as conn:
+        schema = await conn.fetchval("SELECT current_schema()")
+        await conn.execute("CREATE SCHEMA IF NOT EXISTS memory")
+        try:
+            await conn.execute(
+                "CREATE TABLE memory.chat_turns "
+                f"(LIKE {schema}.chat_turns INCLUDING ALL)"
+            )
+            await conn.execute("""CREATE FUNCTION memory.current_memory_user_id()
+                RETURNS text LANGUAGE sql STABLE AS $$
+                SELECT nullif(current_setting('app.current_user_id',true),'') $$""")
+            await conn.execute("SET search_path=public")
+            await conn.execute(
+                Path(
+                    "supabase/migrations/20261013010000_chat_history_projection.sql"
+                ).read_text()
+            )
+            assert await conn.fetchval("SELECT current_schema()") == "memory"
+            assert await conn.fetchval(
+                "SELECT relrowsecurity FROM pg_class "
+                "WHERE oid='memory.chat_turn_history'::regclass"
+            )
+            assert await conn.fetchval(
+                "SELECT confrelid='memory.chat_turns'::regclass FROM pg_constraint "
+                "WHERE conrelid='memory.chat_turn_history'::regclass AND contype='f'"
+            )
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM pg_policies WHERE schemaname='memory' "
+                    "AND tablename='chat_turn_history'"
+                )
+                == 1
+            )
+        finally:
+            await conn.execute("DROP SCHEMA memory CASCADE")
+            await conn.execute(f"SET search_path={schema},public")
+
+
+async def test_representative_cold_history_measurement(case):
+    import json
+    import statistics
+    import time
+    from dataclasses import replace
+    from pathlib import Path
+
+    from vestry.runtime.chat_protocol import compact_protocol_records
+
+    control, memory = case
+    for index in range(12):
+        turn_id = "turn" if index == 0 else f"turn-{index}"
+        if index:
+            async with memory._connection() as conn:
+                await conn.execute(
+                    """INSERT INTO chat_turns(
+                    user_id,session_id,turn_id,ordinal,kind,status,completed_at)
+                    VALUES ('owner','thread',$1,$2,'regular','completed',now())""",
+                    turn_id,
+                    index,
+                )
+        writes = [
+            replace(record, source_key=f"{turn_id}:{record.source_key}")
+            for record in records()
+        ]
+        writes[-1] = replace(
+            writes[-1], payload={"turn": {"id": turn_id, "status": "completed"}}
+        )
+        await control.append_protocol_records(
+            user_id="owner", thread_id="thread", turn_id=turn_id, records=writes
+        )
+    before, after = [], []
+    for _ in range(5):
+        start = time.perf_counter()
+        raw = await control.protocol_records(
+            user_id="owner", thread_id="thread", include_context=False
+        )
+        expected = compact_protocol_records(raw)
+        before.append((time.perf_counter() - start) * 1000)
+        start = time.perf_counter()
+        actual = await read(memory)
+        after.append((time.perf_counter() - start) * 1000)
+        assert actual == list(expected)
+    result = {
+        "scenario": "12 completed turns, 600 deltas per answer, isolated PostgreSQL 16",
+        "raw_payload_rows": len(raw),
+        "projected_payload_rows": len(actual),
+        "before_ms": before,
+        "after_ms": after,
+        "before_median_ms": statistics.median(before),
+        "after_median_ms": statistics.median(after),
+        "parity": True,
+    }
+    output = os.getenv("VESTRY_HISTORY_BENCHMARK_OUTPUT")
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2) + "\n")
+
+
+@pytest.mark.parametrize("terminal_status", ["completed", "interrupted", "failed"])
+async def test_bootstrap_snapshot_uses_canonical_lifecycle_not_raw_terminal(
+    case, terminal_status
+):
+    control, memory = case
+    # Fixture's raw row is already completed: canonical start has not caught up
+    # with that commit. This is precisely the raw commit -> projection window.
+    await control.append_protocol_records(
+        user_id="owner",
+        thread_id="thread",
+        turn_id="turn",
+        records=[
+            ChatProtocolRecordWrite(
+                "turn-start",
+                0,
+                "turn_started",
+                {"turn": {"id": "turn", "status": "inProgress"}},
+            )
+        ],
+    )
+    snapshot = await control.replay_snapshot(user_id="owner", thread_id="thread")
+    assert snapshot.through_sequence == 1
+    assert snapshot.active_turn_id == "turn"
+    assert snapshot.visible_turn_ids == ("turn",)
+    for after in (0, 1):
+        assert [
+            r.sequence
+            for r in await read(
+                memory, after_sequence=after, through_sequence=snapshot.through_sequence
+            )
+        ] == ([1] if after == 0 else [])
+    # Both the terminal and next admission are published before we read pages.
+    await control.append_protocol_records(
+        user_id="owner",
+        thread_id="thread",
+        turn_id="turn",
+        records=[
+            ChatProtocolRecordWrite(
+                "turn-terminal",
+                0,
+                "turn_completed",
+                {"turn": {"id": "turn", "status": terminal_status}},
+            )
+        ],
+    )
+    finished = await control.replay_snapshot(user_id="owner", thread_id="thread")
+    assert finished.active_turn_id is None
+    async with memory._connection() as conn:
+        await conn.execute("""INSERT INTO chat_turns(
+            user_id,session_id,turn_id,ordinal,kind,status)
+            VALUES ('owner','thread','next',1,'regular','inProgress')""")
+    await control.append_protocol_records(
+        user_id="owner",
+        thread_id="thread",
+        turn_id="next",
+        records=[
+            ChatProtocolRecordWrite(
+                "next-start",
+                0,
+                "turn_started",
+                {"turn": {"id": "next", "status": "inProgress"}},
+            )
+        ],
+    )
+    latest = await control.replay_snapshot(user_id="owner", thread_id="thread")
+    assert latest.through_sequence == 3
+    assert latest.active_turn_id == "next"
+    assert latest.visible_turn_ids == ("turn", "next")
+    for after in (0, 1):
+        assert [
+            r.sequence
+            for r in await read(
+                memory, after_sequence=after, through_sequence=snapshot.through_sequence
+            )
+        ] == ([1] if after == 0 else [])
+    empty = await control.replay_snapshot(user_id="unknown", thread_id="thread")
+    assert empty.through_sequence == 0
+    assert empty.visible_turn_ids == ()
+    assert empty.active_turn_id is None

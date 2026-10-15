@@ -24,6 +24,7 @@ class SandboxLayout:
     tmp_dir: Path
     results_path: Path
     read_only_roots: tuple[Path, ...] = ()
+    network: bool = False
 
 
 @dataclass(frozen=True, slots=True)

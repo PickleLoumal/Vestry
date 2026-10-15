@@ -44,12 +44,3 @@ event_return = post_event_price / last_unaffected_price - 1
 ```
 
 For zero or sign-changing denominators, emit an absolute difference or mark the percentage unavailable. Use `analysis_exec` under its tool contract, preserving fact periods and comparison scope.
-
-## Output structure
-
-- reported headline metrics and comparable-period changes;
-- guidance versus the prior company range;
-- separately attributed expectation comparisons;
-- cash-flow, balance-sheet, and accounting-scope changes;
-- clearly timed market reaction; and
-- evidence-backed management explanations and remaining uncertainties.

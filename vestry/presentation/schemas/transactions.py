@@ -15,6 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from vestry.application.services.bookkeeping_defaults_contract import (
     BookkeepingDefaultsResult,
 )
+from vestry.application.services.transaction_import_source import (
+    TransactionImportSource,
+)
 from vestry.application.services.transaction_parse_contract import (
     TransactionParseRequest as TransactionParseRequest,
 )
@@ -126,6 +129,10 @@ class TransactionCreateRequest(BaseModel):
             "Retry-safe write key. Reusing the key with the same payload returns "
             "the original transaction; a different payload is rejected."
         ),
+    )
+    import_source: TransactionImportSource | None = Field(
+        default=None,
+        description="Original source occurrence; merged transfers retain both sides",
     )
 
     @field_validator("tags", mode="before")

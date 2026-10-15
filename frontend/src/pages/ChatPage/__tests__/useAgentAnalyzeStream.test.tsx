@@ -12,8 +12,9 @@
 import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification } from '@/shared/api/ws'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import 'fake-indexeddb/auto'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -68,7 +69,7 @@ const wsMocks = vi.hoisted(() => {
       this.handlers = handlers
     }
     connect = vi.fn(async (sessionId: string) => {
-      if (sessionId === 'thread-fork') this.handlers.onReplayComplete?.(0)
+      if (sessionId === 'thread-fork') await this.handlers.onReplayComplete?.(0)
     })
     close = vi.fn()
     send = vi.fn()
@@ -122,9 +123,17 @@ vi.mock('@/shared/api/ws', () => ({
   },
 }))
 
-const wrapper = ({ children }: { children: ReactNode }) => (
-  <ChatStreamProvider>{children}</ChatStreamProvider>
-)
+const wrapper = ({ children }: { children: ReactNode }) => {
+  const [queryClient] = useState(() => new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  }))
+  useEffect(() => () => queryClient.clear(), [queryClient])
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ChatStreamProvider>{children}</ChatStreamProvider>
+    </QueryClientProvider>
+  )
+}
 
 const SESSION_ID = 'session-1'
 
@@ -178,8 +187,8 @@ const lastOp = () => sentOps().at(-1) as Record<string, unknown> | undefined
 
 const completeInitialReplay = async () => {
   await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
-  act(() => {
-    wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0)
+  await act(async () => {
+    await wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0)
   })
 }
 
@@ -684,7 +693,7 @@ describe('useAgentAnalyzeStream — tool permission', () => {
     const history = [{ ...strategistMessage(5, 'int-x'), toolPermissions: [permission] }]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
     await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
-    act(() => wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0))
+    await act(async () => { await wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0) })
     act(() =>
       result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
     )
@@ -704,7 +713,7 @@ describe('useAgentAnalyzeStream — tool permission', () => {
     const history = [strategistMessage(5, 'int-x')]
     const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
     await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
-    act(() => wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0))
+    await act(async () => { await wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0) })
     await act(async () => {
       await result.current.analyze.handleAskUserQuestionSubmit(5, permission, { q1: 'yes' })
     })

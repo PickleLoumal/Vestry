@@ -1146,7 +1146,8 @@ const BudgetPlanAllocationSection = ({
 export const renderBudgetPlanScenarioCard = (
   item: ProposalItemView,
   categoryLabelById: ReadonlyMap<string, string>,
-  allocationPalette: BudgetAllocationPaletteName = DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE
+  allocationPalette: BudgetAllocationPaletteName = DEFAULT_BUDGET_PLAN_ALLOCATION_PALETTE,
+  status?: React.ReactNode
 ) => {
   const {
     payload,
@@ -1214,6 +1215,7 @@ export const renderBudgetPlanScenarioCard = (
             <p className="vestry-type-small mt-2 leading-relaxed text-muted-foreground">{rationale}</p>
           ) : null}
         </div>
+        {status}
       </div>
 
       <div className="grid gap-y-6">

@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -1172,8 +1172,13 @@ async def test_budget_comparison_typed_response_preserves_scope_identity() -> No
 
 
 @pytest.mark.asyncio
-async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) -> None:
+@pytest.mark.parametrize("scope_type", ["tag", "category"])
+async def test_budget_upsert_matches_and_persists_scope_identity(
+    monkeypatch, scope_type: str
+) -> None:
     ledger_id = uuid4()
+    category_id = uuid4() if scope_type == "category" else None
+    scope_value = "固定" if scope_type == "tag" else None
     added_rows: list[BudgetModel] = []
     captured_scalar_stmt: list[object] = []
 
@@ -1182,6 +1187,16 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
+                )
+            if model is CategoryModel:
+                return CategoryModel(
+                    id=category_id,
+                    ledger_id=ledger_id,
+                    name="Food",
+                    type="expense",
+                    is_budgetable=True,
+                    parent_id=None,
+                    archived_at=None,
                 )
             return None
 
@@ -1213,19 +1228,19 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
         period_value="2026-03",
         amount=Decimal("300"),
         currency="HKD",
-        scope_type="tag",
-        scope_value="固定",
-        scope_ref_id=None,
+        scope_type=scope_type,
+        scope_value=scope_value,
+        scope_ref_id=str(category_id) if category_id else None,
     )
 
     assert len(added_rows) == 1
-    assert added_rows[0].scope_type == "tag"
-    assert added_rows[0].scope_value == "固定"
-    assert added_rows[0].scope_ref_id is None
-    assert added_rows[0].category_id is None
-    assert row["scope_type"] == "tag"
-    assert row["scope_value"] == "固定"
-    assert row["scope_ref_id"] is None
+    assert added_rows[0].scope_type == scope_type
+    assert added_rows[0].scope_value == scope_value
+    assert added_rows[0].scope_ref_id == category_id
+    assert added_rows[0].category_id == category_id
+    assert row["scope_type"] == scope_type
+    assert row["scope_value"] == scope_value
+    assert row["scope_ref_id"] == (str(category_id) if category_id else None)
     stmt_sql = str(captured_scalar_stmt[0])
     assert "scope_type" in stmt_sql
     assert "scope_value" in stmt_sql
@@ -1237,6 +1252,10 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
     ("category_kwargs", "message"),
     [
         ({"ledger_id": uuid4()}, "Category not found in ledger"),
+        (
+            {"archived_at": datetime(2026, 10, 12, tzinfo=UTC)},
+            "Category not found in ledger",
+        ),
         ({"parent_id": uuid4()}, "root expense category"),
         ({"type": "income"}, "root expense category"),
         ({"is_budgetable": False}, "budgetable"),
@@ -1259,6 +1278,11 @@ async def test_budget_upsert_rejects_invalid_category_scope(
     category = CategoryModel(**defaults)
 
     class _CategoryScopeSession:
+        def __init__(self) -> None:
+            self.scalar = AsyncMock(return_value=None)
+            self.add = Mock()
+            self.flush = AsyncMock()
+
         async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
@@ -1268,9 +1292,11 @@ async def test_budget_upsert_rejects_invalid_category_scope(
                 return category
             return None
 
+    session = _CategoryScopeSession()
+
     @asynccontextmanager
     async def _fake_session_scope():
-        yield _CategoryScopeSession()
+        yield session
 
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
@@ -1290,6 +1316,9 @@ async def test_budget_upsert_rejects_invalid_category_scope(
             scope_type="category",
             scope_ref_id=str(category_id),
         )
+    session.scalar.assert_not_awaited()
+    session.add.assert_not_called()
+    session.flush.assert_not_awaited()
 
 
 @pytest.mark.asyncio

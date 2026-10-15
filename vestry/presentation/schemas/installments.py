@@ -145,6 +145,18 @@ class InstallmentPayRequest(BaseModel):
     payment_date: date | None = None
 
 
+class InstallmentScheduleItem(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    sequence: int
+    due_date: str
+    total: float
+    principal: float
+    fee: float
+    currency: str
+    progress: Literal["scheduled", "record_on_create", "historical_reported"]
+
+
 class InstallmentResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -190,18 +202,6 @@ class InstallmentResponse(BaseModel):
     transaction_id: str | None = None
     payment_date: str | None = None
     payment_amount: float | None = None
-
-
-class InstallmentScheduleItem(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    sequence: int
-    due_date: str
-    total: float
-    principal: float
-    fee: float
-    currency: str
-    progress: Literal["scheduled", "record_on_create", "historical_reported"]
 
 
 class InstallmentPreviewSummary(BaseModel):

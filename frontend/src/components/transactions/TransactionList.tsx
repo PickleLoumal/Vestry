@@ -1,3 +1,4 @@
+import { toggleFilterSelection as toggleSelection } from '@/lib/filterSelection'
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
 import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import {
@@ -98,10 +99,6 @@ function selectionSummary(labels: string[]): string {
   if (labels.length === 0) return 'All'
   if (labels.length === 1) return labels[0]
   return `${labels.length} selected`
-}
-
-function toggleSelection(values: string[], value: string): string[] {
-  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value]
 }
 
 function buildCategoryFilterModel(categories: CategoryRecord[]): CategoryFilterModel {

@@ -95,16 +95,6 @@
 - Historical persistence is not a probability of a future move without a
   validated, out-of-sample model.
 
-## Evidence-bearing output requirements
+## Interpretation boundary
 
-- State hypothesis, construct definition, security/universe, event, windows,
-  benchmark/factor model, as-of date, and available behavioral evidence.
-- Present event chronology, raw and abnormal returns, activity measures,
-  sample/peer comparisons, persistence, costs, and sensitivity.
-- Separate observed data, behavioral proxy, alternative explanations, derived
-  results, and interpretation.
-- Classify support strength and identify what evidence would disconfirm the
-  hypothesis or upgrade a compatible pattern to direct behavioral evidence.
-- End with conditional implications, failure conditions, unavailable inputs,
-  and a source appendix. Do not infer individual psychology or issue an
-  unsupported trading instruction.
+Market patterns do not establish an individual’s psychology or authorize a trade.

@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
@@ -42,6 +44,21 @@ ReconciliationStatus = Literal[
 ]
 
 _SOURCE_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+_request_guard: ContextVar[Callable[[], None] | None] = ContextVar(
+    "provider_request_guard", default=None
+)
+
+
+@contextmanager
+def provider_request_guard(guard: Callable[[], None]) -> Iterator[None]:
+    """Fence/reserve background work at the actual billable attempt boundary."""
+    token = _request_guard.set(guard)
+    try:
+        yield
+    finally:
+        _request_guard.reset(token)
 
 
 class CreditReceiptConflictError(RuntimeError):
@@ -214,6 +231,8 @@ async def start_provider_usage_attempt(
             f"strict Credit accounting has no pricing version for "
             f"{provider_id}/{model_id}"
         )
+    if guard := _request_guard.get():
+        guard()
     attempt_id = str(uuid4())
     scope = _scope_for_user(user_id)
     hash_payload = {

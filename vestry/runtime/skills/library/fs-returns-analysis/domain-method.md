@@ -88,13 +88,3 @@ terms. Negative EBITDA, covenant breach, minimum-cash constraints, debt balances
 below zero, preferred waterfalls, partial exits, recapitalizations, and multiple
 IRR roots require explicit handling. Returns are scenario outputs, not promised
 performance or probabilities unless a probability basis is supplied.
-
-## Evidence-bearing output requirements
-
-Return input classification, sources and uses, entry and exit bridges, operating
-and debt schedules, exact dated equity cash flows, gross and net returns,
-reconciled value-creation waterfall, scenarios, sensitivities, downside cases,
-and missing terms. Every cash flow, multiple, MOIC, IRR, and attribution amount
-retains date, unit, currency, formula, and source/assumption status. A workbook
-artifact must preserve formulas and checks and must not overwrite a supplied
-model.

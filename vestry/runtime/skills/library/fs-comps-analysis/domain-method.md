@@ -84,14 +84,3 @@ or prove causality. Conglomerates, banks, insurers, early-stage losses,
 different lease/accounting policies, sparse forward estimates, and market
 volatility may require a different metric or wider range. Do not invent NTM
 estimates or assume premium/discount without an evidenced reason.
-
-## Evidence-bearing output requirements
-
-Provide the valuation date, peer-selection rationale, normalized operating and
-EV tables, multiples with valid sample counts, distribution statistics,
-outliers, peer-removal sensitivity, and subject implied valuation bridge. Every
-input and output carries entity, period, unit, currency, definition, and source.
-Distinguish reported values, outside estimates, user assumptions, and derived
-values. A workbook artifact must contain raw observations once, formula-driven
-normalizations and multiples, explicit exclusions, valuation formulas, and
-reconciliation checks.

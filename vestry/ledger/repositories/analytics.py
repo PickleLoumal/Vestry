@@ -63,6 +63,10 @@ from vestry.ledger.services.account_balance import (
     compute_account_balance_series,
     compute_account_balances,
 )
+from vestry.ledger.services.balance_coverage import (
+    account_history_starts,
+    position_coverage,
+)
 from vestry.ledger.services.credit_card_statements import resolve_payment_amount
 from vestry.ledger.services.installment_exposure import (
     load_active_installment_exposures,
@@ -340,6 +344,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         ledger_id,
         rate_cache: dict[tuple[str, str, str], Decimal],
     ) -> Decimal:
+        if amount == 0:
+            return quantize_currency_amount(amount, base_currency)
         normalized_currency = (currency or base_currency).upper()
         if normalized_currency == base_currency:
             return quantize_currency_amount(amount, base_currency)
@@ -561,9 +567,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     else user_or_goal_funding_account_visible_as_of(as_of)
                 ),
             )
+            inventory = list((await session.execute(stmt)).scalars().all())
+            first_activity = await account_history_starts(session, ledger_id)
             accounts = [
                 account
-                for account in (await session.execute(stmt)).scalars().all()
+                for account in inventory
                 if _net_worth_account_visible_as_of(account, as_of=as_of)
             ]
             balances = await compute_account_balances(
@@ -580,11 +588,24 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 },
                 as_of=as_of,
             )
+        coverage = position_coverage(
+            inventory, balances, first_activity, position_date, installment_exposures
+        )
+        if coverage["availability"] != "available":
+            return {
+                "total_assets": None,
+                "total_liabilities": None,
+                "net_worth": None,
+                "assets_breakdown": [],
+                "financial_structure": {"liquid_assets": None, "cash_assets": None},
+                "reporting_currency": base_currency,
+                "coverage": coverage,
+            }
         rate_cache = await self._conversion_rates(
             [
                 (account.currency, position_date)
                 for account in accounts
-                if account.include_in_net_worth
+                if account.include_in_net_worth and balances.get(account.id)
             ]
             + [
                 (exposure.currency, position_date) for exposure in installment_exposures
@@ -736,6 +757,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         }
 
         return {
+            "coverage": coverage,
             "total_assets": (total_assets if exact else float(published_total_assets)),
             "total_liabilities": (
                 total_liabilities if exact else float(published_total_liabilities)
@@ -780,7 +802,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             account_ids={account.id for account in accounts},
             as_of_dates=resolved_dates,
         )
-        return accounts, balance_series, exposure_series
+        first_activity = await account_history_starts(session, ledger_id)
+        return accounts, balance_series, exposure_series, first_activity
 
     async def _load_position_series(
         self,
@@ -798,13 +821,23 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         if session is None:
             async with session_scope() as read_session:
-                accounts, balance_series, exposure_series = await self._position_basis(
+                (
+                    accounts,
+                    balance_series,
+                    exposure_series,
+                    first_activity,
+                ) = await self._position_basis(
                     read_session,
                     ledger_id,
                     resolved_dates,
                 )
         else:
-            accounts, balance_series, exposure_series = await self._position_basis(
+            (
+                accounts,
+                balance_series,
+                exposure_series,
+                first_activity,
+            ) = await self._position_basis(
                 session,
                 ledger_id,
                 resolved_dates,
@@ -816,6 +849,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 for account in accounts
                 if account.include_in_net_worth
                 and _net_worth_account_visible_as_of(account, as_of=day)
+                and balance_series[day].get(account.id)
             ]
             + [
                 (exposure.currency, day)
@@ -834,6 +868,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         )
         positions: dict[date, dict[str, Any]] = {}
         for position_date in resolved_dates:
+            coverage = position_coverage(
+                accounts,
+                balance_series[position_date],
+                first_activity,
+                position_date,
+                exposure_series[position_date],
+            )
+            if coverage["availability"] != "available":
+                positions[position_date] = {
+                    "reporting_currency": base_currency,
+                    "net_worth": None,
+                    "financial_structure": {"liquid_assets": None},
+                    "coverage": coverage,
+                }
+                continue
             total_assets = Decimal("0")
             total_liabilities = Decimal("0")
             liquid_assets = Decimal("0")
@@ -886,6 +935,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
             positions[position_date] = {
                 "reporting_currency": base_currency,
+                "coverage": coverage,
                 "net_worth": total_assets - total_liabilities,
                 "financial_structure": {
                     "liquid_assets": liquid_assets,
@@ -912,8 +962,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         published_positions = {
             as_of: {
                 "reporting_currency": base_currency,
-                "net_worth": quantize_currency_amount(
-                    Decimal(str(position["net_worth"])), base_currency
+                "coverage": position.get("coverage"),
+                "net_worth": (
+                    quantize_currency_amount(
+                        Decimal(str(position["net_worth"])), base_currency
+                    )
+                    if position["net_worth"] is not None
+                    else None
                 ),
                 "financial_structure": {
                     "liquid_assets": (
@@ -2431,11 +2486,15 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 else None
             )
         cash_series_by_month = {
-            label: _quantized_money_float(
-                position_series[position_date_by_label[label]]["financial_structure"][
-                    "liquid_assets"
-                ],
-                currency,
+            label: (
+                _quantized_money_float(liquid, currency)
+                if (
+                    liquid := position_series[position_date_by_label[label]][
+                        "financial_structure"
+                    ].get("liquid_assets")
+                )
+                is not None
+                else None
             )
             for label in month_labels
         }
@@ -2479,8 +2538,15 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
                 / n
             )
-            cash_i = max(Decimal(str(cash_series_by_month[label])), Decimal("0"))
             burn_series.append(_quantized_money_float(avg_burn, currency))
+            cash = cash_series_by_month[label]
+            if cash is None:
+                # Position coverage is unknown; flow-based burn remains valid,
+                # but neither coverage metric can treat missing cash as zero.
+                zero_income_coverage_series.append(None)
+                survival_runway_series.append(None)
+                continue
+            cash_i = max(Decimal(str(cash)), Decimal("0"))
             coverage = LiquidityCoverage.calculate(
                 liquid_assets=cash_i,
                 average_monthly_expense=(avg_expense if avg_expense > 0 else None),

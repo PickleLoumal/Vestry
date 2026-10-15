@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vestry"
-version = "0.3.1"
+version = "0.3.2"
 description = "AI-powered personal finance intelligence"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -107,6 +107,7 @@ exclude = ["tests*", "docs*", "scripts*"]
 [tool.setuptools.package-data]
 "vestry.jev_csv" = ["*.json", "README.md"]
 vestry = [
+    "notifications/*.sql",
     "ledger/currency-codes.json",
     "prompts/*.yaml",
     "prompts/**/*.md",

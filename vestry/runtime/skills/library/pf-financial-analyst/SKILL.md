@@ -2,7 +2,7 @@
 name: pf-financial-analyst
 display_name: Financial analyst
 domain: personal_finance
-version: "4"
+version: "5"
 priority: 72
 description: "Analyze household, business, or public-company financial data with source-aware ratios, variance analysis, forecasts, valuation, and decision scenarios."
 when_to_use: "Use for financial-statement analysis, ratios, budgets and variances, cash-flow forecasting, financial models, investment analysis, or due diligence."
@@ -52,9 +52,8 @@ semantics, signs, fiscal periods, instant versus duration facts, currency,
 one-time items, and partial inputs. Never convert missing facts to zero or
 reuse a generic threshold as company-specific evidence.
 
-Return the analysis needed to resolve the question, with its scope, source
-baseline, calculations and implications. Ratios, forecasts, valuation, scenarios
-and monitoring belong only where requested or necessary to that decision. For a
+Ratios, forecasts, valuation, scenarios and monitoring belong only where requested
+or necessary to the decision. For a
 requested financial model, report, chart, CSV, or spreadsheet, create one sourced
 artifact in the owned analysis workspace and validate its key checks in the same
 execution.

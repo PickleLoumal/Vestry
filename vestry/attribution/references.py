@@ -212,7 +212,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
     """One authoring interface for a canonical value or source observation.
 
     A citation selects evidence; a value marker selects the producer-owned
-    display and quantity. Tool views share this authoring contract.
+    display and typed value. Tool views share this authoring contract.
     """
 
     if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference) is None:
@@ -247,13 +247,26 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
             if metadata.get(field) is not None:
                 cell[field] = str(metadata[field])
     quantity = item.get("quantity")
-    if isinstance(quantity, Mapping):
-        # The model selects identity; the renderer owns numeric typography.
-        cell.pop("citation_marker")
-        cell.update(
-            value_marker=value_anchor(reference, cell["value"]),
+    literal = item.get("literal")
+    if isinstance(quantity, Mapping) or (
+        item.get("kind") != "quote" and isinstance(literal, Mapping)
+    ):
+        # The model selects identity; the renderer owns the exact source value.
+        if isinstance(quantity, Mapping):
+            cell.pop("citation_marker")
+        else:
+            # Literal values also support authored interpretations (translated
+            # labels, status descriptions). Keep their source-citation operation;
+            # a value anchor still requires the exact typed field, never a guess.
+            cell["datatype"] = str(literal["datatype"])
+        # Keep the source value and its identity in one copyable authoring token.
+        # A multiline literal cannot be a Markdown link label.
+        cell["value_marker"] = (
+            value_anchor(reference)
+            if "\n" in cell["value"]
+            else value_anchor(reference, cell.pop("value"))
         )
-        cell.pop("value")
+    if isinstance(quantity, Mapping):
         # Formulas select this identity; the host resolves its exact Decimal.
         # The model only needs the display and scope, not a second numeric copy.
         for source, target in (

@@ -5,8 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { ValidationError } from './validationError'
+import type { ValidationError } from './validationError';
 
 export interface HTTPValidationError {
-  detail?: ValidationError[]
+  detail?: ValidationError[];
 }

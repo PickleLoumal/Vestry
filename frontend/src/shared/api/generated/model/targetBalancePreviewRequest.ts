@@ -8,4 +8,5 @@
 
 export interface TargetBalancePreviewRequest {
   target_balance: string
+  as_of?: string | null
 }

@@ -2,7 +2,7 @@
 name: lb-graham
 display_name: Graham value analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 46
 description: "Evaluate balance-sheet value, earnings stability, leverage, and margin of safety using cited filings and market prices."
 when_to_use: "Use for Graham, net-net, NCAV, cigar-butt, liquidation value, or deep-value analysis."

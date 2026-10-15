@@ -82,7 +82,7 @@ def value_anchor(alias: str, display: str | None = None) -> str:
         return f"[value:{alias}]"
     if not display or "\n" in display or "\r" in display:
         raise ValueError("Value annotations require a nonempty inline display")
-    label = re.sub(r"([\\\[\]])", r"\\\1", display)
+    label = re.sub(r"([\\\[\]*_`&<>~$|])", r"\\\1", display)
     return f"[{label}](value:{alias})"
 
 

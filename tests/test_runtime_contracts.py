@@ -102,6 +102,14 @@ def test_terminal_output_has_one_answer_authority() -> None:
     assert "verified_claims" not in payload
 
 
+def test_terminal_wrapper_still_rejects_mutated_previously_validated_graph():
+    answer = _answer()
+    graph = answer.attribution.model_copy(deep=True)
+    graph.evidence[0].metadata["tampered"] = True
+    with pytest.raises(ValidationError, match="hash mismatch"):
+        RunOutput(document=answer.document, attribution=graph)
+
+
 def test_terminal_output_rejects_legacy_answer_shape() -> None:
     with pytest.raises(ValidationError):
         RunOutput.model_validate(
@@ -697,7 +705,7 @@ def test_answer_document_requires_a_complete_final_response_identity() -> None:
         ),
     ),
 )
-@pytest.mark.parametrize("invalid_phase", (None, "analysis"))
+@pytest.mark.parametrize("invalid_phase", ("analysis",))
 def test_public_assistant_events_require_an_explicit_supported_phase(
     event_name: str,
     extra: dict[str, object],
@@ -737,6 +745,41 @@ def test_public_assistant_events_accept_each_supported_phase(phase: str) -> None
 
     assert isinstance(event, AssistantMessageStartedEvent)
     assert event.phase == phase
+
+
+@pytest.mark.parametrize("phase", (None, "commentary", "final_answer"))
+def test_private_assistant_item_can_retract_without_exposing_its_text(phase) -> None:
+    event = TypeAdapter(RuntimeStreamEvent).validate_python(
+        {
+            "event": "assistant_message",
+            "run_id": "run-private-retraction",
+            "sequence": 2,
+            "item_id": "message-private",
+            "phase": phase,
+            "status": "retracted",
+            "text": "",
+        },
+        strict=True,
+    )
+    assert event.text == ""
+    assert event.status == "retracted"
+
+
+@pytest.mark.parametrize("text", ("", " \n\t"))
+def test_completed_assistant_item_still_requires_visible_text(text) -> None:
+    with pytest.raises(ValidationError, match="non-whitespace"):
+        TypeAdapter(RuntimeStreamEvent).validate_python(
+            {
+                "event": "assistant_message",
+                "run_id": "run-empty-completion",
+                "sequence": 2,
+                "item_id": "message-empty",
+                "phase": "final_answer",
+                "status": "completed",
+                "text": text,
+            },
+            strict=True,
+        )
 
 
 def test_verification_event_is_run_level_not_fact_match_metadata() -> None:

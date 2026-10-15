@@ -1,9 +1,9 @@
 ---
 title: Desktop settings
-description: Manage Vestry's local macOS menu-bar behavior.
+description: Manage the macOS menu bar, check desktop updates, and read recent release notes.
 ---
 
-Open **Settings → Desktop app** in the Vestry desktop app.
+Open **Settings → General** in the Vestry desktop app. The former Desktop app settings link redirects to General.
 
 ## Show Vestry in the menu bar
 
@@ -13,7 +13,7 @@ The switch saves and takes effect immediately; there is no separate Save changes
 
 ## If the setting is unavailable
 
-The menu-bar integration requires the supported desktop runtime. In a browser, the page may explain that the feature is desktop-only.
+The menu-bar integration requires the supported desktop runtime. The General page only shows the menu-bar control when the desktop integration is available.
 
 ## If the menu-bar item does not appear
 
@@ -22,7 +22,7 @@ The menu-bar integration requires the supported desktop runtime. In a browser, t
 3. keep the Vestry desktop app running;
 4. toggle the setting off and on once;
 5. restart the desktop app;
-6. report the problem from **Settings → Privacy and diagnostics → Send feedback** if it persists.
+6. report the problem from **Help → Contact us** if it persists.
 
 ## Check for updates
 
@@ -37,3 +37,9 @@ Development state is separate from the packaged app. See the [mobile prototype](
 The menu-bar menu can show recent Chats, a budget summary, recent transactions, and shortcuts to New chat, Overview, and Settings. A recent transaction shortcut opens the Transactions list.
 
 Closing the last macOS window leaves the app and its local services running. Removing the menu-bar item only removes that item. **Quit** stops the packaged app's local services; development runtime lifecycle is separate.
+
+## What’s new
+
+Open **Help → What’s new** for the three most recent releases from the official changelog. Select a release to read it, or choose **Full changelog** to open the [complete release history](https://vestry-changelog.vercel.app/changelog).
+
+Vestry refreshes this list online and retains the last successful content locally. Temporary failures and offline use keep saved entries visible; bundled release entries provide an initial fallback when no saved feed exists. The list refreshes again after connectivity returns. A cached entry can be older than the website, and viewing release notes does not install an update.

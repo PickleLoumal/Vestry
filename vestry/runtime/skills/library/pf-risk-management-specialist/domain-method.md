@@ -85,15 +85,10 @@ verification, complaint, or standards evidence stays unavailable. Benefit-risk
 reasoning states alternatives, benefits, residual harms, affected populations,
 uncertainty, and additional controls; a matrix cell alone cannot decide it.
 
-## Evidence-bearing output requirements
+## Risk-management record
 
-The output includes device/scope assumptions, risk-acceptability criteria, method,
+A requested risk-management record includes device/scope assumptions, risk-acceptability criteria, method,
 risk chain table, initial and residual calculations, controls and owners, verification
 and effectiveness evidence, benefit-risk records, unresolved evidence, individual
 and overall residual-risk conclusions, and lifecycle monitoring actions. Every row
 traces source evidence, version/date, calculation, control, and disposition.
-
-For detailed artifact structures, load the existing companions under `references/`,
-especially `risk-management-framework.md`, `risk-analysis-techniques.md`,
-`risk-evaluation.md`, `risk-control.md`, `benefit-risk-analysis.md`,
-`risk-management-report.md`, and `risk-management-tools.md`.

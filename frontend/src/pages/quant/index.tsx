@@ -90,9 +90,9 @@ export function QuantPage() {
         }
       />
 
-      <div className="scrollbar-hide @container/overview min-h-0 flex-1 overflow-y-auto">
+      <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container mx-auto flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none @min-[96rem]/overview:w-[70%] [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1280px] flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none md:px-8 min-[1600px]:max-w-[1400px] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
           <OverviewAutomationPreview
@@ -110,8 +110,8 @@ export function QuantPage() {
           />
 
           <section aria-label="Financial position">
-            <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
-              <div className="flex min-w-0 flex-col gap-4">
+            <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[8fr_minmax(300px,3fr)]">
+              <div className="flex min-w-0 flex-col gap-8">
                 <OverviewExpertTeam />
 
                 <OverviewRecentActivity
@@ -121,7 +121,7 @@ export function QuantPage() {
                 />
               </div>
 
-              <aside className="flex min-w-0 flex-col gap-4">
+              <aside className="flex min-w-0 flex-col gap-8">
                 {reportingCurrency ? (
                   <OverviewSidebar stacked className="min-w-0" baseCurrency={reportingCurrency} />
                 ) : null}

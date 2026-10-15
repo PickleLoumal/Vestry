@@ -21,7 +21,7 @@ class QuantPositionResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     as_of: date
-    net_worth: float
+    net_worth: float | None
     liquid_assets: float | None
     reporting_currency: str
 
@@ -48,7 +48,7 @@ class QuantOverviewPositionPoint(BaseModel):
     model_config = ConfigDict(strict=True)
 
     date: date
-    net_worth: float
+    net_worth: float | None
     liquid_assets: float | None
 
 

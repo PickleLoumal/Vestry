@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
@@ -156,4 +156,22 @@ describe('SubscriptionBrandMark', () => {
     expect(container.querySelector('img')).toHaveClass('object-cover')
     expect(container.firstElementChild).toHaveAttribute('data-icon-presentation', 'native-app-icon')
   })
+})
+
+it('uses the caller fallback when artwork is missing or fails to load', () => {
+  const fallback = <span>Default subscription icon</span>
+  const { container, rerender } = render(
+    <SubscriptionBrandMark name="Unknown service xyz" fallback={fallback} />
+  )
+  expect(screen.getByText('Default subscription icon')).toBeInTheDocument()
+  rerender(
+    <SubscriptionBrandMark
+      name="Unknown service xyz"
+      iconUrl="https://example.test/logo.png"
+      fallback={fallback}
+    />
+  )
+  expect(container.querySelector('img')).not.toBeNull()
+  fireEvent.error(container.querySelector('img')!)
+  expect(screen.getByText('Default subscription icon')).toBeInTheDocument()
 })

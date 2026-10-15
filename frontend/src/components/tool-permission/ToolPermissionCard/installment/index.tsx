@@ -19,7 +19,7 @@ import { type ProposalLedgerDraftCtx, renderInstallmentDraftControl } from '../s
 import { buildDisplayRows, buildInstallmentDisplayRows } from '../shared/displayRows'
 import { initialDraftValueForField } from '../shared/drafts'
 import {
-  formatCellValue,
+  amountNumber,
   formatRelativeDueDate,
   humanizeKey,
   itemPrimarySummary,
@@ -74,7 +74,7 @@ function InstallmentCurrencyAmount({
   amount,
   currency,
 }: {
-  amount: number
+  amount: number | string
   currency: string
 }) {
   return (
@@ -150,12 +150,11 @@ function renderInstallmentMetaValue({
       </span>
     )
   }
-  const amountValue = payload[row.key]
-  if (
-    (row.key === 'fee_total' || row.key === 'fee_per_period') &&
-    typeof amountValue === 'number'
-  ) {
-    return <InstallmentCurrencyAmount amount={amountValue} currency={currency} />
+  const amountValue = amountNumber(payload[row.key])
+  if ((row.key === 'fee_total' || row.key === 'fee_per_period') && amountValue !== null) {
+    return (
+      <InstallmentCurrencyAmount amount={payload[row.key] as number | string} currency={currency} />
+    )
   }
 
   return row.value
@@ -176,20 +175,20 @@ export const renderInstallmentCard = (
   ledger: ProposalLedgerDraftCtx,
   missingRequiredTag: boolean,
   _policyTogglePending: { itemId: string; key: string } | null,
-  _onTogglePolicyField?: (fieldKey: string) => void | Promise<void>
+  _onTogglePolicyField?: (fieldKey: string) => void | Promise<void>,
+  status?: React.ReactNode
 ) => {
   const payload = item.current_revision.payload as Record<string, unknown>
   const rows = isEditing ? buildDisplayRows(item) : buildInstallmentDisplayRows(item, ledger)
 
   const name = typeof payload.name === 'string' ? payload.name : itemPrimarySummary(item)
-  const totalAmount = typeof payload.total_amount === 'number' ? payload.total_amount : null
+  const totalAmount = amountNumber(payload.total_amount)
   const currency = typeof payload.currency === 'string' ? payload.currency : ''
   const installmentsTotal =
     typeof payload.installments_total === 'number' ? payload.installments_total : null
   const frequency = typeof payload.frequency === 'string' ? payload.frequency : 'monthly'
-  const installmentAmount =
-    typeof payload.installment_amount === 'number' ? payload.installment_amount : null
-  const feePerPeriod = typeof payload.fee_per_period === 'number' ? payload.fee_per_period : null
+  const installmentAmount = amountNumber(payload.installment_amount)
+  const feePerPeriod = amountNumber(payload.fee_per_period)
   const startDate = typeof payload.start_date === 'string' ? payload.start_date : null
   const lastPeriodDue = finalInstallmentDueDate(startDate, frequency, installmentsTotal)
 
@@ -242,6 +241,7 @@ export const renderInstallmentCard = (
             )}
           </div>
           <div className="flex flex-col items-end gap-2">
+            {status}
             {item.status === 'pending' && canEdit && editableFields.length > 0 && !isEditing ? (
               <Button
                 type="button"
@@ -267,7 +267,7 @@ export const renderInstallmentCard = (
             >
               {totalAmount !== null ? (
                 <MoneyParts
-                  amount={totalAmount}
+                  amount={payload.total_amount as number | string}
                   currency={currency}
                   options={currencyMoneyOptions(currency)}
                 />
@@ -369,7 +369,7 @@ export const renderInstallmentCard = (
               amount:
                 installmentAmount !== null ? (
                   <MoneyParts
-                    amount={installmentAmount}
+                    amount={payload.installment_amount as number | string}
                     currency={currency}
                     options={currencyMoneyOptions(currency)}
                   />
@@ -381,7 +381,7 @@ export const renderInstallmentCard = (
                   <>
                     Includes{' '}
                     <MoneyParts
-                      amount={feePerPeriod}
+                      amount={payload.fee_per_period as number | string}
                       currency={currency}
                       options={currencyMoneyOptions(currency)}
                     />{' '}
@@ -402,7 +402,7 @@ export const renderInstallmentCard = (
                     amount:
                       installmentAmount !== null ? (
                         <MoneyParts
-                          amount={installmentAmount}
+                          amount={payload.installment_amount as number | string}
                           currency={currency}
                           options={currencyMoneyOptions(currency)}
                         />
@@ -414,7 +414,7 @@ export const renderInstallmentCard = (
                         <>
                           Includes{' '}
                           <MoneyParts
-                            amount={feePerPeriod}
+                            amount={payload.fee_per_period as number | string}
                             currency={currency}
                             options={currencyMoneyOptions(currency)}
                           />{' '}
@@ -438,7 +438,7 @@ export const renderInstallmentCard = (
                     amount:
                       installmentAmount !== null ? (
                         <MoneyParts
-                          amount={installmentAmount}
+                          amount={payload.installment_amount as number | string}
                           currency={currency}
                           options={currencyMoneyOptions(currency)}
                         />
@@ -450,7 +450,7 @@ export const renderInstallmentCard = (
                         <>
                           Includes{' '}
                           <MoneyParts
-                            amount={feePerPeriod}
+                            amount={payload.fee_per_period as number | string}
                             currency={currency}
                             options={currencyMoneyOptions(currency)}
                           />{' '}

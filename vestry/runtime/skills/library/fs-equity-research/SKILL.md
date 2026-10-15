@@ -2,7 +2,7 @@
 name: fs-equity-research
 display_name: Equity research
 domain: finance
-version: "3"
+version: "4"
 priority: 64
 description: "Build a sourced public-equity research snapshot from filings, issuer materials, canonical prices, and transparent analysis."
 when_to_use: "Use for a company research note, thesis update, earnings and estimate context, peer comparison, catalysts, risks, or valuation snapshot."
@@ -29,9 +29,7 @@ peer comparisons, returns, valuation ranges, and sensitivities. Reconcile fiscal
 calendars, reported versus adjusted metrics, currency, units, share counts, and
 common price dates. Missing consensus or company facts remain unavailable.
 
-Return business and industry context, what changed, thesis and counter-thesis,
-financial/operating evidence, valuation, catalysts, risks, monitoring KPIs, and
-an evidence appendix. Distinguish sourced fact, management claim, external
+Distinguish sourced fact, management claim, external
 expectation, user assumption, and analytical conclusion.
 
 ## Analysis contract

@@ -51,7 +51,10 @@ const AnimatedWorkspaceTab = forwardRef<
         className={cn(
           'electron-no-drag flex h-[34px] w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-border-strong',
           active
-            ? cn(APP_LAYOUT_SURFACE_CLASS, 'text-foreground')
+            ? cn(
+                APP_LAYOUT_SURFACE_CLASS,
+                'text-foreground dark:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.035),0_2px_6px_rgb(0_0_0/0.24)]'
+              )
             : 'rounded-[10px] text-muted-foreground hover:bg-surface-pressed/35 hover:text-foreground'
         )}
         onClick={onSelect}

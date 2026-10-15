@@ -71,10 +71,13 @@ from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
     normalize_visible_unit,
     parse_adjacent_quantity_unit,
+    parse_count_value_label,
     parse_currency_prefix,
     parse_visible_quantities,
     source_entity_names,
+    source_entity_spans,
 )
+from vestry.attribution.references import EvidenceRecordIndex
 from vestry.ledger.currencies import is_supported_currency
 
 _CLAIM_BOUNDARY_RE = re.compile(
@@ -119,6 +122,7 @@ class _RawInline:
     evidence_ids: tuple[str, ...] = ()
     issue_code: str | None = None
     issue_evidence_id: str | None = None
+    value_slot: bool = False
 
 
 @dataclass(slots=True)
@@ -141,6 +145,8 @@ class _CompilationState:
     evidence_by_alias: dict[str, EvidenceItem] = field(init=False)
     formula_by_output: dict[str, FormulaRecord] = field(init=False)
     entity_names: tuple[str, ...] = field(init=False)
+    record_literals: dict[str, tuple[EvidenceItem, ...]] = field(init=False)
+    literal_pattern: re.Pattern[str] | None = field(init=False)
 
     def __post_init__(self) -> None:
         self.entity_names = source_entity_names(self.snapshot.evidence)
@@ -154,6 +160,95 @@ class _CompilationState:
         self.formula_by_output = {
             formula.output_evidence_id: formula for formula in self.snapshot.formulas
         }
+        records = EvidenceRecordIndex.from_snapshot(self.snapshot).records
+        labels = {
+            item.literal.lexical_value
+            for item in self.snapshot.evidence
+            if item.literal is not None and item.literal.datatype != "boolean"
+        }
+        self.literal_pattern = (
+            re.compile(
+                "|".join(
+                    re.escape(text)
+                    for text in sorted(labels, key=lambda text: (-len(text), text))
+                )
+            )
+            if labels
+            else None
+        )
+        accounts: dict[str, list[EvidenceItem]] = defaultdict(list)
+        for record in records:
+            for child in record.fields:
+                item = child.evidence
+                if (
+                    item.literal is not None
+                    and item.metadata.get("entity_type") == "account"
+                ):
+                    accounts[record.record_id].append(item)
+        self.record_literals = {}
+        record_keys: dict[str, frozenset[tuple[str, str, str]]] = {}
+        for record in records:
+            literals = [
+                child.evidence for child in record.fields if child.evidence.literal
+            ]
+            # A foreign key, not a matching account label, establishes ownership.
+            account_ids = {
+                child.evidence.metadata.get("account_id") for child in record.fields
+            }
+            if len(account_ids) == 1:
+                literals.extend(accounts.get(next(iter(account_ids)), ()))
+            for child in record.fields:
+                self.record_literals[child.evidence.evidence_id] = tuple(literals)
+                record_keys[child.evidence.evidence_id] = frozenset(
+                    {
+                        (
+                            child.evidence.origin_call_id,
+                            record.schema_id,
+                            record.record_id,
+                        )
+                    }
+                )
+
+        visiting: set[str] = set()
+
+        def calculation_record(eid: str) -> frozenset[tuple[str, str, str]]:
+            if eid in record_keys:
+                return record_keys[eid]
+            formula = self.formula_by_output.get(eid)
+            if formula is None or eid in visiting:
+                return frozenset()
+            visiting.add(eid)
+            keys: set[tuple[str, str, str]] = set()
+            literals: dict[str, EvidenceItem] = {}
+            complete = True
+            for input_id in formula.input_evidence_ids:
+                source_keys = calculation_record(input_id)
+                if source_keys:
+                    keys.update(source_keys)
+                    literals.update(
+                        (item.evidence_id, item)
+                        for item in self.record_literals.get(input_id, ())
+                    )
+                else:
+                    quantity = self.evidence_by_id[input_id].quantity
+                    # FX rates/declared constants do not select a second record.
+                    # An unrelated amount or a multi-record aggregate does.
+                    complete &= quantity is not None and (
+                        quantity.semantic_role
+                        in {"formula_constant", "conversion_factor"}
+                        or (
+                            quantity.currency is not None
+                            and is_supported_currency(quantity.per_unit or "")
+                        )
+                    )
+            visiting.remove(eid)
+            record_keys[eid] = frozenset(keys) if complete else frozenset()
+            if complete and len(keys) == 1:
+                self.record_literals[eid] = tuple(literals.values())
+            return record_keys[eid]
+
+        for evidence_id in self.formula_by_output:
+            calculation_record(evidence_id)
 
     def next_id(self, kind: str) -> str:
         attribute = f"{kind}_seq"
@@ -220,7 +315,9 @@ class AnswerAttributor:
             issues=tuple(state.issues),
             metrics=metrics,
         )
-        return AttributedAnswer(document=document, attribution=graph)
+        return AttributedAnswer.from_validated_parts(
+            document=document, attribution=graph
+        )
 
 
 def _attribution_marker(state: StateInline, silent: bool) -> bool:
@@ -265,9 +362,13 @@ class _MarkdownAttributionCompiler:
             )
         return tuple(blocks)
 
-    def bind_table_contexts(self, blocks: tuple[AnswerBlock, ...]) -> None:
+    def bind_table_contexts(
+        self,
+        blocks: tuple[AnswerBlock, ...],
+    ) -> None:
         contexts = table_claim_contexts(blocks, self.state.evidence_by_id)
         spans = {span.span_id: span for span in self.state.spans}
+        contextual_claims: set[str] = set()
         for index, claim in enumerate(self.state.claims):
             context = contexts.get(spans[claim.answer_span_id].start.container_id, ())
             if not context:
@@ -275,6 +376,39 @@ class _MarkdownAttributionCompiler:
             self.state.claims[index] = claim.model_copy(
                 update={"claim_text": contextual_claim_text(claim.claim_text, context)}
             )
+            contextual_claims.add(claim.claim_id)
+        # A correct amount does not establish the period/entity/scenario stated
+        # by its surrounding table. Keep the exact value binding, but do not
+        # promote that structural predicate to deterministic semantic support.
+        for index, edge in enumerate(self.state.edges):
+            if edge.claim_id in contextual_claims and edge.relation == "supports":
+                self.state.edges[index] = edge.model_copy(
+                    update={
+                        "relation": "insufficient",
+                        "confidence": 0.0,
+                        "explanation": (
+                            "Value bindings are checked; table context semantic "
+                            "support has not been established."
+                        ),
+                    }
+                )
+        for index, assessment in enumerate(self.state.assessments):
+            if assessment.claim_id in contextual_claims and assessment.status in {
+                "verified_direct",
+                "verified_derived",
+                "supported_external",
+                "user_supplied",
+            }:
+                self.state.assessments[index] = assessment.model_copy(
+                    update={
+                        "status": "unverifiable",
+                        "confidence": 0.0,
+                        "reason_codes": (
+                            "VALUE_BINDINGS_CHECKED",
+                            "SEMANTIC_CHECK_PENDING",
+                        ),
+                    }
+                )
 
     def _parse_sequence(
         self,
@@ -448,6 +582,7 @@ class _MarkdownAttributionCompiler:
         date_columns: set[int] = set()
         index += 1
         cell_seq = 0
+        row_references: tuple[str, ...] = ()
         while index < len(tokens) and tokens[index].type != "table_close":
             token = tokens[index]
             if token.type == "thead_open":
@@ -456,6 +591,20 @@ class _MarkdownAttributionCompiler:
                 in_header = False
             elif token.type == "tr_open":
                 current_row = []
+                row_ids: list[str] = []
+                cursor = index + 1
+                while cursor < len(tokens) and tokens[cursor].type != "tr_close":
+                    if tokens[cursor].type == "inline":
+                        row_ids.extend(
+                            eid
+                            for part in self._parse_inlines(
+                                tokens[cursor].children or []
+                            )
+                            for eid in part.evidence_ids
+                            if not part.issue_code
+                        )
+                    cursor += 1
+                row_references = tuple(dict.fromkeys(row_ids))
             elif token.type == "tr_close":
                 if current_row is None:
                     raise AttributionContractError("Malformed Markdown table row")
@@ -472,6 +621,8 @@ class _MarkdownAttributionCompiler:
                     raise AttributionContractError("Markdown table cell outside a row")
                 column_index = len(current_row)
                 raw = self._parse_inlines(inline.children or [])
+                if not in_header:
+                    raw = self._bind_record_literals(raw, row_references)
                 if in_header and _is_structural_ordinal_table_header(
                     raw,
                     self.state.evidence_by_id,
@@ -497,7 +648,15 @@ class _MarkdownAttributionCompiler:
                         inlines=(
                             self._materialize_structural(raw)
                             if (
-                                column_index in structural_ordinal_columns
+                                (
+                                    column_index in structural_ordinal_columns
+                                    and re.fullmatch(
+                                        r"(?:\d+[.)]?|[-—])",
+                                        _raw_visible_text(
+                                            raw, self.state.evidence_by_id
+                                        ).strip(),
+                                    )
+                                )
                                 or (
                                     column_index in date_columns
                                     and _is_calendar_day(
@@ -592,17 +751,33 @@ class _MarkdownAttributionCompiler:
                 href = token.attrGet("href") or "#"
                 if href.lower().startswith("value:"):
                     evidence = self.state.evidence_by_alias.get(href[6:])
+                    value_affixes = (
+                        _value_label_affixes(label, evidence)
+                        if evidence is not None
+                        else None
+                    )
                     code = (
                         "UNKNOWN_EVIDENCE_ALIAS"
                         if evidence is None
                         else "VALUE_LABEL_MISMATCH"
-                        if not value_label_matches(label, evidence)
+                        if value_affixes is None
+                        and not value_label_matches(label, evidence)
                         else None
                     )
+                    if value_affixes and value_affixes[0]:
+                        result.append(
+                            _RawInline(
+                                type="text", text=value_affixes[0], marks=tuple(marks)
+                            )
+                        )
                     result.append(
                         _RawInline(
                             type="text" if code else "evidence",
-                            text=label,
+                            # Affixes already own separate text nodes. Keep
+                            # only this node's numeral for unit-error demotion.
+                            text=evidence.display_value
+                            if evidence is not None and value_affixes is not None
+                            else label,
                             marks=tuple(marks),
                             issue_code=code,
                             issue_evidence_id=(
@@ -613,6 +788,12 @@ class _MarkdownAttributionCompiler:
                             else (),
                         )
                     )
+                    if value_affixes and value_affixes[1]:
+                        result.append(
+                            _RawInline(
+                                type="text", text=value_affixes[1], marks=tuple(marks)
+                            )
+                        )
                 else:
                     result.append(
                         _RawInline(
@@ -635,8 +816,79 @@ class _MarkdownAttributionCompiler:
                     _RawInline(type="text", text=token.content, marks=tuple(marks))
                 )
             index += 1
+        self._bind_slot_labels(result)
         self._bind_adjacent_units(result)
         return result
+
+    def _bind_slot_labels(self, raw: list[_RawInline]) -> None:
+        """Treat an adjacent value label as the existing explicit-link grammar.
+
+        The slot selects identity before inspecting text. This never searches
+        the frontier by value. Conflicting labels retain the author's value and
+        take the same mismatch path as ``[label](value:ref)``.
+        """
+        for index in range(len(raw) - 1, -1, -1):
+            item = raw[index]
+            if not item.value_slot or item.type != "evidence":
+                continue
+            evidence = self.state.evidence_by_id[item.evidence_ids[0]]
+            start = index
+            while start and (
+                raw[start - 1].type == "text"
+                and not raw[start - 1].issue_code
+                and "code" not in raw[start - 1].marks
+            ):
+                start -= 1
+            prefixes = raw[start:index]
+            text = "".join(prefix.text for prefix in prefixes)
+            stripped = text.rstrip()
+            label_start: int | None = None
+            if evidence.literal is not None:
+                label = evidence.literal.lexical_value
+                if stripped.endswith(label):
+                    offset = len(stripped) - len(label)
+                    if not offset or not (
+                        stripped[offset - 1].isascii()
+                        and stripped[offset - 1].isalnum()
+                        and label[0].isascii()
+                        and label[0].isalnum()
+                    ):
+                        label_start = offset
+            elif quantities := parse_visible_quantities(text):
+                last = quantities[-1]
+                tail = text[last.end :]
+                _, _, end = parse_adjacent_quantity_unit(tail)
+                if not tail[end:].strip():
+                    label_start = last.start
+            if label_start is None:
+                continue
+            label = stripped[label_start:]
+            if not value_label_matches(label, evidence):
+                item.type = "text"
+                item.text = ""
+                item.issue_code = "VALUE_LABEL_MISMATCH"
+                item.issue_evidence_id = evidence.evidence_id
+                item.evidence_ids = ()
+                continue
+            cursor = 0
+            for prefix in prefixes:
+                end = cursor + len(prefix.text)
+                if cursor <= label_start < end:
+                    item.marks = tuple(dict.fromkeys((*prefix.marks, *item.marks)))
+                prefix.text = prefix.text[: max(0, label_start - cursor)]
+                cursor = end
+            affixes = _value_label_affixes(label, evidence)
+            if affixes is not None:
+                if affixes[1]:
+                    raw.insert(
+                        index + 1,
+                        _RawInline(type="text", text=affixes[1], marks=item.marks),
+                    )
+                if affixes[0]:
+                    raw.insert(
+                        index,
+                        _RawInline(type="text", text=affixes[0], marks=item.marks),
+                    )
 
     def _has_count_denominator(self, evidence_id: str) -> bool:
         formula = self.state.formula_by_output.get(evidence_id)
@@ -798,6 +1050,7 @@ class _MarkdownAttributionCompiler:
                         else "UNKNOWN_EVIDENCE_ALIAS"
                         if len(raw_ids) == 1
                         else "INVALID_VALUE_MARKER",
+                        value_slot=True,
                     )
                 )
             else:
@@ -833,6 +1086,15 @@ class _MarkdownAttributionCompiler:
     ) -> tuple[InlineNode, ...]:
         output: list[InlineNode] = []
         for sentence in _segment_sentences(raw):
+            sentence = self._bind_record_literals(
+                sentence,
+                tuple(
+                    eid
+                    for part in sentence
+                    if not part.issue_code
+                    for eid in part.evidence_ids
+                ),
+            )
             trailing_break = bool(sentence and sentence[-1].type == "hard_break")
             sentence_content = sentence[:-1] if trailing_break else sentence
             sentence_nodes: list[InlineNode] = []
@@ -1129,7 +1391,9 @@ class _MarkdownAttributionCompiler:
         *,
         container_id: str,
     ) -> tuple[InlineNode, ...]:
-        if _is_structural_table_cell(raw, self.state.evidence_by_id):
+        if _is_structural_table_cell(
+            raw, self.state.evidence_by_id, self.state.entity_names
+        ):
             return self._materialize_structural(raw)
         return self._bind_claims(
             block_id,
@@ -1137,6 +1401,82 @@ class _MarkdownAttributionCompiler:
             container_id=container_id,
             terminal_citations=False,
         )
+
+    def _bind_record_literals(
+        self,
+        raw: list[_RawInline],
+        selected_ids: tuple[str, ...],
+    ) -> list[_RawInline]:
+        """Realize exact fields of explicitly selected records in the same row/sentence.
+
+        Numbers never select records. Matching a name alone never selects one
+        either. Conflicting field identities stay unbound; the normal compiler
+        and Guardian still own the resulting claim and all its provenance.
+        """
+        candidates: dict[str, dict[tuple, EvidenceItem]] = defaultdict(dict)
+        values_by_identity: dict[tuple, set[str]] = defaultdict(set)
+        for eid in selected_ids:
+            for item in self.state.record_literals.get(eid, ()):
+                literal = item.literal
+                key = literal.semantic_key
+                identity = (key.field_id, key.entity_id, key.period_id, key.scenario_id)
+                candidates[literal.lexical_value].setdefault(identity, item)
+                values_by_identity[identity].add(literal.lexical_value)
+        exact = {
+            text: next(iter(items.values()))
+            for text, items in candidates.items()
+            if len(items) == 1
+            and text
+            and text not in {"true", "false"}
+            and len(values_by_identity[next(iter(items))]) == 1
+        }
+        if not exact or self.state.literal_pattern is None:
+            return raw
+        result: list[_RawInline] = []
+        for part in raw:
+            if part.type != "text" or part.issue_code:
+                result.append(part)
+                continue
+            cursor = 0
+            for match in self.state.literal_pattern.finditer(part.text):
+                if match[0] not in exact:
+                    continue
+                start, end = match.span()
+                # Preserve whole source labels (e.g. Pro is not ProMax).
+                if (
+                    start
+                    and part.text[start - 1].isascii()
+                    and part.text[start - 1].isalnum()
+                    and match[0][0].isascii()
+                    and match[0][0].isalnum()
+                ) or (
+                    end < len(part.text)
+                    and part.text[end].isascii()
+                    and part.text[end].isalnum()
+                    and match[0][-1].isascii()
+                    and match[0][-1].isalnum()
+                ):
+                    continue
+                if start > cursor:
+                    result.append(
+                        _RawInline(
+                            type="text", text=part.text[cursor:start], marks=part.marks
+                        )
+                    )
+                result.append(
+                    _RawInline(
+                        type="evidence",
+                        text=match[0],
+                        marks=part.marks,
+                        evidence_ids=(exact[match[0]].evidence_id,),
+                    )
+                )
+                cursor = end
+            if cursor < len(part.text):
+                result.append(
+                    _RawInline(type="text", text=part.text[cursor:], marks=part.marks)
+                )
+        return result
 
     def _bind_heading(
         self,
@@ -1294,11 +1634,71 @@ class _MarkdownAttributionCompiler:
         return nodes, tuple(evidence_ids), dict(value_mentions)
 
 
+def _value_label_affixes(label: str, evidence: EvidenceItem) -> tuple[str, str] | None:
+    quantity = evidence.quantity
+    if quantity is not None and quantity.dimension == "ratio":
+        # The producer renders a bare ratio; the authored multiplier is prose,
+        # just as a count classifier is. Keep it without treating money/scalars
+        # as ratios, or replacing a different numerical value.
+        match = re.fullmatch(r"(.+?)(\s*(?:倍|times))", label)
+        if (
+            match is not None
+            and value_label_matches(match[1], evidence)
+            and match[1] == evidence.display_value
+        ):
+            return "", match[2]
+    return _count_value_label_affixes(label, evidence)
+
+
+def _count_value_label_affixes(
+    label: str, evidence: EvidenceItem
+) -> tuple[str, str] | None:
+    quantity = evidence.quantity
+    if (
+        quantity is None
+        or quantity.dimension != "count"
+        or quantity.canonical_unit != "count"
+        or re.fullmatch(r"[0-9]+", evidence.display_value) is None
+    ):
+        return None
+    parsed = parse_count_value_label(label)
+    if parsed is None or parsed[0].decimal_value != quantity.decimal_value:
+        return None
+    _, prefix, suffix = parsed
+    number_end = len(label) - len(suffix) if suffix else len(label)
+    if label[len(prefix) : number_end] != evidence.display_value:
+        return None
+    return parsed[1:]
+
+
 def value_label_matches(label: str, evidence: EvidenceItem) -> bool:
     """Resolve an explicit reference by its quantity, not typography."""
     if label == evidence.display_value:
         return True
+    if evidence.literal is not None and evidence.literal.datatype == "date":
+        # A selected date keeps its ISO identity. Calendar presentation may omit
+        # the year, but every authored component must agree with that identity.
+        # Do not parse ambiguous slash dates or infer a date from surrounding prose.
+        match = re.fullmatch(
+            r"(?:(?P<year>[0-9]{4})年)?(?P<month>[0-9]{1,2})月(?P<day>[0-9]{1,2})日",
+            label,
+        )
+        if match is not None:
+            selected = date.fromisoformat(evidence.literal.lexical_value)
+            return (
+                (match["year"] is None or int(match["year"]) == selected.year)
+                and int(match["month"]) == selected.month
+                and int(match["day"]) == selected.day
+            )
+        return False
     quantity = evidence.quantity
+    if (
+        quantity is not None
+        and quantity.dimension == "count"
+        and quantity.canonical_unit == "count"
+        and re.fullmatch(r"[0-9]+", evidence.display_value)
+    ):
+        return _count_value_label_affixes(label, evidence) is not None
     visible = parse_visible_quantities(label)
     canonical = parse_visible_quantities(evidence.display_value)
     if quantity is None or len(visible) != 1 or len(canonical) != 1:
@@ -1306,9 +1706,19 @@ def value_label_matches(label: str, evidence: EvidenceItem) -> bool:
     authored, source = visible[0], canonical[0]
     # The explicit reference owns the canonical unit. An omitted unit is not
     # a conflicting unit; publication still renders the complete source value.
-    if authored.unit is not None and normalize_visible_unit(
-        authored.unit
-    ) != normalize_visible_unit(source.unit):
+    source_unit = normalize_visible_unit(source.unit)
+    if (
+        source_unit is None
+        and quantity.dimension == "count"
+        and quantity.canonical_unit == "count"
+    ):
+        # Count presentation is a bare number; its typed unit still allows
+        # authored count classifiers such as "笔" or "transactions".
+        source_unit = "count"
+    if (
+        authored.unit is not None
+        and normalize_visible_unit(authored.unit) != source_unit
+    ):
         return False
 
     # A frequency has the same unit aliases as a duration (month / 月).
@@ -1331,6 +1741,8 @@ def value_label_matches(label: str, evidence: EvidenceItem) -> bool:
         return False
     if authored.decimal_value == quantity.decimal_value:
         return True
+    if quantity.dimension == "count":
+        return False
     # A selected source owns the exact value; a display preset is not a second
     # source of truth. Verify the author's rounding at its stated precision.
     rounding = (
@@ -1452,6 +1864,7 @@ def _is_calendar_day(text: str) -> bool:
 def _is_structural_table_cell(
     raw: list[_RawInline],
     evidence: dict[str, EvidenceItem],
+    entity_names: tuple[str, ...],
 ) -> bool:
     """Identify table labels/calendar axes that are presentation, not claims."""
 
@@ -1466,9 +1879,7 @@ def _is_structural_table_cell(
     # and values remain ordinary claims even when placed in a table.
     return (
         len(text) <= 48
-        and not parse_visible_quantities(
-            text, entity_names=source_entity_names(evidence.values())
-        )
+        and not parse_visible_quantities(text, entity_names=entity_names)
         and not re.search(r"[。！？.!?；;]", text)  # noqa: RUF001
     )
 
@@ -1478,7 +1889,7 @@ def _is_structural_ordinal_table_header(
     evidence: dict[str, EvidenceItem],
 ) -> bool:
     text = _raw_visible_text(raw, evidence).strip().casefold()
-    return text in {"#", "no", "no.", "rank", "index", "序号", "排名", "行号"}
+    return text in {"#", "no", "no.", "rank", "index", "序号", "排名", "行号", "排序"}
 
 
 def _is_structural_segment(
@@ -1750,7 +2161,9 @@ def _answer_graph_closure(
     # names without amounts. Retain one existing witness per used name so
     # validation and replay do not reclassify its digits after graph pruning.
     names_needed = {
-        name for name in source_entity_names(snapshot.evidence) if name in document_text
+        name
+        for name in source_entity_names(snapshot.evidence)
+        if source_entity_spans(document_text, (name,))
     }
     for item in snapshot.evidence:
         names = names_needed.intersection(source_entity_names((item,)))

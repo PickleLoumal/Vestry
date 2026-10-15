@@ -3,7 +3,7 @@ import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { CategoryPathPreview } from '@/components/transactions/review-detail/CategoryPathPreview'
 import { META_PILL_EMPTY, MetaFilledPill } from '@/components/transactions/review-detail/metaPills'
 import { Button } from '@/components/ui/Button'
-import { Badge, badgeVariants } from '@/components/ui/badge'
+import { Badge } from '@/components/ui/badge'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
@@ -15,10 +15,10 @@ import { Cancel01Icon, Delete02Icon, Edit02Icon, Tick02Icon } from '@hugeicons/c
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
+import { ProposalStatusPill } from '../shared/ProposalStatusPill'
 import type { ProposalLedgerDraftCtx } from '../shared/controls'
 import { editableFieldsForItem } from '../shared/fieldConfig'
 import { asRecord } from '../shared/formatters'
-import { proposalStatusBadgeVariant, proposalStatusLabel } from '../shared/statusLabels'
 import type { DraftValue } from '../shared/types'
 
 type Props = {
@@ -197,16 +197,7 @@ export function CategoryProposal({
           ) : null}
         </div>
         {status !== 'pending' ? (
-          <output
-            className={badgeVariants({
-              variant: proposalStatusBadgeVariant(status),
-              size: 'sm',
-              className: 'ml-auto mt-1 shrink-0',
-            })}
-            aria-label={proposalStatusLabel(status)}
-          >
-            {proposalStatusLabel(status)}
-          </output>
+          <ProposalStatusPill status={status} className="ml-auto mt-1" />
         ) : editing ? (
           <div className="ml-auto flex shrink-0 gap-1">
             <Button

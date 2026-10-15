@@ -101,6 +101,12 @@ class list into a page-local lookalike.
 - Use sentence case for page titles, section titles, tabs, menu items, and buttons.
 - Use one title plus one short description for settings, Skills, and Memory pages.
 - Remove explanatory copy that repeats obvious control behavior or exposes implementation detail.
+- When the enclosing title or context already identifies a forecast, do not
+  repeat `Estimated` / `Projected` in each tooltip or value row. Remove the
+  redundant separator as well (for example `2026-11 · Estimated` becomes
+  `2026-11`). Keep concise date/value tooltips; retain status wording only
+  where it distinguishes otherwise ambiguous data. Apply the same rule to
+  redundant `Actual` labels in that surface.
 - Keep compact dialogs task-focused. Do not show internal entity types,
   truncated IDs, storage/version metadata, or other implementation identifiers
   as ambient title descriptions unless users need them to disambiguate the

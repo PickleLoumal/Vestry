@@ -232,7 +232,10 @@ const completedTurn = {
 }
 
 describe('live answer reveal integration', () => {
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
   it.each([false, true])(
     'preserves live work disclosure through repeated preview retractions (user collapsed: %s)',
@@ -390,6 +393,64 @@ describe('live answer reveal integration', () => {
     }
   )
 
+  it('keeps the mounted reveal cursor from provisional deltas through canonical seal', async () => {
+    vi.useFakeTimers()
+    const store = new ChatTranscriptStore()
+    const text = 'Already streaming before the provider has finished. '.repeat(30)
+    const answer = attributedAnswerFixture(text, { runId: RUN_ID, sessionId: SESSION_ID })
+    store.ingestCanonical(SESSION_ID, {
+      type: 'turn/started', threadId: SESSION_ID,
+      turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
+    }, 1)
+    const getSnapshot = () => store.getSnapshot(SESSION_ID)
+    const Surface = () => {
+      const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+      const message = snapshot.messages.find((candidate) => candidate.role === 'strategist')
+      return message ? <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} /> : null
+    }
+    const { container } = render(<QueryClientProvider client={new QueryClient()}><Surface /></QueryClientProvider>)
+    act(() => {
+      store.ingestCanonical(SESSION_ID, {
+        type: 'item/started', threadId: SESSION_ID, turnId: RUN_ID, startedAtMs: 2,
+        item: { type: 'agentMessage', id: ANSWER_ITEM_ID, text: '', phase: null },
+      }, 2)
+      store.ingestCanonical(SESSION_ID, {
+        type: 'item/agentMessage/delta', threadId: SESSION_ID, turnId: RUN_ID,
+        itemId: ANSWER_ITEM_ID, delta: text.slice(0, 80),
+      }, 3)
+    })
+    await act(async () => vi.advanceTimersByTime(100))
+    const article = container.querySelector(`article[data-answer-item="${ANSWER_ITEM_ID}"]`)
+    expect(article).toHaveAttribute('data-answer-source', 'preview')
+    expect(article?.textContent?.length).toBeGreaterThan(0)
+    const before = article?.textContent ?? ''
+    act(() => {
+      store.ingestCanonical(SESSION_ID, {
+        type: 'item/agentMessage/delta', threadId: SESSION_ID, turnId: RUN_ID,
+        itemId: ANSWER_ITEM_ID, delta: text.slice(80),
+      }, 4)
+      store.ingestCanonical(SESSION_ID, {
+        type: 'item/completed', threadId: SESSION_ID, turnId: RUN_ID, completedAtMs: 5,
+        item: { type: 'agentMessage', id: ANSWER_ITEM_ID, text, phase: 'final_answer' },
+      }, 5)
+      store.ingestSidecarEnvelope(SESSION_ID, {
+        globalSeq: 6, event: {
+          event: 'answer_document', run_id: RUN_ID, sequence: 1, node: null,
+          document: answer.document, attribution: answer.attribution,
+          final_response_identity: { response_id: null, item_id: ANSWER_ITEM_ID, output_index: 0, provider_turn: 0, phase: 'final_answer' },
+        },
+      })
+      store.ingestCanonical(SESSION_ID, completedTurn, 7)
+    })
+    expect(container.querySelector(`article[data-answer-item="${ANSWER_ITEM_ID}"]`)).toBe(article)
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article?.textContent).toContain(before)
+    expect(article?.textContent?.length).toBeLessThan(text.length)
+    await act(async () => vi.advanceTimersByTime(20_000))
+    expect(article?.textContent).toBe(text)
+    store.clearAll()
+  })
+
   it('paints fast preview deltas while work stays active until canonical publication', async () => {
     vi.useFakeTimers()
     const client = new QueryClient()
@@ -516,6 +577,7 @@ describe('live answer reveal integration', () => {
 
   it('does not paint a whole canonical answer when answer_document and terminal batch together', async () => {
     vi.useFakeTimers()
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0)
     const store = new ChatTranscriptStore()
     const answerText =
       'The live canonical answer is intentionally long enough to prove that the first visual frame is cursor-driven rather than painted as one complete block.'
@@ -586,6 +648,17 @@ describe('live answer reveal integration', () => {
     })
     expect(article?.textContent?.length).toBeGreaterThan(0)
     expect(article).not.toHaveTextContent(answerText)
+
+    // A foreground long task delays the callback. It is not a hidden window,
+    // and must advance by the same frame budget rather than expose the tail.
+    const beforeDelayedFrame = article?.textContent?.length ?? 0
+    now.mockReturnValue(1_000)
+    await act(async () => vi.advanceTimersByTime(16))
+    expect(article?.textContent?.length).toBeGreaterThan(beforeDelayedFrame)
+    expect((article?.textContent?.length ?? 0) - beforeDelayedFrame).toBeLessThanOrEqual(48)
+    expect(article).not.toHaveTextContent(answerText)
+    await act(async () => vi.advanceTimersByTime(2_000))
+    expect(article).toHaveTextContent(answerText)
   })
 
   it('keeps one visible surface through Markdown delta, plain completion, typed answer, and terminal', async () => {

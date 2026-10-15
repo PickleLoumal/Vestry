@@ -25,6 +25,10 @@ export type ListTransactionsTransactionsListGetParams = {
    */
   account_id?: string | null
   /**
+   * Filter by subscription before pagination
+   */
+  subscription_id?: string | null
+  /**
    * Filter by start date
    */
   start_date?: string | null

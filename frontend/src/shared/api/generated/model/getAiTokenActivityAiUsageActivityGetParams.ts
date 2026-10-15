@@ -7,6 +7,6 @@
  */
 
 export type GetAiTokenActivityAiUsageActivityGetParams = {
-  start_date: string
-  end_date: string
-}
+start_date: string;
+end_date: string;
+};

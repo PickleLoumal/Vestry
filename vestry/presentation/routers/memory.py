@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from vestry.application.services.use_case_context import UseCaseContext
 from vestry.infrastructure.runtime_store.dream_profile import DreamProfileConflictError
@@ -541,3 +541,44 @@ async def memory_organization_history(
     revisions = await asyncio.to_thread(published_revision_history, root)
     result.extend(wiki.WikiOrganizationHistory(**record) for record in revisions)
     return sorted(result, key=lambda record: record.started_at, reverse=True)[:30]
+
+
+class MemoryTopicRevision(BaseModel):
+    changes: list[str] = Field(default_factory=list)
+    additions: int
+    deletions: int
+    commit: str
+    occurred_at: int
+    author: str
+    message: str
+
+
+class MemoryTopicHistory(BaseModel):
+    head: str | None
+    items: list[MemoryTopicRevision]
+    next_offset: int | None
+
+
+@router.get("/topic-history", response_model=MemoryTopicHistory)
+async def memory_topic_history(
+    page_id: str = Query(...),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(30, ge=1, le=100),
+    head: str | None = Query(None, pattern=r"^[0-9a-f]{40}$"),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    import subprocess
+
+    from vestry.memories.publication import topic_revision_history
+    from vestry.presentation.dependencies.providers import get_memories
+
+    root = get_memories().home(current_user.actor) / "memories"
+    try:
+        return await asyncio.to_thread(
+            topic_revision_history, root, page_id,
+            offset=offset, limit=limit, head=head,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except subprocess.CalledProcessError as exc:
+        raise HTTPException(404, "Memory history unavailable") from exc

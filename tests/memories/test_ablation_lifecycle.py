@@ -208,7 +208,8 @@ async def test_review_shares_exact_source_records_without_nested_transport_json(
                 yield ResponseAssistantMessageDelta(
                     "review",
                     "final_answer",
-                    '{"supported":false,"issues":["Unsupported claim"]}',
+                    '{"commentary":"Needs correction","supported":false,'
+                    '"issues":["Unsupported claim"]}',
                     0,
                 )
                 yield ResponseCompleted("review", {})

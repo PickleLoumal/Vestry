@@ -2,7 +2,7 @@
 name: fs-ic-memo
 display_name: Investment committee memo
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Draft a balanced, evidence-backed private-equity investment committee memo with traceable deal economics, returns, risks, and decision conditions."
 when_to_use: "Use for PE deal write-ups, investment committee materials, approval recommendations, or updates that synthesize diligence and returns work."
@@ -24,11 +24,7 @@ comparable facts, preferring issuer, regulator, and transaction sources. Treat
 confidential deal facts supplied by the user as user evidence; never imply
 access to a private data room or diligence provider.
 
-Build a balanced memo covering executive decision, business and market,
-management, historical performance and quality of earnings, deal structure,
-sources and uses, capital structure, value-creation plan, scenario returns,
-sensitivities, diligence findings, risks and mitigants, open conditions, and
-next steps. Keep confirmed facts, management claims, user assumptions,
+Keep confirmed facts, management claims, user assumptions,
 calculated outputs, and analyst judgment visibly distinct. Missing deal terms
 or diligence cannot be filled with industry defaults.
 

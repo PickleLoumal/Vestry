@@ -114,6 +114,41 @@ def contextual_quantity_signatures(
         is_text and quantity.per_unit is None
         for quantity, is_text in zip(quantities, text_sources, strict=True)
     )
+    # Constrain raw text at its authored additive boundary. Looking at every
+    # source period in the expression confuses annual subscriptions converted
+    # by /12 with the monthly result that is actually compared with the user.
+    contextual = list(signatures)
+    tree = ast.parse(expression, mode="eval")
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.BinOp) or not isinstance(
+            node.op, (ast.Add, ast.Sub)
+        ):
+            continue
+        for candidate, peer in ((node.left, node.right), (node.right, node.left)):
+            if not isinstance(candidate, ast.Name):
+                continue
+            match = _VARIABLE_RE.fullmatch(candidate.id)
+            if match is None:
+                continue
+            ordinal = int(match.group("ordinal"))
+            if ordinal >= len(contextual) or not unknown_frequency[ordinal]:
+                continue
+            try:
+                peer_signature = infer_formula_quantity_signature(
+                    ast.get_source_segment(expression, peer),
+                    tuple(contextual),
+                    output_per_unit=output_per_unit,
+                )
+            except ValueError:
+                continue
+            current = contextual[ordinal]
+            if (
+                current is not None
+                and peer_signature[0] == "currency"
+                and (current[:3] == peer_signature[:3] or untyped[ordinal])
+            ):
+                contextual[ordinal] = (*peer_signature[:4], current[4])
+    signatures = tuple(contextual)
     currencies = {item[2] for item in signatures if item and item[0] == "currency"}
     if output_currency:
         currencies.add(output_currency)
@@ -157,6 +192,7 @@ def contextual_quantity_signatures(
         if (
             signature
             and unknown
+            and signature[3] is None
             and len(periods) == 1
             and (signature[0] == "currency" or direct_cadence)
         ):
@@ -743,6 +779,76 @@ def infer_formula_quantity_signature(
                     break
         return (base_key[0], base_key[1], base_key[2], per_unit, measure)
 
+    def combine_additive(node, left, right):
+        # An untyped literal zero stays neutral through dimensionless
+        # scaling. A measured zero keeps its currency and cadence.
+        # Numeric evaluation still rejects division by zero.
+        if left[0] in {"scalar", "ratio"} and literal_zero(node.left):
+            return right
+        if right[0] in {"scalar", "ratio"} and literal_zero(node.right):
+            return left
+        if left[:3] == right[:3] and left[3] != right[3]:
+            converted_left = visit(node.left, right)
+            if converted_left[:4] == right[:4]:
+                left = converted_left
+            else:
+                right = visit(node.right, left)
+        # Counting/time offsets and percentage points inherit the
+        # operand's unit. Source operands retain their own identity.
+        literal_dimensions = {
+            "duration",
+            "percentage",
+            "ratio",
+            "rate",
+            "count",
+        }
+        if right[0] in literal_dimensions and isinstance(node.left, ast.Constant):
+            left = right
+        if left[0] in literal_dimensions and isinstance(node.right, ast.Constant):
+            right = left
+        # Explicit scenario constants inherit the additive amount's
+        # units. Source operands keep their own currency and cadence.
+        if simulation_literals:
+            if left[0] == "currency" and not expression_variables(
+                ast.get_source_segment(expression, node.right)
+            ):
+                right = left
+            elif right[0] == "currency" and not expression_variables(
+                ast.get_source_segment(expression, node.left)
+            ):
+                left = right
+        result = additive_quantity_signature(left, right)
+        if (
+            isinstance(node.op, ast.Sub)
+            and left[0] == right[0] == "percentage"
+            and left[1] == right[1] == "percent"
+            and not isinstance(node.left, ast.Constant)
+            and not isinstance(node.right, ast.Constant)
+        ):
+            result = (result[0], "percentage_point", *result[2:])
+        return result
+
+    def infer_additive_signature(node, expected):
+        # Preserve AST evaluation order without using one Python frame per row.
+        signatures = {}
+        pending = [(node, False)]
+        while pending:
+            current, expanded = pending.pop()
+            if isinstance(current, ast.BinOp) and isinstance(
+                current.op, (ast.Add, ast.Sub)
+            ):
+                if not expanded:
+                    pending.extend(
+                        ((current, True), (current.right, False), (current.left, False))
+                    )
+                else:
+                    signatures[current] = combine_additive(
+                        current, signatures[current.left], signatures[current.right]
+                    )
+            else:
+                signatures[current] = visit(current, expected)
+        return signatures[node]
+
     def visit(
         node: ast.AST, expected: QuantitySignature | None = None
     ) -> QuantitySignature:
@@ -779,7 +885,18 @@ def infer_formula_quantity_signature(
             if node.func.id == "abs" and len(node.args) == 1:
                 return visit(node.args[0], expected)
             if node.func.id in {"min", "max"} and len(node.args) >= 2:
-                signatures = [visit(arg, expected) for arg in node.args]
+                # Literal zero is the additive origin in any unit (clamping a
+                # signed margin); a measured zero retains its own identity.
+                signatures = [
+                    signature
+                    for arg in node.args
+                    if not (
+                        (signature := visit(arg, expected))[0] == "scalar"
+                        and literal_zero(arg)
+                    )
+                ]
+                if not signatures:
+                    return SCALAR_QUANTITY_SIGNATURE
                 result = signatures[0]
                 if not all(result[:4] == item[:4] for item in signatures[1:]):
                     raise ValueError(
@@ -789,60 +906,8 @@ def infer_formula_quantity_signature(
         if isinstance(node, ast.BinOp):
             if isinstance(node.op, (ast.Mult, ast.Div)):
                 return infer_multiplicative_signature(node, expected)
-            left = visit(node.left, expected)
-            right = visit(node.right, expected)
             if isinstance(node.op, (ast.Add, ast.Sub)):
-                # An untyped literal zero stays neutral through dimensionless
-                # scaling. A measured zero keeps its currency and cadence.
-                # Numeric evaluation still rejects division by zero.
-                if left[0] in {"scalar", "ratio"} and literal_zero(node.left):
-                    return right
-                if right[0] in {"scalar", "ratio"} and literal_zero(node.right):
-                    return left
-                if left[:3] == right[:3] and left[3] != right[3]:
-                    converted_left = visit(node.left, right)
-                    if converted_left[:4] == right[:4]:
-                        left = converted_left
-                    else:
-                        right = visit(node.right, left)
-                # Counting/time offsets and percentage points inherit the
-                # operand's unit. Source operands retain their own identity.
-                literal_dimensions = {
-                    "duration",
-                    "percentage",
-                    "ratio",
-                    "rate",
-                    "count",
-                }
-                if right[0] in literal_dimensions and isinstance(
-                    node.left, ast.Constant
-                ):
-                    left = right
-                if left[0] in literal_dimensions and isinstance(
-                    node.right, ast.Constant
-                ):
-                    right = left
-                # Explicit scenario constants inherit the additive amount's
-                # units. Source operands keep their own currency and cadence.
-                if simulation_literals:
-                    if left[0] == "currency" and not expression_variables(
-                        ast.get_source_segment(expression, node.right)
-                    ):
-                        right = left
-                    elif right[0] == "currency" and not expression_variables(
-                        ast.get_source_segment(expression, node.left)
-                    ):
-                        left = right
-                result = additive_quantity_signature(left, right)
-                if (
-                    isinstance(node.op, ast.Sub)
-                    and left[0] == right[0] == "percentage"
-                    and left[1] == right[1] == "percent"
-                    and not isinstance(node.left, ast.Constant)
-                    and not isinstance(node.right, ast.Constant)
-                ):
-                    result = (result[0], "percentage_point", *result[2:])
-                return result
+                return infer_additive_signature(node, expected)
         raise ValueError(f"unsupported expression node {type(node).__name__}")
 
     return visit(tree, output_signature)
@@ -880,10 +945,12 @@ def evaluate_decimal_expression(
     used: set[int] = set()
     additive = False
 
-    def visit(node: ast.AST) -> Decimal:
+    computed: dict[ast.AST, Decimal] = {}
+
+    def evaluate_node(node: ast.AST) -> Decimal:
         nonlocal additive
         if isinstance(node, ast.Expression):
-            return visit(node.body)
+            return computed[node.body]
         if isinstance(node, ast.Name):
             match = _VARIABLE_RE.fullmatch(node.id)
             if match is None:
@@ -899,7 +966,7 @@ def evaluate_decimal_expression(
                 raise ValueError("numeric literal has no source representation")
             return Decimal(surface)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-            value = visit(node.operand)
+            value = computed[node.operand]
             return value if isinstance(node.op, ast.UAdd) else -value
         if (
             isinstance(node, ast.Call)
@@ -918,20 +985,20 @@ def evaluate_decimal_expression(
             if places < 0 or places > precision:
                 raise ValueError("round decimal places are outside formula precision")
             quantum = Decimal(1).scaleb(-places)
-            return visit(node.args[0]).quantize(quantum, rounding=rounding)
+            return computed[node.args[0]].quantize(quantum, rounding=rounding)
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and not node.keywords
         ):
             if node.func.id == "abs" and len(node.args) == 1:
-                return abs(visit(node.args[0]))
+                return abs(computed[node.args[0]])
             if node.func.id in {"min", "max"} and len(node.args) >= 2:
-                operands = [visit(arg) for arg in node.args]
+                operands = [computed[arg] for arg in node.args]
                 return (min if node.func.id == "min" else max)(operands)
         if isinstance(node, ast.BinOp):
-            left = visit(node.left)
-            right = visit(node.right)
+            left = computed[node.left]
+            right = computed[node.right]
             if isinstance(node.op, ast.Add):
                 additive = True
                 return left + right
@@ -947,7 +1014,25 @@ def evaluate_decimal_expression(
     with localcontext() as context:
         context.prec = precision
         context.rounding = rounding
-        result = visit(tree)
+        pending = [(tree, False)]
+        while pending:
+            node, expanded = pending.pop()
+            if expanded:
+                computed[node] = evaluate_node(node)
+                continue
+            if isinstance(node, ast.Expression):
+                children = [node.body]
+            elif isinstance(node, ast.BinOp):
+                children = [node.left, node.right]
+            elif isinstance(node, ast.UnaryOp):
+                children = [node.operand]
+            elif isinstance(node, ast.Call):
+                children = list(node.args)
+            else:
+                children = []
+            pending.append((node, True))
+            pending.extend((child, False) for child in reversed(children))
+        result = computed[tree]
     if not result.is_finite():
         raise ValueError("formula result is not finite")
     return result, used, additive

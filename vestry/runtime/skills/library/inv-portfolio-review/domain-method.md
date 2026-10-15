@@ -106,19 +106,3 @@
   correlations during stress can make backtested allocations unattainable.
 - A review can identify conditional rebalancing candidates but must not assume
   orders, fills, prices, or tax outcomes.
-
-## Evidence-bearing output requirements
-
-- State scope, valuation date, base currency, benchmark, cash-flow treatment,
-  history window, frequency, and coverage limitations.
-- Provide portfolio snapshot, allocation and concentration, performance
-  scorecard, drawdown history, risk and correlation analysis, contribution,
-  overlap, liquidity, and policy drift.
-- For each modeled allocation, show objective, constraints, expected-return and
-  covariance inputs, turnover, costs/taxes assumptions, and before/after risk
-  contributions.
-- Separate verified holdings and transactions, market observations, user policy,
-  model assumptions, and derived results. All totals and charts must reconcile.
-- End with prioritized findings, conditional actions, trade-offs, invalidation
-  conditions, unavailable data, and an evidence appendix; execution remains a
-  separate explicit write/proposal workflow.

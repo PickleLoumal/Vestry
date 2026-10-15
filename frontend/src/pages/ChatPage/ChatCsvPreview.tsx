@@ -1,18 +1,27 @@
-import { toastIcons } from '@/components/ui/toast-icons'
-import { WorkspaceFileTabs } from '@/components/chat-workspace/WorkspaceFileTabs'
 import {
   WorkspaceButton,
   WorkspaceIcon,
   WorkspaceRow,
   WorkspaceSection,
+  WorkspaceScrollArea,
+  WorkspaceSourceGroup,
   WorkspaceSummary,
+  workspaceFileIcon,
 } from '@/components/chat-workspace/WorkspaceChrome'
+import { WorkspaceFileTabs } from '@/components/chat-workspace/WorkspaceFileTabs'
 import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
-import { csvWorkbook, decodeCsv } from '@/components/ledger-spreadsheet/csvWorkbook'
+import { type csvWorkbook, decodeCsv } from '@/components/ledger-spreadsheet/csvWorkbook'
+import { parseCsvWorkbook } from '@/components/ledger-spreadsheet/parseCsvWorkbook'
+import { flushLedgerEditor } from '@/components/ledger-spreadsheet/pendingEdits'
+import { ConversationSourceLink } from '@/components/memory/ConversationSourceLink'
+import { MemorySourceLink } from '@/components/memory/MemorySourceLink'
+import { proposalStatusLabel } from '@/components/tool-permission/ToolPermissionCard/shared/statusLabels'
+import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { Button } from '@/components/ui/Button'
-import { RunningSpinner } from '@/components/ui/spinner'
 import { VestryDecisionPill } from '@/components/ui/VestryDecisionBar'
+import { RunningSpinner } from '@/components/ui/spinner'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
 import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
@@ -32,6 +41,7 @@ import {
   Suspense,
   createContext,
   lazy,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -41,14 +51,11 @@ import {
   useState,
 } from 'react'
 import { toast } from 'sonner'
-import { ChatSourceDetail, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
+import { Link } from 'react-router'
+import { ChatArtifactsBrowsePanel, ChatSourceDetail } from './ChatSourcesBrowsePanel'
+import { WebSourcesList } from './WebSourcesList'
 import type { ChatSourceBrowseEntry } from './chatSources'
-import { MemorySourceLink } from '@/components/memory/MemorySourceLink'
-import { ConversationSourceLink } from '@/components/memory/ConversationSourceLink'
 import { type ChatWorkspaceFile, proposalCsv } from './chatWorkspaceFiles'
-import { flushLedgerEditor } from '@/components/ledger-spreadsheet/pendingEdits'
-import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
-import { proposalStatusLabel } from '@/components/tool-permission/ToolPermissionCard/shared/statusLabels'
 
 const ProposalSpreadsheet = lazy(() => import('@/components/ledger-spreadsheet/ProposalSpreadsheet'))
 const LedgerWorkbook = lazy(() => import('@/components/ledger-spreadsheet/LedgerWorkbook'))
@@ -69,7 +76,7 @@ export function isCsvAttachment(file: Pick<ChatFileAttachment, 'name' | 'mediaTy
   return /\.csv$/i.test(file.name) || file.mediaType.split(';')[0].trim() === 'text/csv'
 }
 export function ChatAttachmentIcon({ file }: { file: ChatWorkspaceFile }) {
-  return <WorkspaceIcon name={isCsvAttachment(file) ? 'spreadsheet' : 'document'} className="!size-6 shrink-0" />
+  return <WorkspaceIcon name={workspaceFileIcon(file)} className="!size-6 shrink-0" />
 }
 export function CsvPreviewButton({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
@@ -79,7 +86,7 @@ export function CsvPreviewButton({ file }: { file: ChatWorkspaceFile }) {
       type="button"
       aria-label={`Preview ${file.name}`}
       title={`Preview ${file.name}`}
-      className="absolute inset-0 cursor-pointer rounded-[inherit] transition-colors hover:bg-zinc-900/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="absolute inset-0 cursor-pointer rounded-[inherit] transition-colors hover:bg-zinc-900/[0.03] dark:hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => workspace.open(file)}
     />
   )
@@ -151,14 +158,14 @@ export function ChatCsvPreviewProvider({
   sessionId,
   children,
   files = EMPTY_FILES,
-  running = false,
   sourceEntries,
+  sessionTokens,
 }: {
   sessionId: string | undefined
   children: ReactNode
   files?: ChatWorkspaceFile[]
-  running?: boolean
   sourceEntries?: ChatSourceBrowseEntry[]
+  sessionTokens?: number
 }) {
   // Keying the state owner guarantees no cross-session file flashes or late reads.
   return (
@@ -168,8 +175,8 @@ export function ChatCsvPreviewProvider({
         sessionId,
         children,
         files,
-        running,
         sourceEntries,
+        sessionTokens,
       }}
     />
   )
@@ -178,10 +185,10 @@ function ChatWorkspace({
   sessionId,
   children,
   files,
-  running,
   sourceEntries,
+  sessionTokens,
 }: Required<
-  Pick<Parameters<typeof ChatCsvPreviewProvider>[0], 'files' | 'running'>
+  Pick<Parameters<typeof ChatCsvPreviewProvider>[0], 'files'>
 > &
   Parameters<typeof ChatCsvPreviewProvider>[0]) {
   const [tabs, setTabs] = useState<WorkspaceTab[]>([])
@@ -191,7 +198,6 @@ function ChatWorkspace({
   const [paneMounted, setPaneMounted] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [full, setFull] = useState(false)
-  const [details, setDetails] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [uploads, setUploads] = useState<Uploads | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -229,11 +235,11 @@ function ChatWorkspace({
     setSummaryOpen(false)
   }, [])
   const context = useMemo(() => ({ open, setUploads }), [open])
-  const showSources = () => {
+  const showArtifacts = () => {
     setTabs((current) =>
-      current.some((tab) => tab.id === 'sources') ? current : [...current, { id: 'sources' }]
+      current.some((tab) => tab.id === 'artifacts') ? current : [...current, { id: 'artifacts' }]
     )
-    setActiveId('sources')
+    setActiveId('artifacts')
     setVisible(true)
     setSummaryOpen(false)
   }
@@ -273,14 +279,25 @@ function ChatWorkspace({
   // One layout snapshot owns all non-animated dimensions. Only panel ratios
   // and visibility progress belong to Motion; controls never animate their slot.
   const [layout, setLayout] = useState({ width: 0, height: 0, controlsWidth: 0 })
-  const paneRatio = useMotionValue<number | null>(null)
-  // ASAR ypi / wpi: unified workspace panes have a 320px floor.
-  const defaultPaneWidth = Math.max(
+  // Browsing sources and reading files have independent resize preferences.
+  const sourcePaneRatio = useMotionValue<number | null>(null)
+  const filePaneRatio = useMotionValue<number | null>(null)
+  const paneRatio = active?.file ? filePaneRatio : sourcePaneRatio
+  // Keep the existing wide file layout; source browsing starts compact.
+  const defaultPaneWidth = active?.file ? Math.max(
     320,
     Math.min(layout.height * 1.6, layout.width - 500),
     Math.min(640, layout.width - 352)
-  )
+  ) : 440
   const maximumPaneWidth = Math.max(320, layout.width - 320)
+  // Initialize each content mode from its own default after the first measurement.
+  // The observer only measures; a user-resized ratio is never overwritten.
+  useLayoutEffect(() => {
+    if (layout.width <= 0 || paneRatio.get() !== null) return
+    const range = maximumPaneWidth - 320
+    const initial = Math.min(maximumPaneWidth, defaultPaneWidth)
+    paneRatio.set(range === 0 ? 0 : (initial - 320) / range)
+  }, [paneRatio, layout.width, maximumPaneWidth, defaultPaneWidth])
   const splitPaneWidth = useTransform(paneRatio, (ratio) => ratio === null
     ? Math.min(maximumPaneWidth, defaultPaneWidth)
     : 320 + ratio * (maximumPaneWidth - 320))
@@ -318,16 +335,6 @@ function ChatWorkspace({
           else if (entry.target === root.current) {
             measured.width = width
             measured.height = height
-            // lNa initializes once, so resizing the window preserves the ratio.
-            if (paneRatio.get() === null && width > 0) {
-              const maximum = Math.max(320, width - 320)
-              const initial = Math.max(
-                320,
-                Math.min(height * 1.6, width - 500),
-                Math.min(640, width - 352)
-              )
-              paneRatio.set(maximum === 320 ? 0 : Math.min(1, (initial - 320) / (maximum - 320)))
-            }
           }
         }
         setLayout((current) => {
@@ -432,11 +439,11 @@ function ChatWorkspace({
       toast.error('Could not copy. Try again.')
     }
   }
-  const sourceRows = (limit?: number) =>
-    sources.slice(0, limit).map((file) => (
+  const artifactRows = () =>
+    sources.map((file) => (
       <WorkspaceRow
         key={file.id}
-        icon={isCsvAttachment(file) ? 'spreadsheet' : 'document'}
+        icon={workspaceFileIcon(file)}
         onClick={() => open(file)}
         title={file.name}
       >
@@ -444,76 +451,52 @@ function ChatWorkspace({
       </WorkspaceRow>
     ))
   const summary = (
-    <VestrySelectionMenuShell className="cw-island">
+    <WorkspaceScrollArea surface className="cw-island">
       <div className="cw-island-content">
-        <WorkspaceSection title="Environment">
-          <WorkspaceRow
-            icon="runtime"
-            onClick={() => {
-              showSources()
-              setDetails(true)
-            }}
-            trailing={<span className="cw-row-meta">{running ? 'Running' : 'Idle'}</span>}
-          >
-            Vestry Runtime
-          </WorkspaceRow>
-          <WorkspaceRow
-            icon="document"
-            onClick={() => void copy(sessionId ?? '')}
-            title={sessionId}
-          >
-            Current session
-            <span className="cw-row-meta"> · {sessionId?.slice(0, 8) ?? 'New conversation'}</span>
-          </WorkspaceRow>
-          <WorkspaceRow
-            icon="folder"
-            onClick={showSources}
-            trailing={<span className="cw-row-meta">{sources.length}</span>}
-          >
-            Attachments
-          </WorkspaceRow>
+        <WorkspaceSection title="Artifacts" collapsible count={sources.length} action={
+          <WorkspaceButton icon="plus" label="Add artifacts" disabled={!uploads || uploads.busy}
+            onClick={() => picker.current?.click()} />
+        }>
+          {artifactRows()}
         </WorkspaceSection>
-        <WorkspaceSection
-          title="Sources"
-          action={
-            <WorkspaceButton
-              icon="plus"
-              label="Add attachments"
-              disabled={!uploads || uploads.busy}
-              onClick={() => picker.current?.click()}
-            />
-          }
-        >
-          {sourceRows(3)}
-          {!!sourceEntries?.length && (
-            <>
-              {sourceEntries
-                .filter((entry) => entry.kind)
-                .slice(0, 3)
-                .map((entry) => entry.kind === 'memory' ? (
-                  <MemorySourceLink key={entry.url} id={entry.referenceId!} note={entry.title ?? ''} title={entry.body ? entry.title : undefined} onOpen={(title) => openSource({ ...entry, title })} />
-                ) : (
-                  <ConversationSourceLink key={entry.url} sessionId={entry.referenceId!} onOpen={(title) => openSource({ ...entry, title })} />
-                ))}
-              {sourceEntries.some((entry) => !entry.kind) && (
-                <WorkspaceRow icon="link" onClick={showSources}>
-                  Web sources
-                  <span className="cw-row-meta">
-                    {' '}
-                    · {sourceEntries.filter((entry) => !entry.kind).length}
-                  </span>
-                </WorkspaceRow>
-              )}
-            </>
-          )}
-          {(sources.length > 0 || !!sourceEntries?.length) && (
-            <WorkspaceRow icon="link" onClick={showSources}>
-              View all
-            </WorkspaceRow>
-          )}
+        <WorkspaceSection title="Sources" collapsible count={sourceEntries?.length ?? 0}>
+          <WebSourcesList entries={sourceEntries ?? []} />
+          <WorkspaceSourceGroup label="Memory" icon={<WorkspaceIcon name="memory" />}
+            count={sourceEntries?.filter(entry => entry.kind === 'memory').length ?? 0}>
+            {sourceEntries?.filter(entry => entry.kind === 'memory').map(entry => (
+              <MemorySourceLink key={entry.url} id={entry.referenceId!} note={entry.title ?? ''}
+                title={entry.body ? entry.title : undefined} indented
+                onOpen={title => openSource({ ...entry, title })} />
+            ))}
+          </WorkspaceSourceGroup>
+          <WorkspaceSourceGroup label="Session" icon={<WorkspaceIcon name="conversation" />}
+            count={sourceEntries?.filter(entry => entry.kind === 'conversation').length ?? 0}>
+            {sourceEntries?.filter(entry => entry.kind === 'conversation').map(entry => (
+              <ConversationSourceLink key={entry.url} sessionId={entry.referenceId!} indented
+                onOpen={title => openSource({ ...entry, title })} />
+            ))}
+          </WorkspaceSourceGroup>
+        </WorkspaceSection>
+        <WorkspaceSection title="Usage">
+          <dl
+            className="m-0 flex min-h-8 items-center gap-2 text-[14px] text-foreground"
+            title="Total tokens recorded for this session, updated after each turn."
+          >
+            <dt className="flex min-w-0 flex-1 items-center gap-2">
+              <WorkspaceIcon name="usage" />
+              Session usage
+            </dt>
+            <dd className="m-0 shrink-0 whitespace-nowrap tabular-nums">
+              {sessionTokens === undefined ? '—' : `${sessionTokens.toLocaleString()} tokens`}
+            </dd>
+          </dl>
+          <Button asChild variant="secondary" size="default"
+            className="mb-1 w-full text-[14px] text-foreground hover:bg-foreground/10 dark:bg-control dark:hover:bg-control-hover">
+            <Link to="/settings/plan-usage">Manage usage and credits</Link>
+          </Button>
         </WorkspaceSection>
       </div>
-    </VestrySelectionMenuShell>
+    </WorkspaceScrollArea>
   )
   const toolbar = (
     <div className="cw-chrome cw-header-actions">
@@ -532,8 +515,8 @@ function ChatWorkspace({
     <WorkspaceFileTabs
       tabs={resolvedTabs.map((tab) => ({
         id: tab.id,
-        title: tab.file?.name ?? tab.source?.title ?? 'Sources',
-        icon: tab.file ? (isCsvAttachment(tab.file) ? 'spreadsheet' : 'document') : tab.source?.kind === 'memory' ? 'memory' : 'link',
+        title: tab.file?.name ?? tab.source?.title ?? 'Artifacts',
+        icon: tab.file ? workspaceFileIcon(tab.file) : tab.source?.kind === 'memory' ? 'memory' : 'link',
       }))}
       activeId={activeId}
       scrollPosition={tabScrollPosition}
@@ -544,7 +527,7 @@ function ChatWorkspace({
         return tab ? [tab] : []
       }))}
       onDoubleClick={() => changeFull(!full)}
-      afterSticky={<WorkspaceButton icon="plus" label="Browse files" onClick={showSources} />}
+      afterSticky={<WorkspaceButton icon="plus" label="Browse artifacts" onClick={showArtifacts} />}
       after={<>
         <WorkspaceButton icon={full ? 'collapse' : 'expand'}
           label={full ? 'Restore split' : 'Expand panel'} aria-pressed={full}
@@ -563,7 +546,7 @@ function ChatWorkspace({
         onClick={() => {
           if (visible) hide()
           else if (tabs.length) setVisible(true)
-          else showSources()
+          else showArtifacts()
         }}
       >
         <HugeiconsIcon
@@ -616,7 +599,7 @@ function ChatWorkspace({
               inert={!visible && !resizing}
               className="cw-chrome cw-panel"
               data-full={full}
-              aria-label={active?.file ? `CSV preview: ${active.file.name}` : active?.source ? `Source: ${active.source.title}` : 'Sources'}
+              aria-label={active?.file ? `CSV preview: ${active.file.name}` : active?.source ? `Source: ${active.source.title}` : 'Artifacts'}
             >
               <div className="cw-pane-resize">
                 {((visible && !full) || resizing) && (
@@ -643,7 +626,7 @@ function ChatWorkspace({
                     >
                       {proposalTabs.map((tab) => (
                         <div key={tab.id} className="min-h-0 flex-1 flex-col" style={{ display: tab.id === activeId ? 'flex' : 'none' }}>
-                          <FilePreview file={tab.file!} />
+                          <FilePreview file={tab.file!} active={visible && tab.id === activeId} />
                         </div>
                       ))}
                       {active?.file ? (
@@ -651,57 +634,17 @@ function ChatWorkspace({
                           <FilePreview
                             key={`${active.file.id}:${active.file.sha256}`}
                             file={active.file}
+                            active={visible}
                           />
                         )
                       ) : (
                         <div className="cw-file-content overflow-auto!">
                           {active?.source
                             ? <ChatSourceDetail key={active.id} entry={active.source} onOpenSource={openSource} />
-                            : <ChatSourcesBrowsePanel entries={sourceEntries ?? []} files={sources} onOpenFile={open} onOpenSource={openSource} />}
+                            : <ChatArtifactsBrowsePanel files={sources} onOpenFile={open} />}
                         </div>
                       )}
                     </div>
-                    {details && (
-                      <section className="cw-detail" aria-label="File information">
-                        <div className="cw-file-toolbar">
-                          <span className="cw-breadcrumb">
-                            {active?.file ? 'File information' : 'Session information'}
-                          </span>
-                          <WorkspaceButton
-                            icon="close"
-                            label="Close file information"
-                            onClick={() => setDetails(false)}
-                          />
-                        </div>
-                        <dl>
-                          <dt>Session</dt>
-                          <dd>{sessionId ?? 'New conversation'}</dd>
-                          <dt>Runtime status</dt>
-                          <dd>{running ? 'Running' : 'Idle'}</dd>
-                          {active?.file && (
-                            <>
-                              <dt>Path</dt>
-                              <dd>{active.file.relativePath}</dd>
-                              {'proposals' in active.file ? (
-                                <>
-                                  <dt>Source</dt>
-                                  <dd>Chat reply</dd>
-                                  <dt>Proposals</dt>
-                                  <dd>{active.file.proposals.length}</dd>
-                                </>
-                              ) : (
-                                <>
-                                  <dt>File size</dt>
-                                  <dd>{active.file.byteLength.toLocaleString()} bytes</dd>
-                                  <dt>SHA-256</dt>
-                                  <dd>{active.file.sha256}</dd>
-                                </>
-                              )}
-                            </>
-                          )}
-                        </dl>
-                      </section>
-                    )}
                   </div>
                 </motion.div>
               </motion.div>
@@ -748,7 +691,7 @@ function WorkspaceResizeHandle({
   )
 }
 
-function FilePreview({ file }: { file: ChatWorkspaceFile }) {
+const FilePreview = memo(function FilePreview({ file, active }: { file: ChatWorkspaceFile; active: boolean }) {
   const [loadedData, setData] = useState<{
     blob: Blob
     text: string
@@ -759,42 +702,42 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
   const [source, setSource] = useState(false)
   const [url, setUrl] = useState<string | null>(null)
   const [sourceText, setSourceText] = useState<string | null>(null)
-  const generatedData = useMemo(() => {
-    if (!('proposals' in file)) return null
-    const text = proposalCsv(file.proposals.map((proposal) => proposal.proposalGroup))
-    return { text, blob: new Blob([text], { type: 'text/csv;charset=utf-8' }), csv: null }
-  }, [file])
-  const data = generatedData ?? loadedData
+  const data = loadedData
+  const exportReady = 'proposals' in file || data !== null
   const csv = isCsvAttachment(file)
   const image = file.mediaType.startsWith('image/')
   const pdf = file.mediaType === 'application/pdf'
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt deliberately restarts the same authenticated read on retry.
+  const attachment = 'proposals' in file ? null : file
+  const { contentHref, sha256, byteLength, id, name } = attachment ?? {}
+  // biome-ignore lint/correctness/useExhaustiveDependencies: immutable file identity fields own reads; attempt restarts a failed read.
   useEffect(() => {
-    if ('proposals' in file) return
+    if (!attachment) return
+    const { contentHref, sha256, byteLength, id, name } = attachment
     const controller = new AbortController()
     setData(null)
     setError(false)
     void customFetchBlob(
-      file.contentHref,
-      { sha256: file.sha256, byteLength: file.byteLength },
+      contentHref,
+      { sha256, byteLength },
       {},
       controller.signal
     )
       .then(async (blob) => {
-        const bytes = new Uint8Array(await blob.arrayBuffer())
+        const bytes = await blob.arrayBuffer()
         if (controller.signal.aborted) return
-        const text = image || pdf ? '' : decodeCsv(bytes)
+        const parsed = csv ? await parseCsvWorkbook(bytes, id, name, controller.signal) : null
+        if (controller.signal.aborted) return
         setData({
           blob,
-          text,
-          csv: csv ? csvWorkbook(text, file.id, file.name) : null,
+          text: parsed?.text ?? (image || pdf ? '' : decodeCsv(new Uint8Array(bytes))),
+          csv: parsed?.csv ?? null,
         })
       })
       .catch(() => {
         if (!controller.signal.aborted) setError(true)
       })
     return () => controller.abort()
-  }, [file, attempt, csv, image, pdf])
+  }, [contentHref, sha256, byteLength, id, name, attempt, csv, image, pdf])
   useEffect(() => {
     if (!data || (!image && !pdf)) return
     const objectUrl = URL.createObjectURL(data.blob)
@@ -883,7 +826,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
         <WorkspaceButton
           icon="copy"
           label="Copy file contents"
-          disabled={!data || image || pdf}
+          disabled={!exportReady || image || pdf}
           onClick={() => void exportFile(false)}
         />
         <Popover.Root>
@@ -902,7 +845,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
               <VestrySelectionMenuShell className="cw-island">
                 <div className="cw-island-content">
                   <WorkspaceSection title={file.name}>
-                    <WorkspaceRow icon="folder" disabled={!data} onClick={() => void exportFile(true)}>
+                    <WorkspaceRow icon="folder" disabled={!exportReady} onClick={() => void exportFile(true)}>
                       {'proposals' in file ? 'Download CSV' : 'Download original'}
                     </WorkspaceRow>
                     <WorkspaceRow icon="copy" onClick={() => void copy(file.relativePath)}>
@@ -920,7 +863,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
           <>
             <div className="h-full min-h-0 flex-col" style={{ display: source ? 'none' : 'flex' }}>
               <Suspense fallback={<PreviewLoading />}>
-                <ProposalSpreadsheet {...file} />
+                <ProposalSpreadsheet {...file} active={active && !source} />
               </Suspense>
             </div>
             {source && <pre className="cw-raw">{sourceText ?? data?.text}</pre>}
@@ -945,6 +888,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
               sheets={[]}
               lookup={{}}
               editable={false}
+              active={active}
               onReady={ignoreReady}
             />
           </Suspense>
@@ -954,7 +898,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
       </div>
     </>
   )
-}
+})
 function PreviewLoading() {
   return (
     <div className="cw-status">

@@ -42,7 +42,7 @@ type BalanceReconciliationDialogProps = {
   onTargetBalanceChange: (value: string) => void
   onDateChange: (value: string) => void
   onNoteChange: (value: string) => void
-  onSubmit: () => void | Promise<void>
+  onSubmit: (expectedBalance?: string) => void | Promise<void>
 }
 
 export type BalanceReconciliationPanelProps = {
@@ -276,20 +276,20 @@ export function BalanceReconciliationDialog({
     isFetching: previewBusy,
     error: previewError,
   } = useQuery({
-    queryKey: ['accounts', account.id, 'reconciliation-preview', targetBalanceValue],
+    queryKey: ['accounts', account.id, 'reconciliation-preview', targetBalanceValue, date],
     enabled: open && targetBalanceValue.trim() !== '',
     retry: false,
     queryFn: ({ signal }) =>
-      customFetch<{ amount: string; direction: 'increase' | 'decrease' }>(
+      customFetch<{ amount: string; direction: 'increase' | 'decrease'; current_balance: string }>(
         `/accounts/${account.id}/reconciliations/preview`,
         {
           method: 'POST',
           signal,
-          body: { target_balance: targetBalanceValue },
+          body: { target_balance: targetBalanceValue, as_of: date },
         }
       ),
   })
-  const currentBalanceInputValue = formatCurrencyAmountForWire(currentBalance, currency)
+  const currentBalanceInputValue = adjustment?.current_balance ?? formatCurrencyAmountForWire(currentBalance, currency)
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
@@ -328,7 +328,7 @@ export function BalanceReconciliationDialog({
               size="sm"
               className="ml-auto h-7 shrink-0 px-[13px] text-[12px]"
               disabled={busy || previewBusy || !adjustment || !!previewError}
-              onClick={() => void onSubmit()}
+              onClick={() => void onSubmit(adjustment?.current_balance)}
             >
               Reconcile
             </Button>

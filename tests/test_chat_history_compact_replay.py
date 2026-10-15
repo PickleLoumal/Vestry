@@ -24,6 +24,28 @@ def record(seq, kind, payload, turn_id="turn-1"):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["commentary", "final_answer"])
+async def test_resolved_provisional_phase_keeps_cold_history_compact(phase):
+    records = (
+        record(1, "item_started", {"item": {
+            "id": "answer", "type": "agentMessage", "text": "", "phase": None,
+        }}),
+        record(2, "item_delta", {
+            "itemId": "answer", "method": "item/agentMessage/delta", "delta": "Hello",
+        }),
+        record(3, "item_completed", {"item": {
+            "id": "answer", "type": "agentMessage", "text": "Hello", "phase": phase,
+        }}),
+    )
+    control = SimpleNamespace(protocol_records=AsyncMock(return_value=records))
+    result = await ChatProtocolProjector(control).replay(
+        user_id="owner", thread_id="thread"
+    )
+    assert [r.sequence for r in result] == [1, 3]
+    assert fold_protocol_items(result) == fold_protocol_items(records)
+
+
+@pytest.mark.asyncio
 async def test_cold_replay_uses_complete_items_and_retains_interrupted_content():
     records = (
         record(
@@ -203,3 +225,135 @@ async def test_replay_query_excludes_only_non_ui_context_records():
         )
         == ()
     )
+
+
+@pytest.mark.parametrize(
+    "initial,duplicate,phase",
+    [
+        ("a", False, "final_answer"),
+        ("", True, "final_answer"),
+        ("", False, "commentary"),
+    ],
+)
+def test_compaction_preserves_nonreplaceable_agent_lifecycles(
+    initial, duplicate, phase
+):
+    from vestry.runtime.chat_protocol import compact_protocol_records
+
+    source = [
+        record(
+            1,
+            "item_started",
+            {
+                "item": {
+                    "id": "a",
+                    "type": "agentMessage",
+                    "phase": "final_answer",
+                    "text": initial,
+                }
+            },
+        )
+    ]
+    if duplicate:
+        source.append(
+            record(
+                2,
+                "item_started",
+                {
+                    "item": {
+                        "id": "a",
+                        "type": "agentMessage",
+                        "phase": "final_answer",
+                        "text": "",
+                    }
+                },
+            )
+        )
+    source += [
+        record(
+            3,
+            "item_delta",
+            {"itemId": "a", "method": "item/agentMessage/delta", "delta": "b"},
+        ),
+        record(
+            4,
+            "item_completed",
+            {
+                "item": {
+                    "id": "a",
+                    "type": "agentMessage",
+                    "phase": phase,
+                    "text": initial + "b",
+                }
+            },
+        ),
+    ]
+    assert compact_protocol_records(source) == tuple(source)
+
+
+def test_repeated_completions_preserve_both_streamed_segments():
+    from vestry.runtime.chat_protocol import compact_protocol_records
+
+    source = (
+        record(
+            1, "item_started", {"item": {"id": "a", "type": "agentMessage", "text": ""}}
+        ),
+        record(
+            2,
+            "item_delta",
+            {"itemId": "a", "method": "item/agentMessage/delta", "delta": "A"},
+        ),
+        record(
+            3,
+            "item_completed",
+            {"item": {"id": "a", "type": "agentMessage", "text": "A"}},
+        ),
+        record(
+            4,
+            "item_delta",
+            {"itemId": "a", "method": "item/agentMessage/delta", "delta": "B"},
+        ),
+        record(
+            5,
+            "item_completed",
+            {"item": {"id": "a", "type": "agentMessage", "text": "AB"}},
+        ),
+    )
+    assert compact_protocol_records(source) == source
+
+
+def test_frontend_parity_fixture_matches_the_current_backend_compactor():
+    import json
+    from pathlib import Path
+
+    from vestry.runtime.chat_protocol import (
+        compact_protocol_records,
+        protocol_record_notification,
+    )
+
+    cases = json.loads(
+        Path(
+            "frontend/src/pages/ChatPage/__tests__/fixtures/compact-history-parity.json"
+        ).read_text()
+    )
+    for case in cases:
+        source = []
+        for frame in case["full"]:
+            method, params = frame["method"], dict(frame["params"])
+            params.pop("threadId", None)
+            params.pop("turnId", None)
+            if method in {"turn/started", "turn/completed"}:
+                kind = method.replace("/", "_")
+            elif method in {"item/started", "item/completed"}:
+                kind = method.replace("/", "_")
+                params["atMs"] = params.pop(
+                    "startedAtMs" if kind == "item_started" else "completedAtMs"
+                )
+            else:
+                kind = "item_delta"
+                params["method"] = method
+            source.append(record(frame["seq"], kind, params))
+        assert [
+            protocol_record_notification(value)
+            for value in compact_protocol_records(source)
+        ] == case["compact"]

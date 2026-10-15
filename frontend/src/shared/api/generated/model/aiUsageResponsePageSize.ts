@@ -6,12 +6,12 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AiUsageResponsePageSize =
-  (typeof AiUsageResponsePageSize)[keyof typeof AiUsageResponsePageSize]
+export type AiUsageResponsePageSize = typeof AiUsageResponsePageSize[keyof typeof AiUsageResponsePageSize];
+
 
 export const AiUsageResponsePageSize = {
   NUMBER_25: 25,
   NUMBER_50: 50,
   NUMBER_100: 100,
   NUMBER_200: 200,
-} as const
+} as const;

@@ -308,6 +308,9 @@ async def list_transactions(
     account_id: UUID | None = Query(
         None, description="Filter by source or destination account before pagination"
     ),
+    subscription_id: UUID | None = Query(
+        None, description="Filter by subscription before pagination"
+    ),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
     tag: list[str] | None = Query(
@@ -354,6 +357,8 @@ async def list_transactions(
         normalized_tags = _normalize_filter_values(tag)
         normalized_category_ids = _normalize_filter_values(category_id)
         account_filter = {"account_id": str(account_id)} if account_id else {}
+        if isinstance(subscription_id, UUID):
+            account_filter["subscription_id"] = str(subscription_id)
         if isinstance(root_category_id, UUID):
             account_filter["root_category_id"] = str(root_category_id)
 

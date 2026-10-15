@@ -410,6 +410,7 @@ export const WorkActivityEventSchema = RuntimeEventBaseSchema.extend({
     'matching_capabilities',
     'assembling_context',
     'preparing_verification',
+    'checking_evidence',
     'starting_analysis',
     'context_compaction',
     'web_search',
@@ -654,11 +655,11 @@ export const ReasoningWindowCompletedEventSchema = RuntimeEventBaseSchema.extend
   status: z.enum(['completed', 'truncated', 'error', 'cancelled']),
 })
 
-/** Lifecycle start for one user-visible commentary item. */
+/** One assistant item; null is provisional until the provider resolves its phase. */
 export const AssistantMessageStartedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message_started'),
   item_id: NonBlankStringSchema,
-  phase: z.enum(['commentary', 'final_answer']),
+  phase: z.enum(['commentary', 'final_answer']).nullable(),
   output_index: z.number().int().min(0),
 })
 
@@ -666,7 +667,7 @@ export const AssistantMessageStartedEventSchema = RuntimeEventBaseSchema.extend(
 export const AssistantMessageDeltaEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message_delta'),
   item_id: NonBlankStringSchema,
-  phase: z.enum(['commentary', 'final_answer']),
+  phase: z.enum(['commentary', 'final_answer']).nullable(),
   output_index: z.number().int().min(0),
   delta: PreservedStringSchema,
 })
@@ -686,15 +687,38 @@ export const MemoryCitationSchema = runtimeObject({
 
 export type MemoryCitation = z.infer<typeof MemoryCitationSchema>
 
-export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
+const AssistantMessageEventObjectSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message'),
   item_id: NonBlankStringSchema,
-  phase: z.enum(['commentary', 'final_answer']),
+  phase: z.enum(['commentary', 'final_answer']).nullable(),
   status: z.enum(['completed', 'retracted']).default('completed'),
   output_index: z.number().int().min(0).default(0),
-  text: PreservedNonBlankStringSchema,
+  text: PreservedStringSchema,
   memory_citation: MemoryCitationSchema.nullable().optional(),
 })
+
+const validateAssistantMessagePhase = (
+  event: z.infer<typeof AssistantMessageEventObjectSchema>,
+  context: z.RefinementCtx
+) => {
+  if (event.status !== 'retracted' && event.text.trim().length === 0) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['text'],
+      message: 'Completed assistant messages require non-whitespace text',
+    })
+  }
+  if (event.phase === null && event.status !== 'retracted') {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['phase'],
+      message: 'Completed assistant messages require a resolved phase',
+    })
+  }
+}
+
+export const AssistantMessageEventSchema =
+  AssistantMessageEventObjectSchema.superRefine(validateAssistantMessagePhase)
 
 export const FinalResponseIdentitySchema = runtimeObject({
   memory_citation: MemoryCitationSchema.nullable().optional(),
@@ -767,14 +791,16 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   ReasoningWindowCompletedEventSchema,
   AssistantMessageStartedEventSchema,
   AssistantMessageDeltaEventSchema,
-  AssistantMessageEventSchema,
+  AssistantMessageEventObjectSchema,
   AnswerDocumentEventSchema,
   ArtifactEventSchema,
   StreamErrorEventSchema,
   RunCompletedEventSchema,
   RunInterruptedEventSchema,
   RunFailedEventSchema,
-])
+]).superRefine((event, context) => {
+  if (event.event === 'assistant_message') validateAssistantMessagePhase(event, context)
+})
 
 const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEvent => {
   let issues: z.ZodIssue[] = []

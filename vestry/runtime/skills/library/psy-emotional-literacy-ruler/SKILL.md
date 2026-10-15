@@ -2,7 +2,7 @@
 name: psy-emotional-literacy-ruler
 display_name: "RULER emotional literacy sequence"
 domain: psychology
-version: "1"
+version: "2"
 priority: 67
 description: "RULER-based emotional literacy sequence for recognizing, understanding, labeling, expressing, and regulating emotions."
 when_to_use: "Use when users ask about emotional regulation, classroom conflict, anxiety before assessments, emotion naming, SEL design, or structured emotional literacy practice."
@@ -82,34 +82,6 @@ Apply these principles:
    - RULER teaches students to RESPOND to emotions, not to suppress them.
    - "Don't be angry" is not emotional regulation. "I notice I'm angry — what's causing it, and what would be a helpful response?" IS regulation.
    - All emotions are valid; not all behaviours are appropriate. RULER helps students separate the emotion (always OK) from the behaviour (which they can choose).
-
-Return your output in this exact format:
-
-## RULER Sequence: [Context Description]
-
-**Emotional context:** [The situation]
-**For:** [Student level]
-**RULER tool(s):** [Which anchor(s) to use]
-
-### Teacher Modelling
-
-[How the teacher should model the RULER skill first — specific language and example]
-
-### Sequence Steps
-
-For each step:
-**Step [N]: [RULER Skill — Recognise/Understand/Label/Express/Regulate]**
-- **Activity:** [What students do]
-- **Teacher script:** [Specific language to use]
-- **What to look for:** [Signs the step is working]
-
-### Academic Integration
-
-[How to embed this sequence into subject content — specific examples]
-
-### Sustaining the Practice
-
-[How to maintain emotional literacy beyond this sequence — routines, language, ongoing use of tools]
 
 **Self-check before returning output:** Verify that (a) the right RULER tool is selected for the situation, (b) the teacher models the skill before students practise it, (c) emotional vocabulary is expanded beyond basic terms, (d) regulation is taught as response management, not emotion suppression, and (e) the sequence is practical and time-efficient.
 ```

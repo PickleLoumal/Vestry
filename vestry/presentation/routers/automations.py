@@ -520,12 +520,14 @@ async def list_automation_runs(
     automation_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[AutomationService, Depends(_require_automation_service)],
+    run_id: UUID | None = None,
 ) -> AutomationRunListResponse:
     try:
         with ledger_owner_scope(current_user.actor):
             runs = await service.list_runs(
                 user_id=current_user.actor,
                 automation_id=automation_id,
+                **({"run_id": run_id} if run_id is not None else {}),
             )
         items = [AutomationRunResponse.model_validate(run) for run in runs]
         return AutomationRunListResponse(runs=items, total=len(items))

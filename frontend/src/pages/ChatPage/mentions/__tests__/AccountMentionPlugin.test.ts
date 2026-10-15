@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { VESTRY_PLUGINS } from '@/pages/PluginsPage/catalog'
 import { AccountMentionNode } from '../AccountMentionNode'
-import { $insertChatMentionAtTrigger } from '../AccountMentionPlugin'
+import { $insertChatMentionAtTrigger, handleMentionMenuKeyDown } from '../AccountMentionPlugin'
 import { serializeCurrentEditor } from '../serialization'
 import { type ChatMention, mentionFromPlugin } from '../types'
 
@@ -137,5 +137,49 @@ describe('AccountMentionPlugin', () => {
         },
       ],
     })
+  })
+})
+
+describe('mention keyboard ownership', () => {
+  const run = (
+    event: KeyboardEvent,
+    candidates: { kind: 'add-files' }[] = [{ kind: 'add-files' }]
+  ) => {
+    const select = vi.fn()
+    const dismiss = vi.fn()
+    const setActiveIndex = vi.fn()
+    const handled = handleMentionMenuKeyDown({
+      event,
+      candidates,
+      activeIndex: 0,
+      select,
+      dismiss,
+      setActiveIndex,
+    })
+    return { handled, select, dismiss, setActiveIndex }
+  }
+  it('lets IME confirmation pass without selecting or closing a mention', () => {
+    for (const event of [
+      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }),
+      new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229 }),
+    ]) {
+      const result = run(event)
+      expect(result.handled).toBe(false)
+      expect(result.select).not.toHaveBeenCalled()
+    }
+  })
+  it('dismisses empty results with Escape without producing an invalid selection', () => {
+    expect(run(new KeyboardEvent('keydown', { key: 'Escape' }), []).dismiss).toHaveBeenCalledOnce()
+    const result = run(new KeyboardEvent('keydown', { key: 'ArrowDown' }), [])
+    expect(result.handled).toBe(false)
+    expect(result.setActiveIndex).not.toHaveBeenCalled()
+  })
+  it('wraps arrows and does not turn modified Enter into a mention selection', () => {
+    const result = run(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+    expect(result.setActiveIndex.mock.calls[0][0](0)).toBe(0)
+    expect(
+      run(new KeyboardEvent('keydown', { key: 'Enter', altKey: true })).select
+    ).not.toHaveBeenCalled()
+    expect(run(new KeyboardEvent('keydown', { key: 'Enter' })).select).toHaveBeenCalledOnce()
   })
 })

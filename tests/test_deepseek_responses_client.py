@@ -233,20 +233,26 @@ def test_deepseek_reasoning_effort_matches_native_responses_contract() -> None:
     def options(effort: str) -> dict[str, Any]:
         return {"provider_options": {"thinking": True, "reasoning_effort": effort}}
 
-    assert deepseek_module._reasoning_effort(options("low")) == "low"
-    assert deepseek_module._reasoning_effort(options("high")) == "high"
-    assert deepseek_module._reasoning_effort(options("max")) == "max"
-    assert deepseek_module._reasoning_effort(None) == "high"
-    assert deepseek_module._reasoning_effort(options("none")) == "none"
-    assert deepseek_module._reasoning_effort(options("minimal")) == "low"
-    assert deepseek_module._reasoning_effort(options("medium")) == "high"
-    assert deepseek_module._reasoning_effort(options("xhigh")) == "high"
+    assert deepseek_module.resolve_deepseek_reasoning_effort(options("low")) == "low"
+    assert deepseek_module.resolve_deepseek_reasoning_effort(options("high")) == "high"
+    assert deepseek_module.resolve_deepseek_reasoning_effort(options("max")) == "max"
+    assert deepseek_module.resolve_deepseek_reasoning_effort(None) == "high"
+    assert deepseek_module.resolve_deepseek_reasoning_effort(options("none")) == "none"
     assert (
-        deepseek_module._reasoning_effort({"provider_options": {"thinking": False}})
+        deepseek_module.resolve_deepseek_reasoning_effort(options("minimal")) == "low"
+    )
+    assert (
+        deepseek_module.resolve_deepseek_reasoning_effort(options("medium")) == "high"
+    )
+    assert deepseek_module.resolve_deepseek_reasoning_effort(options("xhigh")) == "high"
+    assert (
+        deepseek_module.resolve_deepseek_reasoning_effort(
+            {"provider_options": {"thinking": False}}
+        )
         == "none"
     )
     with pytest.raises(ValueError, match="none, minimal, low"):
-        deepseek_module._reasoning_effort(options("ultra"))
+        deepseek_module.resolve_deepseek_reasoning_effort(options("ultra"))
 
 
 @pytest.mark.asyncio
@@ -1734,3 +1740,123 @@ async def test_sse_data_resets_idle_deadline_without_limiting_total_turn_time():
         assert len(events) == 4
     finally:
         await response.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,output,error_match",
+    [
+        ("incomplete", [], "was incomplete"),
+        ("failed", [], "provider rejected selection"),
+        (
+            "completed",
+            [{"id": "unsupported", "type": "code_interpreter_call"}],
+            "unsupported output item type",
+        ),
+    ],
+)
+async def test_nonstream_billed_failure_exposes_usage_without_second_receipt(
+    status: str,
+    output: list[dict[str, Any]],
+    error_match: str,
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    requests: list[dict[str, Any]] = []
+    metadata = {
+        "run_id": "run-selection",
+        "session_id": "session-selection",
+        "usage_scenario": "chat",
+    }
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(await request.aread()))
+        return httpx.Response(
+            200,
+            json={
+                "id": "selection-failure",
+                "status": status,
+                "output": output,
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "error": {
+                    "code": "invalid_request",
+                    "message": "provider rejected selection",
+                },
+                "usage": _usage(
+                    input_tokens=11,
+                    output_tokens=23,
+                    cached_tokens=3,
+                    reasoning_tokens=4,
+                ),
+            },
+        )
+
+    client = _client(handler)
+    try:
+        with pytest.raises(RuntimeError, match=error_match) as caught:
+            await client.create(
+                model="deepseek-v4-pro",
+                input="Select existing evidence.",
+                stream=False,
+                tools=[],
+                tool_choice="none",
+                metadata=metadata,
+                previous_response_id=None,
+                continuation_state=None,
+                text={
+                    "format": {
+                        "type": "json_schema",
+                        "name": "selection",
+                        "strict": True,
+                        "schema": {
+                            "type": "object",
+                            "properties": {},
+                            "additionalProperties": False,
+                        },
+                    }
+                },
+            )
+        error = caught.value
+        assert error.usage_recorded is True
+        assert error.provider_usage_reported is True
+        assert error.provider_usage == {
+            "input_tokens": 11,
+            "cached_input_tokens": 3,
+            "output_tokens": 23,
+            "reasoning_tokens": 4,
+        }
+        assert len(requests) == 1
+        assert requests[0]["text"]["format"]["type"] == "json_schema"
+        assert not any(
+            key in requests[0]
+            for key in ("tools", "previous_response_id", "continuation_state")
+        )
+        assert len(provider_usage_spy["recorded"]) == 1
+        assert provider_usage_spy["recorded"][0]["metadata"] == metadata
+        assert provider_usage_spy["uncertain"] == []
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_nonstream_missing_usage_does_not_claim_reported_usage(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    client = _client(
+        lambda _request: httpx.Response(
+            200,
+            json={
+                "id": "selection-no-usage",
+                "status": "incomplete",
+                "output": [],
+            },
+        )
+    )
+    try:
+        with pytest.raises(RuntimeError, match=r"omitted required.*usage") as caught:
+            await client.create(model="deepseek-v4-pro", input="Select.", stream=False)
+        assert getattr(caught.value, "provider_usage_reported", False) is False
+        assert getattr(caught.value, "provider_usage", None) is None
+        assert provider_usage_spy["recorded"] == []
+        assert len(provider_usage_spy["uncertain"]) == 1
+    finally:
+        await client.close()

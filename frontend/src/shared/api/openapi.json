@@ -1396,6 +1396,316 @@
         }
       }
     },
+    "/ai/usage/tokens": {
+      "get": {
+        "tags": [
+          "AI Usage"
+        ],
+        "summary": "Get Ai Token Totals",
+        "operationId": "get_ai_token_totals_ai_usage_tokens_get",
+        "parameters": [
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiUsageTokenTotals"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/usage/sessions/{session_id}/tokens": {
+      "get": {
+        "tags": [
+          "AI Usage"
+        ],
+        "summary": "Get Ai Session Token Totals",
+        "operationId": "get_ai_session_token_totals_ai_usage_sessions__session_id__tokens_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiSessionTokenTotals"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/usage/reporting-currency": {
+      "get": {
+        "tags": [
+          "AI Usage"
+        ],
+        "summary": "Get Ai Reporting Currency",
+        "description": "Display conversion only. Original provider accounting remains in USD.",
+        "operationId": "get_ai_reporting_currency_ai_usage_reporting_currency_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiReportingCurrency"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/usage/activity": {
+      "get": {
+        "tags": [
+          "AI Usage"
+        ],
+        "summary": "Get Ai Token Activity",
+        "operationId": "get_ai_token_activity_ai_usage_activity_get",
+        "parameters": [
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTokenActivityResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/attribution/evaluations/runs/{run_id}": {
       "get": {
         "tags": [
@@ -3499,206 +3809,6 @@
         }
       }
     },
-    "/admin/import/cookie": {
-      "post": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin Import Cookie",
-        "operationId": "admin_import_cookie_admin_import_cookie_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Admin",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Admin"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_admin_import_cookie_admin_import_cookie_post"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportCookieResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/reset/run": {
-      "post": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin Reset Run",
-        "operationId": "admin_reset_run_admin_reset_run_post",
-        "parameters": [
-          {
-            "name": "X-Vestry-Admin-Confirm",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Must be RESET when apply=true",
-              "title": "X-Vestry-Admin-Confirm"
-            },
-            "description": "Must be RESET when apply=true"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Admin",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Admin"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_admin_reset_run_admin_reset_run_post"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResetLedgerResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/admin/diag/month": {
       "get": {
         "tags": [
@@ -4429,9 +4539,6 @@
     },
     "/transactions/list": {
       "get": {
-        "tags": [
-          "Transactions"
-        ],
         "summary": "List Transactions",
         "description": "List transactions with pagination and optional date/category filtering.\n\nArgs:\n    page: Page number (1-indexed).\n    limit: Maximum records per page.\n    start_date: Optional start date filter.\n    end_date: Optional end date filter.\n    category_id: Optional category filter (matrix drill-down).\n    include_descendants: Roll a parent category into all descendant leaves.\n\nReturns:\n    Paginated list of transactions.",
         "operationId": "list_transactions_transactions_list_get",
@@ -4481,6 +4588,25 @@
               "title": "Account Id"
             },
             "description": "Filter by source or destination account before pagination"
+          },
+          {
+            "name": "subscription_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by subscription before pagination",
+              "title": "Subscription Id"
+            },
+            "description": "Filter by subscription before pagination"
           },
           {
             "name": "start_date",
@@ -7898,6 +8024,176 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CategoryDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ledgers/history/preview": {
+      "post": {
+        "tags": [
+          "Ledgers"
+        ],
+        "summary": "Preview Ledger History",
+        "operationId": "preview_ledger_history_ledgers_history_preview_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerHistoryReadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerHistoryReadResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ledgers/history/proposals": {
+      "post": {
+        "tags": [
+          "Ledgers"
+        ],
+        "summary": "Propose Ledger History Repair",
+        "operationId": "propose_ledger_history_repair_ledgers_history_proposals_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerHistoryProposalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupedProposalToolResult"
                 }
               }
             }
@@ -12766,6 +13062,144 @@
         }
       }
     },
+    "/agents/proposal-approval-preferences": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Proposal Approval Preferences",
+        "operationId": "get_proposal_approval_preferences_agents_proposal_approval_preferences_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalApprovalPreferences"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Set Proposal Approval Preferences",
+        "operationId": "set_proposal_approval_preferences_agents_proposal_approval_preferences_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalApprovalPreferenceUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalApprovalPreferences"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/sessions/{session_id}/attachments": {
       "post": {
         "tags": [
@@ -12834,6 +13268,85 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChatAttachmentReferenceModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/artifacts": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "List Chat Artifacts",
+        "description": "List committed uploads and published outputs from the owned session catalog.",
+        "operationId": "list_chat_artifacts_agents_sessions__session_id__artifacts_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatAttachmentReferenceModel"
+                  },
+                  "title": "Response List Chat Artifacts Agents Sessions  Session Id  Artifacts Get"
                 }
               }
             }
@@ -14242,11 +14755,8 @@
     },
     "/agents/sessions/{session_id}/history": {
       "get": {
-        "tags": [
-          "Agents"
-        ],
         "summary": "Get Session History",
-        "description": "Get conversation history for a specific session.\n\nReturns:\n    List of interactions (query + response_summary) ordered by time.",
+        "description": "Get conversation history for a specific session.\n\nReturns:\n    Interactions with query, canonical document and attribution, ordered by time.",
         "operationId": "get_session_history_agents_sessions__session_id__history_get",
         "parameters": [
           {
@@ -14266,6 +14776,32 @@
               "type": "integer",
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Preview"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Document Id"
             }
           },
           {
@@ -15929,9 +16465,6 @@
     },
     "/automations/{automation_id}/runs": {
       "get": {
-        "tags": [
-          "Automations"
-        ],
         "summary": "List Automation Runs",
         "operationId": "list_automation_runs_automations__automation_id__runs_get",
         "parameters": [
@@ -15943,6 +16476,23 @@
               "type": "string",
               "format": "uuid",
               "title": "Automation Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
             }
           },
           {
@@ -19900,97 +20450,70 @@
         }
       }
     },
-    "/ai/usage/reporting-currency": {
+    "/accounts/{account_id}/balance-history": {
       "get": {
         "tags": [
-          "AI Usage"
+          "Accounts"
         ],
-        "summary": "Get Ai Reporting Currency",
-        "description": "Display conversion only. Original provider accounting remains in USD.",
-        "operationId": "get_ai_reporting_currency_ai_usage_reporting_currency_get",
+        "summary": "Account Balance History",
+        "operationId": "account_balance_history_accounts__account_id__balance_history_get",
         "parameters": [
           {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AiReportingCurrency"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/ai/usage/activity": {
-      "get": {
-        "tags": [
-          "AI Usage"
-        ],
-        "summary": "Get Ai Token Activity",
-        "operationId": "get_ai_token_activity_ai_usage_activity_get",
-        "parameters": [
-          {
-            "name": "start_date",
-            "in": "query",
+            "name": "account_id",
+            "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "format": "date",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1m",
+                "3m",
+                "6m",
+                "all"
+              ],
+              "type": "string",
+              "default": "1m",
+              "title": "Period"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Start Date"
             }
           },
           {
             "name": "end_date",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "format": "date",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "End Date"
             }
           },
@@ -20033,7 +20556,673 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AiTokenActivityResponse"
+                  "$ref": "#/components/schemas/AccountBalanceHistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "List Notifications",
+        "operationId": "list_notifications_notifications_get",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "memory",
+                      "subscription",
+                      "installment",
+                      "budget",
+                      "usage",
+                      "automation"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unread"
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Favorite"
+            }
+          },
+          {
+            "name": "show_snoozed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Show Snoozed"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/read": {
+      "patch": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Mark Notifications Read",
+        "operationId": "mark_notifications_read_notifications_read_patch",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationReadUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/state": {
+      "patch": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Update Notifications",
+        "operationId": "update_notifications_notifications_state_patch",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationStateUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationReadResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/{notification_id}/next-cycle": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Notification Next Cycle",
+        "operationId": "notification_next_cycle_notifications__notification_id__next_cycle_get",
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Notification Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationNextCycle"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/{notification_id}/memory-changes": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Notification Memory Changes",
+        "operationId": "notification_memory_changes_notifications__notification_id__memory_changes_get",
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Notification Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WikiTopicChange"
+                  },
+                  "title": "Response Notification Memory Changes Notifications  Notification Id  Memory Changes Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/topic-history": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Memory Topic History",
+        "operationId": "memory_topic_history_memory_topic_history_get",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "head",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Head"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryTopicHistory"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/pairing-qr": {
+      "post": {
+        "tags": [
+          "Device sync"
+        ],
+        "summary": "Pairing Qr",
+        "description": "Issue a binding only from the authenticated desktop loopback interface.",
+        "operationId": "pairing_qr_sync_pairing_qr_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -21506,6 +22695,105 @@
         "title": "AccountingJobKindSummaryResponse",
         "description": "Payload-free completion counts for one run-accounting job kind."
       },
+      "AiReportingCurrency": {
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "usd_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usd Rate"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "as_of"
+        ],
+        "title": "AiReportingCurrency"
+      },
+      "AiSessionTokenTotals": {
+        "properties": {
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Tokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total_tokens"
+        ],
+        "title": "AiSessionTokenTotals"
+      },
+      "AiTokenActivityDay": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "date",
+          "count"
+        ],
+        "title": "AiTokenActivityDay"
+      },
+      "AiTokenActivityResponse": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "title": "End Date"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/AiTokenActivityDay"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "days"
+        ],
+        "title": "AiTokenActivityResponse"
+      },
       "AiUsageComparison": {
         "properties": {
           "start_date": {
@@ -21853,6 +23141,147 @@
         ],
         "title": "AiUsageModelBreakdown"
       },
+      "AiUsageRecentGroup": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "first_created_at": {
+            "type": "string",
+            "title": "First Created At"
+          },
+          "scenario": {
+            "type": "string",
+            "title": "Scenario"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "model_label": {
+            "type": "string",
+            "title": "Model Label"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Input Tokens"
+          },
+          "cached_input_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Cached Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Output Tokens"
+          },
+          "reasoning_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Reasoning Tokens"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Tokens"
+          },
+          "cost_usd_ticks": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd Ticks"
+          },
+          "missing_cost_requests": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Missing Cost Requests"
+          },
+          "request_count": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Request Count"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/AiUsageRecentRow"
+            },
+            "type": "array",
+            "title": "Requests"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "first_created_at",
+          "scenario",
+          "provider",
+          "model",
+          "model_label",
+          "input_tokens",
+          "cached_input_tokens",
+          "output_tokens",
+          "reasoning_tokens",
+          "total_tokens",
+          "cost_usd_ticks",
+          "missing_cost_requests",
+          "request_count",
+          "requests"
+        ],
+        "title": "AiUsageRecentGroup"
+      },
       "AiUsageRecentRow": {
         "properties": {
           "id": {
@@ -22099,6 +23528,11 @@
       },
       "AiUsageResponse": {
         "properties": {
+          "monthly_token_limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Monthly Token Limit"
+          },
           "range": {
             "anyOf": [
               {
@@ -22203,6 +23637,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "monthly_token_limit",
           "timezone",
           "available_months",
           "totals",
@@ -22212,6 +23647,44 @@
           "recent"
         ],
         "title": "AiUsageResponse"
+      },
+      "AiUsageTokenTotals": {
+        "properties": {
+          "monthly_token_limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Monthly Token Limit"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Tokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "monthly_token_limit",
+          "start_date",
+          "end_date",
+          "timezone",
+          "total_tokens"
+        ],
+        "title": "AiUsageTokenTotals"
       },
       "AiUsageTotals": {
         "properties": {
@@ -23785,57 +25258,6 @@
         "additionalProperties": false,
         "type": "object",
         "title": "AutomationUpdateRequest"
-      },
-      "Body_admin_import_cookie_admin_import_cookie_post": {
-        "properties": {
-          "file": {
-            "type": "string",
-            "format": "binary",
-            "title": "File",
-            "description": "Cookie CSV file"
-          }
-        },
-        "type": "object",
-        "required": [
-          "file"
-        ],
-        "title": "Body_admin_import_cookie_admin_import_cookie_post"
-      },
-      "Body_admin_reset_run_admin_reset_run_post": {
-        "properties": {
-          "file": {
-            "type": "string",
-            "format": "binary",
-            "title": "File",
-            "description": "Cookie CSV file"
-          },
-          "owner_user_id": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Owner User Id",
-            "description": "Owner user ID for the exact ledger being reset"
-          },
-          "ledger_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Ledger Id",
-            "description": "Exact owned ledger ID to reset"
-          },
-          "apply": {
-            "type": "boolean",
-            "title": "Apply",
-            "description": "Set true to execute destructive reset",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "file",
-          "owner_user_id",
-          "ledger_id"
-        ],
-        "title": "Body_admin_reset_run_admin_reset_run_post"
       },
       "Body_upload_chat_attachment_agents_sessions__session_id__attachments_post": {
         "properties": {
@@ -26718,7 +28140,7 @@
           },
           "byteLength": {
             "type": "integer",
-            "minimum": 1.0,
+            "minimum": 0.0,
             "title": "Bytelength"
           },
           "contentHref": {
@@ -26741,7 +28163,7 @@
           "contentHref"
         ],
         "title": "ChatAttachmentReferenceModel",
-        "description": "An immutable file installed in the authenticated Chat data workspace."
+        "description": "An immutable upload or published artifact in the authenticated Chat workspace."
       },
       "ChatSuggestion": {
         "properties": {
@@ -38352,6 +39774,41 @@
         ],
         "title": "GoalTransferWriteCommand"
       },
+      "GroupedProposalToolResult": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "proposal_group": {
+            "$ref": "#/components/schemas/ProposalToolGroup"
+          },
+          "answer_part": {
+            "$ref": "#/components/schemas/ProposalToolAnswerPart"
+          },
+          "answer_token": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Answer Token"
+          },
+          "render_contract": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Render Contract"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "proposal_group",
+          "answer_part",
+          "answer_token",
+          "render_contract"
+        ],
+        "title": "GroupedProposalToolResult",
+        "description": "Exact server-owned proposal interaction returned to the tool runtime."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -38364,108 +39821,6 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
-      },
-      "ImportCookieResponse": {
-        "properties": {
-          "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Path"
-          },
-          "rows_total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rows Total"
-          },
-          "transactions_created": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Transactions Created"
-          },
-          "transactions_existing": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Transactions Existing"
-          },
-          "skipped": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Skipped"
-          },
-          "ledgers": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledgers"
-          },
-          "accounts": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accounts"
-          },
-          "errors": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Errors"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          }
-        },
-        "type": "object",
-        "title": "ImportCookieResponse",
-        "description": "Response for Cookie CSV import."
       },
       "IncomeMtdMonthComparison": {
         "properties": {
@@ -41319,6 +42674,145 @@
         ],
         "title": "LedgerCurrencyTotal"
       },
+      "LedgerHistoryProposalRequest": {
+        "properties": {
+          "preview_ref": {
+            "type": "string",
+            "pattern": "^tr_[a-z0-9]+$",
+            "title": "Preview Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "preview_ref"
+        ],
+        "title": "LedgerHistoryProposalRequest"
+      },
+      "LedgerHistoryReadRequest": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "coverage_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Start",
+            "description": "Rehearse reconstruction from this date, preserving current native balances. No changes are committed."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "as_of"
+        ],
+        "title": "LedgerHistoryReadRequest"
+      },
+      "LedgerHistoryReadResult": {
+        "properties": {
+          "query_scope": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query Scope"
+          },
+          "source_revision": {
+            "type": "string",
+            "title": "Source Revision"
+          },
+          "records": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Records"
+          },
+          "availability": {
+            "type": "string",
+            "title": "Availability"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary"
+          },
+          "monthly_coverage": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Monthly Coverage"
+          },
+          "repair_candidate": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair Candidate"
+          },
+          "account_coverage": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Account Coverage"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview"
+          },
+          "preview_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query_scope",
+          "source_revision",
+          "records",
+          "availability",
+          "as_of",
+          "summary",
+          "monthly_coverage",
+          "repair_candidate",
+          "account_coverage"
+        ],
+        "title": "LedgerHistoryReadResult"
+      },
       "LedgerInstallmentObligationDetail": {
         "properties": {
           "frequency": {
@@ -42731,6 +44225,19 @@
           "count": {
             "type": "integer",
             "title": "Count"
+          },
+          "state_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "active",
+                "paused"
+              ]
+            },
+            "type": "object",
+            "title": "State Counts"
           },
           "active_only": {
             "type": "boolean",
@@ -44426,6 +45933,65 @@
         "title": "PostHocVerificationResult",
         "description": "Persisted result plane; the generation attribution remains immutable."
       },
+      "ProposalApprovalPreferenceUpdate": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "approve_for_me",
+              "unlimited"
+            ],
+            "title": "Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "ProposalApprovalPreferenceUpdate"
+      },
+      "ProposalApprovalPreferences": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "approve_for_me",
+              "unlimited"
+            ],
+            "title": "Mode",
+            "default": "manual"
+          },
+          "grant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Id"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProposalApprovalPreferences"
+      },
       "ProposalApproveAllRequest": {
         "properties": {
           "expected_version": {
@@ -44515,6 +46081,275 @@
         ],
         "title": "ProposalRejectItemRequest",
         "description": "Request body for rejecting one proposal group row."
+      },
+      "ProposalToolAnswerPart": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "proposal_ref",
+            "title": "Type"
+          },
+          "group_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Group Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "group_id"
+        ],
+        "title": "ProposalToolAnswerPart"
+      },
+      "ProposalToolGroup": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Group Id"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "partially_approved",
+              "rejected",
+              "expired",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Created At"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "executed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "approval_grant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalApprovalPreferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "automatic_approval_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatic Approval Error"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalToolItem"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "group_id",
+          "kind",
+          "status",
+          "title",
+          "summary",
+          "version",
+          "created_at",
+          "approved_at",
+          "executed_at",
+          "expires_at",
+          "items"
+        ],
+        "title": "ProposalToolGroup"
+      },
+      "ProposalToolItem": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Item Id"
+          },
+          "display_order": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Display Order"
+          },
+          "action_type": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Action Type"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "failed",
+              "superseded"
+            ],
+            "title": "Status"
+          },
+          "execution_result": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Result"
+          },
+          "current_revision": {
+            "$ref": "#/components/schemas/ProposalToolRevision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "item_id",
+          "display_order",
+          "action_type",
+          "status",
+          "execution_result",
+          "current_revision"
+        ],
+        "title": "ProposalToolItem"
+      },
+      "ProposalToolRevision": {
+        "properties": {
+          "revision_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Revision Id"
+          },
+          "supersedes_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Revision Id"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "impact_snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Impact Snapshot"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "failed",
+              "superseded"
+            ],
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision_id",
+          "supersedes_revision_id",
+          "summary",
+          "details",
+          "impact_snapshot",
+          "payload",
+          "status",
+          "created_at"
+        ],
+        "title": "ProposalToolRevision"
       },
       "ProviderReconciliationResponse": {
         "properties": {
@@ -45749,7 +47584,14 @@
             "title": "Date"
           },
           "net_worth": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Net Worth"
           },
           "liquid_assets": {
@@ -45781,7 +47623,14 @@
             "title": "As Of"
           },
           "net_worth": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Net Worth"
           },
           "liquid_assets": {
@@ -46373,159 +48222,6 @@
           "scenario_id"
         ],
         "title": "RequiredScenarioClause"
-      },
-      "ResetLedgerResponse": {
-        "properties": {
-          "dry_run": {
-            "type": "boolean",
-            "title": "Dry Run"
-          },
-          "owner_user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Owner User Id"
-          },
-          "ledger_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledger Id"
-          },
-          "rows_total": {
-            "type": "integer",
-            "title": "Rows Total"
-          },
-          "month_counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Month Counts"
-          },
-          "normal_transactions": {
-            "type": "integer",
-            "title": "Normal Transactions"
-          },
-          "transfer_transactions": {
-            "type": "integer",
-            "title": "Transfer Transactions"
-          },
-          "total_insert_rows": {
-            "type": "integer",
-            "title": "Total Insert Rows"
-          },
-          "categories_count": {
-            "type": "integer",
-            "title": "Categories Count"
-          },
-          "source_ledger_tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Source Ledger Tags"
-          },
-          "opening_balances": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Opening Balances"
-          },
-          "deleted_counts": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "integer"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deleted Counts"
-          },
-          "ledger_created": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledger Created"
-          },
-          "accounts_created": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accounts Created"
-          },
-          "categories_created": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Categories Created"
-          },
-          "transactions_inserted": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Transactions Inserted"
-          },
-          "transactions_skipped": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Transactions Skipped"
-          }
-        },
-        "type": "object",
-        "required": [
-          "dry_run",
-          "rows_total",
-          "month_counts",
-          "normal_transactions",
-          "transfer_transactions",
-          "total_insert_rows",
-          "categories_count",
-          "source_ledger_tags",
-          "opening_balances"
-        ],
-        "title": "ResetLedgerResponse",
-        "description": "Response for destructive reset command."
       },
       "ResilienceFloor": {
         "properties": {
@@ -48627,6 +50323,18 @@
           "target_balance": {
             "type": "string",
             "title": "Target Balance"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
           }
         },
         "type": "object",
@@ -49522,6 +51230,17 @@
             ],
             "title": "Idempotency Key",
             "description": "Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected."
+          },
+          "import_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionImportSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original source occurrence; merged transfers retain both sides"
           }
         },
         "additionalProperties": false,
@@ -52219,230 +53938,488 @@
         ],
         "title": "WikiWrite"
       },
-      "AiReportingCurrency": {
+      "AccountBalanceHistoryResponse": {
         "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
           "currency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Currency"
           },
-          "usd_rate": {
+          "covered_from": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Usd Rate"
+            "title": "Covered From"
           },
-          "as_of": {
-            "type": "string",
-            "format": "date",
-            "title": "As Of"
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AccountBalanceHistoryPoint"
+            },
+            "type": "array",
+            "title": "Points"
           }
         },
-        "additionalProperties": false,
         "type": "object",
         "required": [
-          "as_of"
+          "account_id",
+          "currency",
+          "covered_from",
+          "points"
         ],
-        "title": "AiReportingCurrency"
+        "title": "AccountBalanceHistoryResponse"
       },
-      "AiTokenActivityDay": {
+      "AccountBalanceHistoryPoint": {
         "properties": {
           "date": {
             "type": "string",
+            "format": "date",
             "title": "Date"
           },
-          "count": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Count"
+          "balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
           }
         },
-        "additionalProperties": false,
         "type": "object",
         "required": [
           "date",
-          "count"
+          "balance"
         ],
-        "title": "AiTokenActivityDay"
+        "title": "AccountBalanceHistoryPoint"
       },
-      "AiTokenActivityResponse": {
+      "Notification": {
         "properties": {
-          "start_date": {
+          "event_key": {
             "type": "string",
-            "title": "Start Date"
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Event Key"
           },
-          "end_date": {
+          "category": {
             "type": "string",
-            "title": "End Date"
+            "enum": [
+              "memory",
+              "subscription",
+              "installment",
+              "budget",
+              "usage",
+              "automation"
+            ],
+            "title": "Category"
           },
-          "days": {
-            "items": {
-              "$ref": "#/components/schemas/AiTokenActivityDay"
-            },
-            "type": "array",
-            "title": "Days"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "start_date",
-          "end_date",
-          "days"
-        ],
-        "title": "AiTokenActivityResponse"
-      },
-      "AiUsageRecentGroup": {
-        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ],
+            "title": "Severity",
+            "default": "info"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "href": {
+            "type": "string",
+            "pattern": "^/[^/]",
+            "title": "Href"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "payment_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Amount"
+          },
+          "payment_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Currency"
+          },
+          "payment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Date"
+          },
           "id": {
-            "type": "string",
-            "format": "uuid",
+            "type": "integer",
             "title": "Id"
           },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          },
-          "first_created_at": {
-            "type": "string",
-            "title": "First Created At"
-          },
-          "scenario": {
-            "type": "string",
-            "title": "Scenario"
-          },
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          },
-          "model_label": {
-            "type": "string",
-            "title": "Model Label"
-          },
-          "reasoning_effort": {
+          "read_at": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date-time"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Reasoning Effort"
+            "title": "Read At"
           },
-          "run_id": {
+          "favorite": {
+            "type": "boolean",
+            "title": "Favorite",
+            "default": false
+          },
+          "snoozed_until": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date-time"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Run Id"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "input_tokens": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Input Tokens"
-          },
-          "cached_input_tokens": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Cached Input Tokens"
-          },
-          "output_tokens": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Output Tokens"
-          },
-          "reasoning_tokens": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Reasoning Tokens"
-          },
-          "total_tokens": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Total Tokens"
-          },
-          "cost_usd_ticks": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cost Usd Ticks"
-          },
-          "missing_cost_requests": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Missing Cost Requests"
-          },
-          "request_count": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "Request Count"
-          },
-          "requests": {
+            "title": "Snoozed Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_key",
+          "category",
+          "title",
+          "body",
+          "href",
+          "occurred_at",
+          "id",
+          "read_at"
+        ],
+        "title": "Notification"
+      },
+      "NotificationPage": {
+        "properties": {
+          "items": {
             "items": {
-              "$ref": "#/components/schemas/AiUsageRecentRow"
+              "$ref": "#/components/schemas/Notification"
             },
             "type": "array",
-            "title": "Requests"
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "unread_count": {
+            "type": "integer",
+            "title": "Unread Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "unread_count"
+        ],
+        "title": "NotificationPage"
+      },
+      "NotificationReadResult": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "NotificationReadResult"
+      },
+      "NotificationReadUpdate": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ids"
+          },
+          "read": {
+            "type": "boolean",
+            "title": "Read",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "NotificationReadUpdate"
+      },
+      "NotificationNextCycle": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at"
+        ],
+        "title": "NotificationNextCycle"
+      },
+      "NotificationStateUpdate": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ids"
+          },
+          "favorite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favorite"
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "delete": {
+            "type": "boolean",
+            "title": "Delete",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "NotificationStateUpdate"
+      },
+      "TransactionImportSource": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 48,
+            "minLength": 1,
+            "pattern": "^[a-z0-9_-]+$",
+            "title": "Provider"
+          },
+          "external_id": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "External Id"
+          },
+          "destination_external_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination External Id",
+            "description": "The destination-side source occurrence of a merged transfer"
+          },
+          "record_kind": {
+            "type": "string",
+            "enum": [
+              "transaction",
+              "balance_adjustment"
+            ],
+            "title": "Record Kind",
+            "default": "transaction"
+          },
+          "balance_effect": {
+            "type": "string",
+            "enum": [
+              "movement",
+              "backfill"
+            ],
+            "title": "Balance Effect",
+            "description": "Backfill requires approved preservation of dated balances; ordinary movement changes balances.",
+            "default": "movement"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "id",
-          "created_at",
-          "first_created_at",
-          "scenario",
           "provider",
-          "model",
-          "model_label",
-          "input_tokens",
-          "cached_input_tokens",
-          "output_tokens",
-          "reasoning_tokens",
-          "total_tokens",
-          "cost_usd_ticks",
-          "missing_cost_requests",
-          "request_count",
-          "requests"
+          "external_id"
         ],
-        "title": "AiUsageRecentGroup"
+        "title": "TransactionImportSource"
+      },
+      "MemoryTopicRevision": {
+        "properties": {
+          "additions": {
+            "type": "integer",
+            "title": "Additions"
+          },
+          "deletions": {
+            "type": "integer",
+            "title": "Deletions"
+          },
+          "commit": {
+            "type": "string",
+            "title": "Commit"
+          },
+          "occurred_at": {
+            "type": "integer",
+            "title": "Occurred At"
+          },
+          "author": {
+            "type": "string",
+            "title": "Author"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "additions",
+          "deletions",
+          "commit",
+          "occurred_at",
+          "author",
+          "message"
+        ],
+        "title": "MemoryTopicRevision"
+      },
+      "MemoryTopicHistory": {
+        "properties": {
+          "head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryTopicRevision"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "head",
+          "items",
+          "next_offset"
+        ],
+        "title": "MemoryTopicHistory"
       }
     }
   }

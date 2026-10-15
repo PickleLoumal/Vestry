@@ -147,11 +147,83 @@ async def test_projector_rejects_persisted_assistant_event_without_phase() -> No
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("memory_citation", [None, {
-    "entries": [{"path": "MEMORY.md", "line_start": 1, "line_end": 3, "note": "prior decision"}],
-    "rollout_ids": ["1064d103-652f-4340-b38a-0b390b10a71e"],
-}])
-async def test_answer_document_always_projects_a_final_answer_item(memory_citation) -> None:
+@pytest.mark.parametrize(
+    "event_name",
+    ["assistant_message_started", "assistant_message_delta", "assistant_message"],
+)
+async def test_projector_preserves_explicit_provisional_phase(event_name) -> None:
+    control = _TurnControl()
+    projector = ChatProtocolProjector(control)  # type: ignore[arg-type]
+    event = {
+        "event": event_name,
+        "run_id": "turn-1",
+        "sequence": 1,
+        "item_id": "preview",
+        "phase": None,
+        "output_index": 0,
+        "delta": "Visible prose",
+        "text": "Visible prose",
+        "status": "retracted",
+    }
+    record = ChatRunEventRecord(
+        global_seq=2,
+        run_id="turn-1",
+        session_id="thread-1",
+        user_id="user-1",
+        seq=1,
+        item_kind="emitted_event",
+        event=event,
+        created_at=datetime(2026, 10, 13, tzinfo=UTC),
+    )
+    await projector.project(record, user_id="user-1", thread_id="thread-1")
+    assert len(control.writes) == 1
+    payload = control.writes[0].payload
+    if event_name == "assistant_message_delta":
+        assert payload["delta"] == "Visible prose" and payload["itemId"] == "preview"
+    else:
+        assert payload["item"]["phase"] is None
+
+
+def test_runtime_provisional_items_cannot_claim_completion() -> None:
+    from pydantic import ValidationError
+
+    from vestry.runtime.contracts import AssistantMessageEvent
+
+    fields = {
+        "run_id": "run-1",
+        "sequence": 1,
+        "node": "agent",
+        "item_id": "item-1",
+        "text": "Draft",
+        "phase": None,
+    }
+    with pytest.raises(ValidationError, match="resolved phase"):
+        AssistantMessageEvent(**fields)
+    assert AssistantMessageEvent(**fields, status="retracted").phase is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "memory_citation",
+    [
+        None,
+        {
+            "entries": [
+                {
+                    "path": "MEMORY.md",
+                    "line_start": 1,
+                    "line_end": 3,
+                    "note": "prior decision",
+                }
+            ],
+            "rollout_ids": ["1064d103-652f-4340-b38a-0b390b10a71e"],
+        },
+    ],
+)
+@pytest.mark.parametrize("text", ["Verified answer", ""])
+async def test_answer_document_always_projects_a_final_answer_item(
+    memory_citation, text
+) -> None:
     turn_control = _TurnControl()
     projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
     final_identity = {
@@ -173,7 +245,7 @@ async def test_answer_document_always_projects_a_final_answer_item(memory_citati
             "event": "answer_document",
             "run_id": "turn-1",
             "sequence": 2,
-            "document": {"plain_text": "Verified answer"},
+            "document": {"plain_text": text},
             "attribution": {},
             "final_response_identity": final_identity,
         },
@@ -188,6 +260,12 @@ async def test_answer_document_always_projects_a_final_answer_item(memory_citati
         if write.record_kind in {"item_started", "item_completed"}
     ]
     assert len(message_items) == 2
+    assert message_items[-1]["text"] == text
+    assert [w.record_kind for w in turn_control.writes] == [
+        "item_started",
+        "item_completed",
+        "sidecar",
+    ]
     assert {item["phase"] for item in message_items} == {"final_answer"}
     assert message_items[-1]["memoryCitation"] == memory_citation
     answer_sidecar = next(
@@ -427,3 +505,101 @@ async def test_terminal_projects_committed_mission_as_same_run_sidecar() -> None
             "cause_call_id": None,
         },
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("markdown", ["Hello.", "---"])
+async def test_final_answer_seals_existing_item_even_with_empty_plain_text(
+    markdown,
+):
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.contracts import AttributionRunSnapshot
+    from vestry.runtime.chat_protocol import protocol_record_notification
+    from vestry.runtime.chat_turn_control import (
+        ChatProtocolRecordWrite,
+        InMemoryChatTurnControl,
+    )
+    from vestry.runtime.contracts import AnswerDocumentEvent
+
+    answer = AnswerAttributor.compile(
+        raw_markdown=markdown,
+        evidence=AttributionRunSnapshot(run_id="turn-1", session_id="thread-1"),
+    )
+    identity = {
+        "item_id": "answer",
+        "response_id": None,
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+    control = InMemoryChatTurnControl(intent_store=None, event_store=None)
+    control._turns[("user-1", "thread-1", "turn-1")] = ChatTurn(
+        id="turn-1",
+        thread_id="thread-1",
+        status=ChatTurnStatus.IN_PROGRESS,
+        kind="regular",
+        client_user_message_id=None,
+    )
+    await control.append_protocol_records(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_id="turn-1",
+        records=[
+            ChatProtocolRecordWrite(
+                "preview",
+                0,
+                "item_started",
+                {
+                    "item": {
+                        "id": "answer",
+                        "type": "agentMessage",
+                        "phase": None,
+                        "text": "",
+                    }
+                },
+            )
+        ],
+    )
+    projector = ChatProtocolProjector(control)
+
+    def source(event, sequence):
+        return ChatRunEventRecord(
+            global_seq=sequence,
+            run_id="turn-1",
+            session_id="thread-1",
+            user_id="user-1",
+            seq=sequence,
+            item_kind="emitted_event",
+            event=event.model_dump(mode="json"),
+            created_at=datetime.now(UTC),
+        )
+
+    sealed = source(
+        AnswerDocumentEvent(
+            run_id="turn-1",
+            sequence=2,
+            node="agent",
+            document=answer.document,
+            attribution=answer.attribution,
+            final_response_identity=identity,
+        ),
+        2,
+    )
+    final = await projector.project(sealed, user_id="user-1", thread_id="thread-1")
+    assert [r.record_kind for r in final] == ["item_completed", "sidecar"]
+    assert final[0].payload["item"]["phase"] == "final_answer"
+    assert final[0].payload["item"]["text"] == answer.document.plain_text
+    wire = protocol_record_notification(final[-1])
+    assert wire["method"] == "vestry/answer/document"
+    assert wire["params"]["document"] == answer.document.model_dump(mode="json")
+    assert wire["params"]["attribution"] == answer.attribution.model_dump(mode="json")
+    for after in (0, 1):
+        replay = await projector.replay(
+            user_id="user-1", thread_id="thread-1", after_sequence=after
+        )
+        replay_document = next(
+            r
+            for r in replay
+            if r.payload.get("method") == "vestry/answer/document"
+        )
+        assert protocol_record_notification(replay_document) == wire

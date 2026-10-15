@@ -1,3 +1,4 @@
+import { ChatApprovalModeControl } from './ChatApprovalModeControl'
 import type { ChatTurnSendPayload } from '@/components/chat/chatTurnQueue'
 import { cn } from '@/lib/utils'
 import { ChatInput } from '@/pages/ChatPage/ChatInput'
@@ -58,6 +59,7 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
       />
       <div className="relative z-[1] w-full">
         <ChatInput
+          approvalModeControl={<ChatApprovalModeControl />}
           sessionId={sessionId}
           input={input}
           setInput={setInput}

@@ -1,0 +1,884 @@
+{
+  "raw_markdown": "## Schedule\n\n| Plan | Date | Account | Amount |\n|---|---|---|---|\n| [Example plan](value:e_03e3443450ab44ec95c6) | [2026-11-02](value:e_a396041b6500895088fa) | [Example account](value:e_686bc2dfac8e702c9a97) | [100.00 HKD/month](value:e_9d8608e78ed91e6364a9) |",
+  "snapshot": {
+    "run_id": "table-contract",
+    "session_id": "table-contract-session",
+    "sources": [
+      {
+        "source_id": "src_table-contract_3295d80531b74693543a",
+        "source_kind": "ledger",
+        "title": "ledger",
+        "source_revision": "fixture-revision",
+        "captured_at": null,
+        "uri": null,
+        "content_hash": "3e2ab46bef80b0a836dee73fd1ad41d28923e3b516c26f68e78aeb37a7e3933c",
+        "metadata": {
+          "tool_name": "ledger",
+          "origin_run_id": "table-contract",
+          "origin_call_id": "source",
+          "canonicalization_version": null
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "ev_table-contract_7c109ca22c7b64d581c2",
+        "origin_run_id": "table-contract",
+        "origin_call_id": "source",
+        "tool_name": "ledger",
+        "source": "ledger",
+        "kind": "fact",
+        "label": "name",
+        "display_value": "Example plan",
+        "quantity": null,
+        "literal": {
+          "lexical_value": "Example plan",
+          "datatype": "string",
+          "semantic_key": {
+            "field_id": "name",
+            "entity_id": "subscription:fixture",
+            "period_id": null,
+            "scenario_id": null
+          }
+        },
+        "source_revision": "fixture-revision",
+        "locator": "name",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [],
+        "fingerprint": "a7d42b3e2c19b3ef4fb4f2de56b0dd654f936105740114d763a98a27d8117e5a",
+        "source_span_ids": [
+          "ev_table-contract_7c109ca22c7b64d581c2:source-span:1"
+        ],
+        "metadata": {},
+        "presentation": {
+          "value": "Example plan",
+          "amounts": {}
+        }
+      },
+      {
+        "evidence_id": "ev_table-contract_9994ffe104e9f4526abc",
+        "origin_run_id": "table-contract",
+        "origin_call_id": "source",
+        "tool_name": "ledger",
+        "source": "ledger",
+        "kind": "fact",
+        "label": "date",
+        "display_value": "2026-11-02",
+        "quantity": null,
+        "literal": {
+          "lexical_value": "2026-11-02",
+          "datatype": "date",
+          "semantic_key": {
+            "field_id": "date",
+            "entity_id": "subscription:fixture",
+            "period_id": null,
+            "scenario_id": null
+          }
+        },
+        "source_revision": "fixture-revision",
+        "locator": "date",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [],
+        "fingerprint": "6b6427ba0eaa9ffd8febe176505043a770411d5dc569135bd270417483412e69",
+        "source_span_ids": [
+          "ev_table-contract_9994ffe104e9f4526abc:source-span:1"
+        ],
+        "metadata": {},
+        "presentation": {
+          "value": "2026-11-02",
+          "amounts": {}
+        }
+      },
+      {
+        "evidence_id": "ev_table-contract_94899aa55e4ecb18ac00",
+        "origin_run_id": "table-contract",
+        "origin_call_id": "source",
+        "tool_name": "ledger",
+        "source": "ledger",
+        "kind": "fact",
+        "label": "account",
+        "display_value": "Example account",
+        "quantity": null,
+        "literal": {
+          "lexical_value": "Example account",
+          "datatype": "string",
+          "semantic_key": {
+            "field_id": "account",
+            "entity_id": "subscription:fixture",
+            "period_id": null,
+            "scenario_id": null
+          }
+        },
+        "source_revision": "fixture-revision",
+        "locator": "account",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [],
+        "fingerprint": "7217c1f219ea67e507514821b6895c02f2a979fe38c26a00615b59a16da6d260",
+        "source_span_ids": [
+          "ev_table-contract_94899aa55e4ecb18ac00:source-span:1"
+        ],
+        "metadata": {},
+        "presentation": {
+          "value": "Example account",
+          "amounts": {}
+        }
+      },
+      {
+        "evidence_id": "ev_table-contract_539f43d4d5fead9c2e63",
+        "origin_run_id": "table-contract",
+        "origin_call_id": "source",
+        "tool_name": "ledger",
+        "source": "ledger",
+        "kind": "fact",
+        "label": "amount",
+        "display_value": "100.00 HKD/month",
+        "quantity": {
+          "decimal_value": "100",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": "month",
+          "measure": null,
+          "entity_scope": null,
+          "temporal_scope": null,
+          "aggregation": null,
+          "scenario_id": null,
+          "semantic_key": null,
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "fixture-revision",
+        "locator": "amount",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [],
+        "fingerprint": "33f0887e88295c15993b58b7571fc9e7d7ed02dacb7f2671bbfa02783bcceebb",
+        "source_span_ids": [
+          "ev_table-contract_539f43d4d5fead9c2e63:source-span:1"
+        ],
+        "metadata": {},
+        "presentation": {
+          "value": "100.00 HKD/month",
+          "amounts": {}
+        }
+      }
+    ],
+    "evidence_spans": [
+      {
+        "kind": "structured",
+        "span_id": "ev_table-contract_7c109ca22c7b64d581c2:source-span:1",
+        "source_id": "src_table-contract_3295d80531b74693543a",
+        "source_revision": "fixture-revision",
+        "locator": "name",
+        "record_key": null,
+        "value_hash": "6de4d95d466bed3aa8321bdf59c2896e9b70c3b1e1e4c7b75795947e118ee13e"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_table-contract_9994ffe104e9f4526abc:source-span:1",
+        "source_id": "src_table-contract_3295d80531b74693543a",
+        "source_revision": "fixture-revision",
+        "locator": "date",
+        "record_key": null,
+        "value_hash": "491348aca49a273dcdab02fe1d6e17d5c497ec894a4435b9ab881ad67803bcd2"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_table-contract_94899aa55e4ecb18ac00:source-span:1",
+        "source_id": "src_table-contract_3295d80531b74693543a",
+        "source_revision": "fixture-revision",
+        "locator": "account",
+        "record_key": null,
+        "value_hash": "08804fa8ec8fa42b67bf773f50621e306fa080faed88bf59ab54f001b93df0c4"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_table-contract_539f43d4d5fead9c2e63:source-span:1",
+        "source_id": "src_table-contract_3295d80531b74693543a",
+        "source_revision": "fixture-revision",
+        "locator": "amount",
+        "record_key": null,
+        "value_hash": "13493ef41f9b5e696295b59dd836c455cb5795643fbf2fafcd9431423e4ec0cf"
+      }
+    ],
+    "handles": [
+      {
+        "alias": "e_03e3443450ab44ec95c6",
+        "evidence_id": "ev_table-contract_7c109ca22c7b64d581c2",
+        "display_value": "Example plan"
+      },
+      {
+        "alias": "e_a396041b6500895088fa",
+        "evidence_id": "ev_table-contract_9994ffe104e9f4526abc",
+        "display_value": "2026-11-02"
+      },
+      {
+        "alias": "e_686bc2dfac8e702c9a97",
+        "evidence_id": "ev_table-contract_94899aa55e4ecb18ac00",
+        "display_value": "Example account"
+      },
+      {
+        "alias": "e_9d8608e78ed91e6364a9",
+        "evidence_id": "ev_table-contract_539f43d4d5fead9c2e63",
+        "display_value": "100.00 HKD/month"
+      }
+    ],
+    "formulas": []
+  },
+  "answer": {
+    "document": {
+      "schema_version": 2,
+      "document_id": "table-contract",
+      "revision": 1,
+      "visibility": "user",
+      "blocks": [
+        {
+          "type": "heading",
+          "block_id": "table-contract:block:0001",
+          "level": 2,
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "table-contract:leaf:0001",
+              "text": "Schedule",
+              "marks": []
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "block_id": "table-contract:block:0002",
+          "header": [
+            {
+              "alignment": null,
+              "cell_id": "table-contract:block:0002:cell:1",
+              "inlines": [
+                {
+                  "type": "text",
+                  "node_id": "table-contract:leaf:0002",
+                  "text": "Plan",
+                  "marks": []
+                }
+              ]
+            },
+            {
+              "alignment": null,
+              "cell_id": "table-contract:block:0002:cell:2",
+              "inlines": [
+                {
+                  "type": "text",
+                  "node_id": "table-contract:leaf:0003",
+                  "text": "Date",
+                  "marks": []
+                }
+              ]
+            },
+            {
+              "alignment": null,
+              "cell_id": "table-contract:block:0002:cell:3",
+              "inlines": [
+                {
+                  "type": "text",
+                  "node_id": "table-contract:leaf:0004",
+                  "text": "Account",
+                  "marks": []
+                }
+              ]
+            },
+            {
+              "alignment": null,
+              "cell_id": "table-contract:block:0002:cell:4",
+              "inlines": [
+                {
+                  "type": "text",
+                  "node_id": "table-contract:leaf:0005",
+                  "text": "Amount",
+                  "marks": []
+                }
+              ]
+            }
+          ],
+          "rows": [
+            [
+              {
+                "alignment": null,
+                "cell_id": "table-contract:block:0002:cell:5",
+                "inlines": [
+                  {
+                    "type": "evidence_value",
+                    "node_id": "table-contract:leaf:0006",
+                    "mention_id": "table-contract:mention:0001",
+                    "evidence_id": "ev_table-contract_7c109ca22c7b64d581c2",
+                    "claim_id": "table-contract:claim:0001",
+                    "edge_id": "table-contract:edge:0001",
+                    "marks": []
+                  }
+                ]
+              },
+              {
+                "alignment": null,
+                "cell_id": "table-contract:block:0002:cell:6",
+                "inlines": [
+                  {
+                    "type": "evidence_value",
+                    "node_id": "table-contract:leaf:0007",
+                    "mention_id": "table-contract:mention:0002",
+                    "evidence_id": "ev_table-contract_9994ffe104e9f4526abc",
+                    "claim_id": "table-contract:claim:0002",
+                    "edge_id": "table-contract:edge:0002",
+                    "marks": []
+                  }
+                ]
+              },
+              {
+                "alignment": null,
+                "cell_id": "table-contract:block:0002:cell:7",
+                "inlines": [
+                  {
+                    "type": "evidence_value",
+                    "node_id": "table-contract:leaf:0008",
+                    "mention_id": "table-contract:mention:0003",
+                    "evidence_id": "ev_table-contract_94899aa55e4ecb18ac00",
+                    "claim_id": "table-contract:claim:0003",
+                    "edge_id": "table-contract:edge:0003",
+                    "marks": []
+                  }
+                ]
+              },
+              {
+                "alignment": null,
+                "cell_id": "table-contract:block:0002:cell:8",
+                "inlines": [
+                  {
+                    "type": "evidence_value",
+                    "node_id": "table-contract:leaf:0009",
+                    "mention_id": "table-contract:mention:0004",
+                    "evidence_id": "ev_table-contract_539f43d4d5fead9c2e63",
+                    "claim_id": "table-contract:claim:0004",
+                    "edge_id": "table-contract:edge:0004",
+                    "marks": []
+                  }
+                ]
+              }
+            ]
+          ]
+        }
+      ],
+      "plain_text": "Schedule\n\nPlan\nDate\nAccount\nAmount\nExample plan\n2026-11-02\nExample account\n100.00 HKD/month",
+      "digest": "5105f8471636326530b23c16b3c47c7ee530d31fd00ceb06b4a47edfa6223800"
+    },
+    "attribution": {
+      "schema_version": 3,
+      "graph_id": "table-contract:attribution:1",
+      "run_id": "table-contract",
+      "session_id": "table-contract-session",
+      "document_id": "table-contract",
+      "revision": 1,
+      "sources": [
+        {
+          "source_id": "src_table-contract_3295d80531b74693543a",
+          "source_kind": "ledger",
+          "title": "ledger",
+          "source_revision": "fixture-revision",
+          "captured_at": null,
+          "uri": null,
+          "content_hash": "3e2ab46bef80b0a836dee73fd1ad41d28923e3b516c26f68e78aeb37a7e3933c",
+          "metadata": {
+            "tool_name": "ledger",
+            "origin_run_id": "table-contract",
+            "origin_call_id": "source",
+            "canonicalization_version": null
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_table-contract_7c109ca22c7b64d581c2",
+          "origin_run_id": "table-contract",
+          "origin_call_id": "source",
+          "tool_name": "ledger",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "name",
+          "display_value": "Example plan",
+          "quantity": null,
+          "literal": {
+            "lexical_value": "Example plan",
+            "datatype": "string",
+            "semantic_key": {
+              "field_id": "name",
+              "entity_id": "subscription:fixture",
+              "period_id": null,
+              "scenario_id": null
+            }
+          },
+          "source_revision": "fixture-revision",
+          "locator": "name",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "a7d42b3e2c19b3ef4fb4f2de56b0dd654f936105740114d763a98a27d8117e5a",
+          "source_span_ids": [
+            "ev_table-contract_7c109ca22c7b64d581c2:source-span:1"
+          ],
+          "metadata": {},
+          "presentation": {
+            "value": "Example plan",
+            "amounts": {}
+          }
+        },
+        {
+          "evidence_id": "ev_table-contract_9994ffe104e9f4526abc",
+          "origin_run_id": "table-contract",
+          "origin_call_id": "source",
+          "tool_name": "ledger",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "date",
+          "display_value": "2026-11-02",
+          "quantity": null,
+          "literal": {
+            "lexical_value": "2026-11-02",
+            "datatype": "date",
+            "semantic_key": {
+              "field_id": "date",
+              "entity_id": "subscription:fixture",
+              "period_id": null,
+              "scenario_id": null
+            }
+          },
+          "source_revision": "fixture-revision",
+          "locator": "date",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "6b6427ba0eaa9ffd8febe176505043a770411d5dc569135bd270417483412e69",
+          "source_span_ids": [
+            "ev_table-contract_9994ffe104e9f4526abc:source-span:1"
+          ],
+          "metadata": {},
+          "presentation": {
+            "value": "2026-11-02",
+            "amounts": {}
+          }
+        },
+        {
+          "evidence_id": "ev_table-contract_94899aa55e4ecb18ac00",
+          "origin_run_id": "table-contract",
+          "origin_call_id": "source",
+          "tool_name": "ledger",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "account",
+          "display_value": "Example account",
+          "quantity": null,
+          "literal": {
+            "lexical_value": "Example account",
+            "datatype": "string",
+            "semantic_key": {
+              "field_id": "account",
+              "entity_id": "subscription:fixture",
+              "period_id": null,
+              "scenario_id": null
+            }
+          },
+          "source_revision": "fixture-revision",
+          "locator": "account",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "7217c1f219ea67e507514821b6895c02f2a979fe38c26a00615b59a16da6d260",
+          "source_span_ids": [
+            "ev_table-contract_94899aa55e4ecb18ac00:source-span:1"
+          ],
+          "metadata": {},
+          "presentation": {
+            "value": "Example account",
+            "amounts": {}
+          }
+        },
+        {
+          "evidence_id": "ev_table-contract_539f43d4d5fead9c2e63",
+          "origin_run_id": "table-contract",
+          "origin_call_id": "source",
+          "tool_name": "ledger",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "amount",
+          "display_value": "100.00 HKD/month",
+          "quantity": {
+            "decimal_value": "100",
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+            "per_unit": "month",
+            "measure": null,
+            "entity_scope": null,
+            "temporal_scope": null,
+            "aggregation": null,
+            "scenario_id": null,
+            "semantic_key": null,
+            "semantic_role": "observation"
+          },
+          "literal": null,
+          "source_revision": "fixture-revision",
+          "locator": "amount",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "33f0887e88295c15993b58b7571fc9e7d7ed02dacb7f2671bbfa02783bcceebb",
+          "source_span_ids": [
+            "ev_table-contract_539f43d4d5fead9c2e63:source-span:1"
+          ],
+          "metadata": {},
+          "presentation": {
+            "value": "100.00 HKD/month",
+            "amounts": {}
+          }
+        }
+      ],
+      "evidence_spans": [
+        {
+          "kind": "structured",
+          "span_id": "ev_table-contract_7c109ca22c7b64d581c2:source-span:1",
+          "source_id": "src_table-contract_3295d80531b74693543a",
+          "source_revision": "fixture-revision",
+          "locator": "name",
+          "record_key": null,
+          "value_hash": "6de4d95d466bed3aa8321bdf59c2896e9b70c3b1e1e4c7b75795947e118ee13e"
+        },
+        {
+          "kind": "structured",
+          "span_id": "ev_table-contract_9994ffe104e9f4526abc:source-span:1",
+          "source_id": "src_table-contract_3295d80531b74693543a",
+          "source_revision": "fixture-revision",
+          "locator": "date",
+          "record_key": null,
+          "value_hash": "491348aca49a273dcdab02fe1d6e17d5c497ec894a4435b9ab881ad67803bcd2"
+        },
+        {
+          "kind": "structured",
+          "span_id": "ev_table-contract_94899aa55e4ecb18ac00:source-span:1",
+          "source_id": "src_table-contract_3295d80531b74693543a",
+          "source_revision": "fixture-revision",
+          "locator": "account",
+          "record_key": null,
+          "value_hash": "08804fa8ec8fa42b67bf773f50621e306fa080faed88bf59ab54f001b93df0c4"
+        },
+        {
+          "kind": "structured",
+          "span_id": "ev_table-contract_539f43d4d5fead9c2e63:source-span:1",
+          "source_id": "src_table-contract_3295d80531b74693543a",
+          "source_revision": "fixture-revision",
+          "locator": "amount",
+          "record_key": null,
+          "value_hash": "13493ef41f9b5e696295b59dd836c455cb5795643fbf2fafcd9431423e4ec0cf"
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "table-contract:claim:0001",
+          "ordinal": 0,
+          "claim_text": "[section: Schedule; column: Plan; row: 2026-11-02; row: Example account] Example plan",
+          "answer_span_id": "table-contract:claim:0001:span",
+          "claim_type": "qualitative",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        },
+        {
+          "claim_id": "table-contract:claim:0002",
+          "ordinal": 1,
+          "claim_text": "[section: Schedule; column: Date; row: Example plan; row: Example account] 2026-11-02",
+          "answer_span_id": "table-contract:claim:0002:span",
+          "claim_type": "qualitative",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        },
+        {
+          "claim_id": "table-contract:claim:0003",
+          "ordinal": 2,
+          "claim_text": "[section: Schedule; column: Account; row: Example plan; row: 2026-11-02] Example account",
+          "answer_span_id": "table-contract:claim:0003:span",
+          "claim_type": "qualitative",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        },
+        {
+          "claim_id": "table-contract:claim:0004",
+          "ordinal": 3,
+          "claim_text": "[section: Schedule; column: Amount; row: Example plan; row: 2026-11-02; row: Example account] 100.00 HKD/month",
+          "answer_span_id": "table-contract:claim:0004:span",
+          "claim_type": "numeric",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        }
+      ],
+      "answer_spans": [
+        {
+          "span_id": "table-contract:claim:0001:span",
+          "claim_id": "table-contract:claim:0001",
+          "start": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:5",
+            "leaf_id": "table-contract:leaf:0006",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:5",
+            "leaf_id": "table-contract:leaf:0006",
+            "utf8_offset": 12,
+            "affinity": "after"
+          },
+          "quote": "Example plan",
+          "quote_hash": "e704620ef80496c43cc2416c3897fe0d8dc458b80901d5c5b8afa38d16962612"
+        },
+        {
+          "span_id": "table-contract:claim:0002:span",
+          "claim_id": "table-contract:claim:0002",
+          "start": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:6",
+            "leaf_id": "table-contract:leaf:0007",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:6",
+            "leaf_id": "table-contract:leaf:0007",
+            "utf8_offset": 10,
+            "affinity": "after"
+          },
+          "quote": "2026-11-02",
+          "quote_hash": "bb2adb029f2f2ba0f9f8f5bb45346089ce64fde4c649e8b2309a7b96ed72c9cc"
+        },
+        {
+          "span_id": "table-contract:claim:0003:span",
+          "claim_id": "table-contract:claim:0003",
+          "start": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:7",
+            "leaf_id": "table-contract:leaf:0008",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:7",
+            "leaf_id": "table-contract:leaf:0008",
+            "utf8_offset": 15,
+            "affinity": "after"
+          },
+          "quote": "Example account",
+          "quote_hash": "4d2808c55a99b94f8e41c2380a2b0102325386a04181879862174bc2bccc1d7d"
+        },
+        {
+          "span_id": "table-contract:claim:0004:span",
+          "claim_id": "table-contract:claim:0004",
+          "start": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:8",
+            "leaf_id": "table-contract:leaf:0009",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "table-contract:block:0002",
+            "container_id": "table-contract:block:0002:cell:8",
+            "leaf_id": "table-contract:leaf:0009",
+            "utf8_offset": 16,
+            "affinity": "after"
+          },
+          "quote": "100.00 HKD/month",
+          "quote_hash": "4986eff2cccec0f562a37aadf9e66544b7dee5b90fa15449b38f9c96a06a8eb5"
+        }
+      ],
+      "sentence_spans": [],
+      "citation_groups": [],
+      "edges": [
+        {
+          "edge_id": "table-contract:edge:0001",
+          "claim_id": "table-contract:claim:0001",
+          "relation": "insufficient",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_table-contract_7c109ca22c7b64d581c2",
+              "value_mention_ids": [
+                "table-contract:mention:0001"
+              ],
+              "evidence_span_ids": [
+                "ev_table-contract_7c109ca22c7b64d581c2:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 0.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "Value bindings are checked; table context semantic support has not been established."
+        },
+        {
+          "edge_id": "table-contract:edge:0002",
+          "claim_id": "table-contract:claim:0002",
+          "relation": "insufficient",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_table-contract_9994ffe104e9f4526abc",
+              "value_mention_ids": [
+                "table-contract:mention:0002"
+              ],
+              "evidence_span_ids": [
+                "ev_table-contract_9994ffe104e9f4526abc:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 0.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "Value bindings are checked; table context semantic support has not been established."
+        },
+        {
+          "edge_id": "table-contract:edge:0003",
+          "claim_id": "table-contract:claim:0003",
+          "relation": "insufficient",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_table-contract_94899aa55e4ecb18ac00",
+              "value_mention_ids": [
+                "table-contract:mention:0003"
+              ],
+              "evidence_span_ids": [
+                "ev_table-contract_94899aa55e4ecb18ac00:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 0.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "Value bindings are checked; table context semantic support has not been established."
+        },
+        {
+          "edge_id": "table-contract:edge:0004",
+          "claim_id": "table-contract:claim:0004",
+          "relation": "insufficient",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_table-contract_539f43d4d5fead9c2e63",
+              "value_mention_ids": [
+                "table-contract:mention:0004"
+              ],
+              "evidence_span_ids": [
+                "ev_table-contract_539f43d4d5fead9c2e63:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 0.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "Value bindings are checked; table context semantic support has not been established."
+        }
+      ],
+      "assessments": [
+        {
+          "assessment_id": "table-contract:claim:0001:assessment:inline",
+          "claim_id": "table-contract:claim:0001",
+          "status": "unverifiable",
+          "edge_ids": [
+            "table-contract:edge:0001"
+          ],
+          "confidence": 0.0,
+          "reason_codes": [
+            "VALUE_BINDINGS_CHECKED",
+            "SEMANTIC_CHECK_PENDING"
+          ],
+          "authoritative": true
+        },
+        {
+          "assessment_id": "table-contract:claim:0002:assessment:inline",
+          "claim_id": "table-contract:claim:0002",
+          "status": "unverifiable",
+          "edge_ids": [
+            "table-contract:edge:0002"
+          ],
+          "confidence": 0.0,
+          "reason_codes": [
+            "VALUE_BINDINGS_CHECKED",
+            "SEMANTIC_CHECK_PENDING"
+          ],
+          "authoritative": true
+        },
+        {
+          "assessment_id": "table-contract:claim:0003:assessment:inline",
+          "claim_id": "table-contract:claim:0003",
+          "status": "unverifiable",
+          "edge_ids": [
+            "table-contract:edge:0003"
+          ],
+          "confidence": 0.0,
+          "reason_codes": [
+            "VALUE_BINDINGS_CHECKED",
+            "SEMANTIC_CHECK_PENDING"
+          ],
+          "authoritative": true
+        },
+        {
+          "assessment_id": "table-contract:claim:0004:assessment:inline",
+          "claim_id": "table-contract:claim:0004",
+          "status": "unverifiable",
+          "edge_ids": [
+            "table-contract:edge:0004"
+          ],
+          "confidence": 0.0,
+          "reason_codes": [
+            "VALUE_BINDINGS_CHECKED",
+            "SEMANTIC_CHECK_PENDING"
+          ],
+          "authoritative": true
+        }
+      ],
+      "formulas": [],
+      "issues": [],
+      "metrics": [
+        {
+          "name": "claim_coverage",
+          "numerator": 0,
+          "denominator": 4,
+          "value": "0"
+        }
+      ],
+      "graph_hash": "ff5cec07a208e752a8f42c25d06822d904a238dded489fc91a4f000397245cb6"
+    }
+  }
+}

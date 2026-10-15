@@ -11,8 +11,6 @@ For each expectation retain provider or publisher, publication date, covered
 period, contributor count when available, definition, unit, currency, and
 source.
 
-Read `report-template.md` before producing a preview report artifact.
-
 ## Canonical domain definitions
 
 - The fiscal quarter is the issuer's stated reporting period, never inferred
@@ -34,7 +32,7 @@ Read `report-template.md` before producing a preview report artifact.
    segment and KPI definitions.
 3. Capture current guidance and each pre-event expectation on a definition-
    compatible basis.
-4. Identify three to five decision-relevant KPIs from the company's economic
+4. Identify decision-relevant KPIs from the company's economic
    drivers, prior management commentary, and investor debate.
 5. Normalize fiscal periods, currency, reported/adjusted measures, share basis,
    and peer price dates.
@@ -42,8 +40,7 @@ Read `report-template.md` before producing a preview report artifact.
    components, LTM/NTM valuation where supportable, and common-date returns.
 7. Define base, upside, and downside thresholds and the evidence that would
    trigger each interpretation.
-8. Synthesize valuation context, recent developments, risks, open questions,
-   and an evidence appendix without writing the result as if it has occurred.
+8. Keep pre-event scenarios distinct from reported results.
 
 ## Formulas and decision rules
 
@@ -81,13 +78,3 @@ acquisition, calendar, or non-GAAP assumptions that prevent a simple comparison.
 Peer reactions and recent news provide context but do not prove causality.
 Avoid invented "our estimates," management intent, precise probabilities, or
 valuation multiples when the required evidence is absent.
-
-## Evidence-bearing output requirements
-
-Include event identity and cutoff, latest-quarter baseline, management guidance,
-dated expectations, decision-relevant KPI watchlist, scenario thresholds,
-valuation and aligned price context, recent material developments, risks, open
-questions, and evidence appendix. Every factual claim and derived value carries
-period, unit, currency, definition, source, and reported/expected/assumed/
-derived status. Clearly label conditional interpretations and keep the preview
-concise enough that the event signposts remain visible.

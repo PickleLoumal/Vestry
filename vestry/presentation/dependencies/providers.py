@@ -15,6 +15,7 @@ Architecture Note:
 
 from __future__ import annotations
 
+import asyncio
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -50,6 +51,64 @@ if TYPE_CHECKING:
     from vestry.runtime.turn_coordinator import TurnCoordinator
 
 logger = get_logger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _ledger_execution_row_models():
+    """Reuse the public commands at the coding-runtime composition boundary."""
+    from copy import deepcopy
+
+    from pydantic import ConfigDict, Field, create_model
+
+    from vestry.application.services.transaction_import_source import (
+        TransactionImportSource,
+    )
+    from vestry.ledger.business_date import ledger_business_date
+    from vestry.presentation.schemas.accounts import AccountCreateRequest
+    from vestry.presentation.schemas.categories import CategoryCreateRequest
+    from vestry.presentation.schemas.reconciliations import (
+        TargetBalanceReconcileRequest,
+    )
+    from vestry.presentation.schemas.transactions import TransactionCreateRequest
+
+    transaction = create_model(
+        "CodingTransactionCreate",
+        __base__=TransactionCreateRequest,
+        description=(str, Field(default="", max_length=500)),
+        transaction_date=(
+            TransactionCreateRequest.model_fields["transaction_date"].annotation,
+            Field(alias="date", default_factory=ledger_business_date),
+        ),
+        external_ref=(str | None, Field(default=None, max_length=255)),
+    )
+    target_fields = {
+        name: (field.annotation, deepcopy(field))
+        for name, field in TargetBalanceReconcileRequest.model_fields.items()
+        if name != "expected_current_balance"
+    }
+    target_fields["account_id"] = (str, Field(min_length=1))
+    correction_fields = dict(target_fields)
+    annotation, difference = correction_fields.pop("target_balance")
+    difference = deepcopy(difference)
+    difference.description = "Signed account-balance change as a decimal string"
+    correction_fields["difference_amount"] = (annotation, difference)
+    correction_fields["import_source"] = (TransactionImportSource | None, None)
+    config = ConfigDict(extra="forbid")
+    return {
+        "create_accounts": create_model(
+            "CodingAccountCreate", __base__=AccountCreateRequest, __config__=config
+        ),
+        "create_categories": create_model(
+            "CodingCategoryCreate", __base__=CategoryCreateRequest, __config__=config
+        ),
+        "create_transactions": transaction,
+        "reconcile_balances": create_model(
+            "CodingTargetBalance", __config__=config, **target_fields
+        ),
+        "correct_balances": create_model(
+            "CodingBalanceCorrection", __config__=config, **correction_fields
+        ),
+    }
 
 
 # =====================================================
@@ -244,9 +303,29 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
         return (home,) if home.exists() else ()
 
     settings = get_settings()
+    database_environment = {
+        "VESTRY_LEDGER_DSN": settings.ledger_db_dsn.replace(
+            "postgresql+asyncpg://", "postgresql://", 1
+        ),
+        "VESTRY_RUNTIME_DSN": settings.runtime_dsn.replace(
+            "postgresql+asyncpg://", "postgresql://", 1
+        ),
+        "VESTRY_LEDGER_SCHEMA": settings.ledger_db_schema or "public",
+    }
+    if settings.runtime_mode == "local_app":
+        from vestry.desktop.embedded_pg import resolve_pg_bin_dir
+
+        database_environment["VESTRY_PSQL"] = str(resolve_pg_bin_dir() / "psql")
+    from vestry.application.services.ledger_execution import LedgerExecutionService
+
     return AnalysisWorkspaceService(
         Path(settings.analysis_workspace_root).expanduser(),
         read_roots=read_roots,
+        database_environment=lambda: dict(database_environment),
+        ledger_execute_operation=LedgerExecutionService(
+            market_data_provider=get_market_data_engine(),
+            row_models=_ledger_execution_row_models(),
+        ).execute,
         execution_policy=AnalysisExecutionPolicy(
             terminate_grace_seconds=settings.analysis_terminate_grace_seconds,
         ),
@@ -326,17 +405,21 @@ def get_bookkeeping_schema_provider():
         repo = LedgerTransactionRepository(
             market_data_provider=get_market_data_engine()
         )
-        accounts = await repo.get_account_identities()
-        categories = await repo.get_categories()
+        accounts, categories = await asyncio.gather(
+            repo.get_account_identities(), repo.get_categories()
+        )
 
         tag_lines = bookkeeping_tag_schema_lines()
         account_lines = [
-            f"Account: {name}"
+            f"Account: {name}; id={account['id']}; "
+            f"ledger_id={account.get('ledger_id')}; "
+            f"currency={account.get('currency_code')}; type={account.get('type')}"
             for account in accounts
             if isinstance((name := account.get("name")), str) and name.strip()
         ]
         category_lines = [
-            f"Category [{category_type}]: {path}"
+            f"Category [{category_type}]: {path}; id={category['id']}; "
+            f"leaf={bool(category.get('is_leaf'))}"
             for category in categories
             if isinstance(
                 (path := category.get("full_path") or category.get("name")), str

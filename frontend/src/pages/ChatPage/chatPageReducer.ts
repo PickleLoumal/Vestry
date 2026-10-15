@@ -2,7 +2,6 @@ import {
   type AnswerDocument,
   type AttributionGraphSnapshot,
   type MaterializedToolEvidence,
-  parseAttributedAnswer,
 } from '@vestry/runtime-contracts'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
@@ -104,17 +103,35 @@ const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHisto
   message,
 ]
 
+// Point updates preserve order/IDs, so their immutable arrays share one index.
+// Structural edits fall through to a new index; duplicate IDs retain first-match semantics.
+const messageIndexes = new WeakMap<ChatHistoryState, Map<number, number>>()
+const messageIndex = (state: ChatHistoryState) => {
+  let index = messageIndexes.get(state)
+  if (!index) {
+    const created = new Map<number, number>()
+    state.forEach((message, position) => {
+      if (!created.has(message.id)) created.set(message.id, position)
+    })
+    messageIndexes.set(state, created)
+    index = created
+  }
+  return index
+}
+
 const updateMessageById = (
   state: ChatHistoryState,
   messageId: number,
   updater: (message: ChatMessage) => ChatMessage
 ): ChatHistoryState => {
-  const index = state.findIndex((message) => message.id === messageId)
+  const indexes = messageIndex(state)
+  const index = indexes.get(messageId) ?? -1
   if (index < 0) return state
   const nextMessage = updater(state[index])
   if (nextMessage === state[index]) return state
   const nextState = state.slice()
   nextState[index] = nextMessage
+  if (nextMessage.id === state[index].id) messageIndexes.set(nextState, indexes)
   return nextState
 }
 
@@ -475,10 +492,6 @@ export const chatPageReducer = (
 
     case 'set_attributed_answer':
       return updateMessageById(state, action.messageId, (message) => {
-        const answer = parseAttributedAnswer({
-          document: action.document,
-          attribution: action.attribution,
-        })
         return {
           ...message,
           answerItemId: action.itemId,
@@ -487,10 +500,10 @@ export const chatPageReducer = (
             action.revealOrigin,
             message.answerItemId === action.itemId
           ),
-          content: answer.document.plain_text,
-          document: answer.document,
+          content: action.document.plain_text,
+          document: action.document,
           memoryCitation: action.memoryCitation ?? null,
-          attribution: answer.attribution,
+          attribution: action.attribution,
         }
       })
 

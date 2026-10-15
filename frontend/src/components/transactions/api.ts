@@ -22,6 +22,7 @@ import {
   type QueryClient,
   type QueryFilters,
   keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -68,6 +69,7 @@ function appendRepeatedFilter(
 export const transactionKeys = {
   all: ['transactions'] as const,
   list: (params: {
+    subscriptionId?: string
     accountId?: string
     page?: number
     limit?: number
@@ -201,6 +203,7 @@ export function useQuantOverviewPeriod(
  * Fetch transactions with pagination and optional date filtering.
  */
 type TransactionsListQueryParams = {
+  subscriptionId?: string
   accountId?: string
   allPages?: boolean
   page?: number
@@ -222,6 +225,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
     page = 1,
     limit = 50,
     accountId,
+    subscriptionId,
     startDate,
     endDate,
     tag,
@@ -240,6 +244,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
         limit: String(Math.min(limit, 500)), // Respect backend max
       })
       if (startDate) searchParams.set('start_date', startDate)
+      if (subscriptionId) searchParams.set('subscription_id', subscriptionId)
       if (accountId) searchParams.set('account_id', accountId)
       if (rootCategoryId) searchParams.set('root_category_id', rootCategoryId)
       if (endDate) searchParams.set('end_date', endDate)
@@ -282,7 +287,25 @@ export function useTransactionsList(params: TransactionsListQueryParams = {}) {
     ...transactionsListQueryOptions(params),
     enabled: params.enabled ?? true,
     // Never show the previous account's rows when switching account-scoped reads.
-    placeholderData: params.accountId ? undefined : keepPreviousData,
+    placeholderData: params.accountId || params.subscriptionId ? undefined : keepPreviousData,
+  })
+}
+
+/** Paginated history sharing the canonical transaction transport and invalidation. */
+export function useTransactionsInfiniteList(
+  params: Omit<TransactionsListQueryParams, 'page' | 'allPages'> = {}
+) {
+  return useInfiniteQuery({
+    queryKey: [...transactionKeys.list(params), 'infinite'],
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
+      transactionsListQueryOptions({ ...params, page: pageParam }).queryFn({ signal }),
+    getNextPageParam: (lastPage) =>
+      lastPage.transactions.length > 0 && lastPage.page * lastPage.limit < lastPage.total
+        ? lastPage.page + 1
+        : undefined,
+    enabled: params.enabled ?? true,
+    staleTime: 30_000,
   })
 }
 

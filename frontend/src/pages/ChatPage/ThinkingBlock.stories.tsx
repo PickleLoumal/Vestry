@@ -106,8 +106,6 @@ const exampleTimeline: Exclude<RunTimelineItem, { kind: 'commentary' }>[] = [
   },
 ]
 
-const AGENT_ACTIVITY_STATES = ['searching', 'thinking', 'solving'] as const
-
 const animationDemoPermission: ToolPermissionState = {
   callId: 'storybook-profile-permission',
   toolName: 'dream_profile_commit',
@@ -149,33 +147,20 @@ function ExampleWorkingChainPreview() {
   const [mentions, setMentions] = useState<ChatMention[]>([])
   const [model, setModel] = useState('glm-5.2-effort-high')
   const [showAfterSurface, setShowAfterSurface] = useState(true)
-  const [agentOrbStateIndex, setAgentOrbStateIndex] = useState(0)
   const [keepAuthorizedVisible, setKeepAuthorizedVisible] = useState(false)
-  const [isAgentActivityResumeDelayed, setIsAgentActivityResumeDelayed] = useState(false)
   const [permissionStage, setPermissionStage] = useState<
     'agent' | 'permission' | VestryDecisionOutcome | 'dismissed'
   >('agent')
   const prefersReducedMotion = useReducedMotion()
-  const agentActivityState = AGENT_ACTIVITY_STATES[agentOrbStateIndex] ?? AGENT_ACTIVITY_STATES[0]
 
   useEffect(() => {
     if (permissionStage !== 'authorized' && permissionStage !== 'declined') return
     if (permissionStage === 'authorized' && keepAuthorizedVisible) return
     const timeoutId = window.setTimeout(() => {
       setPermissionStage('dismissed')
-      setIsAgentActivityResumeDelayed(true)
     }, VESTRY_DECISION_VISIBLE_MS)
     return () => window.clearTimeout(timeoutId)
   }, [keepAuthorizedVisible, permissionStage])
-
-  useEffect(() => {
-    if (!isAgentActivityResumeDelayed) return
-    const timeoutId = window.setTimeout(
-      () => setIsAgentActivityResumeDelayed(false),
-      prefersReducedMotion ? 180 : 280
-    )
-    return () => window.clearTimeout(timeoutId)
-  }, [isAgentActivityResumeDelayed, prefersReducedMotion])
 
   return (
     <div className="vestry-compact-typography vestry-chat-typography vestry-text-primary relative h-full min-h-0 overflow-hidden bg-white [font-family:var(--font-family-sans)]">
@@ -190,15 +175,6 @@ function ExampleWorkingChainPreview() {
         </button>
         <button
           type="button"
-          onClick={() =>
-            setAgentOrbStateIndex((current) => (current + 1) % AGENT_ACTIVITY_STATES.length)
-          }
-          className="rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.06)] transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-        >
-          Orb · {agentActivityState}
-        </button>
-        <button
-          type="button"
           aria-pressed={keepAuthorizedVisible}
           onClick={() => setKeepAuthorizedVisible((current) => !current)}
           className="rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.06)] transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
@@ -208,7 +184,6 @@ function ExampleWorkingChainPreview() {
         <button
           type="button"
           onClick={() => {
-            setIsAgentActivityResumeDelayed(false)
             setPermissionStage((current) => (current === 'agent' ? 'permission' : 'agent'))
           }}
           className="rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.06)] transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
@@ -311,12 +286,6 @@ function ExampleWorkingChainPreview() {
             onStopGeneration={() => undefined}
             model={model}
             onModelChange={setModel}
-            agentActivityState={
-              (permissionStage === 'agent' || permissionStage === 'dismissed') &&
-              !isAgentActivityResumeDelayed
-                ? agentActivityState
-                : null
-            }
           />
         </div>
       </div>

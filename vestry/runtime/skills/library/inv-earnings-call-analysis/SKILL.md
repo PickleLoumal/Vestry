@@ -2,7 +2,7 @@
 name: inv-earnings-call-analysis
 display_name: Earnings call analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 58
 description: "Analyze an earnings call from cited transcripts, filings, prepared remarks, and Q&A, with reproducible comparisons and investment implications."
 when_to_use: "Use for earnings-call transcripts, management tone, guidance changes, Q&A analysis, messaging shifts, or post-call thesis updates."
@@ -21,7 +21,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before analyzing a call. It is
 mandatory and owns event matching, transcript comparison, guidance arithmetic,
-validation, interpretation limits, and evidence-bearing output.
+validation, interpretation limits, and evidence.
 
 Confirm the company, security, fiscal period, call date, publication date, and
 the user's focus. Use `web_search` for the issuer transcript or webcast record,
@@ -47,9 +47,7 @@ Separate source facts, user assumptions, qualitative interpretation, and
 derived results; do not invent consensus, scores, recommendations, or precise
 sentiment from incomplete evidence.
 
-Return call metadata, an executive readout, ranked themes, management-tone
-assessment, guidance changes, Q&A insights, prior-call changes, thesis impact,
-catalysts, risks, monitoring items, and an evidence appendix. If the user asks
+If the user asks
 for a structured report, table, chart, CSV, or spreadsheet, create one sourced
 artifact in the owned analysis workspace.
 

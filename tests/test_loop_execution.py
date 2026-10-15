@@ -321,8 +321,13 @@ async def test_system_prompt_omits_skill_discovery_when_skill_is_unavailable() -
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "surface",
+    [None, "agents.ws.turn_start", "agents.ws.tool_permission", "chat_suggestions"],
+)
 async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     monkeypatch: pytest.MonkeyPatch,
+    surface: str | None,
 ) -> None:
     from vestry.runtime.loop import execution
 
@@ -374,6 +379,7 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
         route=TurnRoute.DIRECT,
         provider=ProviderName.DEEPSEEK,
         provider_model="deepseek-test",
+        extra_metadata={"surface": surface} if surface else None,
     )
 
     outcome = await executor(context)
@@ -383,6 +389,7 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     assert "custom_tool_handlers" not in captured["constructor"]
     assert "tools" not in captured["run"]
     assert "opening_route" not in captured["run"]
+    assert "enable_verified_publication" not in captured["run"]
     assert captured["run"]["input"] == [
         {"role": "system", "content": execution._DIRECT_SYSTEM_PROMPT},
         {"role": "user", "content": "你好"},
@@ -467,7 +474,7 @@ async def test_deepseek_thinking_uses_resolved_provider_output_budget(
         )
     )
 
-    assert captured["run"]["max_output_tokens"] == 32_768
+    assert captured["run"]["max_output_tokens"] is None
 
 
 def test_fresh_chain_fallback_comes_from_resolved_provider_policy() -> None:
@@ -882,6 +889,11 @@ async def test_followup_receives_current_approval_summary():
                 }
             ]
         )
+    )
+    from vestry.application.services.proposal_models import ProposalApprovalPreferences
+
+    service.get_approval_preferences = AsyncMock(
+        return_value=ProposalApprovalPreferences()
     )
     executor = AgentTurnExecutor(
         tool_registry=_empty_tool_snapshot(),

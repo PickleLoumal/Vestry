@@ -65,11 +65,11 @@ The dedicated chat is the main place to work with Vestry Intelligence.
 
 Select **New** in the sidebar to start a conversation. Write the request in the composer, mention a specific account when identity matters, attach an image when the task needs visual context, use CSV imports for transaction files, and select the model and reasoning effort appropriate for the job.
 
-[Suggested prompts](/docs/vestry-intelligence/suggested-prompts) below the composer can help you choose a starting point. Select one to review and edit its question before sending. Personalized suggestions are prepared in the background and have their own controls under **Settings → AI models → Personalized prompts**.
+[Suggested prompts](/docs/vestry-intelligence/suggested-prompts) below the composer can help you choose a starting point. Select one to review and edit its question before sending. Personalized suggestions are prepared in the background and have their own controls under **Settings → Suggested prompts**.
 
 ### Choose a model and reasoning effort
 
-The model and effort picker in the composer applies to the next Chat turn. It does not change the supporting AI features configured in Settings or the model saved with an Automation.
+Set new-chat defaults and picker visibility in [AI settings](/docs/models-and-usage/ai-settings). The model and effort picker in the composer applies to the next Chat turn. It does not change the supporting AI features configured in Settings or the model saved with an Automation.
 
 Use:
 
@@ -127,13 +127,17 @@ Vestry Intelligence uses tools to read structured data, calculate results, searc
 
 Read-only analysis normally continues without an approval step. When a capability would directly change product state—such as updating Memory, Dream, or an automation—the conversation can show a permission card before the tool runs. Review the exact change and allow only the capability you intended to use.
 
-Supported financial changes use a different control:
+By default, supported financial changes use manual approval:
 
 - Vestry prepares an editable proposal and leaves the ledger unchanged;
 - the proposal card is the confirmation for that financial action;
 - approve one item when only part of a group is correct;
 - use **Approve all** only after reviewing every item in a small, coherent group;
 - reject the proposal when the change should not be applied.
+
+You can turn on **Approve for me** using the approval-mode control beside **+** at the bottom of the chat input. It automatically approves and executes new proposals across your chats, using the same validations as manual approval. Each completed card retains its execution result and automatic approval record. The mode is off by default, persists across restarts, and does not apply to older pending proposals. Turn it off to review future proposals yourself; operations already executing finish before the setting change completes.
+
+Missing required information, conflicting data, or mutually exclusive budget options still need resolution. If automatic execution cannot complete, the proposal stays available for review and retry with an error message.
 
 If a tool-permission card appears before a proposal, it authorizes that tool invocation only; it does not approve the financial change. Typing “yes,” “approve,” or “go ahead” in chat also does not apply it. Use the explicit proposal action so Vestry can record the exact version and items you accepted.
 
@@ -245,7 +249,7 @@ Chat is convenient, but dedicated screens remain the clearest place to inspect s
 | Inspect all subscription schedules | Subscriptions |
 | Compare budget allocations | Budgeting |
 | Review recurring run history | Automation detail |
-| Diagnose AI cost or token use | Settings → AI usage |
+| Diagnose AI cost or token use | Settings → Analytics |
 
 Your ledger is the source of record. A conversational answer can summarize or propose. Posted ledger records, account balances, and accepted proposal results determine the financial state Vestry uses later.
 
@@ -268,3 +272,11 @@ Type **@** in the composer and choose the intended account or supported record f
 A transaction proposal can provide a CSV preview, copy, and export. Export first saves pending proposal edits and reads the current proposal version. Exporting creates a file; it does not approve proposals or import that file into the ledger. Review and approve financial changes through their normal controls.
 
 Ordinary document attachments supply Chat context and can provide a preview or download. They do not enter the CSV import review workflow merely because they were attached.
+
+## Read a public webpage
+
+Give Chat a public HTTP or HTTPS URL and ask Vestry to read the page before answering. Public-page reading extracts available text and records its source URL and retrieval context; search snippets and a fetched page are different evidence.
+
+This is an anonymous read. It does not use your signed-in browser session, bypass paywalls, open private network services, or guarantee access to content that needs JavaScript or authentication. Large pages can be truncated. When reading fails or returns only partial text, provide the relevant excerpt or another accessible source rather than treating it as a complete read.
+
+Inspect the linked source, effective date, and [Evidence](/docs/vestry-intelligence/evidence) before relying on external facts. A webpage can provide information; it does not authorize financial changes.

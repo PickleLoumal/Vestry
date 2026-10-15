@@ -84,7 +84,5 @@ reported as measured depth.
 
 Use `analysis_exec` under its tool contract. Validate unit, currency, session, and window compatibility; preserve period and scenario scope for each published metric.
 
-A useful output includes source timestamps, measured dimensions, missing
-dimensions, a size-participation sensitivity when requested, and limitations.
 Avoid universal liquidity grades unless their thresholds and purpose are
 explicitly supplied.

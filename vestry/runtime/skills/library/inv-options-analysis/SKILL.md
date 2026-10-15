@@ -2,7 +2,7 @@
 name: inv-options-analysis
 display_name: Options analysis
 domain: investing
-version: "3"
+version: "5"
 priority: 58
 description: "Analyze options payoff, Greeks, volatility, structures, and risk from explicit contract observations and reproducible Python calculations."
 when_to_use: "Use for options payoff, break-even, max gain/loss, Greeks, implied-volatility scenarios, earnings structures, hedges, or strategy comparisons."
@@ -20,12 +20,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before analyzing any option. It is
 mandatory and owns contract identity, volatility and Greek definitions, payoff
-calculations, reconciliation, scenario limits, and evidence output.
-
-Options are leveraged and can lose the entire premium; uncovered short options
-can create losses beyond the initial credit. Keep the analysis educational,
-state assignment and liquidity risks, and never imply that a modeled probability
-or payoff is guaranteed.
+calculations, reconciliation, scenario limits, and evidence.
 
 ## Inputs and evidence
 
@@ -67,12 +62,7 @@ transaction costs, bid/ask assumption, and whether the quoted premium is a user
 input, public observation, or hypothetical. Never fill missing strikes or
 premiums with convenient defaults.
 
-## Output
-
-Return the evidenced market context, position/strategy definition, payoff and
-Greek summary, volatility assessment, scenario table, best/worst cases,
-breakevens, assignment/catalyst risks, entry and exit conditions, adjustment
-logic, and the observations that remain unavailable. When comparing candidate
+When comparing candidate
 structures, rank them against the user's stated directional view, volatility
 view, loss limit, liquidity, horizon, and existing exposure rather than naming a
 universally optimal trade.

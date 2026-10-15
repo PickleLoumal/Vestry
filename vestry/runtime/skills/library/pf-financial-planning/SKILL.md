@@ -2,7 +2,7 @@
 name: pf-financial-planning
 display_name: Financial planning
 domain: personal_finance
-version: "4"
+version: "5"
 priority: 72
 description: "Build an evidence-backed household or owner-operated-business financial plan covering cash flow, budgets, reserves, targets, and decision scenarios."
 when_to_use: "Use for financial baselines, budgets, revenue and expense forecasts, cash planning, reserve targets, owner compensation, break-even analysis, or recurring financial reviews."
@@ -44,15 +44,11 @@ Use `market_fx_rates` for a dated cited conversion.
 Use `analysis_exec` to build the baseline, normalize recurring and lumpy cash
 flows, calculate margins and break-even revenue, forecast cash, model
 collections and payment timing, compare budget with actuals, derive reserve
-ranges, calculate target gaps, and run downside/base/upside scenarios. Show
-assumptions and sensitivity instead of treating generic percentage rules as
-facts. Missing income, expense, tax, or timing data remains unavailable rather
+ranges, calculate target gaps, or test uncertain drivers relevant to the decision.
+Generic percentage rules are assumptions, not user facts. Missing income, expense, tax, or timing data remains unavailable rather
 than becoming a zero or a favorable state.
 
-Answer the requested planning decision with the baseline, calculations and
-conditions it needs. A full plan can include monthly cash flow, reserves,
-targets, scenarios and monitoring; those are not mandatory sections for a
-narrow question. Recommendations do not mutate a budget or ledger. A requested
+Recommendations do not mutate a budget or ledger. A requested
 plan, table, chart, CSV, or spreadsheet is a sourced analysis artifact.
 
 ## Analysis contract

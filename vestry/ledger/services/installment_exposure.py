@@ -7,16 +7,21 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from vestry.application.services.installment_policy import (
     persisted_installment_schedule,
 )
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import quantize_currency_amount
-from vestry.ledger.models import InstallmentModel, InstallmentPaymentRequestModel
+from vestry.ledger.models import (
+    CurrentTransactionModel,
+    InstallmentModel,
+    InstallmentPaymentRequestModel,
+)
 
 
 @dataclass(frozen=True)
@@ -26,6 +31,7 @@ class InstallmentExposure:
     currency: str
     contractual_remaining_amount: Decimal
     name: str
+    history_available: bool = True
 
 
 def compute_credit_card_current_balance(
@@ -127,7 +133,11 @@ async def load_installment_exposure_series(
     account_ids: set[uuid.UUID] | None = None,
     as_of_dates: Sequence[date],
 ) -> dict[date, list[InstallmentExposure]]:
-    """Load exact historical installment exposure for many dates in two reads."""
+    """Reconstruct progress from dated, currently posted charge occurrences.
+
+    Recording time is not the contract start date. Unattributed reported progress
+    is known only at its observation date, never projected into earlier months.
+    """
 
     dates = tuple(sorted(set(as_of_dates)))
     if not dates:
@@ -135,16 +145,10 @@ async def load_installment_exposure_series(
     if account_ids is not None and not account_ids:
         return {as_of: [] for as_of in dates}
 
-    created_before = datetime.combine(
-        dates[-1] + timedelta(days=1),
-        time.min,
-        tzinfo=UTC,
-    )
     stmt = select(InstallmentModel).where(
         InstallmentModel.ledger_id == ledger_id,
         InstallmentModel.status.in_(("active", "completed")),
         InstallmentModel.start_date <= dates[-1],
-        InstallmentModel.created_at < created_before,
     )
     if account_ids is not None:
         stmt = stmt.where(InstallmentModel.account_id.in_(account_ids))
@@ -165,11 +169,58 @@ async def load_installment_exposure_series(
         .scalars()
         .all()
     )
-    payments_by_installment: dict[uuid.UUID, list[date]] = {
-        installment_id: [] for installment_id in installment_ids
+    source_ids = {
+        row.source_transaction_id for row in rows if row.source_transaction_id
     }
+    charges = (
+        (
+            await session.execute(
+                select(CurrentTransactionModel).where(
+                    CurrentTransactionModel.ledger_id == ledger_id,
+                    or_(
+                        (CurrentTransactionModel.source_type == "installment")
+                        & CurrentTransactionModel.source_id.in_(
+                            [str(i) for i in installment_ids]
+                        )
+                        & (CurrentTransactionModel.entry_kind == "installment_charge"),
+                        CurrentTransactionModel.id.in_(source_ids),
+                        CurrentTransactionModel.id.in_(
+                            [p.transaction_id for p in payment_rows]
+                        ),
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    charges_by_id = {charge.id: charge for charge in charges}
+    occurrences: dict[uuid.UUID, dict[uuid.UUID, date]] = {
+        i: {} for i in installment_ids
+    }
+    for charge in charges:
+        if (
+            charge.source_type == "installment"
+            and charge.entry_kind == "installment_charge"
+        ):
+            plan_id = uuid.UUID(str(charge.source_id))
+            if plan_id in occurrences:
+                occurrences[plan_id][charge.id] = charge.date
     for payment in payment_rows:
-        payments_by_installment[payment.installment_id].append(payment.payment_date)
+        charge = charges_by_id.get(payment.transaction_id)
+        if charge is not None:
+            occurrences[payment.installment_id][charge.id] = charge.date
+    for row in rows:
+        source = charges_by_id.get(row.source_transaction_id)
+        # A linked source can own the first already-recorded period. It must
+        # not manufacture progress for a plan created with zero paid periods.
+        if source is not None and int(row.installments_paid or 0) > len(
+            occurrences[row.id]
+        ):
+            occurrences[row.id][source.id] = source.date
+    payments_by_installment = {
+        i: list(items.values()) for i, items in occurrences.items()
+    }
     for payment_dates in payments_by_installment.values():
         payment_dates.sort()
 
@@ -184,19 +235,19 @@ async def load_installment_exposure_series(
     result: dict[date, list[InstallmentExposure]] = {}
     for as_of in dates:
         as_of_exposures: list[InstallmentExposure] = []
-        created_before_as_of = datetime.combine(
-            as_of + timedelta(days=1),
-            time.min,
-            tzinfo=UTC,
-        )
         for row in rows:
-            if row.start_date > as_of or row.created_at >= created_before_as_of:
+            if row.start_date > as_of:
                 continue
-            paid_count = initial_progress[row.id] + sum(
+            history_available = not initial_progress[
+                row.id
+            ] or as_of >= ledger_business_date(row.created_at)
+            paid_count = (initial_progress[row.id] if history_available else 0) + sum(
                 payment_date <= as_of
                 for payment_date in payments_by_installment.get(row.id, ())
             )
-            exposure = _exposure_from_row(row, installments_paid=paid_count)
+            exposure = _exposure_from_row(
+                row, installments_paid=paid_count, history_available=history_available
+            )
             if exposure is not None:
                 as_of_exposures.append(exposure)
         result[as_of] = as_of_exposures
@@ -207,6 +258,7 @@ def _exposure_from_row(
     row: InstallmentModel,
     *,
     installments_paid: int | None = None,
+    history_available: bool = True,
 ) -> InstallmentExposure | None:
     remaining = compute_contractual_remaining_amount(
         row,
@@ -220,4 +272,5 @@ def _exposure_from_row(
         currency=row.currency,
         contractual_remaining_amount=remaining,
         name=row.name,
+        history_available=history_available,
     )

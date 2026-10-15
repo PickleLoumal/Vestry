@@ -5,6 +5,7 @@ import * as path from 'node:path'
 import * as readline from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
 import type { RuntimePaths } from './paths'
+import { DESKTOP_BACKUP_STAGES, type DesktopBackupStage } from '../../packages/runtime-contracts/src/desktop-backup'
 
 /**
  * Lifecycle of the single Python sidecar (embedded PG + FastAPI + SPA).
@@ -542,7 +543,8 @@ export class SidecarManager {
   async exportEncryptedBackup(
     destination: string,
     passphrase: string,
-    appVersion: string
+    appVersion: string,
+    onProgress?: (stage: DesktopBackupStage) => void
   ): Promise<void> {
     if (this.status.state !== 'ready') {
       throw new Error('The local database must be running before it can be backed up')
@@ -557,7 +559,8 @@ export class SidecarManager {
         '--output',
         destination,
       ],
-      passphrase
+      passphrase,
+      onProgress
     )
   }
 
@@ -577,13 +580,16 @@ export class SidecarManager {
     source: string,
     passphrase: string,
     appVersion: string,
-    secretsEnv: Record<string, string | undefined>
+    secretsEnv: Record<string, string | undefined>,
+    onProgress?: (stage: DesktopBackupStage) => void
   ): Promise<void> {
+    onProgress?.('verifying')
     await this.verifyEncryptedBackup(source, passphrase, appVersion)
     if (!this.child || !this.ownsChild) {
       throw new Error('Restore is only available while Vestry owns its local database')
     }
 
+    onProgress?.('stopping')
     await this.stop()
     this.transition({
       state: 'stopped',
@@ -605,12 +611,14 @@ export class SidecarManager {
           '--input',
           source,
         ],
-        passphrase
+        passphrase,
+        onProgress
       )
     } catch (error) {
       restoreError = error
     }
 
+    onProgress?.('restarting')
     this.start(secretsEnv)
     await this.waitUntilReady()
     if (restoreError) throw restoreError
@@ -619,7 +627,8 @@ export class SidecarManager {
   private runBackupHelper(
     command: 'export' | 'verify' | 'restore',
     args: string[],
-    passphrase: string
+    passphrase: string,
+    onProgress?: (stage: DesktopBackupStage) => void
   ): Promise<BackupHelperResult> {
     return new Promise((resolve, reject) => {
       const child = spawn(
@@ -637,6 +646,18 @@ export class SidecarManager {
       )
       let stdout = ''
       let stderr = ''
+      // readline handles JSON lines split across stdout chunks.
+      const lines = child.stdout ? readline.createInterface({ input: child.stdout }) : null
+      lines?.on('line', (line) => {
+        try {
+          const event = JSON.parse(line)
+          if (event?.event === 'backup-progress' && DESKTOP_BACKUP_STAGES.includes(event.stage)) {
+            onProgress?.(event.stage)
+          }
+        } catch {
+          // Ordinary helper output is not a progress event.
+        }
+      })
       const appendBounded = (current: string, chunk: Buffer) =>
         `${current}${chunk.toString('utf8')}`.slice(-64 * 1024)
       child.stdout?.on('data', (chunk: Buffer) => {
@@ -654,6 +675,7 @@ export class SidecarManager {
         15 * 60 * 1000
       )
       child.once('close', (code) => {
+        lines?.close()
         clearTimeout(timer)
         let result: BackupHelperResult | null = null
         try {

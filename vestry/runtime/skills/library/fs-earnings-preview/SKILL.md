@@ -2,7 +2,7 @@
 name: fs-earnings-preview
 display_name: Earnings preview
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Prepare a cited pre-earnings framework with dated expectations, operating drivers, scenarios, valuation effects, and market-implied context."
 when_to_use: "Use before a public company reports results to identify what matters, compare expectations, and frame bull, base, and bear outcomes."
@@ -34,9 +34,7 @@ historical reactions; and construct explicit bull, base, and bear cases. An
 options-implied move is available only when the option contract, expiry, spot,
 premium or volatility convention, and observation time are evidenced.
 
-Return the event setup, sourced expectation table, ranked metrics and catalysts,
-scenario premises and outputs, valuation implications, historical context,
-risks, and evidence gaps. Keep reported, adjusted, user-assumed, consensus, and
+Keep reported, adjusted, user-assumed, consensus, and
 model-derived values distinct. A scenario is analysis, not a forecast fact.
 
 ## Analysis contract

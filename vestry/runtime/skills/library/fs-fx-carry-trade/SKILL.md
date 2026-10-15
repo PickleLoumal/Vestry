@@ -2,7 +2,7 @@
 name: fs-fx-carry-trade
 display_name: FX carry trade
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Evaluate FX carry from evidenced spot, forward, rate, volatility, and historical observations with traceable Python calculations."
 when_to_use: "Use for FX carry, forward points, interest-rate differentials, carry-to-vol comparisons, tenor selection, or currency-pair scenario analysis."
@@ -42,9 +42,7 @@ annualization, and percentage basis. Do not infer risk reversal, butterfly, or
 tail skew without an evidenced volatility surface. Include bid/ask, roll, and
 transaction costs when evidenced; otherwise state that net carry is unavailable.
 
-Report the data timestamp and pair convention, sourced spot/forward/rate/vol
-observations, supported carry and risk measures, scenario behavior, missing
-inputs, and a conditional position view. Explain that carry can be overwhelmed
+Explain that carry can be overwhelmed
 by spot depreciation, volatility, liquidity, policy, and funding-basis changes.
 Do not present a live entry or sizing recommendation from an indicative or
 incomplete quote set.

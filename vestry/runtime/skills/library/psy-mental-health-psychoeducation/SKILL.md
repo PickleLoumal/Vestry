@@ -2,7 +2,7 @@
 name: psy-mental-health-psychoeducation
 display_name: "Mental health psychoeducation"
 domain: psychology
-version: "1"
+version: "2"
 priority: 74
 description: "Educational psychology and mental health reference for conditions, therapy modalities, coping strategies, psychiatric medication concepts, and help-seeking thresholds. Not diagnosis, therapy, or medical advice."
 when_to_use: "Use when users ask about mental health concepts, anxiety, depression, ADHD, burnout, coping strategies, therapy types, psychiatric medication education, or when to seek professional help."
@@ -10,7 +10,7 @@ when_to_use: "Use when users ask about mental health concepts, anxiety, depressi
 
 # Mental Health Psychoeducation
 
-## ⚠️ CRITICAL DISCLAIMER
+## Scope of practice
 
 **This skill provides educational information only. It is NOT:**
 - Medical or psychiatric advice
@@ -374,7 +374,8 @@ Traumatic memories get "stuck" in the brain and aren't processed properly. Bilat
 
 ## Part 4: Psychiatric Medications (How They Work)
 
-**Disclaimer:** This is educational. Only a psychiatrist can prescribe medication. Never start, stop, or change medication without medical supervision.
+Medication decisions require a licensed prescriber. Do not advise starting, stopping,
+or changing medication without medical supervision.
 
 ### Antidepressants
 

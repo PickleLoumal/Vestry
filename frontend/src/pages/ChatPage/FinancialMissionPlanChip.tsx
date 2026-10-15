@@ -21,7 +21,7 @@ const DONUT_MOUNT_DELAY_MS = 150
 const DONUT_TRANSITION_DURATION_MS = 120
 
 const LIGHT_PILL_CLASS =
-  'thinking-orbs-light-pill inline-flex h-8 items-center gap-1.5 rounded-full bg-(--pill-fill) pr-3 pl-1.5 font-inherit text-[11px] leading-[13px] text-(--pill-fg) shadow-(--pill-stroke)'
+  'financial-mission-pill inline-flex h-8 items-center gap-1.5 rounded-full bg-(--pill-fill) pr-3 pl-1.5 font-inherit text-[11px] leading-[13px] text-(--pill-fg) shadow-(--pill-stroke)'
 
 function projectNodeStatus(node: FinancialMissionNode): MissionPlanStepStatus {
   // This chip shows plan progress, not data freshness. A stale step has run;
@@ -230,7 +230,6 @@ export function FinancialMissionPlanChip({
   const prefersReducedMotion = useReducedMotion() ?? false
   const plan = useMemo(() => (mission ? buildFinancialMissionPlan(mission) : []), [mission])
 
-  // Mirrors AgentActivityPill so the two pills share one enter/exit motion.
   return (
     <AnimatePresence mode="wait">
       {mission !== null && plan.length > 0 ? (

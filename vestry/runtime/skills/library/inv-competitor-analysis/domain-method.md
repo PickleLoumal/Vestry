@@ -97,17 +97,6 @@
 - Scores communicate a rubric, not objective probability. Valuation premiums
   or discounts require a separate valuation model and sensitivity analysis.
 
-## Evidence-bearing output requirements
+## Rating interpretation
 
-- State the market definition, peer set, exclusions, periods, currencies, and
-  coverage before presenting conclusions.
-- Provide a target-versus-peer table with original definitions and a separate
-  map of moat mechanisms, five forces, pricing power, innovation, and
-  management response.
-- For every score, show evidence, counter-evidence, uncertainty, and the rule
-  that converts observations into the rating.
-- Present base, upside, and downside competitive paths with their downstream
-  growth, margin, reinvestment, and valuation implications.
-- End with leading indicators, disconfirming observations, material unavailable
-  data, and an evidence appendix identifying source, period, currency/unit, and
-  reported-versus-derived status.
+A score retains the observations and rule that produce the rating.

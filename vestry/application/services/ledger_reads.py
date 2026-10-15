@@ -548,7 +548,7 @@ class LedgerReadService:
         ] = "transaction_date",
         sort_direction: Literal["asc", "desc"] = "desc",
         cursor: str | None = None,
-        limit: int = 50,
+        limit: int | None = None,
         exclude_from_ei: bool | None = None,
         exclude_from_budget: bool | None = None,
         include_reporting_amount: bool = False,
@@ -585,7 +585,7 @@ class LedgerReadService:
         if sort_direction not in {"asc", "desc"}:
             raise ValueError("unsupported sort_direction")
 
-        safe_limit = max(1, min(int(limit), 100))
+        safe_limit = None if limit is None else max(1, int(limit))
         (
             cursor_after_transaction_id,
             cursor_query_fingerprint,
@@ -965,9 +965,39 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         rows = await self._installment_repo.list(active_only=active_only)
         ledger_id = await self._installment_repo.resolved_ledger_id()
+        category_paths = {
+            str(category["id"]): category["full_path"]
+            for category in await self._category_repo.list_categories(
+                include_archived=True, include_stats=False
+            )
+        }
+        accounts = {
+            str(account["id"]): account
+            for account in await self._account_repo.get_account_identities(
+                list(dict.fromkeys(str(row["account_id"]) for row in rows))
+            )
+        }
+        rows = [
+            {
+                **row,
+                "category": category_paths.get(str(row.get("category_id") or "")),
+                **self._account_identity(
+                    accounts.get(str(row["account_id"])),
+                    account_id=str(row["account_id"]),
+                ),
+                "last_scheduled_date": row["schedule"][-1]["due_date"]
+                if row.get("schedule")
+                else None,
+            }
+            for row in rows
+        ]
         return {
             "items": rows,
             "total": len(rows),
+            "status_counts": {
+                status: sum(row["status"] == status for row in rows)
+                for status in ("active", "completed", "cancelled", "needs_repair")
+            },
             "active_only": active_only,
             "query_scope": scope_payload_with_fingerprint(
                 {
@@ -1002,6 +1032,12 @@ class LedgerReadService:
         )
         if active_only:
             rows = [row for row in rows if row.get("active", True) is not False]
+        category_paths = {
+            str(category["id"]): category["full_path"]
+            for category in await self._category_repo.list_categories(
+                include_archived=True, include_stats=False
+            )
+        }
         account_by_id = {
             str(account.get("id") or ""): account
             for account in await self._all_accounts()
@@ -1010,6 +1046,7 @@ class LedgerReadService:
             self._subscription_read_payload(
                 row,
                 account=account_by_id.get(str(row.get("account_id") or "")),
+                category=category_paths.get(str(row.get("category_id") or "")),
             )
             for row in rows
         ]
@@ -1020,9 +1057,15 @@ class LedgerReadService:
             "count": len(rows),
             "active_only": active_only,
             "as_of": as_of.isoformat(),
+            "state_counts": self.subscription_state_counts(rows),
             "duplicate_groups": self._subscription_duplicate_groups(rows),
             "frequency_currency_totals": self.subscription_frequency_totals(rows),
         }
+
+    @staticmethod
+    def subscription_state_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+        active = sum(row.get("active", True) is not False for row in rows)
+        return {"active": active, "paused": len(rows) - active}
 
     @staticmethod
     def subscription_frequency_totals(
@@ -1700,6 +1743,7 @@ class LedgerReadService:
         row: Mapping[str, Any],
         *,
         account: Mapping[str, Any] | None,
+        category: str | None = None,
     ) -> dict[str, Any]:
         currency = self._required_currency(row.get("currency"), source="subscription")
         schedule = row.get("schedule")
@@ -1717,6 +1761,7 @@ class LedgerReadService:
             "category_id": (
                 str(row.get("category_id")) if row.get("category_id") else None
             ),
+            "category": category,
             "account_id": str(row.get("account_id") or ""),
             "tags": normalize_tags_for_api(row.get("tags")),
             "auto_post": bool(row.get("auto_post", False)),

@@ -148,7 +148,7 @@ function OptionDescription({
         <TooltipContent
           side="top"
           align="end"
-          className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[12px] leading-snug text-secondary-text"
+          className="max-w-[22rem] whitespace-normal leading-snug"
         >
           <EvidenceMarkdownInline markdown={description} liveEvidence={liveEvidence} />
         </TooltipContent>

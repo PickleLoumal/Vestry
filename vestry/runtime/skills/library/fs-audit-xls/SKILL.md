@@ -2,7 +2,7 @@
 name: fs-audit-xls
 display_name: Spreadsheet audit
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Audit evidenced spreadsheet formulas, data, and financial-model integrity without mutating the source workbook."
 when_to_use: "Use for formula reviews, model-integrity checks, balance-sheet or cash tie-outs, range audits, and workbook issue reports."
@@ -39,9 +39,7 @@ Use `analysis_exec` to reconstruct the supplied workbook structure and test:
 
 Run every asserted check in Python. Never infer formula behavior from formatting
 or recalculate a missing model from memory. Separate confirmed defects from
-warnings and untested areas. Return a findings table with sheet, cell/range,
-severity, category, evidence, impact, and suggested repair. Quantify every tie
-break by period. Do not modify the source workbook. If the user requests a
+warnings and untested areas. Quantify every tie break by period. Do not modify the source workbook. If the user requests a
 separate findings workbook or CSV, create a new artifact and preserve the source
 coordinates. If the user explicitly requests repairs and the complete affected
 formula frontier is evidenced, create a corrected copy as a new artifact and

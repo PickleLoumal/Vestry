@@ -2,7 +2,7 @@
 name: fs-variance-commentary
 display_name: Variance commentary
 domain: finance
-version: "3"
+version: "4"
 priority: 52
 description: "Explain actual-versus-plan or period-over-period financial variances from evidence-backed inputs without inventing operational drivers."
 when_to_use: "Use for budget-versus-actual, forecast-versus-actual, management variance commentary, bridge analysis, or controller review notes."
@@ -27,12 +27,7 @@ require current-turn user evidence; do not claim access to an internal ledger.
 Use `analysis_exec` to reconcile scopes, calculate absolute and percentage
 variances, separate price/volume/mix where inputs support it, rank material
 drivers, and build bridges. Commentary must name the observation that supports
-each driver. If the data shows only a variance but not its cause, say
-"driver unclear — controller review required" rather than infer one.
-
-Return the headline, material favorable/unfavorable items, evidenced drivers,
-timing-versus-structural assessment, open questions, and an audit table linking
-each sentence to its source observations.
+each driver. A variance alone does not identify its operational cause.
 
 ## Analysis contract
 

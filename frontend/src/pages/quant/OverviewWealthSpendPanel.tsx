@@ -170,9 +170,10 @@ function trendSeries(
 ): TrendChartPoint[] {
   if (!period) return []
   if (metric === 'net_worth') {
+    if (period.positions.some((point) => point.net_worth == null)) return []
     return period.positions.map((point) => ({
       date: point.date,
-      value: point.net_worth,
+      value: point.net_worth as number,
     }))
   }
   if (metric === 'cash') {

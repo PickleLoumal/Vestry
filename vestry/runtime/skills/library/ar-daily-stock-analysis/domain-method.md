@@ -45,7 +45,7 @@
    list plausible competing explanations when attribution is not unique.
 6. Compare names using common windows and definitions, then identify outliers,
    common-factor moves, and watch conditions.
-7. Finish with what changed, what remains uncertain, and the next dated evidence
+7. Identify the next dated evidence
    that could confirm or contradict the interpretation.
 
 ## Formulas and decision rules
@@ -93,17 +93,3 @@
 - Historical reactions and technical patterns are conditional context, not
   probabilities of future returns unless a documented out-of-sample method is
   supplied.
-
-## Evidence-bearing output requirements
-
-- Provide an as-of line and a compact per-security table with identifier,
-  exchange, currency, observation time, latest price, return windows, benchmark
-  delta, volatility/drawdown context, and source period.
-- Separate observed facts, calculated results, sourced event explanations, and
-  analyst interpretation. Attach dates and citations to every catalyst.
-- State adjustment basis, benchmark, windows, annualization convention,
-  missing-data treatment, and any unavailable input.
-- Include material counter-evidence and alternative explanations, then end with
-  monitoring items tied to named future events or observable thresholds.
-- Any chart or artifact must share the table's values, units, dates, and source
-  lineage; do not add uncited targets, signals, or price forecasts.

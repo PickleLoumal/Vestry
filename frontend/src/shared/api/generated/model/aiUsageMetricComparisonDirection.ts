@@ -6,12 +6,11 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AiUsageMetricComparisonDirection =
-  | (typeof AiUsageMetricComparisonDirection)[keyof typeof AiUsageMetricComparisonDirection]
-  | null
+export type AiUsageMetricComparisonDirection = typeof AiUsageMetricComparisonDirection[keyof typeof AiUsageMetricComparisonDirection] | null;
+
 
 export const AiUsageMetricComparisonDirection = {
   up: 'up',
   down: 'down',
   flat: 'flat',
-} as const
+} as const;

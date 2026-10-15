@@ -57,7 +57,7 @@ class MentionUserInputModel(BaseModel):
 
 
 class ChatAttachmentReferenceModel(BaseModel):
-    """An immutable file installed in the authenticated Chat data workspace."""
+    """An immutable upload or published artifact in the authenticated Chat workspace."""
 
     model_config = _WIRE_CONFIG
     id: str = Field(
@@ -70,7 +70,7 @@ class ChatAttachmentReferenceModel(BaseModel):
     source_id: str = Field(alias="sourceId", min_length=1, max_length=128)
     relative_path: str = Field(alias="relativePath", min_length=1, max_length=512)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    byte_length: int = Field(alias="byteLength", ge=1)
+    byte_length: int = Field(alias="byteLength", ge=0)
     content_href: str = Field(alias="contentHref", min_length=1, max_length=1024)
 
 

@@ -74,12 +74,3 @@ uncertain for early negative cash flows, financial institutions, cyclicals,
 restructurings, or separable segments. Never use static industry rates,
 multiples, tax rules, or terminal assumptions as defaults; missing evidence
 produces an explicit assumption-driven range or omitted method.
-
-## Evidence-bearing output requirements
-
-Return valuation scope, historical drivers, assumptions, forecast UFCF, WACC,
-terminal value, EV-to-equity bridge, per-share result, scenarios, sensitivities,
-checks, risks, and evidence appendix. Each input identifies source and date;
-each output retains formula, period, unit, currency, precision, and assumption
-status. A requested workbook is a reproducible artifact of the same analysis,
-not a second calculation engine.

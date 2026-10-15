@@ -858,6 +858,17 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                                     "status": row.status,
                                 }
                             )
+                            from vestry.notifications.outbox import (
+                                enqueue_recurring_post,
+                            )
+
+                            enqueue_recurring_post(
+                                session,
+                                user_id=self._owner_user_id,
+                                ledger_id=ledger_id,
+                                category="installment",
+                                item=row_posted[-1],
+                            )
                 except ValueError as exc:
                     failures.append(
                         {

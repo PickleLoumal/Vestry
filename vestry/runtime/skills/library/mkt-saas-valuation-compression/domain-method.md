@@ -84,11 +84,3 @@ and currency when relevant. Keep evidence-based history separate from an
 assumption-driven future range. A private-round mark can include rights and
 illiquidity differences; a public multiple can change continuously; neither is a
 direct forecast of realizable shareholder value.
-
-## Evidence-bearing output requirements
-
-Return a dated observation table, multiple calculations, exact decomposition,
-peer context, supported and alternative drivers, forward conditions that would
-expand or compress the multiple, uncertainty, and source appendix. Every external
-observation states its source, timestamp, basis, currency, and ownership scope;
-every scenario value is labeled as an assumption-derived result.

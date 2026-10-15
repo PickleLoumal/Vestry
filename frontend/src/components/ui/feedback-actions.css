@@ -1,0 +1,42 @@
+/* Shared by notifications and proposal/tool decisions. Preserve light-mode
+ * variants and keyboard focus rings; dark actions use neutral fills, no outline. */
+.vestry-feedback-actions :is([data-button], .vestry-button) {
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0;
+}
+
+/* The primary Button animates nested labels; prose typography must not resize
+ * those spans independently of the secondary button's plain text. */
+.vestry-feedback-actions :is([data-button], .vestry-button) span {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.vestry-feedback-actions[data-sonner-toaster][data-sonner-theme="dark"]
+  [data-sonner-toast][data-styled="true"]
+  :is([data-button], .vestry-button),
+.dark .vestry-feedback-actions[data-slot="vestry-decision-request"] .vestry-button {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--popover-foreground) 6%, transparent);
+  color: var(--popover-foreground);
+}
+
+.vestry-feedback-actions[data-sonner-toaster][data-sonner-theme="dark"]
+  [data-sonner-toast][data-styled="true"]
+  :is([data-button]:not([data-cancel]), .vestry-action-button),
+.dark .vestry-feedback-actions[data-slot="vestry-decision-request"] .vestry-action-button {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.vestry-feedback-actions[data-sonner-toaster][data-sonner-theme="dark"]
+  [data-sonner-toast][data-styled="true"]
+  :is([data-button], .vestry-button):not(:disabled):hover,
+.dark
+  .vestry-feedback-actions[data-slot="vestry-decision-request"]
+  .vestry-button:not(:disabled):hover {
+  opacity: 0.85;
+}

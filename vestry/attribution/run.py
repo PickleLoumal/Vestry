@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -55,6 +56,9 @@ class AttributionRun:
         self._formulas_by_id: dict[str, FormulaRecord] = {}
         self._formula_id_by_output: dict[str, str] = {}
         self._transaction_depth = 0
+        self._snapshot: AttributionRunSnapshot | None = None
+        self._frontier_hash: str | None = None
+        self._reference_by_id: dict[str, str] = {}
 
     @classmethod
     def open(cls, *, run_id: str, session_id: str) -> AttributionRun:
@@ -93,25 +97,50 @@ class AttributionRun:
         evidence_id = self._evidence_id_by_alias.get(alias)
         return self._by_id.get(evidence_id) if evidence_id is not None else None
 
+    def evidence_for_id(self, evidence_id: str) -> EvidenceItem:
+        return self._by_id[evidence_id]
+
+    def reference_for_evidence_id(self, evidence_id: str) -> str | None:
+        return self._reference_by_id.get(evidence_id)
+
+    def _invalidate_snapshot(self) -> None:
+        self._snapshot = None
+        self._frontier_hash = None
+
+    def frontier_hash(self) -> str:
+        if self._frontier_hash is None:
+            payload = json.dumps(
+                self.freeze().model_dump(mode="json", exclude_none=True),
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            self._frontier_hash = hashlib.sha256(payload).hexdigest()
+        return self._frontier_hash
+
     @contextmanager
     def transaction(self) -> Iterator[None]:
         """Rollback all run-local attribution state if an atomic operation fails."""
 
         is_outermost = self._transaction_depth == 0
+        # The owner only appends immutable identities. A rollback needs the
+        # append frontier, not a copy of every previous evidence record.
+        stores = (
+            self._by_id,
+            self._handle_by_id,
+            self._evidence_id_by_alias,
+            self._sources_by_id,
+            self._spans_by_id,
+            self._formulas_by_id,
+            self._formula_id_by_output,
+            self._reference_by_id,
+        )
         previous_state = (
             (
-                dict(self._by_id),
-                dict(self._handle_by_id),
-                dict(self._evidence_id_by_alias),
-                {
-                    key: list(evidence_ids)
-                    for key, evidence_ids in self._evidence_ids_by_call_locator.items()
-                },
-                list(self._ordered_ids),
-                dict(self._sources_by_id),
-                dict(self._spans_by_id),
-                dict(self._formulas_by_id),
-                dict(self._formula_id_by_output),
+                tuple(len(store) for store in stores),
+                len(self._ordered_ids),
+                self._snapshot,
+                self._frontier_hash,
             )
             if is_outermost
             else None
@@ -121,17 +150,21 @@ class AttributionRun:
             yield
         except Exception:
             if previous_state is not None:
-                (
-                    self._by_id,
-                    self._handle_by_id,
-                    self._evidence_id_by_alias,
-                    self._evidence_ids_by_call_locator,
-                    self._ordered_ids,
-                    self._sources_by_id,
-                    self._spans_by_id,
-                    self._formulas_by_id,
-                    self._formula_id_by_output,
-                ) = previous_state
+                lengths, frontier, snapshot, frontier_hash = previous_state
+                removed = set(self._ordered_ids[frontier:])
+                for evidence_id in removed:
+                    item = self._by_id[evidence_id]
+                    key = (item.origin_call_id, item.locator)
+                    ids = self._evidence_ids_by_call_locator.get(key)
+                    if ids is not None:
+                        ids[:] = [item_id for item_id in ids if item_id not in removed]
+                        if not ids:
+                            del self._evidence_ids_by_call_locator[key]
+                del self._ordered_ids[frontier:]
+                for store, length in zip(stores, lengths, strict=True):
+                    while len(store) > length:
+                        store.popitem()
+                self._snapshot, self._frontier_hash = snapshot, frontier_hash
             raise
         finally:
             self._transaction_depth -= 1
@@ -160,11 +193,16 @@ class AttributionRun:
         handles: list[EvidenceHandle] = []
         output_ids: list[str] = []
         for ordinal, draft in enumerate(drafts):
+            if (draft.kind == "calculation") != (draft.derivation is not None):
+                raise ValueError(
+                    "Calculation evidence and formulas require one-to-one closure"
+                )
             identity = EvidenceIdentity.from_parts(
                 run_id=self._run_id,
                 call_id=call_id,
                 ordinal=ordinal,
             )
+            existing = self._by_id.get(identity.evidence_id)
             source_authority = draft.source_authority or _default_source_authority(
                 tool_name=tool_name,
                 draft=draft,
@@ -187,17 +225,46 @@ class AttributionRun:
                 "source_authority": source_authority,
                 "presentations": draft.presentations,
                 "source_span_ids": (f"{identity.evidence_id}:source-span:1",),
-                "metadata": draft.metadata,
+                # The execution proves a source, not a different execution for
+                # every output value. Keep the complete receipt on SourceRecord;
+                # each value reaches it through its authenticated source span.
+                "metadata": {
+                    key: value
+                    for key, value in draft.metadata.items()
+                    if not (
+                        key == "execution_receipt"
+                        and draft.source == "calc"
+                        and draft.metadata.get("provenance_kind") == "execution_receipt"
+                        # An already-persisted value keeps its original hash
+                        # and receipt owner when the same call is replayed.
+                        and not (
+                            existing is not None
+                            and "execution_receipt" in existing.metadata
+                        )
+                    )
+                },
             }
             candidate = EvidenceItem(
                 **evidence_fields,
                 fingerprint=evidence_content_fingerprint(evidence_fields),
             )
             output_ids.append(candidate.evidence_id)
-            existing = self._by_id.get(candidate.evidence_id)
             if existing is not None and existing != candidate:
                 raise EvidenceIdentityConflict(
                     f"Evidence identity {candidate.evidence_id} changed across retries"
+                )
+            if (
+                existing is not None
+                and draft.source == "calc"
+                and draft.metadata.get("provenance_kind") == "execution_receipt"
+                and "execution_receipt" not in existing.metadata
+                and self._sources_by_id[
+                    self._spans_by_id[existing.source_span_ids[0]].source_id
+                ].metadata.get("execution_receipt")
+                != draft.metadata.get("execution_receipt")
+            ):
+                raise EvidenceIdentityConflict(
+                    f"Execution source {candidate.evidence_id} changed across retries"
                 )
             if existing is None:
                 self._materialize_candidate(
@@ -257,6 +324,13 @@ class AttributionRun:
                 "origin_call_id": candidate.origin_call_id,
                 "canonicalization_version": draft.metadata.get(
                     "source_canonicalization_version"
+                ),
+                **(
+                    {"execution_receipt": draft.metadata["execution_receipt"]}
+                    if draft.source == "calc"
+                    and draft.metadata.get("provenance_kind") == "execution_receipt"
+                    and "execution_receipt" in draft.metadata
+                    else {}
                 ),
             },
         }
@@ -319,6 +393,8 @@ class AttributionRun:
             )
         self._by_id[candidate.evidence_id] = candidate
         self._ordered_ids.append(candidate.evidence_id)
+        self._reference_by_id[candidate.evidence_id] = f"v{len(self._ordered_ids)}"
+        self._invalidate_snapshot()
         handle = EvidenceHandle.create(
             evidence_id=candidate.evidence_id,
             display_value=candidate.display_value,
@@ -383,8 +459,26 @@ class AttributionRun:
             raise EvidenceIdentityConflict(
                 f"Formula identity {formula.formula_id} changed across retries"
             )
-        self._formulas_by_id[formula.formula_id] = formula
-        self._formula_id_by_output[output_id] = formula.formula_id
+        if existing is None:
+            # The previous frontier is closed. Only a path from this formula's
+            # inputs back to its output can introduce a new cycle.
+            pending = list(input_ids)
+            visited: set[str] = set()
+            while pending:
+                evidence_id = pending.pop()
+                if evidence_id == output_id:
+                    raise ValueError("formula dependency graph contains a cycle")
+                if evidence_id in visited:
+                    continue
+                visited.add(evidence_id)
+                input_formula = self._formula_id_by_output.get(evidence_id)
+                if input_formula is not None:
+                    pending.extend(
+                        self._formulas_by_id[input_formula].input_evidence_ids
+                    )
+            self._formulas_by_id[formula.formula_id] = formula
+            self._formula_id_by_output[output_id] = formula.formula_id
+            self._invalidate_snapshot()
 
     def import_snapshot(
         self,
@@ -468,6 +562,8 @@ class AttributionRun:
                     self._spans_by_id[span.span_id] = span
                 self._by_id[evidence_id] = item
                 self._ordered_ids.append(evidence_id)
+                self._reference_by_id[evidence_id] = f"v{len(self._ordered_ids)}"
+                self._invalidate_snapshot()
                 handle = EvidenceHandle.create(
                     evidence_id=evidence_id,
                     display_value=item.display_value,
@@ -500,8 +596,10 @@ class AttributionRun:
                 raise EvidenceIdentityConflict(
                     f"Imported formula {formula.formula_id} has conflicting content"
                 )
-            self._formulas_by_id[formula.formula_id] = formula
-            self._formula_id_by_output[output_id] = formula.formula_id
+            if existing is None:
+                self._formulas_by_id[formula.formula_id] = formula
+                self._formula_id_by_output[output_id] = formula.formula_id
+                self._invalidate_snapshot()
 
         return tuple(self._handle_by_id[evidence_id] for evidence_id in requested_ids)
 
@@ -513,8 +611,10 @@ class AttributionRun:
                 f"and {candidate.evidence_id}"
             )
 
-    def freeze(self) -> AttributionRunSnapshot:
-        return AttributionRunSnapshot(
+    def freeze(self, *, validate: bool = False) -> AttributionRunSnapshot:
+        if self._snapshot is not None and not validate:
+            return self._snapshot
+        self._snapshot = AttributionRunSnapshot(
             run_id=self._run_id,
             session_id=self._session_id,
             sources=tuple(self._sources_by_id.values()),
@@ -527,6 +627,9 @@ class AttributionRun:
             ),
             formulas=tuple(self._formulas_by_id.values()),
         )
+        if validate:
+            self._frontier_hash = None
+        return self._snapshot
 
 
 def _default_source_authority(

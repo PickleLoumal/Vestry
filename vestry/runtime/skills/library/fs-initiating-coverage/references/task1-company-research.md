@@ -19,5 +19,4 @@ publication date, reporting period, URL, and access date.
 
 Distinguish reported fact, management claim, outside estimate, and analyst
 synthesis. Do not fill management biographies, market share, TAM, customers, or
-ownership from training knowledge. End with the variant view, material unknowns,
-and a field-level evidence table suitable for the later model.
+ownership from training knowledge. Retain field-level evidence for the later model.

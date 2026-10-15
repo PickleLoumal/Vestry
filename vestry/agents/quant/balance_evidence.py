@@ -46,6 +46,8 @@ def extract_balance_evidence(
         balance = balance.get(part) if isinstance(balance, dict) else None
     if not isinstance(balance, dict):
         return []
+    if (balance.get("coverage") or {}).get("availability") == "unavailable":
+        return []
     currency = str(
         balance.get("currency")
         or balance.get("reporting_currency")

@@ -76,8 +76,9 @@ async def persistence_store(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("publication_suppressed", [False, True])
+@pytest.mark.parametrize("v2_already_marked", [False, True])
 async def test_hardcut_upgrades_both_durable_tool_projections_without_replay_conflict(
-    persistence_store, publication_suppressed
+    persistence_store, publication_suppressed, v2_already_marked
 ):
     memory = persistence_store
     control = PostgresChatTurnControl(
@@ -122,6 +123,14 @@ async def test_hardcut_upgrades_both_durable_tool_projections_without_replay_con
     await projector.project(record, user_id="owner", thread_id="thread")
     before = await control.protocol_records(user_id="owner", thread_id="thread")
     async with memory._connection() as conn:
+        if v2_already_marked:
+            # The historical V2 receipt did not yet cover replay repair.
+            await conn.execute("""
+                CREATE TABLE vestry_runtime_persistence_migrations (
+                    name text PRIMARY KEY, applied_at timestamptz DEFAULT now());
+                INSERT INTO vestry_runtime_persistence_migrations (name)
+                VALUES ('20260901-runtime-persistence-hardcut-v2');
+            """)
         await apply_runtime_persistence_hardcut(conn)
         upgraded = json.loads(await conn.fetchval("SELECT event FROM chat_run_events"))
         await verify_runtime_persistence_hardcut(conn)
@@ -215,3 +224,22 @@ async def test_proof_persistence_reuses_committed_identity_and_rejects_changed_r
         assert (
             await conn.fetchval("SELECT count(*) FROM rag_tool_result_snapshots") == 1
         )
+
+
+@pytest.mark.asyncio
+async def test_hardcut_invalid_data_rolls_back_repair_and_v3_receipt(persistence_store):
+    async with persistence_store._connection() as conn:
+        await conn.execute("""
+            INSERT INTO chat_run_events (global_seq,event)
+            VALUES (1, '{"event":"tool_result","status":"success",
+                         "outcome":{"schema_version":3}}');
+        """)
+        import asyncpg
+        with pytest.raises(asyncpg.RaiseError, match="pre-v2 tool outcome"):
+            await apply_runtime_persistence_hardcut(conn)
+        assert await conn.fetchval(
+            "SELECT to_regclass('vestry_runtime_persistence_migrations')"
+        ) is None
+        assert await conn.fetchval(
+            "SELECT event #>> '{outcome,schema_version}' FROM chat_run_events"
+        ) == "3"

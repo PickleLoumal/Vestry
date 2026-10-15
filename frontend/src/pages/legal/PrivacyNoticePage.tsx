@@ -6,7 +6,7 @@ export function PrivacyNoticePage() {
     <LegalPageShell
       title="Privacy notice"
       description="How Vestry handles information in the invited beta of its macOS application."
-      updatedAt="6 October 2026"
+      updatedAt="12 October 2026"
     >
       <LegalSection title="A local-first application">
         <p>
@@ -33,21 +33,21 @@ export function PrivacyNoticePage() {
 
       <LegalSection title="Diagnostics and product analytics">
         <p>
-          Product analytics and crash reporting are separate, optional controls, selected by default in the first privacy notice. You can turn either off before continuing. Collection begins only after you save your choices; previous choices are preserved.
-          You can change either choice at any time in{' '}
-          <strong>Settings → Privacy and diagnostics</strong>.
+          Product analytics and crash reporting are separate, optional controls, selected by default
+          in the first privacy notice. You can turn either off before continuing. Collection begins
+          only after you save your choices; previous choices are preserved. You can change either
+          choice at any time in <strong>Settings → Data controls</strong>.
         </p>
         <p>
           When enabled, Vestry sends product metrics or detailed errors, runtime execution traces,
-          and structured diagnostic logs to Sentry&apos;s Germany-hosted service. Error reports
-          can include your account ID and username, original
-          exception messages, API error responses, operation history, request and run identifiers,
-          tool names and call IDs, model usage, execution timings, file paths, and stack traces
-          with source context. Diagnostic conversion does not comprehensively filter fields or
-          free text. Request context, error responses, and uploaded bytes can contain financial
-          information or credentials. Do not assume sensitive content has been removed. Retention
-          follows the Sentry project and service configuration for the deployment; this notice
-          does not guarantee deletion after a fixed 30-day period.
+          and structured diagnostic logs to Sentry&apos;s Germany-hosted service. Error reports can
+          include your account ID and username, original exception messages, API error responses,
+          operation history, request and run identifiers, tool names and call IDs, model usage,
+          execution timings, file paths, and stack traces with source context. Diagnostic conversion
+          does not comprehensively filter fields or free text. Request context, error responses, and
+          uploaded bytes can contain financial information or credentials. Do not assume sensitive
+          content has been removed. Retention follows the Sentry project and service configuration
+          for the deployment; this notice does not guarantee deletion after a fixed 30-day period.
         </p>
       </LegalSection>
 
@@ -56,8 +56,8 @@ export function PrivacyNoticePage() {
           Feedback is sent only when you choose to submit it. It can include the category, message,
           your account identity, and any diagnostics you review and attach. Feedback goes directly
           to Sentry even if automatic crash reporting is disabled. Session and tool references are
-          included only when you attach diagnostics. Do not include passwords, account
-          numbers, API keys, or information that is not needed to understand your request.
+          included only when you attach diagnostics. Do not include passwords, account numbers, API
+          keys, or information that is not needed to understand your request.
         </p>
         <p>
           Unsent feedback queued on your Mac is limited to 20 items and is removed after no more
@@ -72,11 +72,10 @@ export function PrivacyNoticePage() {
       <LegalSection title="Service providers">
         <p>
           Vestry uses service providers only to deliver features you invoke: Supabase for account
-          access, Sentry for submitted feedback and optional diagnostics,
-          configured AI providers for AI requests, data providers for search or market-data
-          requests, and GitHub Releases for signed application updates. These providers receive
-          standard network metadata in addition to the minimum request data needed for their
-          service.
+          access, Sentry for submitted feedback and optional diagnostics, configured AI providers
+          for AI requests, data providers for search or market-data requests, and GitHub Releases
+          for signed application updates. These providers receive standard network metadata in
+          addition to the minimum request data needed for their service.
         </p>
         <p>
           Source and subscription icons can contact Google&apos;s favicon service, jsDelivr, or
@@ -104,7 +103,9 @@ export function PrivacyNoticePage() {
             Account and authentication records remain while your account is active and through the
             published deletion process.
           </li>
-          <li>Sentry diagnostics follow the deployed project and service retention configuration.</li>
+          <li>
+            Sentry diagnostics follow the deployed project and service retention configuration.
+          </li>
           <li>Local feedback waiting to retry is retained for no more than seven days.</li>
           <li>Submitted feedback is retained for no more than 12 months.</li>
         </ul>
@@ -112,6 +113,30 @@ export function PrivacyNoticePage() {
           You can reset Vestry&apos;s pseudonymous installation identifier, change diagnostics
           choices, export an encrypted local backup, and request access, correction, or deletion of
           information controlled by Vestry.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Background assistance and public content">
+        <p>
+          Enabled suggested prompts can prepare questions before you send a Chat message, using the
+          sources, model, and schedule saved in Settings → Suggested prompts. This can send selected
+          financial context, conversation material, and Memory to AI services. Changing these
+          choices does not erase requests already received by a provider.
+        </p>
+        <p>
+          Public webpage reads contact the page host without your signed-in browser session. The
+          host receives standard request information, and retrieved text can become part of AI
+          context. Help also retrieves public release notes from the official changelog and caches
+          them locally; this request does not include ledger records or Chat content.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Reset local workspace data">
+        <p>
+          Settings → Data controls → Reset Vestry data clears the signed-in account&apos;s supported
+          local workspace data and returns to onboarding while retaining its sign-in identity. This
+          is separate from deleting your cloud account. It does not delete external-provider records
+          or exported backups, and there is no Undo.
         </p>
       </LegalSection>
 

@@ -2,7 +2,7 @@
 name: inv-economics-analysis
 display_name: Economics analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 58
 description: "Analyze economic conditions, policy, financial conditions, and cross-asset implications from dated primary evidence and reproducible calculations."
 when_to_use: "Use for economic-cycle analysis, inflation and labor trends, monetary or fiscal policy, yield curves, recession risk, or macro market implications."
@@ -21,7 +21,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before performing this analysis. It is
 mandatory and owns economic-vintage definitions, cycle and policy ordering,
-formulas, reconciliation, scenarios, limitations, and evidence output.
+formulas, reconciliation, scenarios, limitations, and evidence.
 
 Confirm the geography, as-of date, forecast horizon, market question, and
 comparison period. Use `market_macro_indicators` for canonical dated macro
@@ -45,10 +45,7 @@ model input, weight, lookback, and limitation. An official published
 probability remains attributed to its producer; a Vestry scenario is labeled
 as analysis rather than an official forecast.
 
-Return the current regime, evidence dashboard, changes since the comparison
-period, policy and financial-condition assessment, base/upside/downside paths,
-asset and sector implications, catalysts, risks, invalidation signals, and
-source appendix. A requested chart, table, CSV, or spreadsheet is a sourced
+A requested chart, table, CSV, or spreadsheet is a sourced
 analysis artifact.
 
 ## Analysis contract

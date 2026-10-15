@@ -2,7 +2,7 @@
 name: mkt-company-valuation
 display_name: Company valuation
 domain: markets
-version: "3"
+version: "5"
 priority: 80
 description: "Triangulate public-company value with DCF, comparable multiples, and optional sum-of-parts analysis from cited inputs."
 when_to_use: "Use when the user asks what a public company is worth or requests DCF, comps, SOTP, implied price, or valuation sensitivity."

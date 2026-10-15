@@ -47,6 +47,16 @@ from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 
 logger = get_logger(__name__)
 
+_NON_ERROR_OUTCOMES = frozenset(
+    {
+        ToolOutcomeKind.SUCCEEDED,
+        ToolOutcomeKind.INPUT_REJECTED,
+        ToolOutcomeKind.BLOCKED,
+        ToolOutcomeKind.DEFERRED,
+        ToolOutcomeKind.CANCELLED,
+    }
+)
+
 
 def _tool_code_location(handler: ToolHandler) -> dict[str, str | int]:
     owner = inspect.unwrap(handler)
@@ -640,18 +650,7 @@ class ToolSchedulerV2:
                 )
                 if key in canonical_output
             }
-        log = (
-            logger.info
-            if outcome.kind
-            in {
-                ToolOutcomeKind.SUCCEEDED,
-                ToolOutcomeKind.BLOCKED,
-                ToolOutcomeKind.DEFERRED,
-                ToolOutcomeKind.CANCELLED,
-                ToolOutcomeKind.INPUT_REJECTED,
-            }
-            else logger.error
-        )
+        log = logger.info if outcome.kind in _NON_ERROR_OUTCOMES else logger.error
         exc = raw_result.exception or outcome.diagnostic_exception
         with sentry_sdk.new_scope() as scope:
             if raw_result.diagnostic_span is not None:
@@ -885,13 +884,11 @@ class ToolSchedulerV2:
                 if raw.outcome.error_code:
                     span.set_data("error_code", raw.outcome.error_code)
                     span.set_data("error.type", raw.outcome.error_code)
-                benign = raw.outcome.kind in {
-                    ToolOutcomeKind.SUCCEEDED,
-                    ToolOutcomeKind.BLOCKED,
-                    ToolOutcomeKind.DEFERRED,
-                    ToolOutcomeKind.CANCELLED,
-                }
-                span.set_status("ok" if benign else "internal_error")
+                span.set_status(
+                    "ok"
+                    if raw.outcome.kind in _NON_ERROR_OUTCOMES
+                    else "internal_error"
+                )
                 return replace(raw, diagnostic_span=span)
         finally:
             _active_provider_turn.reset(token)

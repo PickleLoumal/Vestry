@@ -78,12 +78,3 @@ Evaluate benefit-claiming, annuitization, conversion, contribution, and
 Historical paths and seeded simulations illustrate conditional outcomes; they do
 not prove a probability distribution. Longevity, inflation, tax law, health costs,
 benefit rules, returns, fees, and household changes remain explicit limitations.
-
-## Evidence-bearing output requirements
-
-Report scope/date/currency, account and tax-bucket baseline, spending and durable-
-income schedule, readiness gap, required contribution or retirement-date adjustment,
-withdrawal scenarios, first vulnerable years, major levers, path statistics, and
-which official-rule inputs require refresh. Every external rule or assumption states
-source/year/status and every derived value identifies formula and scenario. Do not
-restore or mutate source records through this planning method.

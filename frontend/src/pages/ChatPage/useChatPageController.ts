@@ -7,6 +7,7 @@ import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
+import { useVisibleExternalStore } from '@/lib/pageVisibility'
 import { getVestryPlugin } from '@/pages/PluginsPage/catalog'
 import { ApiError, customFetch } from '@/shared/api'
 import type { SessionReadStateResponse } from '@/shared/api/generated/model'
@@ -228,7 +229,11 @@ export function useChatPageController({
 
   // ── Resident transcript store subscription (single source of truth) ──────
   const getSnapshot = useCallback(() => store.getSnapshot(sessionId), [store, sessionId])
-  const snapshot = useSyncExternalStore(store.subscribe, getSnapshot)
+  const subscribe = useCallback(
+    (listener: () => void) => store.subscribeSession(sessionId, listener),
+    [store, sessionId]
+  )
+  const snapshot = useVisibleExternalStore(subscribe, getSnapshot)
   const getTurnQueueSnapshot = useCallback(
     () => turnQueue.snapshot(sessionId),
     [sessionId, turnQueue]

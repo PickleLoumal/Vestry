@@ -386,6 +386,10 @@ def _materialize_analysis_value(
     if isinstance(unit, str) and is_supported_currency(unit):
         currency = normalize_currency_code(unit)
         result["currency"] = currency
+        # The authored unit is complete: HKD is a total, HKD/month a rate.
+        # Keep that distinction after lowering the currency numerator; legacy
+        # currency-only recipes still inherit cadence from their operands.
+        result.setdefault("per_unit", None)
         result.pop("unit")
     elif unit == "currency" and result.get("currency"):
         result.pop("unit")
@@ -847,6 +851,14 @@ class AnalysisArtifact(AnalysisArtifactRegistration):
     byte_length: int = Field(ge=0)
 
 
+class AnalysisStoredArtifact(AnalysisContract):
+    """A published file, owned by a session independently of its scratch workspace."""
+
+    workspace_id: str
+    execution_id: str
+    artifact: AnalysisArtifact
+
+
 class AnalysisStructuredOutput(AnalysisContract):
     """Optional structured values and artifacts emitted by the program."""
 
@@ -1015,6 +1027,10 @@ class AnalysisExecutionReceipt(AnalysisContract):
 
 
 class AnalysisExecutionResult(AnalysisContract):
+    ledger_results: tuple[dict[str, JsonValue], ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    unlimited: bool = Field(default=False, exclude_if=lambda value: not value)
     workspace_id: str = Field(min_length=1, max_length=128)
     workspace_scope: AnalysisWorkspaceScope
     session_id: int = Field(ge=1)
@@ -1129,6 +1145,8 @@ class AnalysisExecutionResult(AnalysisContract):
 
 
 class AnalysisExecRequest(AnalysisContract):
+    # Set by the admitted turn, never by generated command arguments.
+    unlimited: bool = False
     workspace_scope: AnalysisWorkspaceScope
     command: str = Field(min_length=1, max_length=1024 * 1024)
     shell: str = Field(default=DEFAULT_ANALYSIS_SHELL, min_length=1, max_length=1024)

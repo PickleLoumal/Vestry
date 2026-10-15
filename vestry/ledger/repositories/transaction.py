@@ -27,6 +27,7 @@ from vestry.ledger.models import (
     FxExecutionContextModel,
     InstallmentModel,
     SubscriptionModel,
+    SubscriptionOccurrenceBindingModel,
     TransactionSourceIdentityModel,
 )
 from vestry.ledger.reporting_context import load_reporting_currency
@@ -219,8 +220,34 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         category_operator: Literal["any", "not"] = "any",
         account_id: str | None = None,
         root_category_id: str | None = None,
+        subscription_id: str | None = None,
     ) -> list[Any]:
         conditions: list[Any] = [CurrentTransactionModel.ledger_id == ledger_id]
+        if subscription_id is not None:
+            subscription_uuid = self._coerce_uuid(subscription_id)
+            if subscription_uuid is None:
+                raise ValueError("Invalid subscription id")
+            conditions.append(
+                or_(
+                    and_(
+                        CurrentTransactionModel.source_type == "subscription",
+                        CurrentTransactionModel.source_id == str(subscription_uuid),
+                    ),
+                    CurrentTransactionModel.id.in_(
+                        select(SubscriptionOccurrenceBindingModel.transaction_id)
+                        .join(
+                            SubscriptionModel,
+                            SubscriptionModel.id
+                            == SubscriptionOccurrenceBindingModel.subscription_id,
+                        )
+                        .where(
+                            SubscriptionModel.ledger_id == ledger_id,
+                            SubscriptionOccurrenceBindingModel.subscription_id
+                            == subscription_uuid,
+                        )
+                    ),
+                )
+            )
         if account_id is not None:
             account_uuid = self._coerce_uuid(account_id)
             if account_uuid is None:
@@ -481,26 +508,37 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             if request.amount_max is not None:
                 conditions.append(CurrentTransactionModel.amount <= request.amount_max)
 
-            frontier_rows = (
-                await session.execute(
-                    select(
-                        CurrentTransactionModel.id,
-                        CurrentTransactionModel.amount,
-                        CurrentTransactionModel.currency,
-                        CurrentTransactionModel.type,
-                        CurrentTransactionModel.date,
-                        CurrentTransactionModel.description,
-                        CurrentTransactionModel.journal_entry_id,
-                        CurrentTransactionModel.entry_kind,
-                        CurrentTransactionModel.exclude_from_ei,
-                        CurrentTransactionModel.exclude_from_budget,
-                        CurrentTransactionModel.account_id,
-                        CurrentTransactionModel.counter_account_id,
-                        CurrentTransactionModel.category_id,
-                        CurrentTransactionModel.tags,
-                    ).where(and_(*conditions))
+            complete_models = None
+            if request.limit is None:
+                # The complete result is also the revision frontier. Reuse it
+                # for evidence instead of reading every selected row again.
+                complete_models = list(
+                    await session.scalars(
+                        select(CurrentTransactionModel).where(and_(*conditions))
+                    )
                 )
-            ).all()
+                frontier_rows = complete_models
+            else:
+                frontier_rows = (
+                    await session.execute(
+                        select(
+                            CurrentTransactionModel.id,
+                            CurrentTransactionModel.amount,
+                            CurrentTransactionModel.currency,
+                            CurrentTransactionModel.type,
+                            CurrentTransactionModel.date,
+                            CurrentTransactionModel.description,
+                            CurrentTransactionModel.journal_entry_id,
+                            CurrentTransactionModel.entry_kind,
+                            CurrentTransactionModel.exclude_from_ei,
+                            CurrentTransactionModel.exclude_from_budget,
+                            CurrentTransactionModel.account_id,
+                            CurrentTransactionModel.counter_account_id,
+                            CurrentTransactionModel.category_id,
+                            CurrentTransactionModel.tags,
+                        ).where(and_(*conditions))
+                    )
+                ).all()
             candidates = [self._query_source_transaction(row) for row in frontier_rows]
             selection = select_transaction_query_page(candidates, request)
             selected_ids = [
@@ -511,16 +549,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             account_models = {}
             if selected_ids:
                 models = (
-                    (
-                        await session.execute(
-                            select(CurrentTransactionModel).where(
-                                CurrentTransactionModel.ledger_id == ledger_id,
-                                CurrentTransactionModel.id.in_(selected_ids),
+                    complete_models
+                    if complete_models is not None
+                    else (
+                        (
+                            await session.execute(
+                                select(CurrentTransactionModel).where(
+                                    CurrentTransactionModel.ledger_id == ledger_id,
+                                    CurrentTransactionModel.id.in_(selected_ids),
+                                )
                             )
                         )
+                        .scalars()
+                        .all()
                     )
-                    .scalars()
-                    .all()
                 )
                 model_by_id = {str(row.id): row for row in models}
                 ordered_models = [
@@ -629,6 +671,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         category_operator: Literal["any", "not"] = "any",
         account_id: str | None = None,
         root_category_id: str | None = None,
+        subscription_id: str | None = None,
     ) -> list[Transaction]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -642,6 +685,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 end_date=end_date,
                 account_id=account_id,
                 root_category_id=root_category_id,
+                subscription_id=subscription_id,
                 tag=tag,
                 category_ids=category_ids,
                 include_descendants=include_descendants,
@@ -654,6 +698,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 .order_by(
                     CurrentTransactionModel.date.desc(),
                     CurrentTransactionModel.created_at.desc(),
+                    CurrentTransactionModel.id.desc(),
                 )
             )
             rows = (await session.execute(stmt)).scalars().all()
@@ -671,6 +716,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         category_operator: Literal["any", "not"] = "any",
         account_id: str | None = None,
         root_category_id: str | None = None,
+        subscription_id: str | None = None,
     ) -> tuple[list[Transaction], int]:
         if user_id and user_id != self._owner_user_id:
             scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
@@ -679,6 +725,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 limit=limit,
                 account_id=account_id,
                 root_category_id=root_category_id,
+                subscription_id=subscription_id,
                 tag=tag,
                 category_id=category_id,
                 include_descendants=include_descendants,
@@ -700,6 +747,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 account_id=account_id,
                 root_category_id=root_category_id,
+                subscription_id=subscription_id,
                 tag=tag,
                 category_ids=category_ids,
                 include_descendants=include_descendants,
@@ -712,6 +760,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 .order_by(
                     CurrentTransactionModel.date.desc(),
                     CurrentTransactionModel.created_at.desc(),
+                    CurrentTransactionModel.id.desc(),
                 )
                 .offset(offset)
                 .limit(safe_limit)

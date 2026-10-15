@@ -259,7 +259,7 @@
 }
 
 :root.dark {
-  --import-scan-end: #202023;
+  --import-scan-end: #212121;
   --warm-surface: #262523;
   --warm-icon: #302e29;
   --warm-panel: #252422;
@@ -277,20 +277,20 @@
   --selection-accent-foreground: #24220f;
   --statement-ink: #a5a6cc;
   --payment-ink: #89aceb;
-  --transaction-icon-surface: #293139;
+  --transaction-icon-surface: #282828;
   --shadow-strength: 3;
   --surface-edge-rgb: 255 255 255;
 
   --elevation-chip: 0 0 0 1px rgb(255 255 255 / 4%), 0 1px 2px -1px rgb(0 0 0 / 20%), 0 2px 4px rgb(0 0 0 / 10%);
   --elevation-chip-hover: 0 0 0 1px rgb(255 255 255 / 5%), 0 1px 2px -1px rgb(0 0 0 / 25%), 0 2px 4px rgb(0 0 0 / 15%);
   --elevation-chip-active: 0 0 0 1px rgb(255 255 255 / 6%), 0 2px 5px rgb(0 0 0 / 20%);
-  --progress-track: #3f3f46;
-  --primary-ink: #bac7da;
-  --control-background: #2b2b2f;
-  --control-hover: #34343a;
-  --composer-before-background: #242428;
+  --progress-track: #414141;
+  --primary-ink: #ededed;
+  --control-background: #303030;
+  --control-hover: #3a3a3a;
+  --composer-before-background: #282828;
   --composer-before-shadow: 0 8px 18px -18px rgb(0 0 0 / 45%);
-  --composer-background: #242428;
+  --composer-background: #282828;
   --composer-shadow: 0 1px 2px rgb(0 0 0 / 20%), 0 0 0 1px rgb(255 255 255 / 4%);
   --red-ink: #fca5a5;
   --red-soft: #382326;
@@ -338,46 +338,46 @@
   --pink-soft: #392536;
   --pink-edge: #703d5e;
 
-  --calendar-selected: #3b4a63;
-  --calendar-selected-foreground: #f4f4f5;
+  --calendar-selected: #414141;
+  --calendar-selected-foreground: #ffffff;
   --link: #93c5fd;
   --elevation-card: 0 0 0 1px rgb(255 255 255 / 7%), 0 2px 5px rgb(0 0 0 / 20%), 0 8px 18px -10px rgb(0 0 0 / 35%);
   --elevation-popover: 0 0 0 1px rgb(255 255 255 / 10%), 0 4px 12px rgb(0 0 0 / 30%), 0 16px 40px rgb(0 0 0 / 45%);
   --elevation-control: inset 0 1px 0 rgb(255 255 255 / 4%), 0 1px 2px rgb(0 0 0 / 20%);
   --elevation-dialog: 0 24px 80px rgb(0 0 0 / calc(0.2 * var(--shadow-strength)));
   color-scheme: dark;
-  --background: #18181b;
-  --foreground: #f4f4f5;
-  --card: #202023;
-  --card-foreground: #f4f4f5;
-  --popover: #27272a;
-  --popover-foreground: #f4f4f5;
-  --primary: #465772;
-  --primary-foreground: #fafafa;
-  --secondary: #27272a;
-  --secondary-foreground: #f4f4f5;
-  --muted: #27272a;
-  --muted-foreground: #a1a1aa;
-  --accent: #323238;
-  --accent-foreground: #f4f4f5;
+  --background: #181818;
+  --foreground: #ffffff;
+  --card: #212121;
+  --card-foreground: #ffffff;
+  --popover: #282828;
+  --popover-foreground: #ffffff;
+  --primary: #ededed;
+  --primary-foreground: #181818;
+  --secondary: #282828;
+  --secondary-foreground: #ffffff;
+  --muted: #282828;
+  --muted-foreground: #afafaf;
+  --accent: #303030;
+  --accent-foreground: #ffffff;
   --destructive: #f87171;
-  --destructive-foreground: #18181b;
-  --border: #303034;
-  --input: #303034;
-  --ring: #a6b3c7;
-  --shell: #111114;
-  --shell-muted: #202023;
-  --surface-soft: #202023;
-  --surface-pressed: #3f3f46;
-  --surface-strong: #52525b;
-  --strong: #e4e4e7;
-  --secondary-text: #c4c4cc;
-  --subtle: #a1a1aa;
-  --disabled: #71717a;
-  --border-soft: #2d2d32;
-  --border-strong: #44444c;
-  --inverse: #e4e4e7;
-  --inverse-foreground: #18181b;
+  --destructive-foreground: #181818;
+  --border: #303030;
+  --input: #303030;
+  --ring: #afafaf;
+  --shell: #141414;
+  --shell-muted: #212121;
+  --surface-soft: #212121;
+  --surface-pressed: #414141;
+  --surface-strong: #4f4f4f;
+  --strong: #ededed;
+  --secondary-text: #bcbcbc;
+  --subtle: #afafaf;
+  --disabled: #757575;
+  --border-soft: #282828;
+  --border-strong: #414141;
+  --inverse: #ededed;
+  --inverse-foreground: #181818;
 }
 
 /* CSS resolves scan colors on every frame, including an in-flight theme switch. */

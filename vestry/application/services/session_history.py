@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+from vestry.attribution.history import read_persisted_attribution
 from vestry.attribution.posthoc_verification import POSTHOC_ALGORITHM_VERSION
 from vestry.logging import get_logger
 from vestry.runtime.contracts import ArtifactPayload, RunOutput
@@ -43,6 +44,11 @@ class SessionHistoryBackend(Protocol):
         limit: int = 50,
         *,
         user_id: str | None = None,
+        document_id: str | None = None,
+    ) -> list[dict[str, Any]]: ...
+
+    async def get_session_preview(
+        self, session_id: str, *, user_id: str | None = None
     ) -> list[dict[str, Any]]: ...
 
     async def get_turn_sidecars(
@@ -119,7 +125,7 @@ def _artifact_payloads_for_history(
     canonical_attribution = (
         attribution
         if isinstance(attribution, AttributionGraphSnapshot)
-        else AttributionGraphSnapshot.model_validate_json(json.dumps(attribution))
+        else read_persisted_attribution(attribution)
     )
     output = RunOutput(
         document=canonical_document,
@@ -220,12 +226,26 @@ class RuntimeSessionHistoryBackend:
             logger.warning("session_summary_lookup_failed", error=str(exc))
             raise SessionHistoryUnavailable("session summaries unavailable") from exc
 
+    async def get_session_preview(
+        self, session_id: str, *, user_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        try:
+            return await self._memory.retrieve_session_preview(
+                session_id, user_id=user_id
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_preview_failed", session_id=session_id, error=str(exc)
+            )
+            raise SessionHistoryUnavailable("session preview unavailable") from exc
+
     async def get_session_history(
         self,
         session_id: str,
         limit: int = 50,
         *,
         user_id: str | None = None,
+        document_id: str | None = None,
     ) -> list[dict[str, Any]]:
         if self._memory is None:
             raise SessionHistoryUnavailable("memory service unavailable")
@@ -234,6 +254,7 @@ class RuntimeSessionHistoryBackend:
             interactions = await self._memory.retrieve_session_history(
                 session_id=session_id,
                 limit=limit,
+                **({"document_id": document_id} if document_id is not None else {}),
                 user_id=user_id,
             )
             return await self._history_rows(
@@ -263,19 +284,14 @@ class RuntimeSessionHistoryBackend:
                 turn_ids,
                 user_id=user_id,
             )
-            by_session: dict[str, list[str]] = {}
-            for row in rows:
-                by_session.setdefault(row["session_id"], []).append(row["id"])
-            verifications: dict[str, Any] = {}
-            for source_session_id, interaction_ids in by_session.items():
-                verifications.update(
-                    await self._memory.get_posthoc_verifications(
-                        session_id=source_session_id,
-                        interaction_ids=interaction_ids,
-                        user_id=user_id,
-                        algorithm_version=POSTHOC_ALGORITHM_VERSION,
-                    )
-                )
+            # Visible turns can originate in several fork ancestors. Read the
+            # exact authorized IDs together instead of one round trip per source.
+            verifications = await self._memory.get_posthoc_verifications(
+                session_id=None,
+                interaction_ids=[row["id"] for row in rows],
+                user_id=user_id,
+                algorithm_version=POSTHOC_ALGORITHM_VERSION,
+            )
             return [
                 {
                     "id": row["id"],

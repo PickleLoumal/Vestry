@@ -20,7 +20,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { MemoryMarkdownRenderer } from '@/components/memory/MemoryMarkdownRenderer'
 import type { ToolPermissionState } from '../../types'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { formatCellValue, humanizeKey } from '../shared/formatters'
+import { amountNumber, formatCellValue, humanizeKey } from '../shared/formatters'
 import { permissionStatusBadgeClass, permissionStatusLabel } from '../shared/statusLabels'
 import type { PermissionCardProps } from '../types'
 
@@ -280,7 +280,7 @@ const GenericPermissionPreview = ({
             <dt className="text-[12px] font-semibold text-strong">Total</dt>
             <dd className="text-[13px] font-semibold tabular-nums text-foreground">
               <MoneyParts
-                amount={amountRaw as number}
+                amount={amountRaw as number | string}
                 currency={String(currencyRaw).trim()}
                 options={currencyMoneyOptions(String(currencyRaw).trim())}
                 className="inline-block text-right"
@@ -403,7 +403,7 @@ export const PermissionRequestCard = ({ permission, onDecision }: PermissionCard
   const amountRaw = args.amount
   const currencyRaw = args.currency
   const hasTotal =
-    typeof amountRaw === 'number' &&
+    amountNumber(amountRaw) !== null &&
     typeof currencyRaw === 'string' &&
     currencyRaw.trim().length > 0
 

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { FinancialMission } from './contracts'
 import {
+  createFinancialMissionReplay,
   financialMissionKeys,
   projectFinancialMissionProjection,
   useFinancialMission,
@@ -270,5 +271,92 @@ describe('useFinancialMission', () => {
       version: 1,
       objective: 'Newer replacement Mission',
     })
+  })
+})
+
+describe('private Mission history preparation', () => {
+  it('preserves sequential selection with cached versions and publishes only the final board', async () => {
+    const sessionId = 'private-history-sequential'
+    const seed = {
+      ...missionFixture(9),
+      origin_session_id: sessionId,
+      updated_at: '2026-08-27T00:00:30Z',
+    }
+    apiMocks.getFinancialMissionBySession.mockResolvedValue(seed)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const { result } = renderHook(() => useFinancialMission(sessionId), { wrapper })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    act(() => {
+      projectFinancialMissionProjection(sessionId, missionProjection(seed), 1, 'seed')
+    })
+    const before = client.getQueryData(financialMissionKeys.bySession(sessionId))
+    const writes = vi.spyOn(client, 'setQueryData')
+    const batch = createFinancialMissionReplay()
+    batch.add(
+      sessionId,
+      missionProjection({ ...seed, version: 10, updated_at: '2026-08-27T00:00:10Z' }),
+      2,
+      'same-id'
+    )
+    batch.add(
+      sessionId,
+      missionProjection({
+        ...seed,
+        id: 'mission-2',
+        version: 1,
+        updated_at: '2026-08-27T00:00:20Z',
+      }),
+      3,
+      'replacement'
+    )
+    batch.add(sessionId, { invalid: true }, 4, 'invalid')
+    batch.add('wrong-session', missionProjection(seed), 5, 'wrong')
+    const commit = await batch.prepare()
+    expect(client.getQueryData(financialMissionKeys.bySession(sessionId))).toBe(before)
+    expect(writes).not.toHaveBeenCalled()
+    act(() => {
+      expect(commit()).toBe(true)
+    })
+    expect(writes).toHaveBeenCalledTimes(1)
+    expect(client.getQueryData(financialMissionKeys.bySession(sessionId))).toMatchObject({
+      mission: { id: 'mission-2', version: 1 },
+      missionRunId: 'replacement',
+    })
+    writes.mockRestore()
+  })
+
+  it('refolds when REST changes a seed and cancellation publishes nothing', async () => {
+    const sessionId = 'private-history-rest-race'
+    const seed = { ...missionFixture(1), origin_session_id: sessionId }
+    apiMocks.getFinancialMissionBySession.mockResolvedValue(seed)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const { result } = renderHook(() => useFinancialMission(sessionId), { wrapper })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    const batch = createFinancialMissionReplay()
+    for (let i = 2; i < 220; i++)
+      batch.add(sessionId, missionProjection({ ...seed, version: i }), i, 'history')
+    const commit = await batch.prepare()
+    const rest = { mission: { ...seed, version: 500 }, missionRunId: null }
+    act(() => {
+      client.setQueryData(financialMissionKeys.bySession(sessionId), rest)
+    })
+    const afterRest = client.getQueryData(financialMissionKeys.bySession(sessionId))
+    expect(commit()).toBe(false)
+    const commitAgain = await batch.prepare()
+    expect(client.getQueryData(financialMissionKeys.bySession(sessionId))).toBe(afterRest)
+    act(() => {
+      expect(commitAgain()).toBe(true)
+    })
+    expect(client.getQueryData(financialMissionKeys.bySession(sessionId))).toBe(afterRest)
+    const abandoned = createFinancialMissionReplay()
+    abandoned.add(sessionId, missionProjection({ ...seed, version: 999 }), 999, 'abandoned')
+    await abandoned.prepare()
+    expect(client.getQueryData(financialMissionKeys.bySession(sessionId))).toBe(afterRest)
   })
 })

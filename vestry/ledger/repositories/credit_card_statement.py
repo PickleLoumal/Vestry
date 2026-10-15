@@ -19,11 +19,13 @@ from vestry.ledger.currencies import (
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    AccountReconciliationModel,
     CreditCardStatementModel,
     CreditCardStatementPaymentModel,
     CurrentTransactionModel,
     LedgerModel,
     PostingModel,
+    TransactionSourceIdentityModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.services.account_balance import compute_account_balance_series
@@ -652,6 +654,8 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 CurrentTransactionModel.date,
                 CurrentTransactionModel.entry_kind,
                 CurrentTransactionModel.source_type,
+                TransactionSourceIdentityModel.record_kind,
+                CreditCardStatementModel.closing_date.label("settlement_closing_date"),
                 PostingModel.amount_signed,
                 PostingModel.currency,
             )
@@ -662,6 +666,36 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                     PostingModel.journal_entry_id
                     == CurrentTransactionModel.journal_entry_id
                 ),
+            )
+            .outerjoin(
+                TransactionSourceIdentityModel,
+                (
+                    TransactionSourceIdentityModel.transaction_id
+                    == CurrentTransactionModel.id
+                )
+                & (
+                    TransactionSourceIdentityModel.ledger_id
+                    == CurrentTransactionModel.ledger_id
+                )
+                & TransactionSourceIdentityModel.is_primary.is_(True),
+            )
+            .outerjoin(
+                AccountReconciliationModel,
+                (
+                    AccountReconciliationModel.correction_transaction_id
+                    == CurrentTransactionModel.id
+                )
+                & (
+                    AccountReconciliationModel.ledger_id
+                    == CurrentTransactionModel.ledger_id
+                )
+                & (AccountReconciliationModel.status == "posted"),
+            )
+            .outerjoin(
+                CreditCardStatementModel,
+                (CreditCardStatementModel.id == AccountReconciliationModel.statement_id)
+                & (CreditCardStatementModel.account_id == account.id)
+                & (CreditCardStatementModel.ledger_id == account.ledger_id),
             )
             .where(
                 CurrentTransactionModel.ledger_id == account.ledger_id,
@@ -679,6 +713,8 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 "card_currency": row.currency,
                 "entry_kind": row.entry_kind,
                 "source_type": row.source_type,
+                "record_kind": row.record_kind,
+                "settlement_closing_date": row.settlement_closing_date,
             }
             for row in rows
         ]

@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
 from vestry.application.services.mobile_reference import MobileReferenceService
@@ -101,3 +101,83 @@ async def profile_avatar(
     if not avatar.is_file():
         raise HTTPException(status_code=404, detail="Profile avatar not found")
     return FileResponse(avatar)
+
+
+@router.post(
+    "/pairing-qr",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}
+        }
+    },
+)
+async def pairing_qr(
+    request: Request,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> Response:
+    """Issue a binding only from the authenticated desktop loopback interface."""
+    import json
+    import socket
+
+    from vestry.desktop.mobile_access import (
+        access_directory,
+        authenticate_device,
+        issue_pairing,
+        pairing_qr_png,
+    )
+
+    if (
+        not settings.is_local_app_runtime
+        or request.client is None
+        or request.client.host not in {"127.0.0.1", "::1"}
+        or request.headers.get("X-Vestry-User") != "1"
+    ):
+        raise HTTPException(
+            status_code=403, detail="Open Mobile in the Vestry desktop app"
+        )
+    directory = access_directory()
+    ensure_listener = getattr(request.app.state, "ensure_mobile_listener", None)
+    if directory is None or ensure_listener is None:
+        raise HTTPException(
+            status_code=503, detail="Mobile pairing requires the desktop app"
+        )
+    async with request.app.state.mobile_pairing_lock:
+        pairings = request.app.state.mobile_pairings
+        pairing = pairings.get(current_user.actor)
+        if (
+            pairing is None
+            or authenticate_device("Bearer " + pairing["access_token"]) is None
+        ):
+            config_path = directory / "listener.json"
+            port = (
+                json.loads(config_path.read_text())["port"]
+                if config_path.exists()
+                else 8643
+            )
+            hostname = socket.gethostname().removesuffix(".")
+            if not hostname.endswith(".local"):
+                hostname += ".local"
+            pairing = issue_pairing(
+                directory,
+                actor=current_user.actor,
+                name="iPhone",
+                url=f"https://{hostname}:{port}",
+                port=port,
+            )
+            pairings[current_user.actor] = pairing
+        try:
+            await ensure_listener()
+        except (OSError, RuntimeError, TimeoutError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Mobile connection could not start. "
+                    "Check the connection port and try again."
+                ),
+            ) from exc
+        return Response(
+            content=pairing_qr_png(pairing),
+            media_type="image/png",
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )

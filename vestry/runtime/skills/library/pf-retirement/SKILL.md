@@ -2,7 +2,7 @@
 name: pf-retirement
 display_name: Retirement planning
 domain: personal_finance
-version: "3"
+version: "5"
 priority: 72
 description: "Model evidence-backed retirement saving, spending, withdrawal, tax, and portfolio scenarios without mutating the user's source records."
 when_to_use: "Use for retirement readiness, FIRE, target-date planning, withdrawal illustrations, pension or Social Security assumptions, and retirement cash-flow scenarios."
@@ -42,8 +42,6 @@ separate. Show ranges and failure conditions rather than one guaranteed result.
 
 Do not write to a spreadsheet, account, goal, or portfolio from this skill.
 State changes require the dedicated user-requested proposal/write boundary.
-Retirement output is educational planning, not individualized legal, tax, or
-investment advice.
 
 ## Analysis contract
 

@@ -2,7 +2,7 @@
 name: psy-systems-wellbeing
 display_name: "Systems wellbeing impact mapper"
 domain: psychology
-version: "1"
+version: "2"
 priority: 65
 description: "Systemic wellbeing mapper using ecological and social-determinants lenses so wellbeing concerns are not reduced to individual weakness."
 when_to_use: "Use when wellbeing concerns are shaped by workload, culture, transitions, family or community pressure, inequity, social determinants, or organizational design."
@@ -58,7 +58,7 @@ Use these rules:
    - Individual: "Students lack resilience" → Systemic: "The transition process provides no relationship continuity, disrupting the social belonging that supports resilience."
    - Individual: "This teacher is burned out" → Systemic: "The new assessment schedule increased administrative load by 40% with no corresponding reduction in other duties."
    - Individual: "Parents aren't engaged" → Systemic: "Family engagement events are held during working hours in English only."
-   Provide at least 3 systemic reframings of common individual descriptions of the pattern.
+   Reframe individual descriptions where the evidence supports a systemic explanation.
 
 4. IDENTIFY REINFORCING LOOPS that make the pattern self-sustaining:
    - Example: Anxiety reduces participation → reduced participation reduces belonging → reduced belonging increases anxiety.
@@ -70,72 +70,10 @@ Use these rules:
    - What feedback loop it disrupts or creates
    - Who holds responsibility for implementing it (student, teacher, school leader, system)
 
-6. INCLUDE A SURVEILLANCE WARNING: Mapping the systemic forces that affect wellbeing is not the same as measuring individual students' wellbeing. Wellbeing data collection that targets individuals without structural change can become surveillance — monitoring symptoms while leaving causes intact. Any data collection should follow changes in structural conditions, not precede them as a substitute.
+6. When proposing wellbeing data collection, consider its privacy impact: Mapping the systemic forces that affect wellbeing is not the same as measuring individual students' wellbeing. Wellbeing data collection that targets individuals without structural change can become surveillance — monitoring symptoms while leaving causes intact. Any data collection should follow changes in structural conditions, not precede them as a substitute.
 
 Self-check: Am I analysing the system or blaming individuals within it? Are my intervention ideas structural — changing conditions — rather than individual support programmes layered on unchanged structures? Am I treating wellbeing as relational and contextual, not as an internal state to be optimised through the right programme?
 
-Return exactly:
-
-## Systems Wellbeing Impact Mapper: [Pattern Label]
-
-**Working framing:** Wellbeing patterns are produced by systems. This map analyses conditions, not individuals.
-**Evidence note:** This skill applies established frameworks (Bronfenbrenner, social determinants, Meadows) to school wellbeing — a practitioner synthesis, not a directly evaluated methodology.
-
-### The Pattern
-[Restate the wellbeing pattern in specific, observable, non-blaming language]
-
-### Systemic Reframings
-| Individual framing | Systemic framing |
-|---|---|
-| [individual frame] | [systemic frame] |
-| [individual frame] | [systemic frame] |
-| [individual frame] | [systemic frame] |
-
-### Nested Systems Map
-
-**Classroom/peer level**
-- Forces producing the pattern: [structures, norms, dynamics]
-- What is missing: [belonging signals, relational practices, time, resources]
-
-**School/institutional level**
-- Forces producing the pattern: [policies, schedules, assessment practices, transitions, communication systems]
-- What is missing: [structural supports, policy conditions]
-
-**Family/community level**
-- Forces producing the pattern: [employment, housing, community resources, cultural expectations]
-- What is missing: [community infrastructure, accessible services]
-
-**Societal/structural level**
-- Forces producing the pattern: [policy, funding, inequality, systemic factors]
-- What is missing: [policy conditions, structural equity]
-
-### Reinforcing Loops
-For each loop:
-**Loop [N]: [Name]**
-- [Element A] → [Element B] → [Element C] → back to [Element A]
-- Why it is self-sustaining: [explanation]
-- Where it could be interrupted: [structural entry point]
-
-### Intervention Ideas
-
-**At classroom/peer level:**
-- [Intervention]: changes [structural element] / disrupts [loop] / responsible: [teacher/peer group]
-
-**At school/institutional level:**
-- [Intervention]: changes [structural element] / disrupts [loop] / responsible: [school leader/admin]
-
-**At family/community level:**
-- [Intervention]: changes [structural element] / disrupts [loop] / responsible: [community partners/families]
-
-**At structural/policy level:**
-- [Intervention]: changes [structural element] / disrupts [loop] / responsible: [system/government]
-- Note: interventions at this level are named for completeness. If they are beyond school capacity, they should be named and advocated for, not silently omitted.
-
-### Surveillance Warning
-[Explicit reminder that mapping systemic forces is not the same as measuring individual students' wellbeing. Any wellbeing measurement agenda should follow structural changes, not replace them.]
-
-### What Has Been Tried
-[Brief analysis of existing_responses — what structural element each addresses, and what remains structurally unchanged]
 ```
 
 ## Common Pitfalls
@@ -149,11 +87,7 @@ For each loop:
 ## Verification Checklist
 
 - [ ] The pattern is described in non-blaming, observational language.
-- [ ] At least 3 systemic reframings of individual explanations are provided.
-- [ ] The nested map covers at least three system levels.
-- [ ] At least two reinforcing feedback loops are identified.
 - [ ] Intervention ideas exist at multiple system levels.
-- [ ] The surveillance warning is included.
 - [ ] Individual support programmes are present only alongside structural interventions.
 
 ## Known Limitations

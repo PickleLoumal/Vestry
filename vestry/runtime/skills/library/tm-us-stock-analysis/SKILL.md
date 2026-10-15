@@ -2,7 +2,7 @@
 name: tm-us-stock-analysis
 display_name: US stock analysis
 domain: investing
-version: "3"
+version: "4"
 priority: 46
 description: "Analyze a US-listed public company using cited filings, canonical prices, transparent fundamentals, valuation, technical context, peers, and risks."
 when_to_use: "Use for a US stock overview, fundamental or technical analysis, public-company comparison, valuation, or investment research report."
@@ -43,11 +43,8 @@ currency, units, reported versus adjusted metrics, diluted shares, adjusted
 price basis, and common dates. A chart pattern or indicator is context, not a
 forecast.
 
-Return company and industry context, what changed, financial quality, valuation,
-price/technical context, peer evidence, thesis and counter-thesis, catalysts,
-risks, monitoring observations, and a source appendix. Do not fabricate a
+Do not fabricate a
 consensus target, technical field, recommendation, or missing company fact.
-Read companion references only for methodology or output structure.
 
 ## Analysis contract
 

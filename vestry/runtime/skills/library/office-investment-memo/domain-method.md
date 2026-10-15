@@ -24,7 +24,7 @@ calculation needs source, date, period, unit, currency, and evidence class.
   path are different parts of the decision and reconcile through one
   capitalization or cash-flow model.
 - `Invest`, `pass`, or `more diligence/conditional` is a conclusion under stated
-  criteria and conditions, not personal investment advice.
+  criteria and conditions.
 
 ## Ordered analysis workflow
 
@@ -85,14 +85,3 @@ repayment. Do not invent benchmarks, customer references, management quality,
 exit buyers, legal conclusions, or deal terms. Sparse private data, changing
 cohorts, binary regulation, refinancing, preferred waterfalls, and portfolio
 constraints require wider ranges and explicit conditions.
-
-## Evidence-bearing output requirements
-
-Lead with the decision requested, recommendation or status, ask, conditions,
-and decisive evidence. Include company and market, product and competition,
-team/management, financials and KPIs, transaction or valuation, operating and
-return scenarios, thesis, catalysts, disconfirmers, risks and mitigants, open
-diligence, mandate scorecard, and next actions. Every factual premise is dated
-and sourced; every calculated value provides formula and inputs; every judgment
-is labeled. Record missing information and the exact decision consequence of
-each gap.

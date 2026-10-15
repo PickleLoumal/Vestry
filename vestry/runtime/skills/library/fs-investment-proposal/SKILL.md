@@ -2,7 +2,7 @@
 name: fs-investment-proposal
 display_name: Investment proposal
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Create a personalized, evidence-backed investment-strategy proposal with transparent allocation, costs, risks, scenarios, and suitability gaps."
 when_to_use: "Use for a prospective-client strategy proposal, current-versus-proposed portfolio comparison, fee illustration, or transition analysis."
@@ -49,10 +49,7 @@ volatility, correlation, tax, inflation, and withdrawal assumptions. Do not
 manufacture a probability of success, historical performance, or industry fee
 comparison from missing evidence.
 
-Return the client's stated needs, data-completeness statement, current position,
-proposed strategy and rationale, vehicle and asset-location considerations,
-costs, scenario outcomes, risks, transition constraints, disclosures, and next
-steps. This Skill prepares analysis; it cannot execute trades or transfer
+This Skill prepares analysis; it cannot execute trades or transfer
 assets. If requested, generate a new Markdown, HTML, workbook, or chart artifact
 without controlling an external application.
 

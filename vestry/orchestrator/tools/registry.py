@@ -130,6 +130,11 @@ def create_tool_registry(
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
 
     tool_defs.extend(make_analysis_tool_defs(analysis_workspace_service))
+    from vestry.orchestrator.tools.ledger_diagnostics import (
+        make_ledger_diagnostics_tool,
+    )
+
+    tool_defs.append(make_ledger_diagnostics_tool(market_data_provider))
     skill_tool = build_skill_handler()
     custom_tool_handlers[SKILL_TOOL_NAME] = skill_tool
     _skill_tool_base = _custom_tool_def(

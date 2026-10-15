@@ -1,7 +1,23 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, screen, render as testingRender, waitFor } from '@testing-library/react'
+import { type ReactNode, useState } from 'react'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-router', () => ({
+function Providers({ children }: { children: ReactNode }) {
+  const [client] = useState(() =>
+    new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+  )
+  return (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
+  )
+}
+const render = (ui: ReactNode) => testingRender(ui, { wrapper: Providers })
+
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router')>()),
   useNavigate: () => vi.fn(),
   useOutletContext: () => ({
     chatHistoryOpen: false,
@@ -14,9 +30,20 @@ vi.mock('@/components/ui/GradualBlur', () => ({
   default: () => null,
 }))
 
+const composerState = vi.hoisted(() => ({
+  missionsEnabled: false,
+  onMissionArmedChange: undefined as ((armed: boolean) => void) | undefined,
+}))
+
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({
-    me: { authenticated: true, id: 'user-1', username: 'jiajun', displayName: 'Alex Chen' },
+    me: {
+      authenticated: true,
+      id: 'user-1',
+      username: 'jiajun',
+      displayName: 'Alex Chen',
+      capabilities: { financialMissions: composerState.missionsEnabled },
+    },
   }),
 }))
 
@@ -50,28 +77,31 @@ vi.mock('../ChatInput', () => ({
     composerPlaceholderVariant?: string
     missionArmed?: boolean
     onMissionArmedChange?: (armed: boolean) => void
-  }) => (
-    <>
-      <input
-        aria-label="chat-input"
-        data-placeholder-variant={composerPlaceholderVariant}
-        value={input}
-        onChange={(event) => setInput((event.target as HTMLInputElement).value)}
-      />
-      <button
-        type="button"
-        aria-label="send"
-        onClick={() => handleSend({ query: input, mentions: [] })}
-      >
-        send
-      </button>
-      {missionArmed ? (
-        <button type="button" onClick={() => onMissionArmedChange?.(false)}>
-          Clear Mission
+  }) => {
+    composerState.onMissionArmedChange = onMissionArmedChange
+    return (
+      <>
+        <input
+          aria-label="chat-input"
+          data-placeholder-variant={composerPlaceholderVariant}
+          value={input}
+          onChange={(event) => setInput((event.target as HTMLInputElement).value)}
+        />
+        <button
+          type="button"
+          aria-label="send"
+          onClick={() => handleSend({ query: input, mentions: [] })}
+        >
+          send
         </button>
-      ) : null}
-    </>
-  ),
+        {missionArmed ? (
+          <button type="button" onClick={() => onMissionArmedChange?.(false)}>
+            Clear Mission
+          </button>
+        ) : null}
+      </>
+    )
+  },
 }))
 
 vi.mock('../ChatPageSummary', () => ({
@@ -90,11 +120,11 @@ const suggestion = {
 }
 vi.mock('../SuggestedPrompts', () => ({
   // biome-ignore lint/style/useNamingConvention: Component export.
-  SuggestedPrompts: ({ onSelect }: { onSelect: (item: typeof suggestion) => void }) => (
+  SuggestedPrompts: ({ onSelect, visible }: { onSelect: (item: typeof suggestion) => void; visible: boolean }) => visible ? (
     <button type="button" onClick={() => onSelect(suggestion)}>
       {suggestion.title}
     </button>
-  ),
+  ) : null,
   consumeSuggestedPrompt: controllerMocks.consume,
 }))
 
@@ -151,6 +181,65 @@ vi.mock('../useChatPageController', async () => {
 import ChatPage from '../ChatPage'
 
 describe('ChatPage empty state composer', () => {
+  it('requires input intent, preserves suggestion clicks, and hides after leaving the composer', () => {
+    render(<ChatPage />)
+    const input = screen.getByLabelText('chat-input')
+    expect(screen.queryByText(suggestion.title)).not.toBeInTheDocument()
+    fireEvent.focus(input)
+    expect(screen.queryByText(suggestion.title)).not.toBeInTheDocument()
+    fireEvent.pointerDown(input, { button: 0 })
+    const suggestionButton = screen.getByText(suggestion.title)
+    fireEvent.blur(input, { relatedTarget: suggestionButton })
+    expect(suggestionButton).toBeInTheDocument()
+    fireEvent.click(suggestionButton)
+    expect(input).toHaveValue(suggestion.prompt)
+    fireEvent.blur(input, { relatedTarget: document.body })
+    expect(screen.queryByText(suggestion.title)).not.toBeInTheDocument()
+    fireEvent.keyUp(input, { key: 'Tab' })
+    expect(screen.getByText(suggestion.title)).toBeInTheDocument()
+  })
+
+  it('shows suggestions when typing into the automatically focused editor', () => {
+    render(<ChatPage />)
+    fireEvent.keyDown(screen.getByLabelText('chat-input'), { key: 'a' })
+    expect(screen.getByText(suggestion.title)).toBeInTheDocument()
+  })
+
+  it('recognizes input events from composition or paste without treating shortcuts as intent', () => {
+    render(<ChatPage />)
+    const input = screen.getByLabelText('chat-input')
+    fireEvent.keyDown(input, { key: 'k', metaKey: true })
+    expect(screen.queryByText(suggestion.title)).not.toBeInTheDocument()
+    fireEvent.input(input, { target: { value: '整理我的账本' } })
+    expect(screen.getByText(suggestion.title)).toBeInTheDocument()
+  })
+
+  it('keeps the mission action stable across parent updates and clears the selected suggestion', async () => {
+    composerState.missionsEnabled = true
+    controllerMocks.consume.mockClear()
+    controllerMocks.handleSend.mockClear()
+    try {
+      const { rerender } = render(<ChatPage />)
+      const toggle = composerState.onMissionArmedChange!
+      expect(toggle).toBeTypeOf('function')
+      fireEvent.pointerDown(screen.getByLabelText('chat-input'), { button: 0 })
+      fireEvent.click(screen.getByText(suggestion.title))
+      expect(composerState.onMissionArmedChange).toBe(toggle)
+      rerender(<ChatPage onInteractionStateChange={vi.fn()} />)
+      expect(composerState.onMissionArmedChange).toBe(toggle)
+      act(() => toggle(true))
+      expect(screen.getByRole('button', { name: 'Clear Mission' })).toBeInTheDocument()
+      act(() => toggle(false))
+      expect(screen.queryByRole('button', { name: 'Clear Mission' })).not.toBeInTheDocument()
+      expect(composerState.onMissionArmedChange).toBe(toggle)
+      fireEvent.click(screen.getByRole('button', { name: 'send' }))
+      await waitFor(() => expect(controllerMocks.handleSend).toHaveBeenCalled())
+      expect(controllerMocks.consume).not.toHaveBeenCalled()
+    } finally {
+      composerState.missionsEnabled = false
+    }
+  })
+
   it('renders the shared welcome composer without the finance summary', () => {
     render(<ChatPage />)
 
@@ -163,6 +252,7 @@ describe('ChatPage empty state composer', () => {
   it('fills the entire prompt without submitting or arming a Mission', () => {
     controllerMocks.handleSend.mockClear()
     render(<ChatPage />)
+    fireEvent.pointerDown(screen.getByLabelText('chat-input'), { button: 0 })
     fireEvent.click(screen.getByText(suggestion.title))
     expect(screen.getByLabelText('chat-input')).toHaveValue(suggestion.prompt)
     expect(controllerMocks.handleSend).not.toHaveBeenCalled()
@@ -174,6 +264,7 @@ describe('ChatPage empty state composer', () => {
     controllerMocks.handleSend.mockClear()
     controllerMocks.consume.mockClear()
     render(<ChatPage />)
+    fireEvent.pointerDown(screen.getByLabelText('chat-input'), { button: 0 })
     fireEvent.click(screen.getByText(suggestion.title))
     fireEvent.click(screen.getByRole('button', { name: 'send' }))
     expect(controllerMocks.handleSend).toHaveBeenCalledWith({
@@ -189,6 +280,7 @@ describe('ChatPage empty state composer', () => {
     controllerMocks.handleSend.mockClear()
     controllerMocks.consume.mockClear()
     render(<ChatPage />)
+    fireEvent.pointerDown(screen.getByLabelText('chat-input'), { button: 0 })
     fireEvent.click(screen.getByText(suggestion.title))
     fireEvent.change(screen.getByLabelText('chat-input'), {
       target: { value: 'A changed prompt.' },

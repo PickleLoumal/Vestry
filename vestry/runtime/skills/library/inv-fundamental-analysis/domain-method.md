@@ -99,16 +99,6 @@
 - A score, ratio screen, or technical context is diagnostic evidence, not an
   investment recommendation or probability.
 
-## Evidence-bearing output requirements
+## Valuation boundary
 
-- State scope, periods, currency, peer rule, accounting basis, and as-of date.
-- Present business model and moat evidence; multi-period statement and per-share
-  trends; profitability, cash conversion, balance sheet, reinvestment, capital
-  allocation, peer context, and valuation-method selection.
-- Show formulas, source line items, units, periods, and reported/adjusted status
-  for every derived metric. Include counter-evidence beside quality claims.
-- Separate facts, user assumptions, normalized values, scenarios, and
-  interpretation. Identify unavailable inputs and resulting confidence limits.
-- Conclude with thesis, counter-thesis, catalysts, ranked risks, invalidation
-  conditions, and monitoring KPIs plus an evidence appendix. Any fair-value
-  range must come from a separately disclosed suitable valuation method.
+A fair-value range requires a separate suitable valuation method.

@@ -119,6 +119,7 @@ class TargetBalanceReconcileResponse(BaseModel):
 
 class TargetBalancePreviewRequest(BaseModel):
     target_balance: str
+    as_of: Date | None = None
 
 
 class TargetBalancePreviewResponse(BaseModel):

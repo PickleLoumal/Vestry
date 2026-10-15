@@ -84,3 +84,58 @@ describe('StreamingAgentMessage', () => {
     expect(streamedArticle()).toHaveTextContent(`开头：${suffix}`)
   })
 })
+
+describe('StreamingAgentMessage stable text work', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('reuses short segmentation results but does not retain long changing text', () => {
+    const segment = vi.spyOn(Intl.Segmenter.prototype, 'segment')
+    for (const text of ['segmentation-cache-contract', 'x'.repeat(4096), 'x'.repeat(4097)]) {
+      const first = render(<StreamingAgentMessage markdown={text} />)
+      first.unmount()
+      const before = segment.mock.calls.filter(([input]) => input === text).length
+      const second = render(<StreamingAgentMessage markdown={text} />)
+      expect(segment.mock.calls.filter(([input]) => input === text).length - before).toBe(
+        text.length <= 4096 ? 0 : 1
+      )
+      second.unmount()
+    }
+  })
+
+  it('keeps existing span identity and settled animation while revealing appended words', () => {
+    vi.useFakeTimers()
+    const view = render(<StreamingAgentMessage markdown="Existing words" />)
+    const first = view.container.querySelector('[data-markdown-segment]')
+    if (!first) throw new Error('Expected the first animated segment')
+    act(() => {
+      first.dispatchEvent(new Event('webkitAnimationEnd', { bubbles: true }))
+      first.dispatchEvent(new Event('animationend', { bubbles: true }))
+    })
+    expect(first).not.toHaveClass('vestry-markdown-fade-in')
+    view.rerender(<StreamingAgentMessage markdown="Existing words and more new words" />)
+    act(() => vi.advanceTimersByTime(16))
+    expect(view.container.querySelector('[data-markdown-segment]')).toBe(first)
+    expect(first).not.toHaveClass('vestry-markdown-fade-in')
+    expect(view.container.querySelectorAll('.vestry-markdown-fade-in').length).toBeGreaterThan(0)
+    view.rerender(
+      <StreamingAgentMessage markdown="Existing words and more new words" isStreaming={false} />
+    )
+    expect(view.container.querySelectorAll('.vestry-markdown-fade-in')).toHaveLength(0)
+    expect(view.container).toHaveTextContent('Existing words and more new words')
+  })
+
+  it('preserves the existing Intl segment boundaries for CJK and combining characters', () => {
+    const text = '中文说明 e\u0301 👨 unchanged'
+    const expected = Array.from(
+      new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text),
+      ({ segment }) => segment
+    )
+    const view = render(<StreamingAgentMessage markdown={text} />)
+    expect(
+      Array.from(
+        view.container.querySelectorAll('[data-markdown-segment]'),
+        (node) => node.textContent
+      )
+    ).toEqual(expected)
+  })
+})

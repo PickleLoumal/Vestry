@@ -26,6 +26,7 @@ from vestry.analysis_runtime.contracts import (
     AnalysisDataFile,
     AnalysisExecutionPolicy,
     AnalysisExecutionResult,
+    AnalysisStoredArtifact,
     AnalysisStructuredOutput,
     AnalysisWorkspaceFile,
     AnalysisWorkspaceScope,
@@ -111,6 +112,7 @@ class AnalysisWorkspaceStore:
         self.policy = policy
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self.root, 0o700)
+        self._file_hashes: dict[Path, tuple[tuple[int, ...], str, int]] = {}
         self._session_locks_guard = threading.Lock()
         self._session_locks: dict[str, threading.RLock] = {}
 
@@ -147,6 +149,9 @@ class AnalysisWorkspaceStore:
             # only by the Chat deletion lifecycle. TTL applies to execution
             # workspaces, which are identified by their immutable scope record.
             if not (candidate / "scope.json").is_file():
+                for temporary in candidate.glob("artifacts/*/.publish-*"):
+                    if temporary.is_dir() and temporary.stat().st_mtime < cutoff:
+                        shutil.rmtree(temporary)
                 staging_dir = candidate / "staging"
                 try:
                     staging_expired = (
@@ -156,7 +161,7 @@ class AnalysisWorkspaceStore:
                     staging_expired = False
                 if staging_expired:
                     shutil.rmtree(staging_dir)
-                    if not (candidate / "data").exists():
+                    if not any(candidate.iterdir()):
                         candidate.rmdir()
                         removed.append(candidate.name)
                 continue
@@ -555,9 +560,17 @@ class AnalysisWorkspaceStore:
                     missing_ok=True
                 )
             self._remove_empty_parents(staging_dir)
-            if not (session_root / "data").exists() and not staging_dir.exists():
+            if not any(session_root.iterdir()):
                 session_root.rmdir()
             return tuple(item.source_id for item in selected)
+
+    def session_data_bindings(
+        self, session_scope_id: str
+    ) -> tuple[AnalysisDataBinding, ...]:
+        with self._locked_sessions(session_scope_id):
+            return self._data_bindings_from_directory(
+                self._workspace_path(session_scope_id) / "data"
+            )
 
     def session_data_files(
         self,
@@ -659,14 +672,14 @@ class AnalysisWorkspaceStore:
                     return binding
             return None
 
-    def session_data_file(
+    def open_session_data_file(
         self,
         session_scope_id: str,
         source_id: str,
-    ) -> AnalysisDataFile | None:
+    ) -> tuple[AnalysisDataBinding, BinaryIO] | None:
         with self._locked_sessions(session_scope_id):
-            session_root = self._workspace_path(session_scope_id)
-            for directory in (session_root / "data", session_root / "staging"):
+            root = self._workspace_path(session_scope_id)
+            for directory in (root / "data", root / "staging"):
                 binding = next(
                     (
                         item
@@ -675,18 +688,29 @@ class AnalysisWorkspaceStore:
                     ),
                     None,
                 )
-                if binding is None:
-                    continue
-                path = self._contained(directory, binding.relative_path)
-                content = path.read_bytes()
-                return AnalysisDataFile.from_bytes(
-                    source_id=binding.source_id,
-                    relative_path=binding.relative_path,
-                    media_type=binding.media_type,
-                    content=content,
-                    metadata=dict(binding.metadata),
-                )
+                if binding is not None:
+                    return binding, self.open_generated_file(
+                        directory, binding.relative_path
+                    )
             return None
+
+    def session_data_file(
+        self,
+        session_scope_id: str,
+        source_id: str,
+    ) -> AnalysisDataFile | None:
+        opened = self.open_session_data_file(session_scope_id, source_id)
+        if opened is None:
+            return None
+        binding, handle = opened
+        with handle:
+            return AnalysisDataFile.from_bytes(
+                source_id=binding.source_id,
+                relative_path=binding.relative_path,
+                media_type=binding.media_type,
+                content=handle.read(),
+                metadata=dict(binding.metadata),
+            )
 
     def _replace_manifest(
         self,
@@ -1008,12 +1032,13 @@ class AnalysisWorkspaceStore:
             with self.open_generated_file(
                 layout.outputs_dir, registration.relative_path
             ) as handle:
-                content = handle.read()
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                byte_length = os.fstat(handle.fileno()).st_size
             artifacts.append(
                 AnalysisArtifact(
                     **registration.model_dump(mode="python"),
-                    sha256=sha256_hex(content),
-                    byte_length=len(content),
+                    sha256=digest,
+                    byte_length=byte_length,
                 )
             )
         self.enforce_workspace_limit(layout.root.name)
@@ -1045,15 +1070,31 @@ class AnalysisWorkspaceStore:
                     raise AnalysisWorkspaceResourceLimitError(
                         "analysis workspace file exceeds the configured file limit"
                     )
-                content = path.read_bytes()
+                signature = (
+                    stat.st_dev,
+                    stat.st_ino,
+                    stat.st_size,
+                    stat.st_mtime_ns,
+                    stat.st_ctime_ns,
+                )
+                cached = self._file_hashes.get(path)
+                if cached is None or cached[0] != signature:
+                    digest, byte_length = _file_identity(path)
+                    self._file_hashes[path] = (signature, digest, byte_length)
+                else:
+                    _, digest, byte_length = cached
                 files.append(
                     AnalysisWorkspaceFile(
                         relative_path=path.relative_to(work_dir).as_posix(),
                         file_type="file",
-                        sha256=sha256_hex(content),
-                        byte_length=len(content),
+                        sha256=digest,
+                        byte_length=byte_length,
                     )
                 )
+        live_paths = {work_dir / item.relative_path for item in files}
+        for path in tuple(self._file_hashes):
+            if path.is_relative_to(work_dir) and path not in live_paths:
+                del self._file_hashes[path]
         return tuple(sorted(files, key=lambda item: item.relative_path))
 
     @staticmethod
@@ -1079,6 +1120,7 @@ class AnalysisWorkspaceStore:
         )
 
     def persist_terminal(self, result: AnalysisExecutionResult) -> None:
+        self._publish_artifacts(result)
         path = (
             self._workspace_path(result.workspace_id)
             / "receipts"
@@ -1099,6 +1141,102 @@ class AnalysisWorkspaceStore:
             path.read_bytes(), strict=True
         )
 
+    def _published_execution(
+        self, session_scope_id: str, workspace_id: str, execution_id: str
+    ) -> Path:
+        root = self._workspace_path(session_scope_id)
+        return self._contained(root, f"artifacts/{workspace_id}/{execution_id}")
+
+    def _publish_artifacts(self, result: AnalysisExecutionResult) -> None:
+        if not result.artifacts or result.receipt is None:
+            return
+        scope = result.workspace_scope.session_scope_id
+        with self._locked_sessions(scope):
+            destination = self._published_execution(
+                scope, result.workspace_id, result.execution_id
+            )
+            if destination.exists():
+                return
+            destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            temporary = Path(
+                tempfile.mkdtemp(prefix=".publish-", dir=destination.parent)
+            )
+            outputs = (
+                self._workspace_path(result.workspace_id)
+                / "executions"
+                / result.execution_id
+                / "outputs"
+            )
+            try:
+                for artifact in result.artifacts:
+                    target = self._contained(
+                        temporary / "files", artifact.relative_path
+                    )
+                    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    with (
+                        self.open_generated_file(
+                            outputs, artifact.relative_path
+                        ) as source,
+                        target.open("wb") as sink,
+                    ):
+                        digest = hashlib.sha256()
+                        size = 0
+                        while chunk := source.read(64 * 1024):
+                            sink.write(chunk)
+                            digest.update(chunk)
+                            size += len(chunk)
+                        sink.flush()
+                        os.fsync(sink.fileno())
+                    if (
+                        digest.hexdigest() != artifact.sha256
+                        or size != artifact.byte_length
+                    ):
+                        raise AnalysisWorkspaceError(
+                            "published artifact content changed"
+                        )
+                _atomic_write(
+                    temporary / "_receipt.json",
+                    canonical_json_bytes(result.model_dump(mode="json")),
+                )
+                os.replace(temporary, destination)
+            finally:
+                if temporary.exists():
+                    shutil.rmtree(temporary)
+
+    def migrate_published_artifacts(self) -> None:
+        """One-time promotion of existing results before scratch garbage collection."""
+        marker = self.root / ".published-artifacts-v1"
+        if marker.exists():
+            return
+        for receipt in self.root.glob("*/receipts/*.json"):
+            result = AnalysisExecutionResult.model_validate_json(
+                receipt.read_bytes(), strict=True
+            )
+            self._publish_artifacts(result)
+        _atomic_write(marker, b"1\n")
+
+    def published_artifacts(
+        self, session_scope_id: str
+    ) -> tuple[AnalysisStoredArtifact, ...]:
+        artifacts: list[AnalysisStoredArtifact] = []
+        root = self._workspace_path(session_scope_id) / "artifacts"
+        with self._locked_sessions(session_scope_id):
+            for path in sorted(root.glob("*/*/_receipt.json")):
+                if path.parent.name.startswith(".publish-"):
+                    continue
+                result = AnalysisExecutionResult.model_validate_json(
+                    path.read_bytes(), strict=True
+                )
+                artifacts.extend(
+                    AnalysisStoredArtifact(
+                        workspace_id=result.workspace_id,
+                        execution_id=result.execution_id,
+                        artifact=artifact,
+                    )
+                    for artifact in result.artifacts
+                )
+        return tuple(artifacts)
+
     def resolve_artifact(
         self,
         workspace_id: str,
@@ -1107,22 +1245,22 @@ class AnalysisWorkspaceStore:
         *,
         expected_session_scope_id: str,
     ) -> tuple[AnalysisArtifact, BinaryIO]:
-        result = self.terminal_result(workspace_id, execution_id)
-        if result is None or result.receipt is None:
-            raise FileNotFoundError("analysis execution receipt does not exist")
+        directory = self._published_execution(
+            expected_session_scope_id, workspace_id, execution_id
+        )
+        result = AnalysisExecutionResult.model_validate_json(
+            (directory / "_receipt.json").read_bytes(), strict=True
+        )
         if result.workspace_scope.session_scope_id != expected_session_scope_id:
             raise PermissionError("analysis artifact belongs to another session")
         artifact = next(
-            (item for item in result.artifacts if item.artifact_id == artifact_id),
-            None,
+            (item for item in result.artifacts if item.artifact_id == artifact_id), None
         )
         if artifact is None:
             raise FileNotFoundError("analysis artifact does not exist")
-        outputs = (
-            self._workspace_path(workspace_id) / "executions" / execution_id / "outputs"
+        return artifact, self.open_generated_file(
+            directory / "files", artifact.relative_path
         )
-        handle = self.open_generated_file(outputs, artifact.relative_path)
-        return artifact, handle
 
     def enforce_workspace_limit(self, workspace_id: str) -> None:
         workspace = self._workspace_path(workspace_id)
@@ -1165,6 +1303,12 @@ class AnalysisWorkspaceStore:
             if workspace.exists():
                 shutil.rmtree(workspace)
             deleted.append(workspace_id)
+        for path in tuple(self._file_hashes):
+            if any(
+                path.is_relative_to(self._workspace_path(identifier))
+                for identifier in workspace_ids
+            ):
+                del self._file_hashes[path]
         with self._session_locks_guard:
             for workspace_id in workspace_ids:
                 self._session_locks.pop(workspace_id, None)

@@ -65,6 +65,7 @@ export function TransactionFilterChip({
   pluralLabel,
   operator,
   onOperatorChange,
+  onValueClick,
   onClear,
   clearLabel,
 }: {
@@ -73,7 +74,8 @@ export function TransactionFilterChip({
   values: string[]
   pluralLabel: string
   operator: TransactionFilterOperator
-  onOperatorChange: (operator: TransactionFilterOperator) => void
+  onOperatorChange?: (operator: TransactionFilterOperator) => void
+  onValueClick?: () => void
   onClear: () => void
   clearLabel: string
 }) {
@@ -82,7 +84,7 @@ export function TransactionFilterChip({
   const value = values.length <= 3 ? values.join(', ') : `${values.length} ${pluralLabel}`
 
   const chooseOperator = (next: TransactionFilterOperator) => {
-    onOperatorChange(next)
+    onOperatorChange?.(next)
     setOperatorOpen(false)
   }
 
@@ -94,31 +96,46 @@ export function TransactionFilterChip({
         </span>
         <span className="truncate">{fieldLabel}</span>
       </TransactionFilterChipSegment>
-      <Popover open={operatorOpen} onOpenChange={setOperatorOpen}>
-        <PopoverTrigger asChild>
+      {onOperatorChange ? (
+        <Popover open={operatorOpen} onOpenChange={setOperatorOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Change ${fieldLabel} filter operator, currently ${operatorLabel}`}
+              className="inline-flex items-center self-stretch border-l border-border/90 px-1.5 text-[11px] font-medium leading-4 tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong data-[state=open]:bg-surface-soft data-[state=open]:text-foreground"
+            >
+              {operatorLabel}
+            </button>
+          </PopoverTrigger>
+          <VestrySelectionMenuContent align="start" sideOffset={6} className="w-[132px] pt-1 pb-1">
+            <VestrySelectionMenuOption
+              label="is any of"
+              selected={operator === 'any'}
+              onSelect={() => chooseOperator('any')}
+            />
+            <VestrySelectionMenuOption
+              label="is not"
+              selected={operator === 'not'}
+              onSelect={() => chooseOperator('not')}
+            />
+          </VestrySelectionMenuContent>
+        </Popover>
+      ) : (
+        <TransactionFilterChipSegment>{operatorLabel}</TransactionFilterChipSegment>
+      )}
+      <TransactionFilterChipSegment className="min-w-0 text-strong">
+        {onValueClick ? (
           <button
             type="button"
-            aria-label={`Change ${fieldLabel} filter operator, currently ${operatorLabel}`}
-            className="inline-flex items-center self-stretch border-l border-border/90 px-1.5 text-[11px] font-medium leading-4 tracking-[-0.01em] text-strong transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong data-[state=open]:bg-surface-soft data-[state=open]:text-foreground"
+            onClick={onValueClick}
+            aria-label={`Change ${fieldLabel} filter`}
+            className="-mx-2 h-full truncate px-2 outline-none hover:bg-surface-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-strong"
           >
-            {operatorLabel}
+            {value}
           </button>
-        </PopoverTrigger>
-        <VestrySelectionMenuContent align="start" sideOffset={6} className="w-[132px] pt-1 pb-1">
-          <VestrySelectionMenuOption
-            label="is any of"
-            selected={operator === 'any'}
-            onSelect={() => chooseOperator('any')}
-          />
-          <VestrySelectionMenuOption
-            label="is not"
-            selected={operator === 'not'}
-            onSelect={() => chooseOperator('not')}
-          />
-        </VestrySelectionMenuContent>
-      </Popover>
-      <TransactionFilterChipSegment className="min-w-0 text-strong">
-        <span className="truncate">{value}</span>
+        ) : (
+          <span className="truncate">{value}</span>
+        )}
       </TransactionFilterChipSegment>
       <button
         type="button"

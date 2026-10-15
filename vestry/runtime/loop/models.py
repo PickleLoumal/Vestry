@@ -60,6 +60,7 @@ class TurnStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
+    INTERRUPTED = "interrupted"
     FAILED = "failed"
 
 
@@ -146,17 +147,10 @@ class TurnOutcome:
             )
         if self.status is TurnStatus.COMPLETED and self.output is None:
             raise ValueError("A completed turn requires RunOutput")
-        if (
-            self.status is TurnStatus.COMPLETED
-            and self.final_response_identity is None
-        ):
-            raise ValueError(
-                "A completed turn requires FinalResponseIdentity"
-            )
+        if self.status is TurnStatus.COMPLETED and self.final_response_identity is None:
+            raise ValueError("A completed turn requires FinalResponseIdentity")
         if self.status is TurnStatus.FAILED and self.error is None:
             raise ValueError("A failed turn requires RunError")
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,8 +268,6 @@ class TurnExecutionContext:
             )
 
 
-
-
 @dataclass(frozen=True, slots=True)
 class AgentOutcome:
     draft_markdown: str
@@ -322,8 +314,6 @@ class VerificationOutcome:
     answer: AttributedAnswer
     record: VerificationRecord
     publication: AutomationPublication | None = None
-
-
 
 
 class AgentTurnService(Protocol):

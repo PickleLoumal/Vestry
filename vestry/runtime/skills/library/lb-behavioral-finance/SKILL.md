@@ -2,7 +2,7 @@
 name: lb-behavioral-finance
 display_name: Behavioral finance
 domain: investing
-version: "4"
+version: "5"
 priority: 46
 description: "Assess behavioral-finance hypotheses against verified price history and cited events."
 when_to_use: "Use for overreaction, underreaction, anchoring, herding, disposition effect, momentum, or reversal questions."
@@ -19,7 +19,7 @@ allowed_tools:
 
 Read [domain-method.md](domain-method.md) before evaluating a behavioral
 hypothesis. It is mandatory and owns bias definitions, event-study calculations,
-validation, alternative explanations, limitations, and evidence output.
+validation, alternative explanations, limitations, and evidence.
 
 Frame a behavioral explanation as a hypothesis, not a diagnosis. Fetch the
 relevant price window with `market_quote_history`; use `web_search` for the dated

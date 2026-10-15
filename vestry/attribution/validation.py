@@ -8,8 +8,9 @@ an ``evidence_value`` node or reported as leaks.
 from __future__ import annotations
 
 import decimal
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
 from itertools import pairwise
@@ -50,11 +51,14 @@ from vestry.attribution.formula_semantics import (
     quantity_signatures_compatible,
 )
 from vestry.attribution.quantity_parser import (
-    normalize_visible_unit as _normalize_unit,
-)
-from vestry.attribution.quantity_parser import (
+    ParsedVisibleQuantity,
+    cited_literal_integer_spans,
     parse_visible_quantities,
     source_entity_names,
+    source_entity_spans,
+)
+from vestry.attribution.quantity_parser import (
+    normalize_visible_unit as _normalize_unit,
 )
 from vestry.canonical_json import canonical_json_hash
 
@@ -147,7 +151,7 @@ def validate_attribution(
     document: AnswerDocument,
     attribution: AttributionGraphSnapshot,
 ) -> AttributionValidationReport:
-    """Validate an attributed answer without fuzzy matching or LLM calls."""
+    """Validate a complete answer without fuzzy matching or LLM calls."""
 
     issues = _IssueCollector(attribution.issues)
     _validate_payload_hashes(document, attribution, issues)
@@ -212,11 +216,13 @@ def validate_attribution(
     )
 
     leaves, mentions, terminal_citations = _document_index(document, evidence, issues)
+    leaves_by_container = _leaf_container_index(leaves)
     _validate_claim_span_closure(
         claims=claims,
         answer_spans=answer_spans,
         table_contexts=table_claim_contexts(document.blocks, evidence),
         leaves=leaves,
+        leaves_by_container=leaves_by_container,
         issues=issues,
     )
     _validate_mention_edge_closure(
@@ -237,6 +243,7 @@ def validate_attribution(
         edges=edges,
         evidence=evidence,
         leaves=leaves,
+        leaves_by_container=leaves_by_container,
         issues=issues,
     )
     _validate_assessments(attribution, claims, edges, issues)
@@ -247,7 +254,9 @@ def validate_attribution(
         leaves,
         answer_spans,
         issues,
-        entity_names=source_entity_names(evidence.values()),
+        leaves_by_container=leaves_by_container,
+        edges=edges.values(),
+        evidence=evidence,
     )
     _validate_formulas(
         formulas=tuple(formulas.values()),
@@ -267,6 +276,86 @@ def validate_attribution(
     )
 
 
+def binding_target_issues(
+    *, document: AnswerDocument, attribution: AttributionGraphSnapshot
+) -> tuple[AttributionIssue, ...]:
+    """Compatibility entry point for callers that only need diagnostics."""
+    return binding_target_analysis(document=document, attribution=attribution)[0]
+
+
+def binding_target_analysis(
+    *, document: AnswerDocument, attribution: AttributionGraphSnapshot
+) -> tuple[tuple[AttributionIssue, ...], dict[str, tuple[ParsedVisibleQuantity, ...]]]:
+    """Locate binding targets only; this is not a final validation verdict.
+
+    Share the canonical bare-quantity and uncited-assessment rules while leaving
+    provenance, hashes, formulas and graph closure to final Guardian validation.
+    """
+
+    issues = _IssueCollector(attribution.issues)
+    evidence = _unique_index(
+        attribution.evidence, "evidence_id", "DUPLICATE_EVIDENCE_ID", issues
+    )
+    answer_spans = _unique_index(
+        attribution.answer_spans, "span_id", "DUPLICATE_ANSWER_SPAN_ID", issues
+    )
+    leaves, _, _ = _document_index(document, evidence, issues)
+    for assessment in attribution.assessments:
+        _add_uncited_assessment_issue(assessment, issues)
+    quantities = _validate_bare_quantities(
+        document,
+        leaves,
+        answer_spans,
+        issues,
+        leaves_by_container=_leaf_container_index(leaves),
+        edges=attribution.edges,
+        evidence=evidence,
+    )
+    return (
+        tuple(
+            issue
+            for issue in issues.issues
+            if issue.code in {"BARE_QUANTITY", "UNCITED_VERIFIABLE_CLAIM"}
+        ),
+        quantities,
+    )
+
+
+def literal_integer_ranges(
+    *,
+    document: AnswerDocument,
+    attribution: AttributionGraphSnapshot,
+    selected_literals_by_claim: Mapping[str, Iterable[str]] | None = None,
+) -> dict[str, tuple[tuple[int, int], ...]]:
+    """Locate source-field integers before a selector rewrites numeric slots.
+
+    The caller supplies only string literals from its validated source choices.
+    Ranges are character offsets within each leaf, with the same claim-local
+    rule used by bare-quantity validation; they are not financial value proofs.
+    """
+    evidence = {item.evidence_id: item for item in attribution.evidence}
+    leaves, _, _ = _document_index(document, evidence, _IssueCollector())
+    literals = _claim_literal_texts(attribution.edges, evidence)
+    for claim_id, texts in (selected_literals_by_claim or {}).items():
+        literals[claim_id].update(texts)
+    _, ranges = _claim_literal_ranges(
+        leaves,
+        attribution.answer_spans,
+        _leaf_container_index(leaves),
+        literals,
+    )
+    return {node_id: tuple(values) for node_id, values in ranges.items()}
+
+
+def _leaf_container_index(leaves):
+    leaves_by_container: dict[str, list[_Leaf]] = defaultdict(list)
+    for leaf in leaves.values():
+        leaves_by_container[leaf.container_id].append(leaf)
+    for container in leaves_by_container.values():
+        container.sort(key=lambda leaf: leaf.ordinal)
+    return leaves_by_container
+
+
 def _unique_index(items, attribute, code, issues):
     result = {}
     for item in items:
@@ -283,8 +372,9 @@ def _canonical_hash(payload: object) -> str:
 
 
 def _validate_payload_hashes(document, attribution, issues) -> None:
-    document_payload = document.model_dump(mode="json", exclude={"digest"})
-    if document.digest != _canonical_hash(document_payload):
+    try:
+        document.validate_digest()
+    except ValueError:
         issues.add(
             "DOCUMENT_DIGEST_MISMATCH",
             "Document digest does not match its canonical payload.",
@@ -397,7 +487,13 @@ def _document_index(document, evidence, issues):
 
 
 def _validate_claim_span_closure(
-    *, claims, answer_spans, table_contexts, leaves, issues
+    *,
+    claims,
+    answer_spans,
+    table_contexts,
+    leaves,
+    leaves_by_container,
+    issues,
 ):
     ordinals = [claim.ordinal for claim in claims.values()]
     if sorted(ordinals) != list(range(len(ordinals))):
@@ -449,11 +545,20 @@ def _validate_claim_span_closure(
                 claim_id=span.claim_id,
                 span_id=span.span_id,
             )
-        _validate_answer_span(span, leaves, issues)
+        _validate_answer_span(span, leaves, leaves_by_container, issues)
     _validate_non_overlapping_spans(answer_spans.values(), leaves, issues)
 
 
-def _validate_answer_span(span: AnswerSpan, leaves: dict[str, _Leaf], issues) -> None:
+def _leaves_in_range(leaves_by_container, start: _Leaf, end: _Leaf):
+    container = leaves_by_container[start.container_id]
+    left = bisect_left(container, start.ordinal, key=lambda leaf: leaf.ordinal)
+    right = bisect_right(container, end.ordinal, key=lambda leaf: leaf.ordinal)
+    return container[left:right]
+
+
+def _validate_answer_span(
+    span: AnswerSpan, leaves: dict[str, _Leaf], leaves_by_container, issues
+) -> None:
     start = leaves.get(span.start.leaf_id)
     end = leaves.get(span.end.leaf_id)
     if start is None or end is None:
@@ -489,15 +594,7 @@ def _validate_answer_span(span: AnswerSpan, leaves: dict[str, _Leaf], issues) ->
             span_id=span.span_id,
         )
         return
-    block_leaves = sorted(
-        (
-            leaf
-            for leaf in leaves.values()
-            if leaf.container_id == start.container_id
-            and start.ordinal <= leaf.ordinal <= end.ordinal
-        ),
-        key=lambda leaf: leaf.ordinal,
-    )
+    block_leaves = _leaves_in_range(leaves_by_container, start, end)
     parts: list[str] = []
     for leaf in block_leaves:
         left = start_offset if leaf.ordinal == start.ordinal else 0
@@ -686,6 +783,7 @@ def _validate_citation_groups(
     edges,
     evidence,
     leaves,
+    leaves_by_container,
     issues,
 ):
     ordinals = [group.ordinal for group in groups.values()]
@@ -742,7 +840,7 @@ def _validate_citation_groups(
                 "Headings and table cells cannot contain terminal citations.",
             )
 
-        rendered = _render_span_quote(span, leaves)
+        rendered = _render_span_quote(span, leaves, leaves_by_container)
         if rendered != span.quote:
             issues.add(
                 "SENTENCE_QUOTE_MISMATCH",
@@ -810,7 +908,9 @@ def _validate_citation_groups(
                 )
 
 
-def _render_span_quote(span, leaves: dict[str, _Leaf]) -> str | None:
+def _render_span_quote(
+    span, leaves: dict[str, _Leaf], leaves_by_container
+) -> str | None:
     start = leaves.get(span.start.leaf_id)
     end = leaves.get(span.end.leaf_id)
     if start is None or end is None or start.container_id != end.container_id:
@@ -819,15 +919,7 @@ def _render_span_quote(span, leaves: dict[str, _Leaf]) -> str | None:
     end_offset = _decode_offset(end.visible_text, span.end.utf8_offset)
     if start_offset is None or end_offset is None or start.ordinal > end.ordinal:
         return None
-    selected = sorted(
-        (
-            leaf
-            for leaf in leaves.values()
-            if leaf.container_id == start.container_id
-            and start.ordinal <= leaf.ordinal <= end.ordinal
-        ),
-        key=lambda leaf: leaf.ordinal,
-    )
+    selected = _leaves_in_range(leaves_by_container, start, end)
     parts: list[str] = []
     for leaf in selected:
         left = start_offset if leaf.ordinal == start.ordinal else 0
@@ -838,17 +930,21 @@ def _render_span_quote(span, leaves: dict[str, _Leaf]) -> str | None:
     return "".join(parts)
 
 
+def _add_uncited_assessment_issue(assessment, issues):
+    if "UNCITED_VERIFIABLE_CLAIM" in assessment.reason_codes:
+        issues.add(
+            "UNCITED_VERIFIABLE_CLAIM",
+            "Verifiable claim has no authored evidence binding.",
+            severity="warning",
+            claim_id=assessment.claim_id,
+        )
+
+
 def _validate_assessments(attribution, claims, edges, issues):
     authoritative: defaultdict[str, int] = defaultdict(int)
     evidence_by_id = {item.evidence_id: item for item in attribution.evidence}
     for assessment in attribution.assessments:
-        if "UNCITED_VERIFIABLE_CLAIM" in assessment.reason_codes:
-            issues.add(
-                "UNCITED_VERIFIABLE_CLAIM",
-                "Verifiable claim has no authored evidence binding.",
-                severity="warning",
-                claim_id=assessment.claim_id,
-            )
+        _add_uncited_assessment_issue(assessment, issues)
         if assessment.claim_id not in claims:
             issues.add(
                 "ORPHAN_ASSESSMENT_CLAIM",
@@ -1125,35 +1221,120 @@ def _validate_quantities(items: Iterable[EvidenceItem], issues) -> None:
             )
 
 
+def _claim_literal_texts(edges, evidence) -> dict[str, set[str]]:
+    literals_by_claim: dict[str, set[str]] = defaultdict(set)
+    for edge in edges:
+        for binding in edge.bindings:
+            item = evidence.get(binding.evidence_id)
+            if (
+                item is not None
+                and item.literal is not None
+                and item.literal.datatype == "string"
+            ):
+                literals_by_claim[edge.claim_id].add(item.literal.lexical_value)
+    return literals_by_claim
+
+
+def _claim_literal_ranges(
+    leaves,
+    answer_spans,
+    leaves_by_container,
+    literals_by_claim,
+    *,
+    entity_names_by_evidence=None,
+):
+    claim_by_leaf: dict[str, str] = {}
+    literal_ranges_by_leaf: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    source_names = entity_names_by_evidence or {}
+    entity_names = {name for names in source_names.values() for name in names}
+    for span in answer_spans:
+        start = leaves.get(span.start.leaf_id)
+        end = leaves.get(span.end.leaf_id)
+        if start is None or end is None or start.container_id != end.container_id:
+            continue
+        owned = _leaves_in_range(leaves_by_container, start, end)
+        for leaf in owned:
+            claim_by_leaf.setdefault(leaf.inline.node_id, span.claim_id)
+        literal_texts = literals_by_claim.get(span.claim_id, ())
+        if not literal_texts and not entity_names:
+            continue
+        left = _decode_offset(start.visible_text, span.start.utf8_offset)
+        right = _decode_offset(end.visible_text, span.end.utf8_offset)
+        if left is None or right is None:
+            continue
+        pieces = []
+        offsets = []
+        cursor = 0
+        for leaf in owned:
+            begin = left if leaf is start else 0
+            finish = right if leaf is end else len(leaf.visible_text)
+            piece = leaf.visible_text[begin:finish]
+            offsets.append((leaf.inline.node_id, cursor, begin, len(piece)))
+            pieces.append(piece)
+            cursor += len(piece)
+        text = "".join(pieces)
+        # A source name can span an evidence-value leaf and adjacent text.
+        # Match within this claim, then retain the existing leaf coordinates.
+        protected_ranges = list(cited_literal_integer_spans(text, literal_texts))
+        for name in sorted(entity_names):
+            for begin, finish in source_entity_spans(text, (name,)):
+                if all(
+                    not isinstance(leaves[node_id].inline, EvidenceValueInline)
+                    or name in source_names.get(leaves[node_id].inline.evidence_id, ())
+                    for node_id, offset, _, length in offsets
+                    if begin < offset + length and finish > offset
+                ):
+                    protected_ranges.append((begin, finish))
+        for begin, finish in protected_ranges:
+            for node_id, offset, leaf_start, length in offsets:
+                if begin < offset + length and finish > offset:
+                    literal_ranges_by_leaf[node_id].append(
+                        (
+                            leaf_start + max(begin - offset, 0),
+                            leaf_start + min(finish - offset, length),
+                        )
+                    )
+    return claim_by_leaf, literal_ranges_by_leaf
+
+
 def _validate_bare_quantities(
     document,
     leaves,
     answer_spans,
     issues,
     *,
-    entity_names: tuple[str, ...],
+    leaves_by_container,
+    edges,
+    evidence,
 ):
     heading_block_ids = frozenset(
         block.block_id
         for block in _walk_blocks(document.blocks)
         if isinstance(block, HeadingBlock)
     )
-    claim_by_leaf: dict[str, str] = {}
-    for span in answer_spans.values():
-        start = leaves.get(span.start.leaf_id)
-        end = leaves.get(span.end.leaf_id)
-        if start is None or end is None or start.container_id != end.container_id:
-            continue
-        for leaf in leaves.values():
-            if (
-                leaf.container_id == start.container_id
-                and start.ordinal <= leaf.ordinal <= end.ordinal
-            ):
-                claim_by_leaf.setdefault(leaf.inline.node_id, span.claim_id)
+    claim_by_leaf, literal_ranges_by_leaf = _claim_literal_ranges(
+        leaves,
+        answer_spans.values(),
+        leaves_by_container,
+        _claim_literal_texts(edges, evidence),
+        entity_names_by_evidence={
+            evidence_id: source_entity_names((item,))
+            for evidence_id, item in evidence.items()
+        },
+    )
+    quantities_by_leaf = {}
+    line_starts: dict[str, bool] = {}
     for leaf in sorted(
         leaves.values(), key=lambda item: (item.container_id, item.ordinal)
     ):
         inline = leaf.inline
+        at_line_start = line_starts.get(leaf.container_id, True)
+        if "\n" in leaf.visible_text:
+            line_starts[leaf.container_id] = not leaf.visible_text.rsplit("\n", 1)[
+                -1
+            ].strip(" \t")
+        elif leaf.visible_text.strip(" \t"):
+            line_starts[leaf.container_id] = False
         if not isinstance(inline, TextInline | LinkInline):
             continue
         # The compiler has already established the canonical claim spans.
@@ -1161,9 +1342,21 @@ def _validate_bare_quantities(
         # Markdown AST, are structural rather than unattributed claims.
         if inline.node_id not in claim_by_leaf or leaf.block_id in heading_block_ids:
             continue
-        for quantity in parse_visible_quantities(
-            inline.text, entity_names=entity_names, in_code="code" in inline.marks
-        ):
+        quantities = tuple(
+            quantity
+            for quantity in parse_visible_quantities(
+                inline.text,
+                in_code="code" in inline.marks,
+                at_line_start=at_line_start,
+            )
+            if not any(
+                left <= quantity.start and quantity.end <= right
+                for left, right in literal_ranges_by_leaf.get(inline.node_id, ())
+            )
+        )
+        if quantities:
+            quantities_by_leaf[inline.node_id] = quantities
+        for quantity in quantities:
             issues.add(
                 "BARE_QUANTITY",
                 (
@@ -1173,6 +1366,7 @@ def _validate_bare_quantities(
                 severity="warning",
                 claim_id=claim_by_leaf.get(inline.node_id),
             )
+    return quantities_by_leaf
 
 
 def _validate_formulas(*, formulas, evidence, edges, issues):
@@ -1328,8 +1522,13 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
         if item.kind == "observation"
         and item.quantity is not None
         and item.quantity.semantic_role != "formula_constant"
-    } | {issue.evidence_id for issue in issues.issues if issue.evidence_id}
+    } | {
+        issue.evidence_id
+        for issue in issues.issues
+        if issue.evidence_id and issue.claim_id is None
+    }
     # A new arithmetic step preserves the quality of its source dependencies.
+    # Claim-local authoring errors do not invalidate the source quantity itself.
     # This also covers historical receipts without adding another status schema.
     pending = list(formulas)
     while pending:
@@ -1414,4 +1613,10 @@ def _detect_formula_cycles(outputs: dict[str, FormulaRecord], issues) -> None:
         visit(evidence_id)
 
 
-__all__ = ["AttributionValidationReport", "validate_attribution"]
+__all__ = [
+    "AttributionValidationReport",
+    "binding_target_analysis",
+    "binding_target_issues",
+    "literal_integer_ranges",
+    "validate_attribution",
+]

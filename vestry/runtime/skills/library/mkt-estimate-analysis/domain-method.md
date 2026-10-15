@@ -66,10 +66,3 @@ Use decision scenarios only after the estimate identity is stable. Show how a
 supported revision changes operating or valuation conclusions, and keep an
 unchanged-estimate case. Do not treat revision momentum or historical accuracy
 as a guaranteed future outcome.
-
-## Evidence-bearing output requirements
-
-Return the current estimate curve, revisions, breadth, dispersion, growth,
-historical accuracy, guidance comparison, decision implications, uncertainty,
-and source gaps. Each estimate and derived measure states period, basis,
-currency, source population, timestamp, and calculation inputs.

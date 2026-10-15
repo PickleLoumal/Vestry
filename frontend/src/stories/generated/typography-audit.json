@@ -607,14 +607,8 @@
     "signature": "font-inherit text-[11px] leading-[13px] text-(--pill-fg)",
     "kind": "utility",
     "scope": "Chat chrome and activity",
-    "count": 2,
+    "count": 1,
     "sources": [
-      {
-        "source": "src/pages/ChatPage/AgentActivityPill.tsx",
-        "lines": [
-          26
-        ]
-      },
       {
         "source": "src/pages/ChatPage/FinancialMissionPlanChip.tsx",
         "lines": [

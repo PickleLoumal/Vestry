@@ -17,9 +17,12 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useEffect, useId, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from './checklistVisuals'
+import {
+  NEW_USER_CHECKLIST_DARK_BACKGROUND,
+  NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND,
+} from './checklistVisuals'
 
 type ChecklistItem = {
   title: string
@@ -214,15 +217,20 @@ function ChecklistPreview({
         aria-label={`${item.title} preview`}
       >
         <div
-          className="flex h-32 items-center justify-center rounded-[14px] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.48)]"
-          style={{ backgroundImage: NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND }}
+          className="flex h-32 items-center justify-center rounded-[14px] bg-[image:var(--checklist-preview-background)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.48)] dark:bg-[image:var(--checklist-preview-background-dark)] dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.055)]"
+          style={
+            {
+              '--checklist-preview-background': NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND,
+              '--checklist-preview-background-dark': NEW_USER_CHECKLIST_DARK_BACKGROUND,
+            } as CSSProperties
+          }
         >
-          <span className="flex size-10 items-center justify-center rounded-[12px] border border-white/60 bg-background/[0.45] shadow-[0_8px_24px_-14px_rgba(39,39,42,0.28),inset_0_1px_0_rgba(255,255,255,0.72)] backdrop-blur-md">
+          <span className="flex size-10 items-center justify-center rounded-[12px] border border-white/60 bg-background/[0.45] shadow-[0_8px_24px_-14px_rgba(39,39,42,0.28),inset_0_1px_0_rgba(255,255,255,0.72)] backdrop-blur-md dark:border-white/10 dark:bg-white/[0.045] dark:shadow-[0_8px_20px_-10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.06)]">
             <HugeiconsIcon
               icon={item.previewIcon}
               size={22}
               strokeWidth={1.35}
-              className="text-subtle"
+              className="text-subtle dark:text-secondary-text"
               aria-hidden
             />
           </span>

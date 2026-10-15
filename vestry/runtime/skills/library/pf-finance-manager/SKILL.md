@@ -2,10 +2,10 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "17"
+version: "20"
 priority: 80
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
-when_to_use: "Cash flow, budgets, subscriptions, installments, bills."
+when_to_use: "Cash flow, budgets, bills and transaction imports."
 allowed_tools:
   - ledger_transactions_query
   - ledger_accounts_read
@@ -24,6 +24,10 @@ allowed_tools:
 ---
 
 # Finance manager
+
+For statement/CSV imports, read [import-workflow.md](import-workflow.md) with
+`Skill(resource="import-workflow.md")` after loading this entry point. Resume
+that workflow without loading unrelated spending-analysis instructions.
 
 Use canonical reads for the requested accounts, period and currency.
 `budget_analyze_execution` already includes allocations, spending and remaining
@@ -103,5 +107,4 @@ transfers are not income or expense. Compare account cash changes with their
 journal movements; do not force income minus expense to equal the change in cash.
 
 Use one dated FX basis for a common-currency comparison. Keep original-currency
-amounts visible where needed for payment. Present each result once, then explain
-its consequence rather than repeat its table in prose.
+amounts visible where needed for payment.

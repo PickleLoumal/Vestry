@@ -1,15 +1,22 @@
-import { render } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render as testingRender } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const render = (ui: ReactNode) => testingRender(ui, { wrapper: MemoryRouter })
+
 const dataMocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
   useQuantDeepscan: vi.fn(),
   useTransactionSummary: vi.fn(),
   useTransactionCategoryBreakdown: vi.fn(),
   useBudgetPlan: vi.fn(),
 }))
 
-vi.mock('react-router', () => ({
+vi.mock('react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-router')>()),
+  useNavigate: () => dataMocks.navigate,
   useOutletContext: () => ({
     chatHistoryOpen: false,
     setChatHistoryOpen: vi.fn(),
@@ -17,18 +24,11 @@ vi.mock('react-router', () => ({
   }),
 }))
 
-vi.mock('framer-motion', () => {
-  const motion = new Proxy(
-    {},
-    {
-      get:
-        () =>
-        ({ children, ...props }: { children?: ReactNode }) => <div {...props}>{children}</div>,
-    }
-  )
-
+vi.mock('framer-motion', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('framer-motion')>()
   return {
-    motion,
+    ...actual,
+    useReducedMotion: () => false,
     // biome-ignore lint/style/useNamingConvention: mock must match the framer-motion export.
     AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
   }
@@ -120,7 +120,9 @@ vi.mock('../useChatPageController', async () => {
 import ChatPage from '../ChatPage'
 
 describe('ChatPage summary', () => {
+  let queryClient: QueryClient
   beforeEach(() => {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-04-08T20:00:00Z'))
 
@@ -187,11 +189,17 @@ describe('ChatPage summary', () => {
   })
 
   afterEach(() => {
+    cleanup()
+    queryClient.clear()
     vi.useRealTimers()
   })
 
   it('hides the editorial finance summary in the empty chat state', () => {
-    const { container } = render(<ChatPage />)
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <ChatPage />
+      </QueryClientProvider>
+    )
 
     expect(container.textContent).not.toContain("Today you've spent")
     expect(container.textContent).not.toContain('Month to date, spending stands at')
@@ -219,7 +227,11 @@ describe('ChatPage summary', () => {
       isError: false,
     })
 
-    const { container } = render(<ChatPage />)
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <ChatPage />
+      </QueryClientProvider>
+    )
 
     expect(container.textContent).not.toContain("Today you've spent")
     expect(container.textContent).not.toContain('Month to date, spending stands at')

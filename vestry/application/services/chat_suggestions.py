@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from vestry.application.services.suggestion_facts import (
     DECISION_EVIDENCE_VERSION,
     SELECTION_INSTRUCTION,
+    SelectionInputError,
     decision_authoring_view,
     decision_evidence_groups,
     research_facts,
@@ -38,6 +39,32 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+class SuggestionResearchError(RuntimeError):
+    def __init__(self, message: str, status_code: int | None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def suggestion_failure_kind(exc: BaseException) -> str:
+    """Preserve nested provider failures; never infer retryability from prose."""
+    kinds = set()
+    for _, error in exception_tree(exc):
+        status = getattr(error, "status_code", None)
+        if status is None:
+            status = getattr(getattr(error, "response", None), "status_code", None)
+        if status in {401, 402, 403}:
+            kinds.add("provider")
+        elif isinstance(error, SelectionInputError) or status in {400, 404, 413, 422}:
+            kinds.add("input")
+    return (
+        "provider"
+        if "provider" in kinds
+        else "input"
+        if "input" in kinds
+        else "transient"
+    )
 
 
 class PromptDraft(BaseModel):
@@ -381,6 +408,7 @@ class ChatSuggestionService:
                     _PATH_INSTRUCTIONS,
                     _AUTHOR_INSTRUCTION,
                     SELECTION_INSTRUCTION,
+                    SelectionInputError,
                     DECISION_EVIDENCE_VERSION,
                 )
             ),
@@ -418,7 +446,7 @@ class ChatSuggestionService:
         }
 
     async def generate(
-        self, actor: str, inputs: dict, prefs: Any, tz: str
+        self, actor: str, inputs: dict, prefs: Any, tz: str, *, token=None
     ) -> tuple[list[dict], dict]:
         from vestry.presentation.dependencies.providers import (
             get_analysis_workspace_service,
@@ -429,24 +457,57 @@ class ChatSuggestionService:
             owner_id=actor, session_id=f"chat-suggestions:{actor}"
         )
         personal = await self._personal_context(actor, inputs["preferences"]["sources"])
+        digest = fingerprint(inputs)
+        work = (
+            await self.store.prepare_work(actor, token, digest, now=utc_now())
+            if token
+            else {}
+        )
+
+        async def save(stage, value):
+            if token:
+                await self.store.save_work(
+                    actor, token, digest, stage, value, now=utc_now()
+                )
+            work[stage] = value
+
+        if "authored" in work:
+            return work["authored"]["items"], work["authored"]["research"]
+
+        async def research_path(path):
+            if path not in work:
+                facts, proof = await self._research_path(
+                    actor, inputs, prefs, tz, personal, path
+                )
+                await save(path, {"facts": facts, "research": proof})
+            return work[path]["facts"], work[path]["research"]
+
         # Each path owns research context and scratch space. Selection and
         # authorship see both paths together, before any prompt exists.
         # TaskGroup settles cancellation before a lease is released or pruned.
         async with asyncio.TaskGroup() as group:
             tasks = {
-                path: group.create_task(
-                    self._research_path(actor, inputs, prefs, tz, personal, path)
-                )
+                path: group.create_task(research_path(path))
                 for path in _PATH_INSTRUCTIONS
             }
         facts, research = {}, {}
         for path, task in tasks.items():
             facts[path], research[path] = task.result()
         groups = decision_evidence_groups(facts)
+
+        async def save_selection(value):
+            await save("selection", value)
+
+        options = (
+            {"selection": work.get("selection"), "save_selection": save_selection}
+            if token
+            else {}
+        )
         items, decisions = await self._compose_decisions(
-            actor, inputs, prefs, tz, personal, groups
+            actor, inputs, prefs, tz, personal, groups, **options
         )
         research["decisions"] = decisions
+        await save("authored", {"items": items, "research": research})
         return items, research
 
     async def _research_path(
@@ -558,8 +619,11 @@ class ChatSuggestionService:
                                 if result.error
                                 else result.status.value
                             )
-                            error = RuntimeError(
-                                f"Prompt research did not complete: {code}: {reason}"
+                            error = SuggestionResearchError(
+                                f"Prompt research did not complete: {code}: {reason}",
+                                result.error.details.get("provider_status_code")
+                                if result.error
+                                else None,
                             )
                             error.diagnostics = {
                                 "run_id": run_id,
@@ -595,7 +659,18 @@ class ChatSuggestionService:
                     )
                     raise
 
-    async def _compose_decisions(self, actor, inputs, prefs, tz, personal, groups):
+    async def _compose_decisions(
+        self,
+        actor,
+        inputs,
+        prefs,
+        tz,
+        personal,
+        groups,
+        *,
+        selection=None,
+        save_selection=None,
+    ):
         from vestry.infrastructure.ai_usage import ai_usage_scope
         from vestry.infrastructure.clients.response_turn_adapter import (
             extract_response_delta_text,
@@ -636,12 +711,17 @@ class ChatSuggestionService:
                 user_id=actor, scenario="chat_suggestions", run_id=request.run_id
             ),
         ):
-            selected, judgments = await select_decision_groups(
-                groups,
-                as_of=inputs["date"],
-                model=resolve(ModelSlot.SUGGESTION_FACTS, prefs=prefs).model,
-                recently_sent_prompts=personal["recently_sent_prompts"],
-            )
+            if selection is None:
+                selected, judgments = await select_decision_groups(
+                    groups,
+                    as_of=inputs["date"],
+                    model=resolve(ModelSlot.SUGGESTION_FACTS, prefs=prefs).model,
+                    recently_sent_prompts=personal["recently_sent_prompts"],
+                )
+                if save_selection:
+                    await save_selection({"selected": selected, "judgments": judgments})
+            else:
+                selected, judgments = selection["selected"], selection["judgments"]
             audit = {
                 "groups": groups,
                 "judgments": judgments,
@@ -776,7 +856,9 @@ class ChatSuggestionService:
                 stage = "generate"
                 with_timeout = asyncio.timeout(480)
                 async with with_timeout:
-                    items, research = await self.generate(actor, inputs, prefs, tz)
+                    items, research = await self.generate(
+                        actor, inputs, prefs, tz, token=token
+                    )
                 # Re-read both stores: a mutation, deletion, preference
                 # change or local midnight during research invalidates it.
                 stage = "revalidate"
@@ -829,6 +911,7 @@ class ChatSuggestionService:
                         token,
                         now=utc_now(),
                         error=exception_summary(exc),
+                        failure_kind=suggestion_failure_kind(exc),
                         retry_after=timedelta(
                             minutes=min(360, 5 * 2 ** min(attempts - 1, 7))
                         ),

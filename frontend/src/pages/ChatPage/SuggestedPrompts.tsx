@@ -16,9 +16,11 @@ export async function consumeSuggestedPrompt(item: ChatSuggestion): Promise<void
 export function SuggestedPrompts({
   onSelect,
   paused = false,
+  visible = true,
 }: {
   onSelect: (item: ChatSuggestion) => void
   paused?: boolean
+  visible?: boolean
 }) {
   const { me } = useUserAuth()
   const actor = me?.id
@@ -34,6 +36,8 @@ export function SuggestedPrompts({
     queryKey: ['chat-suggestions', actor],
     queryFn: ({ signal }) => customFetch<ChatSuggestionsResponse>('/chat-suggestions', { signal }),
     enabled: Boolean(actor),
+    networkMode: 'always',
+    retry: false,
     staleTime: 15_000,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
@@ -65,17 +69,24 @@ export function SuggestedPrompts({
   const available = data?.items?.length ? data.items : FALLBACK_SUGGESTED_PROMPTS
   const disabled = !actor || query.data?.status === 'disabled'
   useEffect(() => {
-    if (disabled || paused || hovered || focused || available.length <= 5) return
+    if (!visible || disabled || paused || hovered || focused || available.length <= 5) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         setOffset((value) => (value + 5) % available.length)
       }
     }, 20_000)
     return () => window.clearInterval(timer)
-  }, [available, disabled, paused, hovered, focused])
+  }, [available, disabled, paused, hovered, focused, visible])
+
+  useEffect(() => {
+    if (!visible) {
+      setHovered(false)
+      setFocused(false)
+    }
+  }, [visible])
 
   // On a first visit, read the persisted batch before choosing generic prompts.
-  if (disabled || (!data && query.isPending)) return null
+  if (!visible || disabled || (!data && query.isPending)) return null
   const items = Array.from(
     { length: Math.min(5, available.length) },
     (_, index) => available[(offset + index) % available.length]

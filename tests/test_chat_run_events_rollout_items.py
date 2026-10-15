@@ -22,6 +22,9 @@ from vestry.runtime.chat_run_events import (
 )
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
+    AssistantMessageDeltaEvent,
+    AssistantMessageEvent,
+    AssistantMessageStartedEvent,
     RunCompletedEvent,
     RunOutput,
 )
@@ -207,6 +210,35 @@ def test_durable_event_payload_preserves_required_nullable_response_id() -> None
     assert ChatRunEventStore._event_payload(terminal)[
         "final_response_identity"
     ]["response_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_durable_assistant_preview_preserves_explicit_null_phase() -> None:
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)  # type: ignore[arg-type]
+    shared = {
+        "run_id": "run-preview",
+        "item_id": "item-preview",
+        "phase": None,
+        "output_index": 0,
+    }
+    events = [
+        AssistantMessageStartedEvent(sequence=1, **shared),
+        AssistantMessageDeltaEvent(
+            sequence=2, delta="Visible before completion", **shared
+        ),
+        AssistantMessageEvent(
+            sequence=3, text="Visible before completion", status="retracted", **shared
+        ),
+    ]
+    records = await store.append_batch(
+        run_id="run-preview", session_id="session-preview", events=events
+    )
+    assert len(records) == len(events)
+    for record, event in zip(records, events, strict=True):
+        assert "phase" in record.event
+        assert record.event["phase"] is None
+        assert type(event).model_validate(record.event) == event
 
 
 @pytest.mark.asyncio
@@ -444,3 +476,133 @@ async def test_read_session_rollout_uses_exact_run_ids_across_inherited_sessions
         run_ids=("run-main", "run-live"),
         user_id="user-1",
     )
+
+@pytest.mark.asyncio
+async def test_terminal_work_closure_is_atomic_and_idempotent() -> None:
+    from vestry.runtime.contracts import RunInterruptedEvent, WorkActivityEvent
+
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)
+    activity = WorkActivityEvent(
+        run_id="run-1",
+        sequence=8,
+        item_id="checking",
+        activity_key="checking_evidence",
+        status="failed",
+    )
+    terminal = RunInterruptedEvent(run_id="run-1", sequence=9, reason="interrupted")
+    kwargs = {
+        "run_id": "run-1",
+        "session_id": "session-1",
+        "items": [],
+        "terminal": terminal,
+        "preceding_events": [activity],
+    }
+    records = await store.commit_terminal(**kwargs)
+    assert memory.conn.transaction_count == 1
+    assert [record.event["event"] for record in records] == [
+        "work_activity",
+        "run_interrupted",
+    ]
+    assert [record.seq for record in records] == [8, 9]
+    assert await store.commit_terminal(**kwargs) == []
+    assert len(memory.conn.rows) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "updates", [{"run_id": "other-run"}, {"sequence": 7}, {"status": "started"}]
+)
+async def test_terminal_rejects_invalid_work_closure(updates) -> None:
+    from vestry.runtime.contracts import RunInterruptedEvent, WorkActivityEvent
+
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)
+    activity = WorkActivityEvent(
+        run_id="run-1",
+        sequence=8,
+        item_id="checking",
+        activity_key="checking_evidence",
+        status="failed",
+    ).model_copy(update=updates)
+    with pytest.raises(ValueError, match=r"same run|in sequence"):
+        await store.commit_terminal(
+            run_id="run-1",
+            session_id="session-1",
+            items=[],
+            terminal=RunInterruptedEvent(
+                run_id="run-1", sequence=9, reason="interrupted"
+            ),
+            preceding_events=[activity],
+        )
+    assert memory.conn.rows == []
+
+
+@pytest.mark.asyncio
+async def test_final_document_and_rollout_seal_are_one_atomic_idempotent_commit():
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)
+    output = _run_output("verified", run_id="run-1", duration_ms=12)
+    identity = _final_identity("run-1")
+    answer = AnswerDocumentEvent(
+        run_id="run-1", sequence=8, document=output.document,
+        attribution=output.attribution, final_response_identity=identity,
+    )
+    terminal = RunCompletedEvent(
+        run_id="run-1", sequence=9, output=output, final_response_identity=identity,
+    )
+    kwargs = {
+        "run_id": "run-1", "session_id": "session-1",
+        "items": [response_item_from_message(
+            role="assistant", content="verified", run_id="run-1", phase="final_answer"
+        )], "terminal": terminal, "preceding_events": [answer],
+    }
+    records = await store.commit_terminal(**kwargs)
+    assert memory.conn.transaction_count == 1
+    assert [record.item_kind for record in records] == [
+        "response_item", "emitted_event", "emitted_event",
+    ]
+    assert [record.event.get("event") for record in records] == [
+        None, "answer_document", "run_completed",
+    ]
+    assert await store.commit_terminal(**kwargs) == []
+    assert len(memory.conn.rows) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mismatch", ["terminal", "identity", "sequence", "document"])
+async def test_final_document_seal_rejects_mismatched_pair(mismatch):
+    from vestry.runtime.contracts import RunInterruptedEvent
+
+    memory = _FakeMemory()
+    store = ChatRunEventStore(memory=memory)
+    output = _run_output("verified", run_id="run-1", duration_ms=12)
+    answer = AnswerDocumentEvent(
+        run_id="run-1", sequence=8, document=output.document,
+        attribution=output.attribution,
+        final_response_identity=_final_identity("run-1"),
+    )
+    terminal = RunCompletedEvent(
+        run_id="run-1", sequence=9, output=output,
+        final_response_identity=_final_identity("run-1"),
+    )
+    if mismatch == "terminal":
+        terminal = RunInterruptedEvent(run_id="run-1", sequence=9, reason="interrupted")
+    elif mismatch == "identity":
+        answer = answer.model_copy(update={
+            "final_response_identity": answer.final_response_identity.model_copy(
+                update={"item_id": "different"}
+            )
+        })
+    elif mismatch == "sequence":
+        answer = answer.model_copy(update={"sequence": 7})
+    else:
+        answer = answer.model_copy(update={
+            "document": _run_output("other", run_id="run-1", duration_ms=12).document
+        })
+    with pytest.raises(ValueError):
+        await store.commit_terminal(
+            run_id="run-1", session_id="session-1", items=[], terminal=terminal,
+            preceding_events=[answer],
+        )
+    assert memory.conn.rows == []

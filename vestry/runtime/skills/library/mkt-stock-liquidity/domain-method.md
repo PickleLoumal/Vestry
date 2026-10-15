@@ -70,11 +70,3 @@ specific; equity volume cannot substitute for option-contract liquidity.
 Options liquidity requires one identified contract, expiry, strike, multiplier,
 bid/ask, volume or open interest, and timestamp. Order-book depth requires sourced
 levels and quantities; do not reconstruct it from volume or market capitalization.
-
-## Evidence-bearing output requirements
-
-Return a dimension-by-dimension dashboard, data availability, spread and activity
-metrics, turnover, requested size sensitivity, measured versus modeled fields,
-practical execution limitations, and source timestamps. Every observation states
-listing, session, currency, source, timestamp, window, and unit; every scenario
-states order size, participation, volatility, impact parameter, and assumptions.

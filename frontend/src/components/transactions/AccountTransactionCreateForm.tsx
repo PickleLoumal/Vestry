@@ -531,26 +531,30 @@ export function TransactionActionPicker<T extends string>({
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
       >
-        {options.map((option) => (
-          <VestrySelectionMenuOption
-            key={option.value}
-            icon={
-              <HugeiconsIcon
-                icon={option.icon}
-                size={15}
-                strokeWidth={1.7}
-                className="text-muted-foreground"
-                aria-hidden
+        {() => (
+          <>
+            {options.map((option) => (
+              <VestrySelectionMenuOption
+                key={option.value}
+                icon={
+                  <HugeiconsIcon
+                    icon={option.icon}
+                    size={15}
+                    strokeWidth={1.7}
+                    className="text-muted-foreground"
+                    aria-hidden
+                  />
+                }
+                label={option.label}
+                selected={option.value === value}
+                onSelect={() => {
+                  onValueChange(option.value)
+                  setOpen(false)
+                }}
               />
-            }
-            label={option.label}
-            selected={option.value === value}
-            onSelect={() => {
-              onValueChange(option.value)
-              setOpen(false)
-            }}
-          />
-        ))}
+            ))}
+          </>
+        )}
       </VestrySelectionMenuContent>
     </Popover>
   )
@@ -933,40 +937,44 @@ export function TagPicker({
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
       >
-        <input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search ledger tags…"
-          aria-label="Search ledger tags"
-          className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-foreground outline-none placeholder:text-subtle focus-visible:outline-none"
-        />
-        <div className="mb-1 h-px shrink-0 bg-surface-pressed/80" aria-hidden />
-        {filteredTags.length === 0 ? (
-          <p className="px-0.5 py-3 text-[12px] text-subtle">No tags found.</p>
-        ) : (
-          filteredTags.map((tag) => {
-            const optionLabel = tag ? shortBusinessTagLabel(tag) : 'No tag'
-            return (
-              <VestrySelectionMenuOption
-                key={tag || '__none__'}
-                icon={
-                  <HugeiconsIcon
-                    icon={HashtagIcon}
-                    size={14}
-                    strokeWidth={1.7}
-                    className="text-subtle"
-                    aria-hidden
+        {() => (
+          <>
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search ledger tags…"
+              aria-label="Search ledger tags"
+              className="h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-foreground outline-none placeholder:text-subtle focus-visible:outline-none"
+            />
+            <div className="mb-1 h-px shrink-0 bg-surface-pressed/80" aria-hidden />
+            {filteredTags.length === 0 ? (
+              <p className="px-0.5 py-3 text-[12px] text-subtle">No tags found.</p>
+            ) : (
+              filteredTags.map((tag) => {
+                const optionLabel = tag ? shortBusinessTagLabel(tag) : 'No tag'
+                return (
+                  <VestrySelectionMenuOption
+                    key={tag || '__none__'}
+                    icon={
+                      <HugeiconsIcon
+                        icon={HashtagIcon}
+                        size={14}
+                        strokeWidth={1.7}
+                        className="text-subtle"
+                        aria-hidden
+                      />
+                    }
+                    label={optionLabel}
+                    selected={tag === value}
+                    onSelect={() => {
+                      onValueChange(tag)
+                      setOpen(false)
+                    }}
                   />
-                }
-                label={optionLabel}
-                selected={tag === value}
-                onSelect={() => {
-                  onValueChange(tag)
-                  setOpen(false)
-                }}
-              />
-            )
-          })
+                )
+              })
+            )}
+          </>
         )}
       </VestrySelectionMenuContent>
     </Popover>
@@ -1060,39 +1068,43 @@ export function DatePickerChip({
           onWheelCapture={(event) => event.stopPropagation()}
           onTouchMoveCapture={(event) => event.stopPropagation()}
         >
-          <VestrySelectionMenuOption
-            icon={
-              <HugeiconsIcon
-                icon={Calendar03Icon}
-                size={15}
-                strokeWidth={1.8}
-                className="text-strong"
-                aria-hidden
+          {() => (
+            <>
+              <VestrySelectionMenuOption
+                icon={
+                  <HugeiconsIcon
+                    icon={Calendar03Icon}
+                    size={15}
+                    strokeWidth={1.8}
+                    className="text-strong"
+                    aria-hidden
+                  />
+                }
+                label={<span className="font-medium text-foreground">Custom…</span>}
+                selected={false}
+                showCheck={false}
+                onSelect={openCustomPicker}
               />
-            }
-            label={<span className="font-medium text-foreground">Custom…</span>}
-            selected={false}
-            showCheck={false}
-            onSelect={openCustomPicker}
-          />
-          {dateShortcuts.map((shortcut) => (
-            <VestrySelectionMenuOption
-              key={shortcut.label}
-              icon={
-                <HugeiconsIcon
-                  icon={Calendar03Icon}
-                  size={15}
-                  strokeWidth={1.7}
-                  className="text-muted-foreground"
-                  aria-hidden
+              {dateShortcuts.map((shortcut) => (
+                <VestrySelectionMenuOption
+                  key={shortcut.label}
+                  icon={
+                    <HugeiconsIcon
+                      icon={Calendar03Icon}
+                      size={15}
+                      strokeWidth={1.7}
+                      className="text-muted-foreground"
+                      aria-hidden
+                    />
+                  }
+                  label={shortcut.label}
+                  value={formatDateMenuLabel(shortcut.value)}
+                  selected={shortcut.value === value}
+                  onSelect={() => selectShortcut(shortcut.value)}
                 />
-              }
-              label={shortcut.label}
-              value={formatDateMenuLabel(shortcut.value)}
-              selected={shortcut.value === value}
-              onSelect={() => selectShortcut(shortcut.value)}
-            />
-          ))}
+              ))}
+            </>
+          )}
         </VestrySelectionMenuContent>
       </Popover>
 

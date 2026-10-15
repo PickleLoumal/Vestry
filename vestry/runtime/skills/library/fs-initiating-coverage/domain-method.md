@@ -11,14 +11,6 @@ competitor evidence, and any dated external expectations used. Preserve the
 source, period, unit, currency, accounting definition, and reported, expected,
 assumed, or derived status of every model input.
 
-Before work begins, read this file and the companion that owns each required
-stage: `references/task1-company-research.md`,
-`references/task2-financial-modeling.md`, `references/task3-valuation.md`,
-`references/valuation-methodologies.md`, `references/task4-chart-generation.md`,
-and `references/task5-report-assembly.md`. Read `assets/quality-checklist.md`
-before publication and `assets/report-template.md` before producing a report
-artifact.
-
 ## Canonical domain definitions
 
 - Initiating coverage is one coherent decision analysis, not a concatenation of
@@ -102,13 +94,3 @@ Private or unavailable data remains missing. Do not fabricate management
 biographies, TAM, market share, consensus, peer metrics, or forward estimates.
 The workflow supports a complete analysis in one request and must not impose a
 fixed number of user confirmations, artifacts, pages, tables, or charts.
-
-## Evidence-bearing output requirements
-
-Publish a complete executive view with security and as-of date, conditional
-stance or decision frame, thesis and disconfirmers, historical and forecast
-financials, valuation range and bridge, catalysts, risks, monitoring KPIs, and
-evidence appendix. Every material number carries entity, period, unit,
-currency, definition, source, and status. Charts and artifacts reproduce the
-same canonical calculations and show their source basis. State material unknowns,
-failed reconciliations, and unsupported methods next to the affected conclusion.

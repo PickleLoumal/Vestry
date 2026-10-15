@@ -250,7 +250,7 @@ function FieldIssueIcon({ message }: { message: string }) {
           />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="right" className="px-2 py-1 text-[11px] leading-4">
+      <TooltipContent side="right">
         {message}
       </TooltipContent>
     </Tooltip>

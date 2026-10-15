@@ -54,15 +54,4 @@ Use peer comparisons only when valuation timestamp, underlying-market session,
 currency, structure, and asset class are comparable. Do not use uncited category
 thresholds as universal definitions of normal.
 
-## Output contract
-
-Report:
-
-- market price and timestamp;
-- NAV or indicative value and timestamp;
-- premium or discount with availability state;
-- data-lag and market-session mismatch;
-- source-backed mechanism context; and
-- explicit uncertainty or missing observations.
-
 A premium is not itself evidence of mispricing or a recommendation to trade.

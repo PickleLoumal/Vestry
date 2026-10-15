@@ -1,10 +1,26 @@
-import { StrictMode } from 'react'
 import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
 import { customFetchBlob } from '@/shared/api/fetcher'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, render as testingRender, waitFor, within } from '@testing-library/react'
+import { type ReactElement, StrictMode } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatCsvPreviewProvider, CsvPreviewButton } from '../ChatCsvPreview'
 import { SteeringUserMessageBubble, TranscriptRow } from '../TranscriptRow'
+
+const render = (ui: ReactElement) => testingRender(ui, { wrapper: MemoryRouter })
+
+// jsdom has no module workers. Keep real decoding/workbook conversion here;
+// parseCsvWorkbook.test.ts independently exercises the worker transport lifecycle.
+vi.mock('@/components/ledger-spreadsheet/parseCsvWorkbook', async () => {
+  const { csvWorkbook, decodeCsv } = await import('@/components/ledger-spreadsheet/csvWorkbook')
+  return {
+    parseCsvWorkbook: async (bytes: ArrayBuffer, id: string, name: string, signal: AbortSignal) => {
+      signal.throwIfAborted()
+      const text = decodeCsv(new Uint8Array(bytes))
+      return { ok: true, text, csv: csvWorkbook(text, id, name) }
+    },
+  }
+})
 
 vi.mock('@/shared/api/fetcher', () => ({ customFetchBlob: vi.fn() }))
 vi.mock('@/components/ledger-spreadsheet/LedgerWorkbook', () => ({
@@ -72,6 +88,7 @@ describe('Chat CSV preview', () => {
       <StrictMode>
         <ChatCsvPreviewProvider sessionId="geometry">
           <p>Chat</p>
+          <CsvPreviewButton file={file} />
         </ChatCsvPreviewProvider>
       </StrictMode>
     )
@@ -85,7 +102,10 @@ describe('Chat CSV preview', () => {
       container.querySelector('.cw-panel-actions') as HTMLElement
     )
     fireEvent.click(screen.getByRole('button', { name: 'Open side panel' }))
-    const panel = screen.getByRole('complementary', { name: 'Sources' })
+    const panel = screen.getByRole('complementary', { name: 'Artifacts' })
+    await waitFor(() => expect(panel).toHaveStyle({ width: '440px' }))
+    vi.mocked(customFetchBlob).mockResolvedValue(content('amount\n42\n'))
+    fireEvent.click(screen.getByRole('button', { name: `Preview ${file.name}` }))
     await waitFor(() => expect(panel).toHaveStyle({ width: '640px' }))
     const divider = screen.getByRole('separator', { name: 'Resize workspace panes' })
     await waitFor(() => expect(divider).toHaveAttribute('aria-valuenow', '640'))
@@ -155,7 +175,7 @@ describe('Chat CSV preview', () => {
     expect(toggle).toHaveFocus()
   })
 
-  it('keeps workspace controls inside the content surface and combines files with web sources', () => {
+  it('keeps workspace controls inside the content surface and separates artifacts from cited sources', () => {
     render(
       <>
         <header data-testid="app-toolbar">Existing spending toolbar</header>
@@ -182,9 +202,12 @@ describe('Chat CSV preview', () => {
     expect(screen.queryByText('Copy conversation')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Chat view menu' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Open side panel' }))
-    const panel = screen.getByRole('complementary', { name: 'Sources' })
+    const panel = screen.getByRole('complementary', { name: 'Artifacts' })
     expect(within(panel).getByRole('button', { name: '流水.csv' })).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: /Reference/ })).toHaveAttribute(
+    expect(within(panel).queryByRole('link', { name: /Reference/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
+    fireEvent.click(screen.getByRole('button', { name: /Web/ }))
+    expect(screen.getByRole('link', { name: /Reference/ })).toHaveAttribute(
       'href',
       'https://example.com/reference'
     )
@@ -193,21 +216,21 @@ describe('Chat CSV preview', () => {
     expect(within(panel).queryByRole('button', { name: 'Close CSV preview' })).toBeNull()
   })
 
-  it('keeps summary sections expanded and uses the shared Selection surface', () => {
+  it('groups artifacts separately and keeps the shared Selection surface', () => {
     render(
       <ChatCsvPreviewProvider sessionId="one" files={[file]}>
         <p>Chat</p>
       </ChatCsvPreviewProvider>
     )
     fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
-    const runtime = screen.getByRole('button', { name: /Vestry Runtime/ })
-    expect(runtime).toHaveClass('rounded-[10px]', 'px-2', '-mx-2')
-    expect(runtime.closest('.cw-island')).toHaveClass('rounded-[14px]', 'px-3', 'pt-2', 'pb-1')
-    expect(screen.getByText('Environment')).toBeInTheDocument()
+    expect(screen.queryByText('Environment')).not.toBeInTheDocument()
+    expect(screen.queryByText('Vestry Runtime')).not.toBeInTheDocument()
+    expect(screen.queryByText('Current session')).not.toBeInTheDocument()
     expect(screen.getByText('Sources')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Environment', exact: true })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Artifacts', exact: true })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('button', { name: 'View all' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Sources', exact: true })).toBeNull()
-    expect(screen.getByRole('button', { name: 'View all' })).toBeInTheDocument()
   })
   it('leaves an empty source section blank in the summary and browse panel', () => {
     render(
@@ -391,17 +414,13 @@ describe('Chat CSV preview', () => {
       </ChatCsvPreviewProvider>
     )
     fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
-    expect(screen.getByText('Vestry Runtime')).toBeInTheDocument()
+    expect(screen.queryByText('Vestry Runtime')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: file.name }))
     await screen.findByTestId('excel-workbook')
     expect(screen.queryByRole('region', { name: 'Environment and sources' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'View source' }))
     expect(screen.queryByTestId('excel-workbook')).not.toBeInTheDocument()
     expect(screen.getByText(/Alice,000123/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
-    fireEvent.click(screen.getByRole('button', { name: /Vestry Runtime/ }))
-    fireEvent.click(screen.getByRole('tab', { name: file.name }))
-    expect(screen.getByText('session-real')).toBeInTheDocument()
-    expect(screen.getByText(file.relativePath)).toBeInTheDocument()
+
   })
 })

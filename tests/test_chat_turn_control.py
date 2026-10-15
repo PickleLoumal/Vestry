@@ -123,6 +123,92 @@ async def _start(
 
 
 @pytest.mark.asyncio
+async def test_protocol_item_reads_keep_identity_order_and_exclude_context():
+    control = _control()
+    await _start(control, "turn-1")
+    records = (
+        ("item_started", {"item": {"id": "a"}}, False),
+        ("item_delta", {"itemId": "a", "delta": "one"}, False),
+        ("context_marker", {"itemId": "a", "snapshot": "private"}, True),
+        ("item_delta", {"itemId": "b", "delta": "unrelated"}, False),
+        ("item_delta", {"itemId": "a", "delta": "two"}, False),
+    )
+    await control.append_protocol_records(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_id="turn-1",
+        records=tuple(
+            ChatProtocolRecordWrite(
+                source_key=f"item-read:{index}",
+                source_sequence=index,
+                record_kind=kind,
+                payload=payload,
+                context_only=context,
+            )
+            for index, (kind, payload, context) in enumerate(records)
+        ),
+    )
+    delta = await control.protocol_records(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_ids=("turn-1",),
+        include_context=False,
+        record_kinds=("item_delta",),
+        item_id="a",
+    )
+    assert [r.payload["delta"] for r in delta] == ["one", "two"]
+    starts = await control.protocol_records(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_ids=("turn-1",),
+        include_context=False,
+        record_kinds=("item_started",),
+        item_id="a",
+    )
+    assert len(starts) == 1
+    assert starts[0].payload["item"]["id"] == "a"
+    assert not await control.protocol_records(
+        user_id="other-owner",
+        thread_id="thread-1",
+        item_id="a",
+    )
+
+
+@pytest.mark.asyncio
+async def test_stale_executor_cannot_publish_terminal():
+    from unittest.mock import AsyncMock
+
+    from vestry.runtime.durable_intent import DurableIntentLeaseLost
+
+    control = _control()
+    await _start(control, "stale")
+    control.intent_store.owns_lease = AsyncMock(return_value=False)
+    control.event_store.commit_terminal = AsyncMock()
+    with pytest.raises(DurableIntentLeaseLost):
+        await control.commit_terminal(
+            user_id="user-1",
+            thread_id="thread-1",
+            turn_id="stale",
+            items=(),
+            terminal=_completed("stale"),
+            intent_lease_id="old-lease",
+        )
+    control.event_store.commit_terminal.assert_not_awaited()
+    assert await control.has_active_turns(user_id="user-1")
+    control.intent_store.owns_lease.return_value = True
+    await control.commit_terminal(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_id="stale",
+        items=(),
+        terminal=_completed("stale"),
+        intent_lease_id="new-lease",
+    )
+    control.event_store.commit_terminal.assert_awaited_once()
+    assert not await control.has_active_turns(user_id="user-1")
+
+
+@pytest.mark.asyncio
 async def test_background_admission_uses_owner_active_turns_across_threads() -> None:
     control = _control()
     assert not await control.has_active_turns(user_id="user-1")
@@ -615,3 +701,44 @@ async def test_fork_prepares_only_committed_inputs_in_selected_snapshot(boundary
         prepare_inputs=prepare,
     )
     assert [item["text"] for item in prepared] == expected
+
+
+@pytest.mark.asyncio
+async def test_interrupt_latch_wins_before_final_publication():
+    from unittest.mock import AsyncMock
+
+    control = _control()
+    await _start(control, "turn-1")
+    await control.request_interrupt(
+        user_id="user-1", thread_id="thread-1", turn_id="turn-1"
+    )
+    control.event_store.commit_terminal = AsyncMock()
+    with pytest.raises(ChatTurnControlError) as interrupted:
+        await control.commit_terminal(
+            user_id="user-1",
+            thread_id="thread-1",
+            turn_id="turn-1",
+            items=(),
+            terminal=_completed("turn-1"),
+        )
+    assert interrupted.value.code == "TURN_INTERRUPTED"
+    control.event_store.commit_terminal.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_completed_seal_wins_before_late_interrupt():
+    control = _control()
+    await _start(control, "turn-1")
+    await control.commit_terminal(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_id="turn-1",
+        items=(),
+        terminal=_completed("turn-1"),
+    )
+    assert (
+        await control.request_interrupt(
+            user_id="user-1", thread_id="thread-1", turn_id="turn-1"
+        )
+        is None
+    )

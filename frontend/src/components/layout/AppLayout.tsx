@@ -1,8 +1,7 @@
+import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
-import { DEMO_PLANS } from '@/components/settings/demoPlans'
-import { usePlanUsage } from '@/components/settings/usePlanUsage'
-import { useLocalDateKey } from '@/hooks/useLocalDateKey'
-import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useNotificationCount } from '@/features/notifications/hooks'
+import { useAccountUsage } from '@/components/settings/useAccountUsage'
 import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigrationAnnouncement'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -40,6 +39,7 @@ import { hasSeenFirstEntryWelcome, markFirstEntryWelcomeSeen } from '@/shared/us
 import {
   AddMoneyCircleIcon,
   BookOpen02Icon,
+  Notification03Icon,
   BubbleChatIcon,
   HelpCircleIcon,
   SecurityCheckIcon,
@@ -117,6 +117,7 @@ type MenuItem = {
   activeChatRoot?: boolean
   iconBadge?: boolean
   badgeCount?: number
+  badgeTone?: 'blue'
   /** Semantic pick for finance / quant workflows (Hugeicons icon object). */
   icon: SidebarIcon
 }
@@ -337,8 +338,10 @@ interface AppLayoutProps {
 /** Ask Vestry (no section label); Core Ledger */
 function buildSidebarSections({
   unreadAutomationRuns,
+  unreadNotifications,
 }: {
   unreadAutomationRuns: number
+  unreadNotifications: number
 }): SidebarSection[] {
   return [
     {
@@ -348,6 +351,13 @@ function buildSidebarSections({
           href: '/chat?new=1',
           icon: PencilEdit02Icon,
           activeChatRoot: true,
+        },
+        {
+          text: 'Notifications',
+          href: '/notifications',
+          icon: Notification03Icon,
+          badgeCount: unreadNotifications,
+          badgeTone: 'blue',
         },
         {
           text: 'Automations',
@@ -360,6 +370,7 @@ function buildSidebarSections({
           href: '/memory',
           icon: BookOpen02Icon,
         },
+        { text: 'Mobile', href: '/mobile', icon: AppleLogoIcon },
       ],
     },
     {
@@ -378,28 +389,28 @@ function buildSidebarSections({
   ]
 }
 
-function AccountUsageRemaining() {
-  const timezone = useProfileTimezone()
-  const today = useLocalDateKey(timezone)
-  const query = usePlanUsage(today.slice(0, 7), today, timezone)
-  const used = query.data?.response.totals.total_tokens
+function AccountUsageRemaining({ used, limit }: { used?: number; limit?: number }) {
   const remaining =
-    used == null
+    used == null || !limit
       ? null
-      : Math.max(0, Math.min(100, (1 - used / DEMO_PLANS[2].tokenLimit) * 100))
+      : Math.max(0, Math.min(100, (1 - used / limit) * 100))
   return (
-    <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
-      {remaining === null ? (query.isError ? '—' : '…') : `${Math.round(remaining)}% left`}
+    <span className="sidebar-account-usage ml-auto shrink-0 text-muted-foreground">
+      {remaining === null ? '—' : `${Math.round(remaining)}% left`}
     </span>
   )
 }
 
 function SidebarAccountMenu({
   collapsed,
+  usageTokens,
+  usageLimit,
   onNavigate,
   onOpenChange,
 }: {
   collapsed: boolean
+  usageTokens?: number
+  usageLimit?: number
   onNavigate: () => void
   onOpenChange?: (open: boolean) => void
 }) {
@@ -453,7 +464,7 @@ function SidebarAccountMenu({
   }
 
   const accountMenuItemClass =
-    '-mx-2 flex h-[26px] w-[calc(100%+1rem)] items-center gap-1.5 rounded-[10px] px-2 text-left text-xs font-normal tracking-[-0.01em] text-foreground transition-colors hover:bg-muted/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
+    'sidebar-menu-typography -mx-2 flex h-[26px] w-[calc(100%+1rem)] items-center gap-1.5 rounded-[10px] px-2 text-left text-foreground transition-colors hover:bg-accent/90 focus-visible:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
   const accountMenuBody = (
     <div className="relative flex flex-col">
@@ -473,7 +484,7 @@ function SidebarAccountMenu({
             BETA
           </sup>
         </span>
-        <AccountUsageRemaining />
+        <AccountUsageRemaining used={usageTokens} limit={usageLimit} />
       </Link>
       <AppearanceSettings
         open={accountSubmenu === 'appearance'}
@@ -501,7 +512,7 @@ function SidebarAccountMenu({
         ref={helpTrigger}
         label="Help"
         value=""
-        className="h-[26px] gap-1.5 text-xs"
+        className="sidebar-menu-typography h-[26px] gap-1.5"
         icon={<HugeiconsIcon icon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
         active={accountSubmenu === 'help'}
         onHover={() => setAccountSubmenu('help')}
@@ -528,7 +539,7 @@ function SidebarAccountMenu({
           ].map(({ label, icon, action }) => (
             <VestrySelectionMenuOption
               key={label}
-              className="h-[26px] gap-1.5 text-xs"
+              className="sidebar-menu-typography h-[26px] gap-1.5"
               label={label}
               icon={<HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} aria-hidden />}
               selected={false}
@@ -620,6 +631,8 @@ function SidebarAccountMenu({
 
 function SidebarHeader({
   collapsed,
+  usageTokens,
+  usageLimit,
   onNavigate,
   onAddTransaction,
   marketData,
@@ -628,6 +641,8 @@ function SidebarHeader({
   onPopupOpenChange,
 }: {
   collapsed: boolean
+  usageTokens?: number
+  usageLimit?: number
   onNavigate: () => void
   onAddTransaction: () => void
   marketData?: MarketDataResponse | null
@@ -638,7 +653,7 @@ function SidebarHeader({
   if (collapsed) {
     return (
       <div className="flex shrink-0 flex-col items-center gap-1 px-4 pt-3">
-        <SidebarAccountMenu collapsed onNavigate={onNavigate} onOpenChange={onPopupOpenChange} />
+        <SidebarAccountMenu collapsed usageTokens={usageTokens} usageLimit={usageLimit} onNavigate={onNavigate} onOpenChange={onPopupOpenChange} />
         <AppGlobalSearch
           collapsed
           triggerAppearance="icon"
@@ -668,6 +683,7 @@ function SidebarHeader({
     >
       <SidebarAccountMenu
         collapsed={false}
+        usageTokens={usageTokens} usageLimit={usageLimit}
         onNavigate={onNavigate}
         onOpenChange={onPopupOpenChange}
       />
@@ -842,7 +858,7 @@ function SidebarNavSections({
                       data-sidebar-destination
                       aria-disabled={item.comingSoon || undefined}
                       className={cn(
-                        'sidebar-row flex select-none items-center gap-2 py-1',
+                        'sidebar-row group flex select-none items-center gap-2 py-1',
                         !collapsed && 'px-2.5',
                         collapsed && 'absolute -left-0.5 size-8 justify-center gap-0 px-0 py-0',
                         item.comingSoon && 'cursor-not-allowed opacity-40 hover:bg-transparent'
@@ -872,7 +888,8 @@ function SidebarNavSections({
                       {!collapsed && item.badgeCount ? (
                         <span
                           className={cn(
-                            'inline-flex h-5 items-center justify-center rounded-full bg-surface-pressed text-center text-[10px] font-medium leading-none tabular-nums text-strong',
+                            'inline-flex h-5 items-center justify-center rounded-full text-center text-[10px] font-medium leading-none tabular-nums',
+                            item.badgeTone === 'blue' ? 'bg-[#0047ab]/10 text-[#0047ab] dark:bg-[#668fff]/12 dark:text-[#668fff]' : 'bg-surface-pressed text-strong',
                             item.badgeCount < 10 ? 'w-5' : 'min-w-5 px-1.5'
                           )}
                         >
@@ -892,6 +909,8 @@ function SidebarNavSections({
 }
 
 type AppSidebarContentProps = {
+  usageTokens?: number
+  usageLimit?: number
   activeSessionId: string
   chatDateFilter: ChatSessionDateFilter
   chatGroupMode: ChatSessionGroupMode
@@ -919,6 +938,8 @@ type AppSidebarContentProps = {
 }
 
 function AppSidebarContent({
+  usageTokens,
+  usageLimit,
   activeSessionId,
   chatDateFilter,
   chatGroupMode,
@@ -998,6 +1019,7 @@ function AppSidebarContent({
     >
       <SidebarHeader
         collapsed={false}
+        usageTokens={usageTokens} usageLimit={usageLimit}
         onNavigate={onNavigate}
         onAddTransaction={onAddTransaction}
         marketData={marketData}
@@ -1250,6 +1272,7 @@ const USE_SIRI_WELCOME = true
 
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const { me } = useUserAuth()
+  const accountUsage = useAccountUsage()
   const userId = me?.id ?? ''
   const [dismissedWelcomeUserId, setDismissedWelcomeUserId] = useState<string | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -1314,6 +1337,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       titlebarGeometry.toolbarClearPx +
       (Number(preferredWidth) - titlebarGeometry.toolbarClearPx) * Number(visibility)
   )
+  const notificationCount = useNotificationCount()
+  const unreadNotifications = notificationCount.data ?? 0
   const unreadAutomationRunCountQuery = useUnreadAutomationRunCount()
   const categoriesQuery = useCategories()
   const unreadAutomationRunCount = unreadAutomationRunCountQuery.data?.count ?? 0
@@ -1321,8 +1346,9 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     () =>
       buildSidebarSections({
         unreadAutomationRuns: unreadAutomationRunCount,
+        unreadNotifications,
       }),
-    [unreadAutomationRunCount]
+    [unreadAutomationRunCount, unreadNotifications]
   )
 
   const toggleMobileMenu = useCallback(() => {
@@ -1530,6 +1556,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const toolbarRowStyle = isDesktopShell ? { paddingLeft: toolbarPaddingLeft } : undefined
 
   const sidebarContentProps: AppSidebarContentProps = {
+    usageTokens: accountUsage.data?.total_tokens,
+    usageLimit: accountUsage.data?.monthly_token_limit,
     activeSessionId: activeSidebarSessionId,
     chatDateFilter,
     chatGroupMode,
@@ -1730,6 +1758,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 <>
                   <SidebarHeader
                     collapsed
+                    usageTokens={accountUsage.data?.total_tokens} usageLimit={accountUsage.data?.monthly_token_limit}
                     onNavigate={handlePrimaryNavigate}
                     onAddTransaction={handleAddTransaction}
                     marketData={marketData}

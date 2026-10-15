@@ -1,0 +1,626 @@
+{
+  "commits": [
+    {
+      "document_id": "doc",
+      "graph_id": "graph",
+      "run_id": "run",
+      "session_id": "session",
+      "visibility": "user",
+      "base_revision": 0,
+      "revision": 1,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "block_id": "b1",
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "n1",
+              "text": "Hello",
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "plain_text_delta": "Hello",
+      "attribution": {
+        "sources": [],
+        "evidence": [],
+        "evidence_spans": [],
+        "claims": [],
+        "answer_spans": [],
+        "sentence_spans": [],
+        "citation_groups": [],
+        "edges": [],
+        "assessments": [],
+        "formulas": [],
+        "issues": [],
+        "metrics": []
+      },
+      "proofs": [],
+      "commit_hash": "ce62e6dc71d85c654fee393befd576781d10f1c4837c06a2e5059c6cad5933da"
+    },
+    {
+      "document_id": "doc",
+      "graph_id": "graph",
+      "run_id": "run",
+      "session_id": "session",
+      "visibility": "user",
+      "base_revision": 1,
+      "revision": 2,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "block_id": "b2",
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "n2",
+              "text": "🙂中文",
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "plain_text_delta": "\n\n🙂中文",
+      "attribution": {
+        "sources": [],
+        "evidence": [],
+        "evidence_spans": [],
+        "claims": [],
+        "answer_spans": [],
+        "sentence_spans": [],
+        "citation_groups": [],
+        "edges": [],
+        "assessments": [],
+        "formulas": [],
+        "issues": [],
+        "metrics": []
+      },
+      "proofs": [],
+      "commit_hash": "5e19af7dd2f7a0155be967c1453243ae435f95bda9c6d5637e23eaf1e6038954"
+    }
+  ],
+  "answer": {
+    "document": {
+      "schema_version": 2,
+      "document_id": "doc",
+      "revision": 2,
+      "visibility": "user",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "block_id": "b1",
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "n1",
+              "text": "Hello",
+              "marks": []
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "block_id": "b2",
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "n2",
+              "text": "🙂中文",
+              "marks": []
+            }
+          ]
+        }
+      ],
+      "plain_text": "Hello\n\n🙂中文",
+      "digest": "1b20d16c2769847194d0bbfbd1cc4d7a04cb174fb730b2a6baa0d2ebaf160ec9"
+    },
+    "attribution": {
+      "schema_version": 3,
+      "graph_id": "graph",
+      "run_id": "run",
+      "session_id": "session",
+      "document_id": "doc",
+      "revision": 2,
+      "sources": [],
+      "evidence": [],
+      "evidence_spans": [],
+      "claims": [],
+      "answer_spans": [],
+      "sentence_spans": [],
+      "citation_groups": [],
+      "edges": [],
+      "assessments": [],
+      "formulas": [],
+      "issues": [],
+      "metrics": [],
+      "graph_hash": "5b237ad008b093e50460d3c380aa60eba3a90dd03bb51a1dfb73a4611e330241"
+    }
+  },
+  "evidenceCommit": {
+    "document_id": "run",
+    "graph_id": "run:attribution:1",
+    "run_id": "run",
+    "session_id": "session",
+    "visibility": "user",
+    "base_revision": 0,
+    "revision": 1,
+    "blocks": [
+      {
+        "type": "paragraph",
+        "block_id": "run:block:0001",
+        "inlines": [
+          {
+            "type": "text",
+            "node_id": "run:leaf:0001",
+            "text": "Balance: ",
+            "marks": []
+          },
+          {
+            "type": "evidence_value",
+            "node_id": "run:leaf:0002",
+            "mention_id": "run:mention:0001",
+            "evidence_id": "ev_run_262b8811d98843093824",
+            "claim_id": "run:claim:0001",
+            "edge_id": "run:edge:0001",
+            "marks": []
+          },
+          {
+            "type": "text",
+            "node_id": "run:leaf:0003",
+            "text": ".",
+            "marks": []
+          },
+          {
+            "type": "terminal_citation",
+            "node_id": "run:leaf:0004",
+            "citation_group_id": "run:citation_group:0001"
+          }
+        ]
+      }
+    ],
+    "plain_text_delta": "Balance: 100 HKD.",
+    "attribution": {
+      "sources": [
+        {
+          "source_id": "src_run_06f35ae776dc0c0e427a",
+          "source_kind": "ledger",
+          "title": "ledger_read",
+          "source_revision": "r1",
+          "captured_at": null,
+          "uri": null,
+          "content_hash": "48c070a720a8f9e0cc39d81f846354715f74453260e20de9e95dd77bcaec001a",
+          "metadata": {
+            "tool_name": "ledger_read",
+            "origin_run_id": "run",
+            "origin_call_id": "call",
+            "canonicalization_version": null
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_run_262b8811d98843093824",
+          "origin_run_id": "run",
+          "origin_call_id": "call",
+          "tool_name": "ledger_read",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "Balance",
+          "display_value": "100 HKD",
+          "quantity": {
+            "decimal_value": "100",
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+            "per_unit": null,
+            "measure": null,
+            "entity_scope": null,
+            "temporal_scope": null,
+            "aggregation": null,
+            "scenario_id": null,
+            "semantic_key": null,
+            "semantic_role": "observation"
+          },
+          "literal": null,
+          "source_revision": "r1",
+          "locator": "amount",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "4d2d18c9499b4e337c31a0d06d404a93b8a3b1a94a7811f407988da9aa912498",
+          "source_span_ids": [
+            "ev_run_262b8811d98843093824:source-span:1"
+          ],
+          "metadata": {},
+          "presentation": {
+            "value": "100.00 HKD",
+            "amounts": {}
+          }
+        }
+      ],
+      "evidence_spans": [
+        {
+          "kind": "structured",
+          "span_id": "ev_run_262b8811d98843093824:source-span:1",
+          "source_id": "src_run_06f35ae776dc0c0e427a",
+          "source_revision": "r1",
+          "locator": "amount",
+          "record_key": null,
+          "value_hash": "60a100bd226c070439dc520328aeec14a98ff4e1c073a98b643b0795990dfb3a"
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "run:claim:0001",
+          "ordinal": 0,
+          "claim_text": "Balance: 100 HKD.",
+          "answer_span_id": "run:claim:0001:span",
+          "claim_type": "numeric",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        }
+      ],
+      "answer_spans": [
+        {
+          "span_id": "run:claim:0001:span",
+          "claim_id": "run:claim:0001",
+          "start": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Balance: 100 HKD.",
+          "quote_hash": "957b41c654616b59214a7fb477788708acc1bcf2cd4405b724229ed394346fa6"
+        }
+      ],
+      "sentence_spans": [
+        {
+          "span_id": "run:citation_group:0001:span",
+          "citation_group_id": "run:citation_group:0001",
+          "start": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Balance: 100 HKD.",
+          "quote_hash": "957b41c654616b59214a7fb477788708acc1bcf2cd4405b724229ed394346fa6"
+        }
+      ],
+      "citation_groups": [
+        {
+          "citation_group_id": "run:citation_group:0001",
+          "ordinal": 0,
+          "sentence_span_id": "run:citation_group:0001:span",
+          "claim_ids": [
+            "run:claim:0001"
+          ],
+          "edge_ids": [
+            "run:edge:0001"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "edge_id": "run:edge:0001",
+          "claim_id": "run:claim:0001",
+          "relation": "supports",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_run_262b8811d98843093824",
+              "value_mention_ids": [
+                "run:mention:0001"
+              ],
+              "evidence_span_ids": [
+                "ev_run_262b8811d98843093824:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 1.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "This exact evidence cell is deterministically bound to its canonical value and source."
+        }
+      ],
+      "assessments": [
+        {
+          "assessment_id": "run:claim:0001:assessment:inline",
+          "claim_id": "run:claim:0001",
+          "status": "verified_direct",
+          "edge_ids": [
+            "run:edge:0001"
+          ],
+          "confidence": 1.0,
+          "reason_codes": [],
+          "authoritative": true
+        }
+      ],
+      "formulas": [],
+      "issues": [],
+      "metrics": [
+        {
+          "name": "claim_coverage",
+          "numerator": 1,
+          "denominator": 1,
+          "value": "1"
+        }
+      ]
+    },
+    "proofs": [
+      {
+        "origin_run_id": "run",
+        "origin_call_id": "call",
+        "status": "missing",
+        "attempts": 0,
+        "error_type": "Unavailable"
+      }
+    ],
+    "commit_hash": "67c28adcc89a04c489eed314fdc4b06d1624d9de25b573722c58aba65eed8871"
+  },
+  "evidenceAnswer": {
+    "document": {
+      "schema_version": 2,
+      "document_id": "run",
+      "revision": 1,
+      "visibility": "user",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "block_id": "run:block:0001",
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "run:leaf:0001",
+              "text": "Balance: ",
+              "marks": []
+            },
+            {
+              "type": "evidence_value",
+              "node_id": "run:leaf:0002",
+              "mention_id": "run:mention:0001",
+              "evidence_id": "ev_run_262b8811d98843093824",
+              "claim_id": "run:claim:0001",
+              "edge_id": "run:edge:0001",
+              "marks": []
+            },
+            {
+              "type": "text",
+              "node_id": "run:leaf:0003",
+              "text": ".",
+              "marks": []
+            },
+            {
+              "type": "terminal_citation",
+              "node_id": "run:leaf:0004",
+              "citation_group_id": "run:citation_group:0001"
+            }
+          ]
+        }
+      ],
+      "plain_text": "Balance: 100 HKD.",
+      "digest": "601224ba843985361a272ba52526cb43e498ea603a20efd61a61980f50a7a4e7"
+    },
+    "attribution": {
+      "schema_version": 3,
+      "graph_id": "run:attribution:1",
+      "run_id": "run",
+      "session_id": "session",
+      "document_id": "run",
+      "revision": 1,
+      "sources": [
+        {
+          "source_id": "src_run_06f35ae776dc0c0e427a",
+          "source_kind": "ledger",
+          "title": "ledger_read",
+          "source_revision": "r1",
+          "captured_at": null,
+          "uri": null,
+          "content_hash": "48c070a720a8f9e0cc39d81f846354715f74453260e20de9e95dd77bcaec001a",
+          "metadata": {
+            "tool_name": "ledger_read",
+            "origin_run_id": "run",
+            "origin_call_id": "call",
+            "canonicalization_version": null
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_run_262b8811d98843093824",
+          "origin_run_id": "run",
+          "origin_call_id": "call",
+          "tool_name": "ledger_read",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "Balance",
+          "display_value": "100 HKD",
+          "quantity": {
+            "decimal_value": "100",
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+            "per_unit": null,
+            "measure": null,
+            "entity_scope": null,
+            "temporal_scope": null,
+            "aggregation": null,
+            "scenario_id": null,
+            "semantic_key": null,
+            "semantic_role": "observation"
+          },
+          "literal": null,
+          "source_revision": "r1",
+          "locator": "amount",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "4d2d18c9499b4e337c31a0d06d404a93b8a3b1a94a7811f407988da9aa912498",
+          "source_span_ids": [
+            "ev_run_262b8811d98843093824:source-span:1"
+          ],
+          "metadata": {},
+          "presentation": {
+            "value": "100.00 HKD",
+            "amounts": {}
+          }
+        }
+      ],
+      "evidence_spans": [
+        {
+          "kind": "structured",
+          "span_id": "ev_run_262b8811d98843093824:source-span:1",
+          "source_id": "src_run_06f35ae776dc0c0e427a",
+          "source_revision": "r1",
+          "locator": "amount",
+          "record_key": null,
+          "value_hash": "60a100bd226c070439dc520328aeec14a98ff4e1c073a98b643b0795990dfb3a"
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "run:claim:0001",
+          "ordinal": 0,
+          "claim_text": "Balance: 100 HKD.",
+          "answer_span_id": "run:claim:0001:span",
+          "claim_type": "numeric",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        }
+      ],
+      "answer_spans": [
+        {
+          "span_id": "run:claim:0001:span",
+          "claim_id": "run:claim:0001",
+          "start": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Balance: 100 HKD.",
+          "quote_hash": "957b41c654616b59214a7fb477788708acc1bcf2cd4405b724229ed394346fa6"
+        }
+      ],
+      "sentence_spans": [
+        {
+          "span_id": "run:citation_group:0001:span",
+          "citation_group_id": "run:citation_group:0001",
+          "start": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "run:block:0001",
+            "container_id": "run:block:0001",
+            "leaf_id": "run:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Balance: 100 HKD.",
+          "quote_hash": "957b41c654616b59214a7fb477788708acc1bcf2cd4405b724229ed394346fa6"
+        }
+      ],
+      "citation_groups": [
+        {
+          "citation_group_id": "run:citation_group:0001",
+          "ordinal": 0,
+          "sentence_span_id": "run:citation_group:0001:span",
+          "claim_ids": [
+            "run:claim:0001"
+          ],
+          "edge_ids": [
+            "run:edge:0001"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "edge_id": "run:edge:0001",
+          "claim_id": "run:claim:0001",
+          "relation": "supports",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_run_262b8811d98843093824",
+              "value_mention_ids": [
+                "run:mention:0001"
+              ],
+              "evidence_span_ids": [
+                "ev_run_262b8811d98843093824:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 1.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "This exact evidence cell is deterministically bound to its canonical value and source."
+        }
+      ],
+      "assessments": [
+        {
+          "assessment_id": "run:claim:0001:assessment:inline",
+          "claim_id": "run:claim:0001",
+          "status": "verified_direct",
+          "edge_ids": [
+            "run:edge:0001"
+          ],
+          "confidence": 1.0,
+          "reason_codes": [],
+          "authoritative": true
+        }
+      ],
+      "formulas": [],
+      "issues": [],
+      "metrics": [
+        {
+          "name": "claim_coverage",
+          "numerator": 1,
+          "denominator": 1,
+          "value": "1"
+        }
+      ],
+      "graph_hash": "2dae4918dc62a89069a09ce452668dd5b299460d33f4e498a55a3560177504a6"
+    }
+  }
+}

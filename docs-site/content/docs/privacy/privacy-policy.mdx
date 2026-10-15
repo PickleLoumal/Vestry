@@ -3,7 +3,7 @@ title: Privacy policy
 description: How Vestry handles personal data, sensitive financial information, connected services, diagnostics, support, and privacy rights for invited users.
 ---
 
-Last updated: **6 October 2026**
+Last updated: **12 October 2026**
 
 This Privacy Policy explains how Vestry handles your personal data and the rights available to you. It applies to the invited-access version of Vestry Desktop, including its features, account verification, connected services, software updates, and user support.
 
@@ -52,16 +52,22 @@ When you use AI conversation, financial analysis, transaction classification, or
 - The models and configurations available to you are those shown in the current in-app catalog.
 - Review the selected provider's terms for retention and training restrictions. Removing a key or deleting a local Chat does not erase a request already received by that provider.
 
+### Background suggested prompts
+
+When enabled, suggested-prompt preparation can send selected financial context, recent conversation material, and Memory to the configured AI services before you send a Chat message. **Settings → Suggested prompts** controls its model, instructions, source choices, update frequency, and manual refresh. Source choices govern new preparation; changing them does not erase earlier provider requests or guarantee cancellation of work already in progress. See [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) for the separate TypeSafe selection stage and usage implications.
+
 ### Vector embeddings and semantic retrieval
 
 Current Memory uses local knowledge files and text retrieval. It does not send topic text to Voyage AI to build a vector index. Historical Voyage entries may remain in AI Usage for cost reconciliation; they do not establish a current embedding request.
 
 ### Market data and external research
 
-- **Web research:** A search sends the query and necessary context to a model or search service that supports web retrieval.
+- **Web research:** A search sends the query and necessary context to a model or search service that supports web retrieval. Reading a public webpage also contacts its host anonymously, without your signed-in browser session; the host can receive standard request information such as your IP address and requested URL. Captured page text can then become part of an AI request.
 - **Market data and exchange rates:** A market-data request sends the minimum required parameters—such as the asset symbol, market identifier, quote currency, and date range—to sources such as Yahoo Finance.
 
 AI context may be assembled from ledger reads, Memory, conversation history, and tool results as well as text you type. Avoid external AI features when you require a record to remain entirely local. Memory learning and use have separate switches; see [Memory](/docs/vestry-intelligence/memory).
+
+The Help menu retrieves public release entries from the official changelog site and caches successful content locally. This request is separate from optional product analytics and does not include ledger records or Chat content.
 
 Source and subscription icons can be loaded from external services. Google's favicon service receives the requested domain; subscription artwork can also use jsDelivr-hosted icon collections or Apple App Store metadata and artwork services. These requests can disclose your IP address and the domain, brand, app identifier, or image requested. Loading an icon is separate from model inference and the Desktop analytics switches.
 
@@ -85,7 +91,7 @@ When you create a scheduled Automation or enable background assistance:
 
 ## Product analytics and crash diagnostics
 
-Product analytics and crash diagnostics are selected by default in the first privacy notice. You can turn either off before continuing; collection starts only after those choices are saved. Previously saved choices, including disabled settings, are preserved. You can change them in **Settings → Privacy and diagnostics**. These preferences belong to the current device and application storage; check them separately on another device.
+Product analytics and crash diagnostics are selected by default in the first privacy notice. You can turn either off before continuing; collection starts only after those choices are saved. Previously saved choices, including disabled settings, are preserved. You can change them in **Settings → Data controls**. These preferences belong to the current device and application storage; check them separately on another device.
 
 ### Product analytics
 
@@ -156,6 +162,8 @@ Subject to applicable data-protection law, you may have the following rights in 
 3. **Data export:** You can export all financial data as an encrypted backup protected by a passphrase you choose.
 4. **Withdrawal of consent:** You may withdraw a previous consent at any time. Withdrawal does not affect processing that was lawful before the withdrawal.
 5. **Data-subject requests and regulatory complaints:** To request access to, correction of, or deletion of cloud account information, or to exercise another applicable right, submit a privacy rights request through the support channel provided with your invitation. Vestry will verify your identity and respond within seven business days. If you are dissatisfied with the response, you may submit a complaint to the data-protection authority in your jurisdiction.
+
+**Settings → Data controls → Reset Vestry data** clears the signed-in account’s supported local workspace data and returns to onboarding while retaining the sign-in identity. This is separate from deleting the cloud account and does not remove external-provider records or exported backups. See [Data controls](/docs/account-and-app/privacy-and-backups#reset-vestry-data) for scope and confirmation steps.
 
 Closing your cloud account does not automatically delete data stored on your local device or private backup media. You are responsible for removing those local files.
 

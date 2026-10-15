@@ -1,3 +1,4 @@
+import * as runtimeContracts from '@vestry/runtime-contracts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import type { ReactElement } from 'react'
@@ -7,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
 import {
   type AttributedAnswer,
+  parseAttributedAnswer,
   type MaterializedToolEvidence,
   ProtocolViolation,
 } from '@vestry/runtime-contracts'
@@ -358,7 +360,7 @@ const answer = {
 const canonicalSource = (
   candidate: unknown
 ): Extract<AttributedAnswerSource, { kind: 'canonical' }> => {
-  const canonical = candidate as AttributedAnswer
+  const canonical = parseAttributedAnswer(candidate)
   return {
     kind: 'canonical',
     itemId: canonical.document.document_id,
@@ -1351,7 +1353,19 @@ describe('AttributedAnswerRenderer', () => {
     expect(details).toHaveTextContent('CategoryGroceries')
   })
 
-  it('fails closed when an inline mention references evidence outside the attribution graph', () => {
+  it.each([null, undefined])('still rejects unresolved proposal references returning %s', (result) => {
+    const unresolved = structuredClone(answer)
+    unresolved.document.blocks.unshift({
+      type: 'proposal_ref',
+      block_id: 'unresolved-proposal',
+      group_id: 'missing-group',
+    })
+    expect(() => render(
+      <AttributedAnswerRenderer source={canonicalSource(unresolved)} renderProposalRef={() => result} />
+    )).toThrow('Unknown proposal group "missing-group"')
+  })
+
+  it('rejects missing evidence when preparing the external canonical fixture', () => {
     const invalid = structuredClone(answer)
     const paragraph = invalid.document.blocks[1]
     if (paragraph?.type !== 'paragraph') throw new Error('fixture contract')
@@ -1643,3 +1657,34 @@ it.each(['cite:v20', 'javascript:alert(1)', 'data:text/html,unsafe'])(
     expect(screen.getByText('Cash runway')).toBeInTheDocument()
   }
 )
+
+it('reuses the validated canonical graph through terminal and reveals the same final DOM', async () => {
+  vi.useFakeTimers()
+  const source = { ...canonicalSource(answer), revealOrigin: 'live' as const }
+  const parse = vi.spyOn(runtimeContracts, 'parseAttributedAnswer')
+  const displaySpans = vi.spyOn(runtimeContracts, 'attributedAnswerDisplaySpans')
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+  const view = render(<AttributedAnswerRenderer source={source} />)
+  const article = view.container.querySelector('article')!
+  expect(article.textContent).toBe('')
+  await act(async () => vi.advanceTimersByTime(16))
+  const partial = article.textContent!
+  expect(partial.length).toBeGreaterThan(0)
+  view.rerender(<AttributedAnswerRenderer source={{ ...source, revealOrigin: 'immediate' }} streamComplete />)
+  expect(article.textContent).toBe(partial)
+  expect(article).toHaveAttribute('aria-busy', 'true')
+  now.mockReturnValue(2_000)
+  await act(async () => vi.advanceTimersByTime(16))
+  expect(article.textContent!.length - partial.length).toBeLessThanOrEqual(48)
+  await finishPreviewReveal()
+  expect(article).not.toHaveAttribute('aria-busy')
+  expect(displaySpans).toHaveBeenCalledTimes(1)
+  expect(parse).not.toHaveBeenCalled()
+  // Radix allocates new DOM IDs on a real remount; keep every other attribute.
+  const normalizeIds = (html: string) => html.replace(/radix-[^" ]+/g, 'radix-instance')
+  const finalDom = normalizeIds(article.innerHTML)
+  view.unmount()
+  const history = render(<AttributedAnswerRenderer source={{ ...source, revealOrigin: 'immediate' }} streamComplete />)
+  expect(normalizeIds(history.container.querySelector('article')!.innerHTML)).toBe(finalDom)
+  expect(history.container.querySelector('article')).not.toHaveAttribute('aria-busy')
+})

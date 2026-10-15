@@ -109,6 +109,99 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     vi.unstubAllGlobals()
   })
 
+  it('orders live notifications behind asynchronous history publication', async () => {
+    let finish!: () => void
+    const onSessionState = vi.fn()
+    const client = new ChatWsClient({
+      onReplayComplete: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+      onSessionState,
+    })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
+    socket.receive({ method: 'vestry/session/state', params: { sessionId: 's1' } })
+    expect(onSessionState).not.toHaveBeenCalled()
+    finish()
+    await flush()
+    expect(onSessionState).toHaveBeenCalledTimes(1)
+    client.close()
+  })
+
+  it('yields to input while draining a live backlog after replay', async () => {
+    vi.useFakeTimers()
+    let finish!: () => void
+    const onSessionState = vi.fn()
+    const client = new ChatWsClient({
+      onReplayComplete: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+      onSessionState,
+    })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
+    for (let index = 0; index < 1000; index++) {
+      socket.receive({ method: 'vestry/session/state', params: { sessionId: 's1' } })
+    }
+    let atInput = -1
+    setTimeout(() => {
+      atInput = onSessionState.mock.calls.length
+    }, 0)
+    finish()
+    await vi.runAllTimersAsync()
+    expect(atInput).toBeGreaterThanOrEqual(0)
+    expect(atInput).toBeLessThanOrEqual(200)
+    expect(onSessionState).toHaveBeenCalledTimes(1000)
+    client.close()
+  })
+
+  it('drops old-socket frames queued behind an invalidated replay', async () => {
+    let finish!: () => void
+    const onSessionState = vi.fn()
+    const client = new ChatWsClient({
+      onReplayComplete: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+      onSessionState,
+    })
+    await client.connect('s1')
+    const socket = lastSocket()!
+    socket.open()
+    socket.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
+    socket.receive({ method: 'vestry/session/state', params: { sessionId: 's1' } })
+    client.close()
+    finish()
+    await flush()
+    expect(onSessionState).not.toHaveBeenCalled()
+  })
+
+  it('fails a rejected history publication and resets its uncommitted cursor', async () => {
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({
+      onReplayComplete: async () => {
+        throw new Error('projection failed')
+      },
+      onBootstrapError,
+    })
+    await client.connect('s1')
+    lastSocket()!.open()
+    lastSocket()!.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
+    await flush()
+    expect(onBootstrapError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }),
+      false
+    )
+    expect(client.getLastSeq()).toBe(0)
+    expect(client.getStatus()).toBe('closed')
+  })
+
   it('reports permanent bootstrap failure and stops reconnecting until explicit retry', async () => {
     vi.useFakeTimers()
     const onBootstrapError = vi.fn()
@@ -116,13 +209,18 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     await client.connect('s1')
     const socket = lastSocket()!
     socket.open()
-    socket.receive({ id: subscribeRequests(socket)[0].id, error: {
-      code: -32603, message: 'Chat session bootstrap failed',
-      data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: false },
-    } })
+    socket.receive({
+      id: subscribeRequests(socket)[0].id,
+      error: {
+        code: -32603,
+        message: 'Chat session bootstrap failed',
+        data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: false },
+      },
+    })
     await flush()
     expect(onBootstrapError).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }), false,
+      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }),
+      false
     )
     expect(client.getStatus()).toBe('closed')
     await vi.advanceTimersByTimeAsync(10_000)
@@ -138,10 +236,14 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     const fail = async () => {
       const socket = lastSocket()!
       socket.open()
-      socket.receive({ id: subscribeRequests(socket)[0].id, error: {
-        code: -32603, message: 'Chat session bootstrap failed',
-        data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: true },
-      } })
+      socket.receive({
+        id: subscribeRequests(socket)[0].id,
+        error: {
+          code: -32603,
+          message: 'Chat session bootstrap failed',
+          data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: true },
+        },
+      })
       await flush()
       socket.close()
       await flush()

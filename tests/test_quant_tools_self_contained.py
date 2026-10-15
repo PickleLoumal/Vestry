@@ -367,6 +367,42 @@ class _InstallmentBalanceRepo(_StubSqlRepo):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("covered", [True, False])
+async def test_balance_position_coverage_survives_handler_and_materialization(
+    covered: bool,
+) -> None:
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    coverage = {
+        "availability": "available" if covered else "unavailable",
+        "reason": None if covered else "installment_history_incomplete",
+        "as_of": "2026-10-13",
+        "covered_from": date(2026, 1, 1),
+        "missing_account_ids": [],
+        "missing_installment_ids": [] if covered else ["plan-with-missing-history"],
+    }
+
+    class Repo(_InstallmentBalanceRepo):
+        async def get_net_worth(self, *args, **kwargs):
+            result = await super().get_net_worth(*args, **kwargs)
+            result["coverage"] = coverage
+            if not covered:
+                for field in ("total_assets", "total_liabilities", "net_worth"):
+                    result[field] = None
+            return result
+
+    result = await build_quant_handlers(SimpleNamespace(sql_repo=Repo()))[
+        "quant_get_balance"
+    ]({"as_of": "2026-10-13"})
+    materialized = _materialize("quant_get_balance", result)
+    assert materialized["balance"]["coverage"] == {
+        **coverage,
+        "covered_from": "2026-01-01",
+    }
+    assert (materialized["balance"]["net_worth"] is not None) == covered
+
+
+@pytest.mark.asyncio
 async def test_balance_default_includes_aggregate_financial_structure() -> None:
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 

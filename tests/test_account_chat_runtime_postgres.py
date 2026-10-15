@@ -510,9 +510,13 @@ async def test_runtime_balance_uses_existing_reconciliation_channel(chat_case):
             (
                 "propose_account_reconciliation",
                 {
-                    "account_id": account["id"],
-                    "target_balance": "150.25",
-                    "date": "2026-10-04",
+                    "items": [
+                        {
+                            "account_id": account["id"],
+                            "target_balance": "150.25",
+                            "date": "2026-10-04",
+                        }
+                    ],
                 },
             )
         ]

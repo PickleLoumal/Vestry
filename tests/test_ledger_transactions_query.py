@@ -111,8 +111,8 @@ def _projected_transaction_row(item: dict[str, Any]) -> str:
     description = fields["description"]
     amount = fields["amount"]
     return (
-        f"| {transaction_date['value']}{transaction_date['citation_marker']} "
-        f"| {description['value']}{description['citation_marker']} "
+        f"| {transaction_date['value_marker']} "
+        f"| {description['value_marker']} "
         f"| {amount['value_marker']} |"
     )
 
@@ -198,7 +198,7 @@ class _CanonicalTransactionRepository:
             start_index=0,
             next_record_id=(
                 self.rows[request.limit - 1].id
-                if len(self.rows) > request.limit
+                if request.limit is not None and len(self.rows) > request.limit
                 else None
             ),
         )
@@ -560,7 +560,7 @@ async def test_transaction_query_uses_source_owned_repository_page_contract() ->
     request = repository.query_calls[0]
     assert request.text_query == "Lydia"
     assert request.text_match == "contains"
-    assert request.limit == 50
+    assert request.limit is None
 
 
 def test_registry_exposes_one_transaction_detail_query_without_quant_overlap() -> None:
@@ -873,7 +873,10 @@ def test_selected_transaction_page_rejects_mixed_source_snapshots() -> None:
 
 
 @pytest.mark.asyncio
-async def test_transaction_amount_replays_against_immutable_source_record() -> None:
+@pytest.mark.parametrize("field_id", ["amount", "account_name"])
+async def test_transaction_field_replays_against_immutable_source_record(
+    field_id: str,
+) -> None:
     service = LedgerReadService(
         transaction_repo=_TransactionRepository(
             [
@@ -898,20 +901,32 @@ async def test_transaction_amount_replays_against_immutable_source_record() -> N
         transaction_types=["expense"],
     )
     attached = _attach_evidence("ledger_transactions_query", payload)
-    amount_draft = next(
+    field_draft = next(
         EvidenceDraft.model_validate_json(json.dumps(item))
         for item in attached["evidence"]
-        if item["locator"] == "items.0.amount"
+        if item["locator"] == f"items.0.{field_id}"
     )
+    if field_id == "account_name":
+        assert field_draft.literal is not None
+        assert field_draft.literal.lexical_value == payload["items"][0]["account_name"]
+        assert field_draft.literal.semantic_key.field_id == "account_name"
+        assert field_draft.literal.semantic_key.entity_id == "transaction:transport"
+        assert field_draft.metadata["raw_fields_binding"] == "source_record"
+        assert field_draft.metadata["source_record_key"] == "transport"
+        assert "authoring_record" not in field_draft.metadata
     run = AttributionRun.open(run_id="run-query", session_id="session-query")
     handle = run.ingest_tool_result(
         call_id="call-query",
         tool_name="ledger_transactions_query",
-        drafts=(amount_draft,),
+        drafts=(field_draft,),
     )[0]
-    authored_value_1 = value_anchor(handle.alias, handle.display_value)
+    authored_value_1 = (
+        value_anchor(handle.alias, handle.display_value)
+        if field_id == "amount"
+        else f"{handle.display_value}[cite:{handle.alias}]"
+    )
     answer = AnswerAttributor.compile(
-        raw_markdown=f"送 Lydia 的车费是 {authored_value_1}。",
+        raw_markdown=f"Transaction {field_id}: {authored_value_1}.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -942,6 +957,34 @@ async def test_transaction_amount_replays_against_immutable_source_record() -> N
     assert "SOURCE_RECORD_KEY_BOUND" in check_codes
     assert "RAW_FIELDS_RECOMPUTED" in check_codes
     assert "QUERY_SCOPE_RECOMPUTED" in check_codes
+    assert (
+        "SOURCE_VALUE_RECOMPUTED"
+        if field_id == "account_name"
+        else "SOURCE_QUANTITY_RECOMPUTED"
+    ) in check_codes
+    if field_id == "account_name":
+        corrupted_payload = deepcopy(payload)
+        corrupted_payload["items"][0]["account_name"] = "Different account"
+        corrupted_snapshot = ToolResultSnapshot.capture(
+            interaction_id="run-query",
+            user_id="user-query",
+            session_id="session-query",
+            run_id="run-query",
+            call_id="call-query",
+            tool_name="ledger_transactions_query",
+            arguments=snapshot.canonical_arguments,
+            payload=corrupted_payload,
+            ledger_id="ledger-test",
+        )
+        rejected = verify_answer_snapshot(
+            answer,
+            interaction_id="run-query",
+            source_snapshots=(corrupted_snapshot,),
+        )
+        assert rejected.status == "failed"
+        assert "SOURCE_VALUE_MISMATCH" in {
+            check.code for check in rejected.evidence[0].checks
+        }
 
 
 @pytest.mark.asyncio
@@ -1110,7 +1153,10 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
 
 
 @pytest.mark.asyncio
-async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
+@pytest.mark.parametrize("include_account_name", [True, False])
+async def test_transaction_model_view_keeps_refs_beside_row_identity(
+    include_account_name: bool,
+) -> None:
     service = LedgerReadService(
         transaction_repo=_TransactionRepository(
             [
@@ -1144,6 +1190,9 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         text_query="Lydia",
         transaction_types=["expense"],
     )
+    if not include_account_name:
+        for item in payload["items"]:
+            item.pop("account_name")
     attached = _attach_evidence("ledger_transactions_query", payload)
     drafts = tuple(
         EvidenceDraft.model_validate_json(json.dumps(item))
@@ -1194,24 +1243,32 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
     assert projected_by_id["transport"]["subscription_id"] == "sub-transport"
     assert projected_by_id["transport"]["subscription_name"] == "Transport plan"
     assert projected_by_id["dining"]["subscription_id"] is None
+    for item in projected_by_id.values():
+        if include_account_name:
+            account = item["account_name"]
+            assert account["value_marker"] == value_anchor(account["ref"], "HSBC")
+            assert account["citation_marker"] == f"[cite:{account['ref']}]"
+            assert account["ref"] in refs.values()
+        else:
+            assert item["account_name"] is None
     fields = projected_by_id["transport"]["record"]["fields"]
     assert [
         {
             "field_id": field["field_id"],
             "label": field["label"],
-            "content": (
-                field["value_marker"]
-                if field["field_id"] == "amount"
-                else field["value"]
-            ),
+            "content": field["value_marker"],
         }
         for field in fields
     ] == [
-        {"field_id": "transaction_date", "label": "Date", "content": "2026-07-09"},
+        {
+            "field_id": "transaction_date",
+            "label": "Date",
+            "content": value_anchor(fields[0]["ref"], "2026-07-09"),
+        },
         {
             "field_id": "description",
             "label": "Description",
-            "content": "Uber打车送Lydia",
+            "content": value_anchor(fields[1]["ref"], "Uber打车送Lydia"),
         },
         {
             "field_id": "amount",
@@ -1238,6 +1295,8 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
     assert '"amount": "275.63"' not in json.dumps(projected)
     catalog = format_evidence_catalog(snapshot)
     assert "- producer_record" in catalog
+    assert f"Date: {fields[0]['value_marker']}" in catalog
+    assert f"Description: {fields[1]['value_marker']}" in catalog
     for evidence_id in record_index.grouped_evidence_ids:
         assert refs[evidence_id] in catalog
 
@@ -1384,18 +1443,21 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
     assert projected["activity_dates"]["dates"] == [
         {
             "ref": "v6",
-            "value": "2026-07-07",
+            "value_marker": value_anchor("v6", "2026-07-07"),
+            "datatype": "date",
             "citation_marker": "[cite:v6]",
         }
     ]
     assert projected["items"][0]["description"] == {
         "ref": "v4",
-        "value": "Lydia Brunch",
+        "value_marker": value_anchor("v4", "Lydia Brunch"),
+        "datatype": "string",
         "citation_marker": "[cite:v4]",
     }
     assert projected["items"][0]["transaction_date"] == {
         "ref": "v5",
-        "value": "2026-07-07",
+        "value_marker": value_anchor("v5", "2026-07-07"),
+        "datatype": "date",
         "citation_marker": "[cite:v5]",
     }
     assert projected["items"][0]["journal_entry_id"] == "journal-tx-lydia"
@@ -1469,9 +1531,8 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total() 
     }
     projected = project_transactions_query_for_model(materialized)
 
-    assert "value" not in projected["date_totals"][0]["amount"]
-    assert projected["date_totals"][0]["amount"]["value_marker"] == (
-        value_anchor(refs["returned_date_totals.0.amount"], "1,750.00 HKD")
+    assert projected["date_totals"][0]["amount"]["value_marker"] == value_anchor(
+        refs["returned_date_totals.0.amount"], "1,750.00 HKD"
     )
 
     projected_by_id = {item["transaction_id"]: item for item in projected["items"]}
@@ -1524,7 +1585,27 @@ async def test_last_query_page_totals_stay_incomplete() -> None:
     assert last["matched_count"] == 3
     for payload, complete in ((first, False), (last, False), (whole, True)):
         attached = _attach_evidence("ledger_transactions_query", payload)
-        projected = project_transactions_query_for_model(attached)
+        run = AttributionRun.open(run_id="page-count", session_id="page-count")
+        handles = run.ingest_tool_result(
+            call_id="page-query",
+            tool_name="ledger_transactions_query",
+            drafts=tuple(
+                EvidenceDraft.model_validate_json(json.dumps(item))
+                for item in attached["evidence"]
+            ),
+        )
+        snapshot = run.freeze()
+        by_id = {item.evidence_id: item for item in snapshot.evidence}
+        materialized = {
+            **attached,
+            "evidence": [
+                MaterializedToolEvidence(
+                    model_ref=f"v{index}", handle=handle, item=by_id[handle.evidence_id]
+                ).model_dump(mode="json")
+                for index, handle in enumerate(handles, start=1)
+            ],
+        }
+        projected = project_transactions_query_for_model(materialized)
         expected = "complete_match_set" if complete else "returned_page_only"
         assert {item["completeness"] for item in projected["period_totals"]} == {
             expected
@@ -1534,7 +1615,42 @@ async def test_last_query_page_totals_stay_incomplete() -> None:
             projected["pagination"]["cursor_offset"]
             == payload["query_scope"]["cursor_offset"]
         )
-        assert projected["pagination"]["returned_count"] == payload["returned_count"]
+        returned = projected["pagination"]["returned_count"]
+        assert returned["value_marker"] == value_anchor(
+            returned["ref"], str(payload["returned_count"])
+        )
+        page_count = next(
+            item for item in snapshot.evidence if item.locator == "returned_count"
+        )
+        assert page_count.quantity.dimension == "count"
+        assert (
+            page_count.quantity.semantic_key.metric_id == "transaction_returned_count"
+        )
+        assert page_count.metadata["completeness"] == "returned_page_only"
+        authored = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(
+            "Returned " + returned["value_marker"] + " transactions."
+        )
+        answer = AnswerAttributor.compile(
+            raw_markdown=authored.markdown, evidence=snapshot
+        )
+        source = ToolResultSnapshot.capture(
+            interaction_id="page-count",
+            user_id="user",
+            session_id="page-count",
+            run_id="page-count",
+            call_id="page-query",
+            tool_name="ledger_transactions_query",
+            arguments={"as_of": "2026-07-25"},
+            payload=payload,
+            ledger_id="ledger-test",
+        )
+        verified = verify_answer_snapshot(
+            answer, interaction_id="page-count", source_snapshots=(source,)
+        )
+        assert verified.status == "passed", verified
+        assert "SOURCE_QUANTITY_RECOMPUTED" in {
+            check.code for result in verified.evidence for check in result.checks
+        }
         aggregate_evidence = [
             item
             for item in attached["evidence"]
@@ -1889,12 +2005,8 @@ async def test_installment_metadata_survives_query_evidence_and_suggestion_facts
         assert payload["items"][0][key] == value
     validate_ledger_transaction_query_result(payload)
     attached = _attach_evidence("ledger_transactions_query", payload)
-    projected = project_transactions_query_for_model(attached)
-    for key, value in expected.items():
-        assert projected["items"][0][key] == value
-
     run = AttributionRun.open(run_id="installment-test", session_id="installment-test")
-    run.ingest_tool_result(
+    handles = run.ingest_tool_result(
         call_id="query-installment",
         tool_name="ledger_transactions_query",
         drafts=tuple(
@@ -1902,7 +2014,67 @@ async def test_installment_metadata_survives_query_evidence_and_suggestion_facts
             for item in attached["evidence"]
         ),
     )
-    facts = research_facts(SimpleNamespace(attribution=run.freeze()))
+    snapshot = run.freeze()
+    evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
+    materialized = {
+        **attached,
+        "evidence": [
+            MaterializedToolEvidence(
+                model_ref=f"v{index}",
+                handle=handle,
+                item=evidence_by_id[handle.evidence_id],
+            ).model_dump(mode="json")
+            for index, handle in enumerate(handles, start=1)
+        ],
+    }
+    projected = project_transactions_query_for_model(materialized)
+    count_fields = {"installment_payment_number", "installment_payments_total"}
+    count_markers = []
+    for key, value in expected.items():
+        cell = projected["items"][0][key]
+        if key in count_fields and value is not None:
+            assert cell["value_marker"] == value_anchor(cell["ref"], str(value))
+            count_markers.append(cell["value_marker"])
+            item = next(e for e in snapshot.evidence if e.locator == f"items.0.{key}")
+            assert item.quantity.dimension == "count"
+            assert item.quantity.semantic_key.entity_id == "installment:plan-kyoto"
+            assert item.metadata["raw_fields_binding"] == "source_record"
+            assert item.metadata["source_record_key"] == transaction.id
+            assert "authoring_record" not in item.metadata
+        else:
+            assert cell == value
+    if count_markers:
+        authored = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(
+            "Payment " + " / ".join(count_markers)
+        )
+        answer = AnswerAttributor.compile(
+            raw_markdown=authored.markdown, evidence=snapshot
+        )
+        source = ToolResultSnapshot.capture(
+            interaction_id="installment-test",
+            user_id="user",
+            session_id="installment-test",
+            run_id="installment-test",
+            call_id="query-installment",
+            tool_name="ledger_transactions_query",
+            arguments={"as_of": "2026-10-10"},
+            payload=payload,
+            ledger_id="ledger-test",
+        )
+        verified = verify_answer_snapshot(
+            answer, interaction_id="installment-test", source_snapshots=(source,)
+        )
+        assert verified.status == "passed", verified
+        assert all(
+            {
+                "SOURCE_QUANTITY_RECOMPUTED",
+                "SOURCE_RECORD_KEY_BOUND",
+                "RAW_FIELDS_RECOMPUTED",
+            }
+            <= {check.code for check in result.checks}
+            for result in verified.evidence
+        )
+    facts = research_facts(SimpleNamespace(attribution=snapshot))
     record = next(
         fact["record"]
         for fact in facts
@@ -1924,3 +2096,116 @@ async def test_installment_metadata_survives_query_evidence_and_suggestion_facts
         assert transaction_source_revision([corrected]) != transaction_source_revision(
             [transaction]
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("returned_count", [0, None])
+async def test_returned_page_count_zero_and_legacy_null_are_not_match_count(
+    returned_count,
+):
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository([]),
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    payload = await service.query_transactions(as_of=date(2026, 10, 10))
+    payload["returned_count"] = returned_count
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    fields = [e for e in attached["evidence"] if e["locator"] == "returned_count"]
+    if returned_count is None:
+        assert fields == []
+        projected = project_transactions_query_for_model(attached)
+        assert projected["pagination"]["returned_count"] is None
+    else:
+        assert len(fields) == 1
+        draft = EvidenceDraft.model_validate_json(json.dumps(fields[0]))
+        assert draft.quantity.decimal_value == Decimal("0")
+        assert draft.quantity.dimension == "count"
+        assert draft.quantity.semantic_key.metric_id == "transaction_returned_count"
+        assert draft.metadata["completeness"] == "returned_page_only"
+        assert "matched_count" not in draft.locator
+        run = AttributionRun.open(run_id="empty-page", session_id="empty-page")
+        (handle,) = run.ingest_tool_result(
+            call_id="empty-query",
+            tool_name="ledger_transactions_query",
+            drafts=(draft,),
+        )
+        snapshot = run.freeze()
+        materialized = {
+            **attached,
+            "evidence": [
+                MaterializedToolEvidence(
+                    model_ref="v1", handle=handle, item=snapshot.evidence[0]
+                ).model_dump(mode="json")
+            ],
+        }
+        projected = project_transactions_query_for_model(materialized)
+        assert (
+            projected["pagination"]["returned_count"]["value_marker"] == "[0](value:v1)"
+        )
+        answer = AnswerAttributor.compile(
+            raw_markdown=f"Returned {value_anchor(handle.alias, '0')} transactions.",
+            evidence=snapshot,
+        )
+        source = ToolResultSnapshot.capture(
+            interaction_id="empty-page",
+            user_id="user",
+            session_id="empty-page",
+            run_id="empty-page",
+            call_id="empty-query",
+            tool_name="ledger_transactions_query",
+            arguments={"as_of": "2026-10-10"},
+            payload=payload,
+            ledger_id="ledger-test",
+        )
+        verified = verify_answer_snapshot(
+            answer, interaction_id="empty-page", source_snapshots=(source,)
+        )
+        assert verified.status == "passed", verified
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "limit, expected_count", [(None, 2000), (2000, 2000), (1200, 1200)]
+)
+async def test_transaction_query_has_no_row_cap_and_preserves_each_source(
+    limit, expected_count
+):
+    rows = [
+        _transaction(
+            f"tx-{index:04d}",
+            transaction_date=date(2026, 10, 14),
+            description=f"Batch {index:04d}",
+            amount=str(index),
+            category_id="dining",
+            category_name="Dining",
+        )
+        for index in range(1, 2001)
+    ]
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(rows),
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    output = await service.query_transactions(
+        as_of=date(2026, 10, 14),
+        limit=limit,
+        sort_by="description",
+        sort_direction="asc",
+        include_items=True,
+    )
+    assert output["returned_count"] == expected_count
+    assert output["matched_count"] == 2000
+    assert output["has_more"] is (expected_count < 2000)
+    assert output["query_scope"]["limit"] == limit
+    attached = _attach_evidence("ledger_transactions_query", output)
+    amounts = [
+        e
+        for e in attached["evidence"]
+        if re.fullmatch(r"items\.\d+\.amount", e["locator"])
+    ]
+    assert len(amounts) == expected_count
+    for index, evidence in enumerate(amounts, 1):
+        assert Decimal(evidence["quantity"]["decimal_value"]) == index
+        assert evidence["metadata"]["source_record_key"] == f"tx-{index:04d}"
+        assert evidence["metadata"]["journal_entry_id"] == f"journal-tx-{index:04d}"

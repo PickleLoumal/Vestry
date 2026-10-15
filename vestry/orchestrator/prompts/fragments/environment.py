@@ -43,6 +43,7 @@ def render_session_environment_fragment(inputs: SystemPromptInputs) -> str | Non
         ]
         lines.append(
             f"- Referenced account: {label}"
+            + (f"; account ID: {m['id']}" if m.get("id") else "")
             + (f" ({', '.join(qualifiers)})" if qualifiers else "")
             + (
                 f"; managing Goal ID: {m.get('managed_by_goal_id')}"

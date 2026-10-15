@@ -1794,7 +1794,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     CategoryModel,
                     normalized_scope_ref_id,
                 )
-                if category is None or category.ledger_id != ledger_id:
+                if (
+                    category is None
+                    or category.ledger_id != ledger_id
+                    or category.archived_at is not None
+                ):
                     raise ValueError("Category not found in ledger")
                 if category.type != "expense" or category.parent_id is not None:
                     raise ValueError(

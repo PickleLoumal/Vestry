@@ -2,7 +2,7 @@
 name: fs-fixed-income-portfolio
 display_name: Fixed-income portfolio
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Review a fixed-income portfolio from evidenced holdings, public bond facts, canonical market reads, and traceable Python calculations."
 when_to_use: "Use for bond-portfolio composition, yield and duration exposure, DV01, cash-flow ladders, benchmark comparison, or rate-stress analysis."
@@ -43,10 +43,7 @@ duration/convexity stress as an approximation. Do not average ratings as though
 they were cardinal numbers. Keep actual observations, user assumptions,
 calculated outputs, and model-selected illustrative shocks distinct.
 
-Report portfolio scope and availability first, then supported summary metrics,
-composition, cash-flow schedule, benchmark comparison, stress results, and the
-largest evidence gaps. Put date, currency, unit, and calculation basis beside
-every quantitative conclusion. Do not issue a buy/sell conclusion from partial
+Do not issue a buy/sell conclusion from partial
 pricing, unmatched dates, or an incomplete holding frontier.
 
 ## Analysis contract

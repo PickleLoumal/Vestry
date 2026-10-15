@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
+import shutil
 import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from uuid import uuid4
 
 import httpx
@@ -31,6 +33,7 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.runtime.loop.model_loop import _response_terminal_disposition
+from vestry.runtime.loop_state import LOOP_STATE_SCHEMA_VERSION
 from vestry.runtime.model_routing.catalog import ModelSlot
 from vestry.runtime.model_routing.clients import resolve_provider_client
 from vestry.runtime.provider_credentials import (
@@ -59,8 +62,9 @@ from .publication import (
     snapshot,
     tree,
 )
+from .recovery import MemoryClient, restore_workspace, save_workspace
 from .rollout import redact_secrets, serialize_tiered_input, token_limit
-from .store import PHASE2, STAGE1, MemoryStore
+from .store import PHASE2, STAGE1, MemoryBudgetExceeded, MemoryStore
 from .text import truncate_text
 from .verification import verify_knowledge
 from .worker import consolidate
@@ -211,6 +215,8 @@ class Memories:
         await asyncio.to_thread(self.store(user_id).clear)
         await _workspace_io(clear_workspace, self.home(user_id) / "memories")
         await _workspace_io(clear_workspace, self.home(user_id) / ".memory-views")
+        for staging in self.home(user_id).glob(".memory-consolidate-*"):
+            await _workspace_io(shutil.rmtree, staging)
         self._organizations.pop(user_id, None)
 
     async def delete_thread(self, user_id: str, thread_id: str) -> None:
@@ -437,6 +443,15 @@ class Memories:
                     client, binding = resolve_provider_client(
                         ModelSlot.MEMORY_EXTRACTION,
                         provider_registry=self.providers,
+                    )
+                    client = MemoryClient(
+                        client,
+                        store=store,
+                        kind=STAGE1,
+                        key=thread_id,
+                        token=token,
+                        config=self.config,
+                        provider=binding.provider,
                     )
                     diagnostics.update(provider=binding.provider, model=binding.model)
                     resolved = self.providers.resolve(
@@ -701,6 +716,7 @@ class Memories:
             diagnostics.update(worker_id=worker_id, job_id=token)
             heartbeat = None
             staging = None
+            previous_workspace = None
             changed_pages: list[wiki.WikiPage] = []
             try:
                 diagnostics["stage"] = "memory_workspace"
@@ -708,10 +724,10 @@ class Memories:
                     organization.stage = "preparing"
                     organization.detail = "Preparing conversation sources"
                     organization.updated_at = time.time()
-                staging = TemporaryDirectory(
-                    prefix=".memory-consolidate-", dir=published_root.parent
+                staging = Path(
+                    mkdtemp(prefix=".memory-consolidate-", dir=published_root.parent)
                 )
-                root = Path(staging.name) / "memories"
+                root = staging / "memories"
                 base = await _workspace_io(checkout, published_root, root)
                 await _workspace_io(migrate_workspace, root)
                 metadata = await self.history(user_id).enabled_threads()
@@ -773,6 +789,53 @@ class Memories:
                             ModelSlot.MEMORY_CONSOLIDATION,
                             provider_registry=self.providers,
                         )
+                        client = MemoryClient(
+                            client,
+                            store=store,
+                            kind=PHASE2,
+                            key="global",
+                            token=token,
+                            config=self.config,
+                            provider=binding.provider,
+                        )
+                        signature = hashlib.sha256(
+                            json.dumps(
+                                {
+                                    "sources": protected,
+                                    "selected": [
+                                        (row["thread_id"], row["source_updated_at"])
+                                        for row in selected
+                                    ],
+                                    "enabled": metadata,
+                                    "controls": controls,
+                                    "model": [binding.provider, binding.model],
+                                    "protocol": consolidation_prompt(
+                                        Path("MEMORY_ROOT")
+                                    ),
+                                    "schema": [1, LOOP_STATE_SCHEMA_VERSION],
+                                },
+                                sort_keys=True,
+                                default=str,
+                            ).encode()
+                        ).hexdigest()
+                        saved = (store.job(PHASE2, "global") or {}).get("checkpoint")
+                        recovery = json.loads(saved) if saved else None
+                        previous_workspace = (
+                            recovery.get("workspace") if recovery else None
+                        )
+                        if recovery and recovery["signature"] == signature:
+                            await _workspace_io(shutil.rmtree, root)
+                            await _workspace_io(
+                                restore_workspace, published_root.parent, root, recovery
+                            )
+                            base = recovery["base"]
+                        else:
+                            recovery = {
+                                "signature": signature,
+                                "base": base,
+                                "phase": "generating",
+                                "attempt": 0,
+                            }
                         diagnostics.update(
                             provider=binding.provider,
                             model=binding.model,
@@ -805,28 +868,67 @@ class Memories:
                             )
                         if migration_needed:
                             prompt += "\n" + render("migration.md")
-                        for attempt in range(2):
-                            worker = asyncio.create_task(
-                                consolidate(
-                                    root=root,
-                                    client=client,
-                                    model=binding.model,
-                                    prompt=prompt,
-                                    parent_policy=self.parent_policy,
-                                    model_info=model_info,
-                                    organization=organization,
+                        if recovery.get("prompt"):
+                            prompt = recovery["prompt"].replace(
+                                recovery.get("root", str(root)), str(root)
+                            )
+                        if previous_failure and previous_failure not in prompt:
+                            prompt += (
+                                "\nPrevious attempt did not finish:\n"
+                                + previous_failure
+                            )
+                        recovery["prompt"] = prompt
+
+                        async def checkpoint(frontier=None):
+                            if frontier is not None:
+                                recovery["frontier"] = {
+                                    "input": frontier.next_input,
+                                    "loop_state": frontier.loop_state.to_payload(),
+                                }
+                            recovery["root"] = str(root)
+                            await _workspace_io(
+                                save_workspace, root, store, token, recovery
+                            )
+
+                        resume = recovery.get("frontier")
+                        if resume:
+                            resume = json.loads(
+                                json.dumps(resume).replace(
+                                    json.dumps(recovery.get("root", str(root)))[1:-1],
+                                    json.dumps(str(root))[1:-1],
                                 )
                             )
-                            try:
-                                done, _ = await asyncio.wait(
-                                    (worker, heartbeat),
-                                    return_when=asyncio.FIRST_COMPLETED,
+                            recovery["frontier"] = resume
+                        for attempt in range(recovery["attempt"], 2):
+                            recovery["attempt"] = attempt
+                            if recovery["phase"] != "reviewing":
+                                await checkpoint()
+                                worker = asyncio.create_task(
+                                    consolidate(
+                                        root=root,
+                                        client=client,
+                                        model=binding.model,
+                                        prompt=prompt,
+                                        parent_policy=self.parent_policy,
+                                        model_info=model_info,
+                                        organization=organization,
+                                        resume=resume,
+                                        checkpoint=checkpoint,
+                                    )
                                 )
-                                for task in done:
-                                    await task
-                            finally:
-                                worker.cancel()
-                                await asyncio.gather(worker, return_exceptions=True)
+                                try:
+                                    done, _ = await asyncio.wait(
+                                        (worker, heartbeat),
+                                        return_when=asyncio.FIRST_COMPLETED,
+                                    )
+                                    for task in done:
+                                        await task
+                                finally:
+                                    worker.cancel()
+                                    await asyncio.gather(worker, return_exceptions=True)
+                                recovery["phase"] = "reviewing"
+                                recovery.pop("frontier", None)
+                                await checkpoint()
                             after = await _workspace_io(tree, root)
                             changed_evidence = {
                                 name: oid
@@ -851,6 +953,7 @@ class Memories:
                                     protected_changes=protected_changes,
                                     controls_changed=controls_changed,
                                 )
+                                store.save_checkpoint(token, None)
                                 raise ValueError(
                                     "memory generator modified source evidence or "
                                     "controls"
@@ -978,6 +1081,14 @@ class Memories:
                                 break
                             except ValueError as exc:
                                 if attempt == 1:
+                                    recovery.update(
+                                        phase="generating",
+                                        attempt=0,
+                                        prompt=consolidation_prompt(root)
+                                        + "\nRepair only these source-review defects:\n"
+                                        + str(exc),
+                                    )
+                                    await checkpoint()
                                     raise
                                 if organization:
                                     organization.stage = "organizing"
@@ -995,6 +1106,13 @@ class Memories:
                                     "independently supported "
                                     "knowledge; do not restart the entire wiki."
                                 )
+                                recovery.update(
+                                    phase="generating",
+                                    attempt=attempt + 1,
+                                    prompt=prompt,
+                                )
+                                resume = None
+                                await checkpoint()
                         if not await asyncio.to_thread(store.heartbeat_phase2, token):
                             raise RuntimeError(
                                 "memory consolidation lease was lost before publication"
@@ -1038,6 +1156,7 @@ class Memories:
                     paths=final_paths,
                     organization_id=run_id,
                 )
+                store.save_checkpoint(token, None)
                 if not store.finish_phase2(token, watermark, selected):
                     raise RuntimeError(
                         "memory consolidation completion was not committed"
@@ -1061,6 +1180,9 @@ class Memories:
                     organization.updated_at = time.time()
                 return "succeeded"
             except PublicationConflict:
+                # The draft's base is no longer publishable. Rebuild against the
+                # current revision without refunding the logical job's budget.
+                store.save_checkpoint(token, None)
                 store.release_job(PHASE2, "global", token)
                 organization.stage = "queued"
                 organization.detail = "Reading updated topics before retrying"
@@ -1118,6 +1240,10 @@ class Memories:
                         if updated and failed
                         else "The memory update could not finish"
                     )
+                    if isinstance(exc, MemoryBudgetExceeded):
+                        organization.detail = (
+                            "Memory update paused at its background budget"
+                        )
                     organization.updated_at = time.time()
                 return "failed"
             finally:
@@ -1128,7 +1254,23 @@ class Memories:
                     heartbeat.cancel()
                     await asyncio.gather(heartbeat, return_exceptions=True)
                 if staging is not None:
-                    staging.cleanup()
+                    # Only the latest durable frontier is retained. Failed/partial
+                    # tool writes never become the next worker's input.
+                    saved = (store.job(PHASE2, "global") or {}).get("checkpoint")
+                    keep = json.loads(saved)["workspace"] if saved else None
+                    if staging.name != keep:
+                        await _workspace_io(shutil.rmtree, staging)
+                    if (
+                        previous_workspace
+                        and previous_workspace != keep
+                        and Path(previous_workspace).name == previous_workspace
+                        and previous_workspace.startswith(".memory-consolidate-")
+                    ):
+                        await _workspace_io(
+                            shutil.rmtree,
+                            published_root.parent / previous_workspace,
+                            ignore_errors=True,
+                        )
 
     async def edit_page(
         self,

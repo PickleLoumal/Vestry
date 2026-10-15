@@ -40,6 +40,7 @@ from vestry.runtime.contracts import (
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
+    WorkActivityEvent,
 )
 from vestry.runtime.durable_intent import (
     DurableIntentClaim,
@@ -412,6 +413,7 @@ class _FakeStore:
         user_id: str | None = None,
         items: list[Any],
         terminal: RunCompletedEvent,
+        preceding_events=(),
     ) -> list[ChatRunEventRecord]:
         self.completed_rollout_commits += 1
         await self.append_response_items(
@@ -424,7 +426,7 @@ class _FakeStore:
             run_id=run_id,
             session_id=session_id,
             user_id=user_id,
-            events=[terminal],
+            events=[*preceding_events, terminal],
         )
 
     async def list_events(
@@ -1314,9 +1316,8 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
     assert store.completed_rollout_commits == 1
     assert store.write_order == [
         "events:run_started",
-        "events:answer_document",
         "response_items",
-        "events:run_completed",
+        "events:answer_document,run_completed",
     ]
 
 
@@ -1734,7 +1735,7 @@ async def test_session_actor_does_not_publish_completed_when_rollout_commit_fail
     persisted_events = [
         event.event for _run_id, _session_id, batch in store.batches for event in batch
     ]
-    assert persisted_events == ["run_started", "answer_document", "run_failed"]
+    assert persisted_events == ["run_started", "run_failed"]
     delivered: list[dict[str, Any]] = []
     while not subscriber.queue.empty():
         message = subscriber.queue.get_nowait()
@@ -1744,14 +1745,9 @@ async def test_session_actor_does_not_publish_completed_when_rollout_commit_fail
         "turn/started",
         "item/started",
         "item/completed",
-        "item/started",
-        "item/completed",
-        "vestry/answer/document",
         "error",
         "turn/completed",
     ]
-    assert delivered[3]["params"]["item"]["text"] == ""
-    assert delivered[4]["params"]["item"]["text"] == "六月预算先稳现金流。"
     error_notification = next(
         notification for notification in delivered if notification["method"] == "error"
     )
@@ -1817,13 +1813,12 @@ async def test_permission_continuation_uses_the_same_completion_barrier() -> Non
     assert [event.event for event in persisted_events] == [
         "run_started",
         "tool_permission_resolved",
-        "answer_document",
         "run_failed",
     ]
     # The coordinator-issued completed event at sequence 3 failed its atomic
     # rollout commit. The actor's synthetic terminal therefore starts at the
     # next owned sequence instead of rewriting the failed event envelope.
-    assert [event.sequence for event in persisted_events] == [0, 1, 2, 4]
+    assert [event.sequence for event in persisted_events] == [0, 1, 4]
 
 
 @pytest.mark.asyncio
@@ -3555,4 +3550,422 @@ async def test_protocol_delta_batch_preserves_replay_and_completion(
         ]
         assert "".join(wire_deltas) == expected
     finally:
+        await actor.close()
+
+@pytest.mark.asyncio
+async def test_stop_closes_checking_in_the_same_durable_batch_as_interruption() -> None:
+    class ClaimedFence(_FakeContinuationIntentStore):
+        async def request_cancellation(self, **_kwargs):
+            return "claimed"
+
+    class CheckingCoordinator:
+        def __init__(self):
+            self.waiting = asyncio.Event()
+
+        async def stream(self, **kwargs):
+            run_id = kwargs["_run_id"]
+            sequence = kwargs["_sequence_start"]
+            yield RunStartedEvent(
+                run_id=run_id,
+                sequence=sequence,
+                input=kwargs["query"],
+                thread_id=kwargs["session_id"],
+            )
+            yield AssistantMessageStartedEvent(
+                run_id=run_id,
+                sequence=sequence + 1,
+                item_id="private-final",
+                phase="final_answer",
+                output_index=0,
+            )
+            yield WorkActivityEvent(
+                run_id=run_id,
+                sequence=sequence + 2,
+                item_id="checking",
+                activity_key="checking_evidence",
+                status="started",
+            )
+            self.waiting.set()
+            await asyncio.Event().wait()
+
+    store = _FakeStore()
+    coordinator = CheckingCoordinator()
+    actor = SessionActor(
+        "checking-session",
+        owner_user_id="dev-token",
+        coordinator=coordinator,
+        event_store=store,
+        intent_checkpoint_store=ClaimedFence(),
+    )
+    run_id = "checking-cancel-run"
+    task = asyncio.create_task(
+        _run_admitted_turn(
+            actor,
+            TurnStartOp(
+                kind="turn/start",
+                query="Check answer",
+                actor="dev-token",
+                user_id="dev-token",
+                provider="glm",
+                provider_model="glm-5.2",
+                run_id=run_id,
+            ),
+        )
+    )
+    actor._active_turn = task
+    try:
+        await asyncio.wait_for(coordinator.waiting.wait(), 2)
+        actor._active_intent_lease_id = "lease"
+        await actor._request_interrupt(run_id)
+        await asyncio.gather(task, return_exceptions=True)
+        events = [event for _, _, batch in store.batches for event in batch]
+        checking = [event for event in events if isinstance(event, WorkActivityEvent)]
+        assert [event.status for event in checking] == ["started", "failed"]
+        assert store.batches[-1][2] == (checking[-1], events[-1])
+        assert isinstance(events[-1], RunInterruptedEvent)
+        assert checking[-1].sequence + 1 == events[-1].sequence
+        assert not any(
+            isinstance(
+                event,
+                (
+                    AnswerDocumentEvent,
+                    AssistantMessageDeltaEvent,
+                    AssistantMessageEvent,
+                ),
+            )
+            for event in events
+        )
+        count = len(store.batches)
+        await actor._emit_aborted(run_id, reason="interrupted")
+        assert len(store.batches) == count
+    finally:
+        await actor.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [False, True])
+async def test_synthetic_terminal_only_closes_unfinished_work(failure: bool) -> None:
+    store = _FakeStore()
+    actor = SessionActor(
+        "work-session",
+        owner_user_id="dev-token",
+        coordinator=object(),
+        event_store=store,
+    )
+    run_id = "work-run"
+    await _admit_control_turn(actor, run_id=run_id, query="Check")
+    events = [
+        WorkActivityEvent(
+            run_id=run_id,
+            sequence=0,
+            item_id="context",
+            activity_key="reviewing_context",
+            status="started",
+        ),
+        WorkActivityEvent(
+            run_id=run_id,
+            sequence=1,
+            item_id="done",
+            activity_key="preparing",
+            status="completed",
+        ),
+        WorkActivityEvent(
+            run_id=run_id,
+            sequence=2,
+            item_id="failed",
+            activity_key="starting_analysis",
+            status="failed",
+        ),
+    ]
+    await store.append_batch(
+        run_id=run_id, session_id=actor.session_id, user_id="dev-token", events=events
+    )
+    try:
+        if failure:
+            await actor._emit_failed(run_id, message="executor failed")
+        else:
+            await actor._emit_aborted(run_id, reason="server_restart")
+        closure, terminal = store.batches[-1][2]
+        assert isinstance(closure, WorkActivityEvent)
+        assert (closure.item_id, closure.status, closure.sequence) == (
+            "context",
+            "failed",
+            3,
+        )
+        assert terminal.sequence == 4
+        assert terminal.event == ("run_failed" if failure else "run_interrupted")
+    finally:
+        await actor.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_mode", ["cancel", "latch", "complete"])
+async def test_final_document_waits_for_its_terminal_seal(stop_mode):
+    class ClaimedFence(_FakeContinuationIntentStore):
+        async def request_cancellation(self, **_kwargs):
+            return "claimed"
+
+    class FinalCoordinator(_FakeCoordinator):
+        def __init__(self):
+            super().__init__()
+            self.final_consumed = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def stream(self, **kwargs):
+            async for event in super().stream(**kwargs):
+                yield event
+                if isinstance(event, AnswerDocumentEvent):
+                    self.final_consumed.set()
+                    await self.release.wait()
+
+    store = _FakeStore()
+    coordinator = FinalCoordinator()
+    actor = SessionActor(
+        "seal-session", owner_user_id="dev-token", coordinator=coordinator,
+        event_store=store, intent_checkpoint_store=ClaimedFence(),
+    )
+    run_id = "seal-run"
+    task = asyncio.create_task(_run_admitted_turn(actor, TurnStartOp(
+        kind="turn/start", query="Check answer", actor="dev-token",
+        user_id="dev-token", provider="glm", provider_model="glm-5.2", run_id=run_id,
+    )))
+    actor._active_turn = task
+    try:
+        await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
+        assert not any(
+            isinstance(event, AnswerDocumentEvent)
+            for _, _, batch in store.batches for event in batch
+        )
+        assert store.response_items == []
+        actor._active_intent_lease_id = "lease"
+        if stop_mode == "cancel":
+            await actor._request_interrupt(run_id)
+        elif stop_mode == "latch":
+            await actor._turn_control.request_interrupt(
+                user_id="dev-token", thread_id=actor.session_id, turn_id=run_id
+            )
+        coordinator.release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        events = [event for _, _, batch in store.batches for event in batch]
+        if stop_mode == "complete":
+            assert [event.event for event in store.batches[-1][2]] == [
+                "answer_document", "run_completed"
+            ]
+            assert store.response_items[-1]["phase"] == "final_answer"
+            assert store.response_items[-1]["content"] == "六月预算先稳现金流。"
+        else:
+            assert isinstance(events[-1], RunInterruptedEvent)
+            assert not any(isinstance(event, AnswerDocumentEvent) for event in events)
+            assert not any(
+                item.get("phase") == "final_answer" for item in store.response_items
+            )
+    finally:
+        coordinator.release.set()
+        await actor.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [False, True])
+async def test_permission_final_is_deferred_until_atomic_seal(stop):
+    class FinalCoordinator(_FakeContinuationCoordinator):
+        def __init__(self):
+            super().__init__()
+            self.final_consumed = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def resolve_tool_permission_stream(self, **kwargs):
+            async for event in super().resolve_tool_permission_stream(**kwargs):
+                yield event
+                if isinstance(event, AnswerDocumentEvent):
+                    self.final_consumed.set()
+                    await self.release.wait()
+
+    store = _FakeStore()
+    coordinator = FinalCoordinator()
+    actor = SessionActor(
+        "seal-permission-session", owner_user_id="dev-token", coordinator=coordinator,
+        event_store=store, intent_checkpoint_store=_FakeContinuationIntentStore(),
+    )
+    await _admit_control_turn(actor, run_id=coordinator.run_id, query="Remember")
+    task = asyncio.create_task(actor._run_tool_permission_continuation(ToolPermissionOp(
+        kind="tool_permission", call_id="call-continue", approved=True,
+        actor="dev-token", user_id="dev-token",
+    )))
+    actor._active_turn = task
+    try:
+        await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
+        assert not any(isinstance(event, AnswerDocumentEvent)
+                       for _, _, batch in store.batches for event in batch)
+        if stop:
+            await actor._turn_control.request_interrupt(
+                user_id="dev-token", thread_id=actor.session_id,
+                turn_id=coordinator.run_id
+            )
+        coordinator.release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        events = [event for _, _, batch in store.batches for event in batch]
+        if stop:
+            assert isinstance(events[-1], RunInterruptedEvent)
+            assert not any(isinstance(event, AnswerDocumentEvent) for event in events)
+        else:
+            assert [event.event for event in store.batches[-1][2]] == [
+                "answer_document", "run_completed"
+            ]
+            assert store.response_items[-1]["phase"] == "final_answer"
+    finally:
+        coordinator.release.set()
+        await actor.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late_status", ["claimed", None, "delayed-ready"])
+async def test_stop_finishing_intent_latch_does_not_cancel_terminal_cleanup(
+    late_status,
+):
+    class DelayedFence(_FakeContinuationIntentStore):
+        def __init__(self):
+            super().__init__()
+            self.cancellation_entered = asyncio.Event()
+            self.release_cancellation = asyncio.Event()
+            self.abandon_entered = asyncio.Event()
+            self.release_abandon = asyncio.Event()
+
+        async def request_cancellation(self, **_kwargs):
+            self.cancellation_entered.set()
+            if late_status != "delayed-ready":
+                await self.release_cancellation.wait()
+            return "claimed" if late_status == "delayed-ready" else late_status
+
+        async def cancellation_ready(self, **_kwargs):
+            if late_status == "delayed-ready":
+                await self.release_cancellation.wait()
+            return True
+
+        async def abandon(self, **kwargs):
+            self.abandon_entered.set()
+            await self.release_abandon.wait()
+            return await super().abandon(**kwargs)
+
+    class FinalCoordinator(_FakeCoordinator):
+        def __init__(self):
+            super().__init__()
+            self.final_consumed = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def stream(self, **kwargs):
+            async for event in super().stream(**kwargs):
+                yield event
+                if isinstance(event, AnswerDocumentEvent):
+                    self.final_consumed.set()
+                    await self.release.wait()
+
+    store = _FakeStore()
+    coordinator = FinalCoordinator()
+    fence = DelayedFence()
+    actor = SessionActor(
+        "seal-cleanup-session", owner_user_id="dev-token", coordinator=coordinator,
+        event_store=store, intent_checkpoint_store=fence,
+    )
+    run_id = "seal-cleanup-run"
+    task = asyncio.create_task(_run_admitted_turn(actor, TurnStartOp(
+        kind="turn/start", query="Check answer", actor="dev-token",
+        user_id="dev-token", provider="glm", provider_model="glm-5.2", run_id=run_id,
+    )))
+    actor._active_turn = task
+    try:
+        await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
+        actor._active_intent_lease_id = "lease"
+        interrupt = asyncio.create_task(actor._request_interrupt(run_id))
+        await asyncio.wait_for(fence.cancellation_entered.wait(), 2)
+        coordinator.release.set()
+        await asyncio.wait_for(fence.abandon_entered.wait(), 2)
+        fence.release_cancellation.set()
+        await asyncio.wait_for(interrupt, 2)
+        assert task.cancelling() == 0
+        assert not task.done()
+        fence.release_abandon.set()
+        await asyncio.gather(task, return_exceptions=True)
+        events = [event for _, _, batch in store.batches for event in batch]
+        assert isinstance(events[-1], RunInterruptedEvent)
+        assert not any(isinstance(event, AnswerDocumentEvent) for event in events)
+    finally:
+        coordinator.release.set()
+        fence.release_cancellation.set()
+        fence.release_abandon.set()
+        await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_terminal_read_does_not_cancel_seal_rejection_cleanup(
+    monkeypatch,
+):
+    class PausedAbandonFence(_FakeContinuationIntentStore):
+        def __init__(self):
+            super().__init__()
+            self.abandon_entered = asyncio.Event()
+            self.release_abandon = asyncio.Event()
+
+        async def abandon(self, **kwargs):
+            self.abandon_entered.set()
+            await self.release_abandon.wait()
+            return await super().abandon(**kwargs)
+
+    class FinalCoordinator(_FakeCoordinator):
+        def __init__(self):
+            super().__init__()
+            self.final_consumed = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def stream(self, **kwargs):
+            async for event in super().stream(**kwargs):
+                yield event
+                if isinstance(event, AnswerDocumentEvent):
+                    self.final_consumed.set()
+                    await self.release.wait()
+
+    store = _FakeStore()
+    fence = PausedAbandonFence()
+    coordinator = FinalCoordinator()
+    actor = SessionActor(
+        "seal-heartbeat-session", owner_user_id="dev-token", coordinator=coordinator,
+        event_store=store, intent_checkpoint_store=fence,
+    )
+    run_id = "seal-heartbeat-run"
+    terminal_read_entered = asyncio.Event()
+    release_terminal_read = asyncio.Event()
+
+    async def delayed_terminal_read(_run_id):
+        terminal_read_entered.set()
+        await release_terminal_read.wait()
+        return False
+
+    monkeypatch.setattr(actor, "_has_terminal_event", delayed_terminal_read)
+    task = asyncio.create_task(_run_admitted_turn(actor, TurnStartOp(
+        kind="turn/start", query="Check answer", actor="dev-token",
+        user_id="dev-token", provider="glm", provider_model="glm-5.2", run_id=run_id,
+    )))
+    actor._active_turn = task
+    try:
+        await asyncio.wait_for(coordinator.final_consumed.wait(), 2)
+        actor._start_intent_lease_heartbeat(run_id=run_id, lease_id="lease")
+        heartbeat = actor._intent_lease_heartbeat_task
+        await asyncio.wait_for(terminal_read_entered.wait(), 2)
+        await actor._turn_control.request_interrupt(
+            user_id="dev-token", thread_id=actor.session_id, turn_id=run_id
+        )
+        coordinator.release.set()
+        await asyncio.wait_for(fence.abandon_entered.wait(), 2)
+        release_terminal_read.set()
+        await asyncio.wait_for(heartbeat, 2)
+        assert task.cancelling() == 0
+        assert not task.done()
+        fence.release_abandon.set()
+        await asyncio.gather(task, return_exceptions=True)
+        events = [event for _, _, batch in store.batches for event in batch]
+        assert isinstance(events[-1], RunInterruptedEvent)
+        assert not any(isinstance(event, AnswerDocumentEvent) for event in events)
+    finally:
+        coordinator.release.set()
+        release_terminal_read.set()
+        fence.release_abandon.set()
         await actor.close()

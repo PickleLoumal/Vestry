@@ -225,7 +225,7 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     final = next(
         item["content"] for item in history if item.get("phase") == "final_answer"
     )
-    assert value_anchor(amount_ref) in final
+    assert value_anchor(amount_ref, origin.evidence[0].display_value) in final
     assert f"[cite:{source_ref}]" in final
     tool = json.loads(
         next(
@@ -276,7 +276,7 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
         "v2", origin.evidence[0].display_value
     )
     assert "display_value" not in amount
-    assert "formula_value" not in amount and "value" not in amount
+    assert "formula_value" not in amount
     assert store.records[2].event["output"] == output_json
     assert target.evidence[-1].quantity == origin.evidence[0].quantity
 
@@ -473,3 +473,175 @@ def test_uncommitted_answer_does_not_contribute_verification_context():
         )
     )
     assert store.verification_context_for_replay() == []
+
+
+def _claim_context_signature(answer):
+    edges = {}
+    for edge in answer.attribution.edges:
+        edges.setdefault(edge.claim_id, set()).update(
+            binding.evidence_id
+            for binding in edge.bindings
+            if binding.role == "context"
+        )
+    assessments = {
+        item.claim_id: item.status for item in answer.attribution.assessments
+    }
+    return [
+        (
+            claim.claim_text,
+            edges.get(claim.claim_id, set()),
+            assessments.get(claim.claim_id),
+        )
+        for claim in answer.attribution.claims
+    ]
+
+
+def test_followup_restores_heading_and_table_context_at_original_claims():
+    from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+
+    draft = (
+        "## **中文😀服务已恢复。** [cite:v2]\n\n"
+        "| Service | Account |\n| --- | --- |\n"
+        "| The service has reopened. [cite:v2] | The account is available. [cite:v1] |"
+    )
+    store, origin = _store()
+    answer, _ = _compile_answer_for_delivery(
+        draft=draft, snapshot=origin, visibility="user"
+    )
+    assert not answer.attribution.citation_groups
+    original_document = answer.document.model_dump_json()
+    original_graph = answer.attribution.model_dump_json()
+    durable = model_visible_answer_text(answer.document, answer.attribution)
+    assert "[cite:" not in durable
+    records = []
+    for record in store.records:
+        event = record.event
+        if record.item_kind == "response_item" and event.get("phase") == "final_answer":
+            event = {**event, "content": durable}
+        elif record.item_kind == "emitted_event":
+            event = {
+                **event,
+                "output": {
+                    "document": json.loads(original_document),
+                    "attribution": json.loads(original_graph),
+                },
+            }
+        records.append(replace(record, event=event))
+    replay = CanonicalChatTranscriptStore(records=tuple(records))
+    target = _target(origin)
+    history = replay.history_messages_for_attribution(target)
+    projected = next(
+        item["content"] for item in history if item.get("phase") == "final_answer"
+    )
+    assert "**中文😀服务已恢复。**[cite:v1]" in projected
+    assert (
+        "| The service has reopened.[cite:v1] | The account is available.[cite:v2] |"
+        in projected
+    )
+    recovered, _ = _compile_answer_for_delivery(
+        draft=projected, snapshot=target, visibility="user"
+    )
+    assert _claim_context_signature(recovered) == _claim_context_signature(answer)
+    assert all(
+        status not in {"verified_direct", "verified_derived"}
+        for _, _, status in _claim_context_signature(recovered)
+    )
+    assert (
+        replay.history_messages()
+        == CanonicalChatTranscriptStore(records=tuple(records)).history_messages()
+    )
+    assert answer.document.model_dump_json() == original_document
+    assert answer.attribution.model_dump_json() == original_graph
+    # Round-trip storage keeps the original plain provider history unchanged.
+    assert (
+        model_visible_answer_text(
+            AnswerDocument.model_validate_json(original_document),
+            AttributionGraphSnapshot.model_validate_json(original_graph),
+        )
+        == durable
+    )
+
+
+def test_followup_sentence_group_does_not_broadcast_sources_between_claims():
+    origin, _ = _result()
+    draft = "The service has reopened; [cite:v2] the account is available. [cite:v1]"
+    answer, _ = _compile_answer_for_delivery(
+        draft=draft, snapshot=origin, visibility="user"
+    )
+    assert any(
+        len(group.claim_ids) == 2 for group in answer.attribution.citation_groups
+    )
+    target = _target(origin)
+    projected = model_visible_answer_text(
+        answer.document,
+        answer.attribution,
+        evidence_references=ModelEvidenceReferenceIndex.from_snapshot(
+            target
+        ).reference_by_evidence_id,
+    )
+    assert "The service has reopened;[cite:v1]" in projected
+    assert "the account is available.[cite:v2]" in projected
+    assert "[cite:v1,v2]" not in projected and "[cite:v2,v1]" not in projected
+    recovered, _ = _compile_answer_for_delivery(
+        draft=projected, snapshot=target, visibility="user"
+    )
+    assert _claim_context_signature(recovered) == _claim_context_signature(answer)
+
+
+def test_followup_missing_reference_does_not_guess_or_erase_other_claim_bindings():
+    origin, _ = _result()
+    answer, _ = _compile_answer_for_delivery(
+        draft=(
+            "## The service has reopened. [cite:v2]\n\n"
+            "The account is available. [cite:v1]"
+        ),
+        snapshot=origin,
+        visibility="user",
+    )
+    partial = {origin.evidence[1].evidence_id: "v9"}
+    projected = model_visible_answer_text(
+        answer.document, answer.attribution, evidence_references=partial
+    )
+    assert "## The service has reopened.[cite:v9]" in projected
+    assert "The account is available." in projected
+    assert projected.count("[cite:") == 1
+    assert model_visible_answer_text(
+        answer.document, answer.attribution, evidence_references={}
+    ) == model_visible_answer_text(answer.document, answer.attribution)
+
+
+def test_followup_context_projection_does_not_turn_premise_into_context():
+    origin, _ = _result()
+    amount = value_anchor("v1", origin.evidence[0].display_value)
+    answer, _ = _compile_answer_for_delivery(
+        draft=(
+            f"| Summary |\n| --- |\n| Account {amount}; "
+            "The service has reopened. [cite:v2] |"
+        ),
+        snapshot=origin,
+        visibility="user",
+    )
+    target = _target(origin)
+    projected = model_visible_answer_text(
+        answer.document,
+        answer.attribution,
+        evidence_references=ModelEvidenceReferenceIndex.from_snapshot(
+            target
+        ).reference_by_evidence_id,
+    )
+    assert value_anchor("v2", origin.evidence[0].display_value) in projected
+    assert "[cite:v2]" not in projected
+    assert "[cite:v1]" in projected
+    recovered, _ = _compile_answer_for_delivery(
+        draft=projected, snapshot=target, visibility="user"
+    )
+    assert _claim_context_signature(recovered) == _claim_context_signature(answer)
+    assert {
+        (binding.evidence_id, binding.role)
+        for edge in recovered.attribution.edges
+        for binding in edge.bindings
+    } == {
+        (binding.evidence_id, binding.role)
+        for edge in answer.attribution.edges
+        for binding in edge.bindings
+    }

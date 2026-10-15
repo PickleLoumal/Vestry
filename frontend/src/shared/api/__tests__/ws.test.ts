@@ -263,7 +263,6 @@ describe('ChatWsClient canonical notifications', () => {
 
   it.each([
     ['missing', undefined],
-    ['null', null],
     ['unknown', 'analysis'],
   ])('rejects an agent item whose phase is %s', async (_label, phase) => {
     const onCanonicalNotification = vi.fn()
@@ -297,12 +296,12 @@ describe('ChatWsClient canonical notifications', () => {
     expect(client.getLastSeq()).toBe(0)
   })
 
-  it('accepts only the two canonical agent phases', async () => {
+  it('accepts provisional and resolved agent item starts', async () => {
     const onCanonicalNotification = vi.fn()
     const client = new ChatWsClient({ onCanonicalNotification })
     const socket = await drive(client)
 
-    for (const [index, phase] of ['commentary', 'final_answer'].entries()) {
+    for (const [index, phase] of [null, 'commentary', 'final_answer'].entries()) {
       socket.emit({
         method: 'item/started',
         seq: index + 1,
@@ -320,11 +319,25 @@ describe('ChatWsClient canonical notifications', () => {
       })
     }
 
-    expect(onCanonicalNotification).toHaveBeenCalledTimes(2)
+    expect(onCanonicalNotification).toHaveBeenCalledTimes(3)
     expect(onCanonicalNotification.mock.calls.map(([message]) => message.item.phase)).toEqual([
+      null,
       'commentary',
       'final_answer',
     ])
+  })
+
+  it.each(['completed', 'retracted'])('accepts unresolved completion only for a retraction: %s', async (status) => {
+    const onCanonicalNotification = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onCanonicalNotification, onProtocolViolation })
+    const socket = await drive(client)
+    socket.emit({ method: 'item/completed', seq: 1, params: {
+      threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 1,
+      item: { type: 'agentMessage', id: 'preview', text: 'Provisional', phase: null, status },
+    } })
+    expect(onCanonicalNotification).toHaveBeenCalledTimes(status === 'retracted' ? 1 : 0)
+    expect(onProtocolViolation).toHaveBeenCalledTimes(status === 'completed' ? 1 : 0)
   })
 
   it('rejects a reasoning summary-part notification without its canonical index', async () => {

@@ -1,0 +1,126 @@
+/* Source chain and desktop token values: CodexCommandMenu.provenance.md. */
+.codex-command-menu {
+  --mention-surface: #fff;
+  --mention-text: #0d0d0d;
+  --mention-description: #8f8f8f;
+  --mention-hover: #0000000d;
+  --mention-border: #0000001a;
+  --mention-radius: 16px;
+  --mention-row-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: var(--codex-command-menu-max-height, 320px);
+  overflow: hidden;
+  padding: 4px;
+  border: 1px solid var(--mention-border);
+  border-radius: var(--mention-radius);
+  background: var(--mention-surface);
+  color: var(--mention-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 430;
+  line-height: calc(1.25 / .875);
+  letter-spacing: normal;
+  -webkit-app-region: no-drag;
+}
+:where(.dark, [data-theme="dark"]) .codex-command-menu {
+  --mention-surface: #303030;
+  --mention-text: #ededed;
+  --mention-description: #afafaf;
+  --mention-hover: #ffffff1a;
+  --mention-border: #ffffff26;
+}
+@supports (corner-shape: superellipse(1.5)) {
+  .codex-command-menu {
+    --mention-radius: 20px;
+    --mention-row-radius: 15px;
+  }
+  .codex-command-menu,
+  .codex-command-menu-item { corner-shape: superellipse(1.5); }
+}
+.codex-command-menu-list {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.codex-command-menu-list::-webkit-scrollbar { display: none; }
+.codex-command-menu-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 4px 8px;
+  background: var(--mention-surface);
+  color: var(--mention-description);
+}
+.codex-command-menu-list > section + section > .codex-command-menu-heading { padding-top: 8px; }
+.codex-command-menu-empty { padding: 5px 8px; color: var(--mention-description); }
+.codex-command-menu-item {
+  display: flex;
+  width: 100%;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 5px 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--mention-row-radius);
+  background: transparent;
+  color: var(--mention-text);
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  opacity: .75;
+  cursor: default;
+  outline: none;
+}
+.codex-command-menu-item[aria-selected="true"],
+.codex-command-menu-item:focus-visible {
+  background: var(--mention-hover);
+  opacity: 1;
+}
+.codex-command-menu-item:disabled { opacity: .5; pointer-events: none; }
+.codex-command-menu-detail {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mention-description);
+  font: inherit;
+}
+
+/* The source scroll timeline fades only the edge that has more content. */
+@property --mention-top-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --mention-bottom-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes codex-mention-edge-fade {
+  0%, 1% { --mention-top-fade: 0px; --mention-bottom-fade: 1rem; }
+  99%, 100% { --mention-top-fade: 1rem; --mention-bottom-fade: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  .codex-command-menu-list {
+    mask-image: linear-gradient(to bottom, transparent, black var(--mention-top-fade) calc(100% - var(--mention-bottom-fade)), transparent);
+    animation-name: codex-mention-edge-fade;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self y);
+  }
+}
+
+.codex-command-menu-detail[data-position="trailing"] {
+  flex: 0 0 auto;
+  max-width: 50%;
+  margin-left: auto;
+  text-align: end;
+}

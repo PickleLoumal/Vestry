@@ -5,9 +5,11 @@ import {
   defaultStackParser,
   eventFiltersIntegration,
 } from '@sentry/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   enrichSentryEvent,
+  diagnosticValue,
+  DIAGNOSTIC_MAX_BYTES,
   parseDiagnosticUser,
   requestBodyDiagnostics,
 } from '../../../packages/telemetry/sentry'
@@ -67,7 +69,7 @@ describe('real Sentry envelopes', () => {
     expect(result.attachments[0].filename).toBe('request-0-ledger.csv')
     expect(new TextDecoder().decode(result.attachments[0].data)).toBe('原始 CSV\nBODY_CANARY')
   })
-  it('keeps the full body and deep capture context through SDK limits in an attachment', async () => {
+  it('keeps deep context and error identity while bounding large diagnostic attachments', async () => {
     const envelopes: unknown[] = []
     const client = new BrowserClient({
       dsn: 'https://public@example.com/1',
@@ -110,7 +112,10 @@ describe('real Sentry envelopes', () => {
     const attachment = items.find(([header]) => header.type === 'attachment')?.[1] as Uint8Array
     const diagnostic = JSON.parse(new TextDecoder().decode(attachment))
     expect(diagnostic.operation.a.b.c.input).toBe('DEEP_CANARY')
-    expect(diagnostic.exception_details.exceptions[0].api_error).toEqual(body)
+    expect(diagnostic.exception_details.exceptions[0].api_error.details).toContain('原始证据')
+    expect(diagnostic.exception_details.exceptions[0].api_error.details).toContain('[Diagnostic truncated]')
+    expect(attachment.byteLength).toBeLessThanOrEqual(DIAGNOSTIC_MAX_BYTES)
+    expect(new TextDecoder().decode(attachment)).not.toContain('FINAL_CANARY')
     expect(event.tags).toMatchObject({
       provider: 'typesafe',
       model: 'jev-1.13.0',
@@ -118,6 +123,27 @@ describe('real Sentry envelopes', () => {
     })
     expect(JSON.stringify(event).length).toBeLessThan(1024 * 1024)
     await client.close()
+  })
+  it('bounds deep/shared graphs without invoking accessors or recursively reporting failures', () => {
+    let graph: unknown = { text: 'x'.repeat(1000000) }
+    for (let depth = 0; depth < 30; depth += 1) graph = { left: graph, right: graph }
+    const normalized = diagnosticValue(graph)
+    expect(JSON.stringify(normalized).length).toBeLessThan(DIAGNOSTIC_MAX_BYTES)
+    const getter = vi.fn(() => { throw new Error('unsafe getter') })
+    const input = Object.defineProperty({}, 'unsafe', { enumerable: true, get: getter })
+    expect(diagnosticValue(input)).toEqual({ unsafe: '[Accessor]' })
+    expect(getter).not.toHaveBeenCalled()
+    const proxy = new Proxy({}, { ownKeys: () => { throw new Error('unsafe proxy') } })
+    expect(() => enrichSentryEvent({}, { originalException: proxy })).not.toThrow()
+  })
+  it('does not allocate oversized uploaded inputs for diagnostics', async () => {
+    const blob = new Blob(['x'.repeat(DIAGNOSTIC_MAX_BYTES + 1)])
+    const read = vi.fn(() => { throw new Error('must not read') })
+    Object.defineProperty(blob, 'arrayBuffer', { value: read })
+    const result = await requestBodyDiagnostics(blob)
+    expect(read).not.toHaveBeenCalled()
+    expect(result.attachments).toEqual([])
+    expect(result.body).toMatchObject({ diagnostic_truncated: true, bytes: blob.size })
   })
   it.each([
     [true, 1],

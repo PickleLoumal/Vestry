@@ -200,15 +200,20 @@ def test_legacy_quant_get_accounts_is_not_registered() -> None:
     assert "quant_get_accounts" not in registry.handlers
 
 
-def test_every_model_capability_has_exactly_one_supported_addressing_path():
+@pytest.mark.parametrize("unlimited", [False, True])
+def test_every_model_capability_has_exactly_one_supported_addressing_path(unlimited):
     registry = _build_registry()
     from vestry.orchestrator.tool_pool import (
         ToolPoolRequest,
         ToolRegistry,
         compile_tool_execution_snapshot,
+        is_tool_admitted,
     )
 
     catalog = ToolRegistry(registry.tool_defs)
+    registry = compile_tool_execution_snapshot(
+        catalog, ToolPoolRequest(mode="chat", unlimited=unlimited)
+    )
     provider_function_names = {
         tool["name"]
         for tool in registry.provider_tools()
@@ -217,6 +222,9 @@ def test_every_model_capability_has_exactly_one_supported_addressing_path():
     assert {"tool_search", "use_tool"}.issubset(provider_function_names)
 
     for tool_def in registry.tool_defs:
+        if not is_tool_admitted(tool_def, registry.request):
+            assert tool_def.name not in provider_function_names
+            continue
         if tool_def.catalog.exposure == "direct":
             if not tool_def.is_native:
                 scoped = compile_tool_execution_snapshot(
@@ -224,6 +232,7 @@ def test_every_model_capability_has_exactly_one_supported_addressing_path():
                     ToolPoolRequest(
                         mode="chat",
                         enabled_tool_names=frozenset({tool_def.name}),
+                        unlimited=unlimited,
                     ),
                 )
                 assert any(
@@ -293,7 +302,7 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     assert "exact payable statement_id" in payment_write_description
     assert "creates no ledger transaction until approved" in (payment_write_description)
     assert defs_by_name["propose_credit_card_payment"].tool_ref == (
-        "propose_credit_card_payment@4"
+        "propose_credit_card_payment@5"
     )
     assert (
         by_name["propose_credit_card_payment"]["parameters"]["properties"][

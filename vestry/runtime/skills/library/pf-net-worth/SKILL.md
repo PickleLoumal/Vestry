@@ -2,7 +2,7 @@
 name: pf-net-worth
 display_name: Net worth
 domain: personal_finance
-version: "4"
+version: "5"
 priority: 80
 description: "Produce an evidence-backed point-in-time net-worth statement and comparable change analysis from canonical balances and explicit external assets or liabilities."
 when_to_use: "Use for net worth, assets and liabilities, balance-sheet composition, account coverage gaps, or change between comparable balance snapshots."
@@ -41,9 +41,7 @@ historical net worth. If the previous snapshot has a different scope, disclose
 the difference or use comparison scope rather than presenting a clean growth
 rate.
 
-Return the as-of date and scope, assets and liabilities by category/account,
-totals, net worth, liquid assets, off-ledger assumptions, coverage gaps, and—
-only when supported—a change bridge to a comparable prior snapshot. A requested
+A requested
 CSV, chart, or spreadsheet is generated as a sourced analysis artifact.
 
 ## Analysis contract

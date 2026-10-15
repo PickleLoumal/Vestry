@@ -1,29 +1,33 @@
 ---
 title: Profile
-description: Update your photo, identity, timezone, and reporting currency and verify each saved result.
+description: Update your photo and identity, and inspect when you recorded financial activity.
 ---
 
-Open **Settings → Profile**.
+Open **Settings → Profile**. Timezone, reporting currency, and appearance are under [General](/docs/account-and-app/general).
 
 ## Change your profile photo
 
 Choose a JPEG, PNG, or WebP image up to **2 MiB**. Wait for upload success; the avatar is saved by the upload itself and does not require another **Save changes** action.
 
-Upload before changing other fields, or save those edits first. Uploading a new avatar can reset unsaved identity and timezone inputs to their stored values. Copy any text you need to retain. An upload failure is separate from a profile save failure.
-
-Use the upload action rather than a local filesystem path. The current profile update path can accept HTTPS image URLs; it does not enforce a universal trusted-host allowlist. An external image can contact its host when displayed.
+Upload before editing your name and username, or save those edits first. An avatar update can replace unsaved identity inputs with their stored values. An upload failure is separate from an identity save failure.
 
 ## Update identity and timezone
 
-Edit display name, username, and the optional fields shown. Choose timezone with the map selector, then select **Save changes**.
+Edit **Display name** and **Username**, then select **Save changes**. A non-empty username is required. Wait for the save to finish before leaving.
 
-Timezone controls today, period boundaries, profile-local dates, and Automation schedules. Stored transaction business dates are not timestamps that move to another day when you change timezone.
+Timezone is now saved separately in **Settings → General**. See [Timezone](/docs/account-and-app/general#timezone); changing it does not change a transaction's stored business date.
 
 ## Change reporting currency
 
-Select the currency for consolidated views. A canonical ledger must exist before this preference can save. Native account currencies and historical transaction amounts remain unchanged; existing budget currency compatibility needs separate review.
+Use **Settings → General → Reporting currency**. It saves independently of identity. See [Reporting currency](/docs/account-and-app/general#reporting-currency) for the ledger and historical-budget boundaries.
 
-**Save changes** submits profile and changed reporting currency through independent operations. One can succeed while the other fails. Inspect each error and the returned values, then retry only the unsaved part.
+## Bookkeeping activity
+
+The activity calendar shows when you recorded transactions, using your saved timezone. Switch between **Daily**, **Weekly**, and **Cumulative** views and inspect a cell for its count.
+
+This measures recording activity, not spending, the number of Chat messages, or the transaction's business date. Importing older transactions creates activity on their recording date. A transfer counts once; editing a transaction does not move its original recording date, and deleted transactions are excluded.
+
+If the calendar cannot load, select **Retry**. A failed read is not an empty history.
 
 ## Troubleshooting
 
@@ -31,7 +35,6 @@ Select the currency for consolidated views. A canonical ledger must exist before
 | --- | --- |
 | Avatar rejected | JPEG/PNG/WebP format and 2 MiB maximum |
 | Identity draft changed after upload | Reapply copied input after the avatar finishes saving |
-| Save changes disabled | Make a change, provide a non-empty username and timezone, use a valid currency code, and wait for upload/current save |
-| Reporting currency fails | Confirm ledger initialization and inspect the currency-specific error |
-| Consolidated total differs | Compare native positions first, then FX and reporting currency |
-| Dates appear unexpected | Verify timezone and the owning view's actual date boundary |
+| Save changes disabled | Change an identity field, provide a non-empty username, and wait for upload or save |
+| Currency or dates appear unexpected | Check [General settings](/docs/account-and-app/general), then the affected view's date and currency scope |
+| Calendar differs from transaction dates | Compare recording dates rather than the business dates assigned to those transactions |

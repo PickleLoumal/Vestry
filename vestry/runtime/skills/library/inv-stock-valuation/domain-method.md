@@ -104,17 +104,3 @@
   may span different business mixes, accounting, rates, and risk regimes.
 - Wide method disagreement is information about uncertainty; do not hide it
   behind a precise composite.
-
-## Evidence-bearing output requirements
-
-- State valuation date, currency, diluted-share basis, selected and rejected
-  methods, and the economic reason for each choice.
-- For every method, show source inputs, normalizations, formulas, bridge,
-  assumptions, low/base/high values, and sensitivity or uncertainty.
-- Provide a football-field comparison and explicitly explain method divergence,
-  overlap, and any weighting used.
-- Compare ranges with dated market price and show margin of safety or
-  upside/downside without converting it into a guaranteed target.
-- Separate reported facts, sourced forecasts, user assumptions, and model
-  judgments. Close with failure conditions, missing evidence, and an appendix
-  that lets every displayed value be reproduced.

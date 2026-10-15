@@ -7,7 +7,7 @@ Handles account management operations for self-hosted ledger.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 
@@ -34,6 +34,7 @@ from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.accounts import (
     AccountActivitySummaryResponse,
     AccountArchiveResponse,
+    AccountBalanceHistoryResponse,
     AccountCreateRequest,
     AccountCreateResponse,
     AccountDeleteResponse,
@@ -112,7 +113,9 @@ async def preview_account_reconciliation(
     try:
         return TargetBalancePreviewResponse.model_validate(
             await svc.preview_target_balance(
-                account_id=account_id, target_balance=request.target_balance
+                account_id=account_id,
+                target_balance=request.target_balance,
+                as_of=request.as_of,
             )
         )
     except (ReconciliationError, ValueError) as exc:
@@ -202,6 +205,35 @@ async def get_account_reconciliation(
     if row is None:
         raise HTTPException(status_code=404, detail="Reconciliation not found")
     return ReconciliationRecordResponse.model_validate(row)
+
+
+@router.get(
+    "/{account_id}/balance-history", response_model=AccountBalanceHistoryResponse
+)
+async def account_balance_history(
+    repo: AccountRepositoryDep,
+    account_id: str,
+    period: Literal["1m", "3m", "6m", "all"] = "1m",
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> AccountBalanceHistoryResponse:
+    if (start_date is None) != (end_date is None):
+        raise HTTPException(
+            status_code=422, detail="Provide both start_date and end_date"
+        )
+    if start_date is not None and end_date is not None and start_date > end_date:
+        raise HTTPException(
+            status_code=422, detail="start_date must not exceed end_date"
+        )
+    result = await repo.get_balance_history(
+        account_id,
+        months={"1m": 1, "3m": 3, "6m": 6, "all": None}[period],
+        start_date=start_date,
+        end_date=end_date,
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Account not found")
+    return AccountBalanceHistoryResponse.model_validate(result)
 
 
 @router.get(

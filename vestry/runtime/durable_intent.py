@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.runtime.contracts import (
     ExecutionMode,
     FrozenJsonObject,
@@ -25,7 +26,7 @@ from vestry.runtime.contracts import (
     RuntimeModel,
     ToolLogicalIdentity,
 )
-from vestry.runtime.json_types import freeze_json_value
+from vestry.runtime.json_types import freeze_json_value, thaw_json_object
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.transcript_items import ContextCheckpointItem
 
@@ -99,7 +100,7 @@ class IntentFrontierCheckpoint(RuntimeModel):
     continuation_state: FrozenJsonObject | None = None
     loop_state: ResponsesLoopState | None = None
     next_input: FrozenJsonValue = Field(default_factory=list)
-    attribution_snapshot: FrozenJsonObject | None = None
+    attribution_snapshot: AttributionRunSnapshot | None = None
     tool_runtime_state: FrozenJsonObject | None = None
     contract_snapshot: IntentContractSnapshot | None = None
     compacted: bool = False
@@ -122,6 +123,15 @@ class IntentFrontierCheckpoint(RuntimeModel):
             raise ValueError("intent checkpoint query must not be blank")
         return value
 
+    @field_validator("attribution_snapshot", mode="before")
+    @classmethod
+    def _validate_attribution_snapshot(cls, value):
+        if value is None or isinstance(value, AttributionRunSnapshot):
+            return value
+        return AttributionRunSnapshot.model_validate_json(
+            json.dumps(thaw_json_object(value))
+        )
+
     @model_validator(mode="after")
     def _validate_frontier_shape(self) -> IntentFrontierCheckpoint:
         if self.tool_pool_request is not None:
@@ -134,12 +144,7 @@ class IntentFrontierCheckpoint(RuntimeModel):
         ):
             raise ValueError("intent checkpoint request differs from contract")
         if self.attribution_snapshot is not None:
-            from vestry.attribution.contracts import AttributionRunSnapshot
-            from vestry.runtime.json_types import thaw_json_object
-
-            snapshot = AttributionRunSnapshot.model_validate_json(
-                json.dumps(thaw_json_object(self.attribution_snapshot))
-            )
+            snapshot = self.attribution_snapshot
             if snapshot.run_id != self.run_id or snapshot.session_id != self.session_id:
                 raise ValueError("intent attribution frontier identity mismatch")
         if self.phase == "admitted":
@@ -421,6 +426,44 @@ class DurableIntentCheckpointStore:
     def __init__(self, *, memory: Any, lease_seconds: float = 180.0) -> None:
         self._memory = memory
         self._lease_seconds = max(10.0, float(lease_seconds))
+        self._attribution_prefix = None
+
+    def _serialize_checkpoint(self, checkpoint: IntentFrontierCheckpoint):
+        """Reuse immutable graph bytes without changing storage or hash identity."""
+        values = checkpoint.model_dump(
+            mode="json", exclude_none=False, exclude={"attribution_snapshot"}
+        )
+
+        def encode(value):
+            return json.dumps(
+                value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            )
+
+        keys = sorted((*values, "attribution_snapshot"))
+        split = keys.index("attribution_snapshot")
+        leading = (
+            "{"
+            + "".join(f"{encode(key)}:{encode(values[key])}," for key in keys[:split])
+            + '"attribution_snapshot":'
+        )
+        snapshot = checkpoint.attribution_snapshot
+        cached = self._attribution_prefix
+        if cached is None or cached[0] is not snapshot or cached[1] != leading:
+            encoded = (
+                "null" if snapshot is None else encode(snapshot.model_dump(mode="json"))
+            )
+            prefix = leading + encoded
+            cached = (snapshot, leading, prefix, hashlib.sha256(prefix.encode("utf-8")))
+            self._attribution_prefix = cached
+        suffix = (
+            "".join(
+                f",{encode(key)}:{encode(values[key])}" for key in keys[split + 1 :]
+            )
+            + "}"
+        )
+        digest = cached[3].copy()
+        digest.update(suffix.encode("utf-8"))
+        return cached[2] + suffix, "sha256:" + digest.hexdigest()
 
     async def admit(
         self,
@@ -436,14 +479,7 @@ class DurableIntentCheckpointStore:
 
         if checkpoint.frontier_index != 0 or checkpoint.phase != "admitted":
             raise ValueError("intent admission requires an admitted frontier zero")
-        serialized = checkpoint.storage_payload()
-        payload = json.dumps(
-            serialized,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        checkpoint_hash = stable_payload_sha256(serialized)
+        payload, checkpoint_hash = self._serialize_checkpoint(checkpoint)
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """
@@ -479,14 +515,7 @@ class DurableIntentCheckpointStore:
         lease has moved to another actor.
         """
 
-        serialized = checkpoint.storage_payload()
-        payload = json.dumps(
-            serialized,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        checkpoint_hash = stable_payload_sha256(serialized)
+        payload, checkpoint_hash = self._serialize_checkpoint(checkpoint)
         async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
@@ -542,14 +571,7 @@ class DurableIntentCheckpointStore:
             or checkpoint.contract_snapshot is None
         ):
             raise ValueError("sealed admission requires a turn contract")
-        serialized = checkpoint.storage_payload()
-        payload = json.dumps(
-            serialized,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        checkpoint_hash = stable_payload_sha256(serialized)
+        payload, checkpoint_hash = self._serialize_checkpoint(checkpoint)
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """

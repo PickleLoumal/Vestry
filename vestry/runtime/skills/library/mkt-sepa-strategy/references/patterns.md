@@ -56,8 +56,4 @@ A rare extreme-advance variant with a tight subsequent range. Because selection
 criteria are sensitive to window and survivorship bias, report the thresholds
 and do not attach a success-rate claim without a cited study.
 
-## Output
-
-Return measured features, framework thresholds, pass/fail/unavailable criteria,
-and alternative classifications. A pivot or breakout observation is not an
-instruction to enter a position.
+A pivot or breakout observation is not an instruction to enter a position.

@@ -12,6 +12,7 @@ import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
@@ -22,7 +23,7 @@ from vestry.config import get_settings
 from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventStore
-from vestry.runtime.chat_turn_control import ChatProtocolRecord
+from vestry.runtime.chat_turn_control import ChatProtocolRecord, ChatReplaySnapshot
 from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunError,
@@ -645,9 +646,16 @@ async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
             self.closed.append(code)
 
     class _ActorHandle:
-        async def fetch_replay(self, *, after_seq: int, user_id: str) -> list[Any]:
-            del after_seq, user_id
-            return []
+        async def replay_snapshot(self, *, user_id: str):
+            del user_id
+            return ChatReplaySnapshot(0, ("i1",), None)
+
+        async def fetch_replay_pages(
+            self, *, after_seq: int, user_id: str, through_sequence: int
+        ):
+            del after_seq, user_id, through_sequence
+            for page in []:
+                yield page
 
         async def active_tip_turn_id(self, *, user_id: str) -> str | None:
             del user_id
@@ -706,7 +714,6 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
     from unittest.mock import AsyncMock, Mock
 
     class Socket:
-
         def __init__(self):
             self.requests = iter(
                 [
@@ -743,7 +750,8 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
     actor = SimpleNamespace(
         attach=Mock(return_value=subscriber),
         detach=Mock(),
-        fetch_replay=AsyncMock(side_effect=ValueError("invalid history")),
+        replay_snapshot=AsyncMock(side_effect=ValueError("invalid history")),
+        fetch_replay_pages=Mock(side_effect=ValueError("invalid history")),
     )
     admitted = AsyncMock()
     monkeypatch.setattr(
@@ -766,11 +774,14 @@ async def test_failed_bootstrap_does_not_admit_buffered_mutation(monkeypatch):
     assert socket.closed == [1011]
 
 
-@pytest.mark.parametrize("error,retryable", [
-    (ValueError("invalid persisted contract"), False),
-    (TimeoutError("database timeout"), True),
-    (asyncpg.CannotConnectNowError("starting"), True),
-])
+@pytest.mark.parametrize(
+    "error,retryable",
+    [
+        (ValueError("invalid persisted contract"), False),
+        (TimeoutError("database timeout"), True),
+        (asyncpg.CannotConnectNowError("starting"), True),
+    ],
+)
 def test_bootstrap_retryability_classifies_the_underlying_failure(error, retryable):
     wrapped = RuntimeError("sidecars unavailable")
     wrapped.__cause__ = error
@@ -843,3 +854,203 @@ async def test_session_state_votes_and_proposal_sidecar_filtering() -> None:
     assert by_id["i4"]["posthoc_verification"] == posthoc_verification
     assert message["activeTipTurnId"] == "tip-xyz"
     assert message["activeTurnId"] == "turn-live"
+
+
+@pytest.mark.asyncio
+async def test_paged_bootstrap_orders_boundary_before_buffered_live_and_deduplicates():
+    from tests.test_chat_history_compact_replay import record
+    from vestry.runtime.chat_protocol import protocol_record_notification
+
+    first = record(
+        1, "turn_started", {"turn": {"id": "turn-1", "status": "inProgress"}}
+    )
+    second = record(
+        2, "turn_completed", {"turn": {"id": "turn-1", "status": "completed"}}
+    )
+    third = record(
+        3, "turn_started", {"turn": {"id": "turn-2", "status": "inProgress"}}
+    )
+    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    visible = AsyncMock(return_value=("turn-1", "turn-2"))
+
+    async def pages(**_kwargs):
+        yield (first,)
+        for value in [second, third]:
+            subscriber.queue.put_nowait(
+                {
+                    "type": "protocol_record",
+                    "seq": value.sequence,
+                    "data": protocol_record_notification(value),
+                }
+            )
+        yield (second,)
+
+    actor = SimpleNamespace(
+        replay_snapshot=AsyncMock(
+            return_value=ChatReplaySnapshot(2, ("turn-1",), None)
+        ),
+        fetch_replay_pages=pages,
+        visible_turn_ids=visible,
+        active_turn_id=AsyncMock(return_value="turn-2"),
+    )
+    sent = []
+    delivered = asyncio.Event()
+
+    async def send(message):
+        sent.append(message)
+        if message.get("seq") == 3:
+            delivered.set()
+
+    websocket = SimpleNamespace(send_json=send)
+    ready = asyncio.Event()
+    task = asyncio.create_task(
+        agents_module._bootstrap_ws_send_loop(
+            websocket,
+            actor,
+            subscriber,
+            session_id="thread",
+            actor="owner",
+            after_seq=0,
+            analysis_service=SimpleNamespace(
+                get_turn_sidecars=AsyncMock(return_value=[])
+            ),
+            subscribe_request_id="subscribe",
+            ready=ready,
+        )
+    )
+    try:
+        await asyncio.wait_for(delivered.wait(), 1)
+        assert ready.is_set()
+        assert [message.get("seq") for message in sent if "seq" in message] == [1, 2, 3]
+        assert [message.get("method") for message in sent] == [
+            "turn/started",
+            "turn/completed",
+            "vestry/session/state",
+            "vestry/replay/completed",
+            None,
+            "turn/started",
+        ]
+        visible.assert_not_awaited()
+        assert sent[2]["params"]["activeTurnId"] is None
+        assert sent[2]["params"]["activeTipTurnId"] == "turn-1"
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+@pytest.mark.parametrize("after_seq", [0, 1])
+@pytest.mark.parametrize("terminal_status", ["completed", "interrupted", "failed"])
+@pytest.mark.parametrize("next_turn", [False, True])
+@pytest.mark.asyncio
+async def test_bootstrap_lifecycle_stays_at_canonical_watermark(
+    after_seq, terminal_status, next_turn
+):
+    """Raw commit and a new admission cannot get ahead of the replay prefix."""
+    from dataclasses import replace
+
+    from tests.test_chat_history_compact_replay import record
+    from vestry.runtime.chat_protocol import protocol_record_notification
+    from vestry.runtime.chat_turn_control import InMemoryChatTurnControl
+
+    control = InMemoryChatTurnControl(intent_store=None, event_store=None)
+    started = record(
+        1, "turn_started", {"turn": {"id": "turn", "status": "inProgress"}}
+    )
+    started = replace(started, turn_id="turn")
+    terminal = replace(
+        record(
+            2, "turn_completed", {"turn": {"id": "turn", "status": terminal_status}}
+        ),
+        turn_id="turn",
+    )
+    admitted = replace(
+        record(3, "turn_started", {"turn": {"id": "next", "status": "inProgress"}}),
+        turn_id="next",
+    )
+    canonical = {1: started}
+    control._protocol_records[("owner", "thread")] = canonical
+    # Model the actual split commit: raw ownership has already advanced while
+    # canonical publication is still at the old in-progress turn.
+    control._active[("owner", "thread")] = "next" if next_turn else None
+    snapshot = await control.replay_snapshot(user_id="owner", thread_id="thread")
+    assert snapshot == ChatReplaySnapshot(1, ("turn",), "turn")
+    subscriber = SimpleNamespace(queue=asyncio.Queue())
+    tail = [terminal, admitted] if next_turn else [terminal]
+
+    async def pages(**kwargs):
+        assert kwargs["through_sequence"] == 1
+        # Canonical append commits after capture but before any page payload.
+        for value in tail:
+            canonical[value.sequence] = value
+            subscriber.queue.put_nowait(
+                {
+                    "type": "protocol_record",
+                    "seq": value.sequence,
+                    "data": protocol_record_notification(value),
+                }
+            )
+        async for page in control.history_record_pages(
+            user_id="owner",
+            thread_id="thread",
+            after_sequence=kwargs["after_seq"],
+            through_sequence=kwargs["through_sequence"],
+        ):
+            yield page
+
+    sent = []
+    delivered = asyncio.Event()
+
+    async def send(message):
+        sent.append(message)
+        if message.get("seq") == tail[-1].sequence:
+            delivered.set()
+
+    handle = SimpleNamespace(
+        replay_snapshot=AsyncMock(return_value=snapshot),
+        fetch_replay_pages=pages,
+        active_turn_id=AsyncMock(side_effect=AssertionError("raw state is ahead")),
+        visible_turn_ids=AsyncMock(
+            side_effect=AssertionError("raw admission is ahead")
+        ),
+    )
+    task = asyncio.create_task(
+        agents_module._bootstrap_ws_send_loop(
+            SimpleNamespace(send_json=send),
+            handle,
+            subscriber,
+            session_id="thread",
+            actor="owner",
+            after_seq=after_seq,
+            analysis_service=SimpleNamespace(
+                get_turn_sidecars=AsyncMock(return_value=[])
+            ),
+            subscribe_request_id="subscribe",
+            ready=asyncio.Event(),
+        )
+    )
+    try:
+        await asyncio.wait_for(delivered.wait(), 1)
+        state = next(
+            m["params"] for m in sent if m.get("method") == "vestry/session/state"
+        )
+        assert state["activeTurnId"] == state["activeTipTurnId"] == "turn"
+        boundary = next(
+            i
+            for i, m in enumerate(sent)
+            if m.get("method") == "vestry/replay/completed"
+        )
+        assert sent[boundary]["params"]["seq"] == 1
+        assert [m["seq"] for m in sent[:boundary] if "seq" in m] == (
+            [1] if not after_seq else []
+        )
+        assert [m["seq"] for m in sent[boundary:] if "seq" in m] == [
+            v.sequence for v in tail
+        ]
+        latest = await control.replay_snapshot(user_id="owner", thread_id="thread")
+        assert latest.active_turn_id == ("next" if next_turn else None)
+        assert latest.visible_turn_ids == (("turn", "next") if next_turn else ("turn",))
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task

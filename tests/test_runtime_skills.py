@@ -96,7 +96,7 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
     assert "`value_marker`" in section
-    assert "[100.00 HKD](value:v3)" in section
+    assert "copy its returned `value_marker` exactly" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     assert "`resource` (string, optional)" in section
@@ -165,6 +165,19 @@ def test_skill_runtime_section_ignores_empty_recommendations() -> None:
         recommended_ids=[],
     )
     assert "Recommended for this turn" not in section
+
+
+def test_always_loaded_evidence_protocol_owns_single_final_authoring() -> None:
+    protocol = SkillRegistry.default().load_body("fact-citation")
+    assert protocol
+    assert "publish_answer" not in protocol
+    assert "one final answer" in protocol
+    normalized = " ".join(protocol.split())
+    assert "There is no later citation-selection pass." in normalized
+    assert "Missing or conflicting evidence remains unsupported." in normalized
+    assert "Ordinary replies need no invented evidence" in normalized
+    section = skill_runtime_section(catalog_markdown="", skill_tool_available=False)
+    assert section.count(protocol) == 1
 
 
 def test_empty_skill_body_has_no_metadata_fallback(
@@ -350,13 +363,13 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "46"),
+        ("fact-citation", "54"),
         ("goal-builder", "11"),
         ("pf-savings-goals", "16"),
         ("mkt-market-data", "8"),
-        ("chain-of-thought", "3"),
-        ("fs-earnings-analysis", "4"),
-        ("fs-initiating-coverage", "4"),
+        ("chain-of-thought", "4"),
+        ("fs-earnings-analysis", "5"),
+        ("fs-initiating-coverage", "6"),
     ],
 )
 def test_changed_evidence_contract_skills_have_auditable_versions(
@@ -372,7 +385,9 @@ def test_reasoning_skill_does_not_reintroduce_numeric_shortcuts() -> None:
 
     assert "Show the reasoning steps" not in reasoning
     assert "default: HKD" not in reasoning
-    assert "never expose private chain-of-thought or provider reasoning" in reasoning
+    assert "Do not expose private chain-of-thought or provider reasoning." in " ".join(
+        reasoning.split()
+    )
 
 
 @pytest.mark.asyncio

@@ -56,12 +56,10 @@ capital structure, financing terms, management plan, and minimum cash floor.
 
 - Cash, ARR, headcount, and cap-table bridges must close exactly to their reported
   endpoints; identify every residual rather than hiding it in an adjustment.
-- Recalculate rates from the displayed numerators and denominators and label cohort,
+- Recalculate rates from their source numerators and denominators and label cohort,
   period, currency, and GAAP/non-GAAP basis.
 - Stress the few variables that change the decision, including collection delay
   and fundraising timing, rather than presenting a decorative sensitivity grid.
-- Recalculate every rate from displayed numerator and denominator; the monthly
-  schedule, ARR bridge, headcount bridge, and cap table must close to their endpoints.
 
 ## Scenario interpretation and limitations
 
@@ -82,10 +80,3 @@ cash schedule and first cash-floor breach. Benchmark comparisons require matchin
 stage, geography, business model, and metric definition. Fundraising values do not
 predict achievable terms, and treasury yields do not remove liquidity, duration,
 credit, or currency constraints.
-
-## Evidence-bearing output requirements
-
-Report the decision, cash-floor date, financing need, operating baseline, metric
-definitions, scenario assumptions, major driver sensitivities, and which assumptions
-management must validate next. Every external benchmark and financing fact carries
-source/date; every derived amount names currency, period, cohort, formula, and inputs.
