@@ -245,10 +245,10 @@ def test_public_preview_fixture_matches_consumer_contract(resolver) -> None:
     import json
     from pathlib import Path
 
-    fixture = json.loads(
-        (Path(__file__).parents[1] / "fixtures/evidence_preview_consumer.json").read_text()
-    )
+    fixture_path = Path(__file__).parents[1] / "fixtures/evidence_preview_consumer.json"
+    fixture = json.loads(fixture_path.read_text())
     assert _split_results(resolver, fixture["raw"]) == {fixture["normalized"]}
     entry = fixture["evidence"][0]
     assert entry["handle"]["alias"] == resolver.canonical_alias_for_reference("v1")
-    assert entry["item"]["evidence_id"] == resolver.evidence_for_reference("v1").evidence_id
+    evidence = resolver.evidence_for_reference("v1")
+    assert entry["item"]["evidence_id"] == evidence.evidence_id

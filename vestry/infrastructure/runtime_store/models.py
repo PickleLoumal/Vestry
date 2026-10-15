@@ -19,7 +19,8 @@ class Interaction(BaseModel):
     response_summary: str = Field(
         description=(
             "Plain-text projection for search and session-title context; equals "
-            "document.plain_text when an attributed answer exists, otherwise run status text. "
+            "document.plain_text when an attributed answer exists, "
+            "otherwise run status text. "
             "Answer rendering uses document and attribution."
         )
     )

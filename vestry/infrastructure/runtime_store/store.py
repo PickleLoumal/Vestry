@@ -236,11 +236,11 @@ class RuntimeStore:
                     archived_row_count=phase_report.archived_row_count,
                     prior_destructive_cutover=(phase_report.prior_destructive_cutover),
                 )
-            from vestry.infrastructure.runtime_store.assistant_stream_phase_migration import (
-                migrate_assistant_stream_phase,
+            from vestry.infrastructure.runtime_store import (
+                assistant_stream_phase_migration as stream_phase_migration,
             )
 
-            if await migrate_assistant_stream_phase(self):
+            if await stream_phase_migration.migrate_assistant_stream_phase(self):
                 logger.info("assistant_stream_phase_migration_completed")
             migrated = await migrate_legacy_chat_hardcut(self)
             if migrated:

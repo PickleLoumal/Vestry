@@ -20,6 +20,7 @@ from vestry.runtime.contracts import (
     ToolCallEvent,
     ToolResultEvent,
     VerificationEvent,
+    WorkActivityEvent,
 )
 from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
@@ -267,7 +268,7 @@ def _agentic_request(run_id: str, **overrides: object) -> TurnRequest:
         "provider_model": "glm-test",
         "session_id": "session-lifecycle",
         "assistant_id": "assistant-lifecycle",
-        "metadata": {"surface": "test"},
+        "metadata": {"surface": "test", "turn_execution_kind": "chat"},
     }
     values.update(overrides)
     return TurnRequest(**values)  # type: ignore[arg-type]
@@ -729,14 +730,26 @@ async def test_data_named_proposal_does_not_create_an_answer_interaction() -> No
 async def test_output_duration_measures_the_whole_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from types import SimpleNamespace
+
     from vestry.runtime.loop import engine
 
-    timestamps = iter((100.0, 101.25))
-    monkeypatch.setattr(engine.time, "perf_counter", lambda: next(timestamps))
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(engine, "time", SimpleNamespace(perf_counter=lambda: clock.now))
+
+    async def generate(context):
+        result = await _Agent()(context)
+        clock.now = 100.5
+        return result
+
+    async def verify(context, agent):
+        result = await _Verifier()(context, agent)
+        clock.now = 101.25
+        return result
     loop = _loop(
 
-        agent=_Agent(),
-        verification=_Verifier(),
+        agent=generate,
+        verification=verify,
     )
 
     outcome = await loop.invoke(_agentic_request("run-total-duration"))
@@ -744,6 +757,11 @@ async def test_output_duration_measures_the_whole_turn(
     assert outcome.output is not None
     assert outcome.output.duration_ms == 1250
     assert outcome.output.duration_ms != 6
+    checking = [event for event in outcome.events
+                if isinstance(event, WorkActivityEvent)
+                and event.activity_key == "checking_evidence"]
+    assert [event.status for event in checking] == ["started", "completed"]
+    assert checking[1].duration_ms == 750
 
 
 def test_loop_rejects_an_emitter_owned_by_another_run() -> None:
@@ -760,10 +778,11 @@ def test_loop_rejects_an_emitter_owned_by_another_run() -> None:
 
 @pytest.mark.asyncio
 async def test_provider_http_status_survives_terminal_failure_for_background_policy():
-    from vestry.infrastructure.clients.deepseek_responses import DeepSeekHTTPError
     from vestry.application.services.chat_suggestions import (
-        SuggestionResearchError, suggestion_failure_kind,
+        SuggestionResearchError,
+        suggestion_failure_kind,
     )
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekHTTPError
 
     async def explode(*_args):
         raise DeepSeekHTTPError(status_code=402, message="Balance required",
