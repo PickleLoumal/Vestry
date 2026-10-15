@@ -97,12 +97,14 @@ vi.mock('../ToolPermissionCard', () => ({
     permission,
     proposalGroup,
     categoryRowsOnly,
+    hideDetails,
     onDecision,
     onApproveProposalGroup,
   }: {
     permission?: ToolPermissionState
     proposalGroup?: ProposalGroupView
     categoryRowsOnly?: boolean
+    hideDetails?: boolean
     onDecision?: (callId: string, approved: boolean) => Promise<void> | void
     onApproveProposalGroup?: (
       messageId: number,
@@ -112,6 +114,7 @@ vi.mock('../ToolPermissionCard', () => ({
   }) => (
     <div
       data-category-rows-only={categoryRowsOnly || undefined}
+      data-hide-details={hideDetails || undefined}
       data-testid={
         proposalGroup
           ? `proposal-group-${proposalGroup.group_id}`
@@ -607,6 +610,27 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Streaming answer')
   })
 
+  it('uses the existing work row for evidence checking while the final answer is withheld', () => {
+    const { container } = renderRow(buildMessage({
+      answerItemId: undefined,
+      isLoading: true,
+      streamComplete: false,
+      content: '',
+      document: null,
+      attribution: null,
+      runTimeline: [{
+        kind: 'work_activity',
+        itemId: 'work:run-1:checking-evidence',
+        activityKey: 'checking_evidence',
+        status: 'started',
+        metadata: {},
+      }],
+    }))
+    expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent('Evidence checking')
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
+    expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
+  })
+
   it('keeps pre-model work rows when model reasoning starts', () => {
     const { container } = renderRow(
       buildMessage({
@@ -984,6 +1008,122 @@ describe('StructuredStrategistRow', () => {
       [42, 'category-1', 3],
       [42, 'category-2', 8],
     ])
+  })
+
+  it.each(['category_change', 'account_reconciliation'])(
+    'keeps %s cards separated when the answer explains them individually',
+    (kind) => {
+      const first = proposalGroup({ group_id: 'first', kind })
+      const second = proposalGroup({ group_id: 'second', kind })
+      const explanation = attributedAnswerFixture('This account needs a separate explanation.')
+      const answer = answerWithBlocks('Review.', [
+        { type: 'proposal_ref', block_id: 'first-ref', group_id: first.group_id },
+        ...explanation.document.blocks,
+        { type: 'proposal_ref', block_id: 'second-ref', group_id: second.group_id },
+      ])
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <StructuredStrategistRow
+              msg={buildMessage({ ...answer, proposalGroups: [first, second] })}
+              onToolPermissionDecision={vi.fn()}
+              showLogo={false}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+      expect(document.querySelector('[data-proposal-ref="first"]')).toContainElement(
+        screen.getByTestId('proposal-group-first')
+      )
+      expect(document.querySelector('[data-proposal-ref="second"]')).toContainElement(
+        screen.getByTestId('proposal-group-second')
+      )
+      expect(document.querySelectorAll(kind === 'category_change'
+        ? '[data-category-proposal-card]' : '[data-reconciliation-proposal-stack]')).toHaveLength(2)
+    }
+  )
+
+  it('stacks referenced reconciliation groups in answer order without merging approval identities', () => {
+    const accountGroup = (id: string, name: string, status = 'pending') => {
+      const group = proposalGroup({ group_id: id, kind: 'account_reconciliation', status })
+      group.items[0] = {
+        ...group.items[0],
+        action_type: 'reconcile_account_balance',
+        current_revision: {
+          ...group.items[0].current_revision,
+          details: {
+            account_id: id,
+            account_name: name,
+            currency: 'CNY',
+            balance_before: '100.00',
+            target_balance: '110.00',
+            difference_amount: '10.00',
+            transaction_date: '2026-10-13',
+          },
+        },
+      }
+      return group
+    }
+    const first = accountGroup('reconcile-1', 'WeChat', 'approved')
+    const second = { ...accountGroup('reconcile-2', 'Octopus'), version: 8 }
+    const unreferenced = accountGroup('unreferenced', 'Other account')
+    const transaction = proposalGroup()
+    const answer = answerWithBlocks(
+      'Account balances.',
+      [first, second, transaction].map((group) => ({
+        type: 'proposal_ref' as const,
+        block_id: group.group_id,
+        group_id: group.group_id,
+      }))
+    )
+    const approve = vi.fn()
+    const { container } = render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <StructuredStrategistRow
+            msg={buildMessage({
+              ...answer,
+              proposalGroups: [second, unreferenced, transaction, first],
+              runTimeline: [
+                {
+                  kind: 'proposal',
+                  groupId: second.group_id,
+                  proposalGroup: { ...second, version: 2 },
+                },
+              ],
+            })}
+            onToolPermissionDecision={vi.fn()}
+            onApproveProposalGroup={approve}
+            showLogo={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    expect(container.querySelectorAll('[data-reconciliation-proposal-stack]')).toHaveLength(1)
+    const firstRef = container.querySelector('[data-proposal-ref="reconcile-1"]') as HTMLElement
+    const secondRef = container.querySelector('[data-proposal-ref="reconcile-2"]') as HTMLElement
+    expect(firstRef.querySelector('[data-reconciliation-proposal-stack]')).not.toBeNull()
+    expect(secondRef).toBeEmptyDOMElement()
+    expect(screen.getByRole('status', { name: 'Approved' }).closest('header')).toHaveTextContent(
+      'WeChat'
+    )
+    fireEvent.pointerEnter(firstRef.querySelector('[data-expanded]') as HTMLElement)
+    expect(screen.getAllByRole('region', { name: 'Account reconciliation details' })).toHaveLength(
+      2
+    )
+    expect(screen.queryByText('Other account')).not.toBeInTheDocument()
+    for (const id of [first.group_id, second.group_id]) {
+      const controller = screen.getByTestId(`proposal-group-${id}`)
+      expect(controller).toHaveAttribute('data-hide-details', 'true')
+      fireEvent.click(within(controller).getByRole('button', { name: 'approve proposal' }))
+    }
+    expect(approve.mock.calls).toEqual([
+      [42, first.group_id, 3],
+      [42, second.group_id, 8],
+    ])
+    expect(screen.getByTestId('proposal-group-group-1')).not.toHaveAttribute('data-hide-details')
   })
 
   it('renders a referenced artifact inside the typed answer body', () => {

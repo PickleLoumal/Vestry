@@ -293,17 +293,14 @@ describe('chatPageReducer', () => {
     })
   })
 
-  it('fails closed on an invalid attributed answer pair', () => {
+  it('preserves the already validated document and attribution objects', () => {
     const answer = attributedAnswerFixture('Runway is 11 months.')
-    expect(() =>
-      chatPageReducer(
-        [buildStrategistMessage()],
-        chatPageActions.setAttributedAnswer(2, 'answer-1', 'live', answer.document, {
-          ...answer.attribution,
-          document_id: 'different-document',
-        })
-      )
-    ).toThrow()
+    const state = chatPageReducer(
+      [buildStrategistMessage()],
+      chatPageActions.setAttributedAnswer(2, 'answer-1', 'live', answer.document, answer.attribution)
+    )
+    expect(state[0].document).toBe(answer.document)
+    expect(state[0].attribution).toBe(answer.attribution)
   })
 
   it('settles errors and running tools without hiding an existing answer', () => {

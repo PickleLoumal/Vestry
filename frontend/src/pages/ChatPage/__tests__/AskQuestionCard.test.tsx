@@ -372,7 +372,7 @@ describe('AskQuestionCard', () => {
     expect(screen.getByText(/Invalid clarification payload/i)).toBeInTheDocument()
   })
 
-  it('shows option descriptions inline and reveals overflowing text on hover', () => {
+  it('shows option descriptions inline and reveals overflowing text on hover', async () => {
     render(<AskQuestionCard permission={basePermission()} onSubmit={vi.fn()} onCancel={vi.fn()} />)
 
     expect(screen.getByText('Questions')).toBeInTheDocument()
@@ -396,12 +396,13 @@ describe('AskQuestionCard', () => {
       scrollWidth: { configurable: true, value: 160 },
     })
 
+    fireEvent.pointerEnter(description)
     fireEvent.mouseEnter(description)
 
     expect(description).toHaveClass(
       '[mask-image:linear-gradient(to_right,#000_calc(100%_-_20px),transparent)]'
     )
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Main')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Main')
     expect(description.closest('label')?.querySelector('svg')).toBeNull()
   })
 

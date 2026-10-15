@@ -3,6 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatNavigationRail, chatNavigationItems } from '../ChatNavigationRail'
 import type { ChatMessage } from '../types'
 
+const previewRender = vi.hoisted(() => vi.fn())
+vi.mock('react-markdown', () => ({
+  default: ({ children }: { children: string }) => {
+    previewRender(children)
+    return children
+  },
+}))
+
 const motion = vi.hoisted(() => ({ reduced: false }))
 vi.mock('framer-motion', () => ({ useReducedMotion: () => motion.reduced }))
 
@@ -121,6 +129,7 @@ describe('Codex conversation navigation', () => {
     ])
   })
   it('matches the four-message threshold and measured 48px gutter', () => {
+    vi.useFakeTimers()
     const short = mount(history.slice(0, 6))
     expect(screen.queryByRole('navigation')).toBeNull()
     short.unmount()
@@ -128,10 +137,16 @@ describe('Codex conversation navigation', () => {
     mount()
     expect(screen.queryByRole('navigation')).toBeNull()
     inset = 48
-    act(() => resize())
+    act(() => {
+      resize()
+      vi.advanceTimersByTime(20)
+    })
     expect(screen.getAllByRole('button')).toHaveLength(4)
     inset = 32
-    act(() => resize())
+    act(() => {
+      resize()
+      vi.advanceTimersByTime(20)
+    })
     expect(screen.queryByRole('navigation')).toBeNull()
   })
   it('releases streaming follow before jumping and respects reduced motion', () => {
@@ -143,7 +158,8 @@ describe('Codex conversation navigation', () => {
       scrollTo.mock.invocationCallOrder[0]
     )
     motion.reduced = true
-    rerender(<ChatNavigationRail {...props} />)
+    // The mock has no matchMedia subscription; invalidate the memoized props.
+    rerender(<ChatNavigationRail {...props} messages={[...props.messages]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Jump to user message 3' }))
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 1600, behavior: 'instant' })
   })
@@ -180,6 +196,11 @@ describe('Codex conversation navigation', () => {
     expect(screen.queryByRole('tooltip')).toBeNull()
   })
   it('drags through turns instantly and suppresses the synthetic release click', () => {
+    let frame: FrameRequestCallback = () => {}
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frame = callback
+      return 1
+    })
     const { scrollTo } = mount()
     const first = screen.getByRole('button', { name: 'Jump to user message 1' })
     const third = screen.getByRole('button', { name: 'Jump to user message 3' })
@@ -190,11 +211,37 @@ describe('Codex conversation navigation', () => {
     fireEvent.pointerDown(first, { pointerId: 7, button: 0, buttons: 1 })
     fireEvent.pointerMove(first, { pointerId: 7, buttons: 1, clientY: 25 })
     expect(third).toHaveAttribute('data-scrub-target', 'true')
+    expect(scrollTo).not.toHaveBeenCalled()
+    act(() => frame(16))
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 1600, behavior: 'instant' })
     fireEvent.pointerUp(first, { pointerId: 7, button: 0 })
     fireEvent.click(first)
     expect(scrollTo).toHaveBeenCalledOnce()
     expect(first.releasePointerCapture).toHaveBeenCalledWith(7)
+  })
+  it('keeps one preview surface while hovering between markers', () => {
+    mount()
+    fireEvent.focus(screen.getByRole('button', { name: 'Jump to user message 2' }))
+    const preview = screen.getByRole('tooltip')
+    previewRender.mockClear()
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Jump to user message 3' }))
+    expect(screen.getByRole('tooltip')).toBe(preview)
+    expect(previewRender).toHaveBeenCalledExactlyOnceWith('Message 6')
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Jump to user message 3' }))
+    expect(previewRender).toHaveBeenCalledTimes(1)
+  })
+  it('coalesces drag navigation and flushes the final target on release', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1)
+    const { scrollTo } = mount()
+    const buttons = screen.getAllByRole('button')
+    document.elementFromPoint = vi.fn(() => buttons[1])
+    fireEvent.pointerDown(buttons[0], { pointerId: 7, button: 0, buttons: 1 })
+    fireEvent.pointerMove(buttons[0], { pointerId: 7, buttons: 1, clientY: 15 })
+    document.elementFromPoint = vi.fn(() => buttons[2])
+    fireEvent.pointerMove(buttons[0], { pointerId: 7, buttons: 1, clientY: 25 })
+    expect(scrollTo).not.toHaveBeenCalled()
+    fireEvent.pointerUp(buttons[0], { pointerId: 7, button: 0 })
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1600, behavior: 'instant' })
   })
   it('cleans up observers when switching sessions or unmounting', () => {
     const { unmount } = mount()

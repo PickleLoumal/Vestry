@@ -129,22 +129,25 @@
 .cw-island-content {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 .cw-section + .cw-section::before {
   content: "";
   display: block;
   height: .5px;
-  margin: 4px 12px 8px;
+  margin: 8px 12px;
   background: var(--cw-border);
 }
 .cw-section-header {
   display: flex;
   width: 100%;
   min-width: 0;
+  min-height: 28px;
   align-items: center;
   gap: 8px;
   padding-inline: 12px;
+}
+.cw-section-header p {
+  margin-block: 0;
 }
 /* The shared Selection shell owns all outside padding. No nested inset. */
 .cw-island .cw-section-header,

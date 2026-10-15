@@ -94,14 +94,14 @@ describe('FinancialMissionPlanChip', () => {
     expect(screen.getByRole('button', { name: 'Step 3 / 3' })).toBeInTheDocument()
   })
 
-  it('uses the Agent thinking light-pill shell with Codex step projection', async () => {
+  it('preserves the Mission pill shell with Codex step projection', async () => {
     const { container } = render(<FinancialMissionPlanChip mission={missionFixture()} />)
 
     const chip = container.querySelector('[data-financial-mission-plan-chip]')
     expect(chip).toBeInTheDocument()
 
     const trigger = screen.getByRole('button', { name: 'Step 3 / 4' })
-    expect(trigger).toHaveClass('thinking-orbs-light-pill', 'h-8', 'rounded-full')
+    expect(trigger).toHaveClass('financial-mission-pill', 'h-8', 'rounded-full')
     expect(container.querySelector('[data-financial-mission-progress="50"]')).toBeInTheDocument()
 
     fireEvent.click(trigger)

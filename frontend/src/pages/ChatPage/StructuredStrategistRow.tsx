@@ -1,5 +1,7 @@
+import { SourceFavicon } from '@/components/widgets/SourceFavicon'
 import { toastIcons } from '@/components/ui/toast-icons'
 import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
+import { AccountReconciliationProposalStack } from '@/components/tool-permission/ToolPermissionCard/accountReconciliation'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { VestryCard } from '@/components/ui/VestryCard'
@@ -9,7 +11,6 @@ import {
   isPendingAnswerItemId,
   pendingAnswerItemId,
 } from '@/components/widgets'
-import { cn } from '@/lib/utils'
 import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
 import { hasPostHocVerifiableNumericEvidence } from '@/lib/postHocVerificationCoverage'
 import { customFetch } from '@/shared/api/fetcher'
@@ -140,6 +141,7 @@ const isTurnComplete = (msg: ChatMessage): boolean =>
   msg.streamComplete === true || (msg.streamComplete === undefined && msg.isLoading !== true)
 
 type ProposalGroup = NonNullable<ChatMessage['proposalGroups']>[number]
+const mergedProposalGroups = new WeakMap<RunTimelineItem[], WeakMap<ProposalGroup[], ProposalGroup[]>>()
 
 /**
  * Keep the proposal's first timeline position while resolving its card from the newest snapshot.
@@ -148,9 +150,12 @@ type ProposalGroup = NonNullable<ChatMessage['proposalGroups']>[number]
  * cards or history-only ordering drift.
  */
 export const mergeProposalGroupsForDisplay = (
-  runTimeline: RunTimelineItem[],
-  hydratedGroups: ProposalGroup[]
+  runTimeline: RunTimelineItem[] = NO_RUN_TIMELINE,
+  hydratedGroups: ProposalGroup[] = NO_PROPOSAL_GROUPS
 ): ProposalGroup[] => {
+  let hydrated = mergedProposalGroups.get(runTimeline)
+  const cached = hydrated?.get(hydratedGroups)
+  if (cached) return cached
   const orderedIds: string[] = []
   const latestById = new Map<string, ProposalGroup>()
 
@@ -173,10 +178,16 @@ export const mergeProposalGroupsForDisplay = (
   })
   hydratedGroups.forEach(upsert)
 
-  return orderedIds.flatMap((groupId) => {
+  const result = orderedIds.flatMap((groupId) => {
     const group = latestById.get(groupId)
     return group ? [group] : []
   })
+  if (!hydrated) {
+    hydrated = new WeakMap()
+    mergedProposalGroups.set(runTimeline, hydrated)
+  }
+  hydrated.set(hydratedGroups, result)
+  return result
 }
 
 const proposalActivityNoun = (group: ProposalGroup): string => {
@@ -259,6 +270,11 @@ const WORK_ACTIVITY_COPY: Record<
     started: 'Preparing source verification',
     completed: 'Prepared source verification',
     failed: 'Could not prepare source verification',
+  },
+  checking_evidence: {
+    started: 'Evidence checking',
+    completed: 'Evidence checked',
+    failed: 'Could not check evidence',
   },
   starting_analysis: {
     started: 'Starting model analysis',
@@ -461,6 +477,7 @@ const NarrativeSection = memo(function NarrativeSection({
           renderProposalRef={renderProposalRef}
           postHocVerification={postHocVerification}
           postHocVerificationPending={postHocVerificationPending}
+          streamComplete={msg.streamComplete}
         />
       </div>
     )
@@ -502,18 +519,16 @@ const ToolPermissionSection = ({
 }
 
 const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
-  const sourceUrls = entries.filter((entry) => !entry.kind).map((entry) => entry.url)
+  const sourceUrls = [...new Set(entries.filter((entry) => !entry.kind).map((entry) => entry.url))]
   if (sourceUrls.length === 0) {
     return null
   }
 
   return (
-    <div className="ml-1 flex flex-wrap items-center gap-2 border-l border-border pl-2">
-      <span className="shrink-0 text-[11px] text-muted-foreground">Sources</span>
+    <div className="vestry-type-small ml-1 inline-flex items-center gap-1.5">
       <div className="flex items-center -space-x-1.5">
-        {sourceUrls.slice(0, 5).map((url, index) => {
+        {sourceUrls.slice(0, 3).map((url, index) => {
           const domain = getDomain(url)
-          const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=16`
 
           return (
             <a
@@ -523,27 +538,16 @@ const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
               rel="noopener noreferrer"
               title={domain}
               aria-label={`Open source ${domain}`}
-              className="relative flex h-5 w-5 items-center justify-center overflow-hidden rounded-full border border-border bg-background transition-transform hover:z-10 hover:scale-110"
+              className="relative inline-flex size-4 shrink-0 items-center justify-center outline-none hover:z-10 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-subtle"
               style={{ zIndex: 10 - index }}
             >
-              <img
-                src={faviconUrl}
-                alt=""
-                className="size-3"
-                onError={(event) => {
-                  ;(event.target as HTMLImageElement).style.display = 'none'
-                  ;(event.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden')
-                }}
-              />
-              <span className="hidden text-[8px] font-medium uppercase text-secondary-text">
-                {domain.charAt(0)}
-              </span>
+              <SourceFavicon domain={url} />
             </a>
           )
         })}
       </div>
-      <span className="sr-only">
-        {entries.length} source{entries.length > 1 ? 's' : ''}
+      <span className="shrink-0 text-[11px] leading-4 text-muted-foreground">
+        {sourceUrls.length} source{sourceUrls.length > 1 ? 's' : ''}
       </span>
     </div>
   )
@@ -683,7 +687,6 @@ function MessageFooterIconTooltip({
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent
         side="top"
-        variant="compact"
         className="mb-0.5"
       >
         {label}
@@ -979,26 +982,52 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       ),
     [runTimeline]
   )
-  const displayedProposalGroups = useMemo(
+  const projectedProposalGroups = useMemo(
     () => mergeProposalGroupsForDisplay(runTimeline, proposalGroups),
     [proposalGroups, runTimeline]
   )
-  const categoryProposalGroups = useMemo(() => {
-    const referencedGroups = new Map<string, ProposalGroup>()
+  // A new timeline array need not change its proposal projection. Keep the
+  // ordered group identities stable so unrelated deltas do not replace the
+  // timeline renderer callback. New snapshots, removals and reordering still
+  // invalidate it, including same-version hydrated status changes.
+  const previousProposalProjection = useRef(projectedProposalGroups)
+  if (
+    previousProposalProjection.current.length !== projectedProposalGroups.length ||
+    previousProposalProjection.current.some(
+      (group, index) => group !== projectedProposalGroups[index]
+    )
+  ) {
+    previousProposalProjection.current = projectedProposalGroups
+  }
+  const displayedProposalGroups = previousProposalProjection.current
+  // Adjacency is authored intent: prose and container boundaries keep cards
+  // separate. Group presentation only; each proposal keeps its approval identity.
+  const proposalBatches = useMemo(() => {
+    const byId = new Map(displayedProposalGroups.map((group) => [group.group_id, group]))
+    const batches = new Map<string, ProposalGroup[] | false>()
     const collect = (blocks: AnswerBlock[]) => {
+      let run: ProposalGroup[] = []
       for (const block of blocks) {
-        if (block.type === 'proposal_ref') {
-          const group = displayedProposalGroups.find((group) => group.group_id === block.group_id)
-          if (group?.kind === 'category_change') referencedGroups.set(group.group_id, group)
-        } else if (block.type === 'blockquote') {
-          collect(block.blocks)
-        } else if (block.type === 'list') {
+        const group = block.type === 'proposal_ref' ? byId.get(block.group_id) : undefined
+        if (group && ['category_change', 'account_reconciliation'].includes(group.kind)) {
+          if (run.length && run[0].kind === group.kind) {
+            run.push(group)
+            batches.set(group.group_id, false)
+          } else {
+            run = [group]
+            batches.set(group.group_id, run)
+          }
+        } else {
+          run = []
+        }
+        if (block.type === 'blockquote') collect(block.blocks)
+        if (block.type === 'list') {
           for (const item of block.items) collect(item.blocks)
         }
       }
     }
     collect(msg.document?.blocks ?? [])
-    return [...referencedGroups.values()]
+    return batches
   }, [displayedProposalGroups, msg.document?.blocks])
   const fallbackToolPermissions = useMemo(
     () =>
@@ -1083,14 +1112,17 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         return null
       }
       const isCategory = proposalGroup.kind === 'category_change'
-      if (isCategory && categoryProposalGroups[0]?.group_id !== groupId) return false
-      const groups = isCategory ? categoryProposalGroups : [proposalGroup]
+      const isReconciliation = proposalGroup.kind === 'account_reconciliation'
+      const batch = proposalBatches.get(groupId)
+      if (batch === false) return false
+      const groups = batch ?? [proposalGroup]
 
       const cards = groups.map((group) => (
         <ToolPermissionCard
           key={group.group_id}
           proposalGroup={group}
           categoryRowsOnly={isCategory}
+          hideDetails={isReconciliation}
           messageId={msg.id}
           canAct={canActOnProposalGroups}
           decisionContainer={
@@ -1110,18 +1142,15 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           {cards}
         </VestryCard>
       ) : (
-        <div className={cn(
-          'max-w-3xl',
-          proposalGroup.kind === 'goal_definition' && 'mb-4',
-          ['credit_card_payment', 'credit_card_statement_control'].includes(proposalGroup.kind) && 'mb-3'
-        )}>
+        <div className="max-w-3xl">
+          {isReconciliation && <AccountReconciliationProposalStack groups={groups} />}
           {cards}
         </div>
       )
     },
     [
       canActOnProposalGroups,
-      categoryProposalGroups,
+      proposalBatches,
       displayedProposalGroups,
       proposalDecisionContainer,
       proposalDecisionSources,
@@ -1378,7 +1407,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     [runTimeline]
   )
 
-  const csvSource = proposalSource(
+  const csvSource = useMemo(() => proposalSource(
     msg.id,
     displayedProposalGroups.map((proposalGroup) => ({
       proposalGroup,
@@ -1386,7 +1415,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       canAct: canActOnProposalGroups,
       onEditProposalGroupItem,
     }))
-  )
+  ), [msg.id, displayedProposalGroups, canActOnProposalGroups, onEditProposalGroupItem])
 
   return (
     <div className="relative py-1">

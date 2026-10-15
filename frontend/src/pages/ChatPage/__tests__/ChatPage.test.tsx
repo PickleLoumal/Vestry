@@ -16,18 +16,18 @@
 import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
 
+import { buildProposalGroup } from '@/components/tool-permission/ToolPermissionCard/fixtures'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
-import { MaterializedToolEvidenceSchema } from '@vestry/runtime-contracts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MaterializedToolEvidenceSchema } from '@vestry/runtime-contracts'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ToolPermissionCardProps } from '../ToolPermissionCard'
 import type { ProposalGroupView } from '../proposals/types'
-import { buildProposalGroup } from '@/components/tool-permission/ToolPermissionCard/fixtures'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const parseJson = <T,>(value: string): T => JSON.parse(value) as T
 
@@ -58,9 +58,12 @@ class TestBroadcastChannel {
 
 type TestChatFrame = CanonicalChatNotification | RuntimeEnvelope
 
+const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }))
+const authCapabilities = vi.hoisted(() => ({ financialMissions: false }))
+
 vi.mock('react-router', () => ({
   useLocation: () => ({ pathname: '/chat', search: '' }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => routerMocks.navigate,
   useOutletContext: () => ({
     chatHistoryOpen: false,
     setChatHistoryOpen: vi.fn(),
@@ -181,6 +184,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
       avatarUrl: null,
       isAdmin: false,
       expiresInSeconds: 3600,
+      capabilities: authCapabilities,
     },
   }),
 }))
@@ -564,6 +568,7 @@ const completeInitialReplay = async (): Promise<void> => {
 
 describe('ChatPage (event-sourced)', () => {
   beforeEach(() => {
+    authCapabilities.financialMissions = false
     TestBroadcastChannel.reset()
     vi.stubGlobal('BroadcastChannel', TestBroadcastChannel)
     Object.defineProperty(navigator, 'locks', {
@@ -666,6 +671,9 @@ describe('ChatPage (event-sourced)', () => {
     ]
     act(() => transcriptStore?.dispatch(sessionId, chatPageActions.replaceHistory(history)))
     const dock = screen.getByTestId('proposal-decision-dock')
+    expect(dock.parentElement).toHaveClass('absolute', 'bottom-full', 'pointer-events-none')
+    expect(dock).toHaveClass('pointer-events-auto', 'max-h-[40vh]', 'overflow-y-auto')
+    expect(container.querySelector('[data-chat-scroll-container]')).not.toContainElement(dock)
     expect(dock.querySelectorAll('button')).toHaveLength(4)
     expect(screen.queryByTestId('proposal-action-1')).not.toBeInTheDocument()
     for (const id of [2, 3, 4, 5])
@@ -792,13 +800,13 @@ describe('ChatPage (event-sourced)', () => {
     expect(getComputedStyle(fade).opacity).toBe('1')
     expect(screen.getByRole('complementary', { name: 'Sources' })).toBeInTheDocument()
     expect(screen.getAllByText('Show supporting evidence').length).toBeGreaterThan(0)
-    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-white')
-    expect(screen.getByTestId('chat-main-surface')).toHaveClass('bg-white')
+    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-background')
+    expect(screen.getByTestId('chat-main-surface')).toHaveClass('bg-background')
     fireEvent.click(toggle)
     expect(container.querySelector('.cw-chat-top-fade')).toBe(fade)
     expect(getComputedStyle(fade).opacity).toBe('1')
     expect(screen.queryByRole('complementary', { name: 'Sources' })).not.toBeInTheDocument()
-    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-white')
+    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-background')
   })
 
   it('passes the owning message evidence to the pending question dock', async () => {
@@ -921,7 +929,7 @@ describe('ChatPage (event-sourced)', () => {
           (op as { params?: { callId?: string } }).params?.callId === 'call-question-1'
       )
     ).not.toHaveProperty('params.requestId')
-    expect(screen.getByTestId('pending-question-dock')).toBeInTheDocument()
+    expect(screen.getByTestId('pending-question-dock')).not.toBeVisible()
     act(() => {
       client()?.emitSidecar(env(askUserQuestionResolved('run_question_inline')))
       client()?.emitCanonical(
@@ -936,6 +944,45 @@ describe('ChatPage (event-sourced)', () => {
     )
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
   })
+
+  it.each([
+    { action: 'submit', buttonName: /Continue/ },
+    { action: 'skip', buttonName: /Skip/ },
+  ])(
+    'hides the question immediately while $action acknowledgement is pending',
+    async ({ action, buttonName }) => {
+      renderChatPage()
+      await completeInitialReplay()
+      sendMessage(`Question ${action}`)
+      const runId = `run-question-hidden-${action}`
+      act(() => {
+        client()?.emitCanonicals(turnStarted(runId, `Question ${action}`))
+        client()?.emitSidecar(env(askUserQuestion(runId)))
+      })
+      const dock = await screen.findByTestId('pending-question-dock')
+      if (action === 'submit') fireEvent.click(screen.getByText('Checking'))
+      let acknowledge!: () => void
+      const acknowledgement = new Promise<void>((resolve) => {
+        acknowledge = resolve
+      })
+      client()?.request.mockImplementationOnce(async () => {
+        await acknowledgement
+        return {}
+      })
+      fireEvent.click(screen.getByRole('button', { name: buttonName }))
+      expect(dock).not.toBeVisible()
+      expect(screen.queryByRole('region', { name: 'questions' })).not.toBeInTheDocument()
+      await act(async () => acknowledge())
+      expect(dock).not.toBeVisible()
+      act(() => {
+        client()?.emitSidecar(env(askUserQuestionResolved(runId)))
+        client()?.emitCanonical(toolCompleted(runId, 'call-question-1', 'ask_user_question'))
+      })
+      await waitFor(() =>
+        expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
+      )
+    }
+  )
 
   it('removes an unresolved question dock when its turn becomes terminal', async () => {
     renderChatPage()
@@ -962,6 +1009,7 @@ describe('ChatPage (event-sourced)', () => {
   })
 
   it('does not show a previous turn Mission step beside the current question', async () => {
+    authCapabilities.financialMissions = true
     const sessionId = 'mission-turn-ownership-session'
     renderChatPage({ fixedSessionId: sessionId })
     await completeInitialReplay()
@@ -990,6 +1038,7 @@ describe('ChatPage (event-sourced)', () => {
   })
 
   it('stacks a current-turn question card above its Mission step pill', async () => {
+    authCapabilities.financialMissions = true
     const sessionId = 'mission-question-stack-session'
     renderChatPage({ fixedSessionId: sessionId })
     await completeInitialReplay()
@@ -1038,6 +1087,7 @@ describe('ChatPage (event-sourced)', () => {
         })
       )
       expect(screen.getByTestId('pending-question-dock')).toBe(dock)
+      expect(dock).toBeVisible()
       expect(screen.getByRole('button', { name: /Skip/ })).toBeEnabled()
       if (action === 'submit') {
         expect(screen.getByText('Checking').closest('label')?.querySelector('input')).toBeChecked()
@@ -1068,7 +1118,7 @@ describe('ChatPage (event-sourced)', () => {
       Boolean(dock.compareDocumentPosition(composerInput) & Node.DOCUMENT_POSITION_FOLLOWING)
     ).toBe(true)
     expect(container.querySelector('[data-run-timeline-item="permission"]')).toHaveTextContent(
-      'Waiting for authorization'
+      'Authorizing Dream profile commit'
     )
     expect(
       screen.getAllByText('Vestry Agent would like to update your personal profile.')
@@ -1092,11 +1142,13 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('pending-tool-permission-dock')).not.toBeInTheDocument()
     )
-    expect(await screen.findByText('Authorized')).toBeInTheDocument()
+    expect(container.querySelector('[data-run-timeline-item="permission"]')).toHaveTextContent(
+      'Authorized Dream profile commit'
+    )
   })
 
   it('uses a canonical permission resolution that arrives before the RPC acknowledgement', async () => {
-    renderChatPage()
+    const { container } = renderChatPage()
     await completeInitialReplay()
     sendMessage('Update my profile before ack')
     act(() => {
@@ -1137,9 +1189,13 @@ describe('ChatPage (event-sourced)', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('pending-tool-permission-dock')).not.toBeInTheDocument()
     )
-    expect(screen.getByText('Authorized')).toBeInTheDocument()
+    expect(container.querySelector('[data-run-timeline-item="permission"]')).toHaveTextContent(
+      'Authorized Dream profile commit'
+    )
     await act(async () => resolveAcknowledgement?.())
-    expect(screen.getByText('Authorized')).toBeInTheDocument()
+    expect(container.querySelector('[data-run-timeline-item="permission"]')).toHaveTextContent(
+      'Authorized Dream profile commit'
+    )
   })
 
   it.each([
