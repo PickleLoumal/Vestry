@@ -2102,7 +2102,7 @@ describe('CsvImportReviewWorkspace', () => {
     expect(screen.queryByLabelText('Select row 22: Needs a human')).not.toBeInTheDocument()
     const failedIcon = screen.getByLabelText('AI failed')
     expect(failedIcon).toBeInTheDocument()
-    expect(failedIcon).toHaveClass('text-red-500')
+    expect(failedIcon).toHaveClass('text-red-ink')
   })
 
   it('paginates Resolved and Applied as separate AI resolution filters', async () => {
