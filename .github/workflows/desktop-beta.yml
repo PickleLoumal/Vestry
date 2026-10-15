@@ -364,6 +364,9 @@ jobs:
       - name: Assemble sidecar and upload renderer source maps
         if: steps.notarization-resume.outputs.restored != 'true'
         env:
+          # Renderer chunk generation with private maps exceeds Node 22's default 4 GiB heap.
+          # Scope the 6 GiB build budget to assembly on the 16 GiB release runner.
+          NODE_OPTIONS: "--max-old-space-size=6144"
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_RENDERER_PROJECT: ${{ secrets.SENTRY_RENDERER_PROJECT }}
