@@ -547,7 +547,15 @@ def _inline_markdown(
             reference = (evidence_references or {}).get(inline.evidence_id)
             value = evidence_values.get(inline.evidence_id, inline.evidence_id)
             if reference is not None:
-                append(value_anchor(reference), inline.marks)
+                # History uses the same complete source slot as tool results.
+                # Multiline literals retain reference-only syntax because a
+                # Markdown link label cannot contain their line breaks.
+                marker = (
+                    value_anchor(reference, value)
+                    if "\n" not in value and "\r" not in value
+                    else value_anchor(reference)
+                )
+                append(marker, inline.marks)
                 return
             if "code" in inline.marks:
                 rendered = _inline_code_markdown(value, table_cell=table_cell)

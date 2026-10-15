@@ -172,9 +172,10 @@ def test_always_loaded_evidence_protocol_owns_single_final_authoring() -> None:
     assert protocol
     assert "publish_answer" not in protocol
     assert "one final answer" in protocol
-    assert "checks the complete answer before presenting it" in protocol
-    assert "reference-only binding pass" in protocol
-    assert "Ordinary replies need no invented evidence" in protocol
+    normalized = " ".join(protocol.split())
+    assert "There is no later citation-selection pass." in normalized
+    assert "Missing or conflicting evidence remains unsupported." in normalized
+    assert "Ordinary replies need no invented evidence" in normalized
     section = skill_runtime_section(catalog_markdown="", skill_tool_available=False)
     assert section.count(protocol) == 1
 
@@ -362,7 +363,7 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "50"),
+        ("fact-citation", "54"),
         ("goal-builder", "11"),
         ("pf-savings-goals", "16"),
         ("mkt-market-data", "8"),
