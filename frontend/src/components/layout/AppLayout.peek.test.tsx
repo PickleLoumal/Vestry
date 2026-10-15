@@ -85,6 +85,7 @@ describe('AppLayout desktop sidebar peek', () => {
     const usageKey = ['ai-usage', 'tokens', 'demo-user', '2026-07-01', '2026-07-12', 'Asia/Hong_Kong']
     queryClient.setQueryData(usageKey, {
       total_tokens: 300_000_000,
+      monthly_token_limit: 2_000_000_000,
     })
     const { container } = render(
       <QueryClientProvider client={queryClient}>
