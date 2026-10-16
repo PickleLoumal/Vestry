@@ -4087,14 +4087,10 @@ class AgentTurnExecutor:
         execution_snapshot = tool_registry or self._tool_registry
         base_prompt = self._system_prompt_builder(
             account_schema=account_schema,
-            skill_runtime_section=(
-                None
-                if execution_snapshot.request.unlimited
-                else _skill_prompt_section(
-                    turn_context=turn_context,
-                    execution_snapshot=execution_snapshot,
-                    recommended_skill_ids=recommended_skill_ids or (),
-                )
+            skill_runtime_section=_skill_prompt_section(
+                turn_context=turn_context,
+                execution_snapshot=execution_snapshot,
+                recommended_skill_ids=recommended_skill_ids or (),
             ),
             permissions=_derive_permission_summary(
                 execution_snapshot,

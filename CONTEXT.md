@@ -74,7 +74,11 @@ The admitted turn supplies database credentials only to its child process enviro
 Python/CLIs connect directly to Ledger and Runtime PostgreSQL and execute arbitrary
 SQL with the configured database privileges. One program can read, mutate and commit.
 There is no SQL-specific tool, proposal lifecycle, approval or SQL retry wrapper.
-The mode-specific system prompt excludes proposal workflows. Command results refresh
+All approval modes share the CFO system prompt, financial-analysis and response
+rules, and the same skill discovery/loading protocol. Unlimited adds only an
+execution policy overriding proposal/approval steps for requested mutations;
+loaded skills retain their domain methods, required inputs and validation.
+Command results refresh
 live data, including partial writes before failure. Manual modes keep their existing
 proposal and analysis contracts.
 Unlimited retains the shared fact-citation protocol, typed read evidence and

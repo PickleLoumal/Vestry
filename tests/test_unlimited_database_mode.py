@@ -11,10 +11,6 @@ from tests.test_tools_registry_golden import _build_registry
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.config import settings
-from vestry.orchestrator.prompts.fragments.base import SystemPromptInputs
-from vestry.orchestrator.prompts.fragments.permissions import (
-    render_permissions_fragment,
-)
 from vestry.orchestrator.prompts.system import build_unified_system_prompt
 from vestry.orchestrator.tool_policy import (
     ToolPermissionContext,
@@ -34,12 +30,22 @@ from vestry.runtime.loop.models import TurnRoute
 
 def test_catalog_switches_between_proposals_and_direct_coding():
     base = _build_registry()
+    non_proposal_names = []
     for unlimited in (False, True):
         request = ToolPoolRequest(mode="chat", unlimited=unlimited)
         registry = compile_tool_execution_snapshot(base.registry, request)
         names = {t.name for t in registry.tool_defs if is_tool_admitted(t, request)}
         assert "database_sql" not in names
         assert {"analysis_exec", "analysis_write"} <= names
+        non_proposal_names.append(
+            {
+                t.name
+                for t in registry.tool_defs
+                if is_tool_admitted(t, request)
+                and t.display.interaction_kind != "proposal"
+            }
+        )
+        assert "Skill" in {t.name for t in registry.exposed_tool_defs}
         assert (
             any(
                 t.display.interaction_kind == "proposal"
@@ -59,6 +65,7 @@ def test_catalog_switches_between_proposals_and_direct_coding():
             )
             assert decision.decision == "allow"
             assert tool.display.interaction_kind == "none"
+    assert non_proposal_names[0] == non_proposal_names[1]
     background = compile_tool_execution_snapshot(
         base.registry, ToolPoolRequest(mode="chat_suggestions", unlimited=True)
     )
@@ -76,12 +83,7 @@ async def test_turn_admission_uses_saved_mode_and_restores_proposals_when_disabl
 
     def build_prompt(**kwargs):
         prompts.append(kwargs)
-        return (
-            render_permissions_fragment(
-                SystemPromptInputs(permissions=kwargs["permissions"])
-            )
-            or ""
-        )
+        return build_unified_system_prompt(**kwargs)
 
     executor = AgentTurnExecutor(
         tool_registry=_build_registry(),
@@ -97,12 +99,27 @@ async def test_turn_admission_uses_saved_mode_and_restores_proposals_when_disabl
         names = {t.name for t in admitted.tool_registry.exposed_tool_defs}
         assert "database_sql" not in names
         assert "analysis_exec" in names
+        assert "Skill" in names
+        assert admitted.system_prompt.startswith("You are Vestry Strategist")
+        assert "`pf-net-worth`" in admitted.system_prompt
+        assert "`subscription-editor`" in admitted.system_prompt
+        assert (
+            prompts[-1]["skill_runtime_section"]
+            == prompts[0]["skill_runtime_section"]
+        )
         if mode == "unlimited":
-            assert "proposal" not in admitted.system_prompt.lower()
+            assert "## Unlimited execution policy" in admitted.system_prompt
             assert not any(
                 t.display.interaction_kind == "proposal"
                 for t in admitted.tool_registry.exposed_tool_defs
             )
+        else:
+            assert "## Unlimited execution policy" not in admitted.system_prompt
+        skill_handler = admitted.tool_registry.get_handler("Skill")
+        assert skill_handler is not None
+        loaded = await skill_handler({"skill": "pf-net-worth"})
+        assert loaded["skill_id"] == "pf-net-worth"
+        assert "canonical ledger source" in loaded["protocol_markdown"]
     assert await service.get_session_summary(turn.session_id, actor=actor) == []
 
 
@@ -194,20 +211,27 @@ async def test_migration_and_postgres_preference_roundtrip(isolated_sql):
         await engine.dispose()
 
 
-def test_unlimited_prompt_has_no_conflicting_bookkeeping_or_skill_workflows():
+def test_unlimited_shares_cfo_prompt_and_skills_with_execution_only_override():
     from vestry.orchestrator.prompts.fragments.base import PermissionSummary
-
-    prompt = build_unified_system_prompt(
-        permissions=PermissionSummary(unlimited=True),
-        skill_runtime_section="SENTINEL_PROPOSAL_SKILL",
-    )
-    assert "SENTINEL_PROPOSAL_SKILL" not in prompt
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+    from vestry.prompts.registry import get_prompt
+    from vestry.runtime.skills.catalog_formatter import skill_runtime_section
     from vestry.runtime.skills.registry import get_skill_registry
 
+    skills = skill_runtime_section(catalog_markdown="SENTINEL_SKILL_CATALOG")
+    prompt = build_unified_system_prompt(
+        permissions=PermissionSummary(unlimited=True),
+        skill_runtime_section=skills,
+    )
+    base = build_unified_system_prompt(skill_runtime_section=skills)
+    policy = get_prompt("strategist/unlimited-execution-v1")
+    assert prompt.startswith(UNIFIED_AGENT_SYSTEM_PROMPT)
+    assert prompt.replace(policy + "\n\n", "", 1) == base
+    assert prompt.count(skills) == 1
     assert get_skill_registry().load_body("fact-citation").strip() in prompt
     assert prompt.count("## Evidence authoring contract") == 1
-    assert "For expense proposals" not in prompt
-    assert "Do not reimplement ledger semantics" not in prompt
+    assert "overrides only instructions" in policy
+    assert "domain method, required inputs, target resolution, validation" in policy
     assert "VESTRY_LEDGER_DSN" in prompt
     assert "database_sql" not in prompt
 
