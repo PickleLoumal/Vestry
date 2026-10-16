@@ -3603,12 +3603,6 @@ class AgentTurnExecutor:
             )
         ]
         loop_state = state.loop_state
-        evidence_snapshot = attribution_run.freeze(validate=True)
-        evidence_ids = set(loop_state.visible_evidence_ids)
-        evidence_catalog = _format_evidence_catalog(
-            evidence_snapshot,
-            evidence_ids=evidence_ids,
-        )
         exact_provider_input = normalize_codex_provider_history(
             [
                 *[dict(item) for item in loop_state.compaction_initial_input],
@@ -3709,6 +3703,18 @@ class AgentTurnExecutor:
         if result.checkpoint is None:
             return None
 
+        replacement_history = list(result.checkpoint.replacement_history)
+        evidence_snapshot = attribution_run.freeze(validate=True)
+        evidence_ids = evidence_ids_referenced_by_provider_input(
+            evidence_snapshot,
+            [
+                item.model_dump(mode="json", exclude_none=True)
+                for item in replacement_history
+            ],
+        )
+        evidence_catalog = _format_evidence_catalog(
+            evidence_snapshot, evidence_ids=evidence_ids
+        )
         canonical_initial_context = _frontier_canonical_initial_context(
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
@@ -3718,7 +3724,6 @@ class AgentTurnExecutor:
             tool_runtime_state=tool_runtime_state,
             registry=self._tool_registry.registry,
         )
-        replacement_history = list(result.checkpoint.replacement_history)
         if context.request.query:
             # Keep the exact active request before its accepted steers, after
             # older user history. It is not part of the initial system context.

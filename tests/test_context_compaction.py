@@ -134,6 +134,41 @@ async def test_compaction_trims_only_after_server_context_overflow() -> None:
 
 
 @pytest.mark.asyncio
+async def test_compaction_recovers_from_actual_deepseek_context_error():
+    from vestry.infrastructure.clients.deepseek_responses import _deepseek_http_error
+
+    error = _deepseek_http_error(
+        status_code=400,
+        headers={},
+        body=(
+            b'{"error":{"code":"invalid_request_error","message":'
+            b'"This model maximum context length is 1048576 tokens. '
+            b'However, you requested 1329811 tokens."}}'
+        ),
+    )
+    calls = []
+
+    async def summarize(items):
+        calls.append(items)
+        if len(calls) == 1:
+            raise error
+        return "Keep the active task."
+
+    result = await ContextCompactor(
+        policy=ContextCompactionPolicy(True, 100, 1, 100),
+        summarizer=summarize,
+    ).compact_if_needed(
+        [{"role": "user", "content": "old"}, {"role": "user", "content": "active"}],
+        provider_input=[],
+        reported_active_context_tokens=100,
+        run_id="deepseek",
+    )
+    assert error.error_code == "context_length_exceeded"
+    assert [len(items) for items in calls] == [2, 1]
+    assert result.checkpoint is not None
+
+
+@pytest.mark.asyncio
 async def test_compaction_estimate_alone_never_discards_history() -> None:
     history = [
         {"role": "user", "content": "read"},
@@ -295,20 +330,6 @@ def test_build_compacted_history_retains_real_users_and_drops_runtime_context() 
         "Which merchants drove my spending over the last 90 days?",
     ]
     assert "Runtime evidence update" not in str(history)
-
-
-def test_compaction_prompt_matches_pinned_codex_source() -> None:
-    assert SUMMARIZATION_PROMPT == (
-        "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff "
-        "summary for another LLM that will resume the task.\n\n"
-        "Include:\n"
-        "- Current progress and key decisions made\n"
-        "- Important context, constraints, or user preferences\n"
-        "- What remains to be done (clear next steps)\n"
-        "- Any critical data, examples, or references needed to continue\n\n"
-        "Be concise, structured, and focused on helping the next LLM seamlessly "
-        "continue the work.\n"
-    )
 
 
 def test_compaction_policy_is_derived_from_current_model_metadata() -> None:

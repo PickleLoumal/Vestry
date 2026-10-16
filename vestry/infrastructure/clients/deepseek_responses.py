@@ -77,6 +77,15 @@ class _DeepSeekUsageMissingError(RuntimeError):
     max_attempts = 1
 
 
+def _deepseek_error_code(code: str | None, message: str) -> str | None:
+    if (
+        "maximum context length" in message.lower()
+        or "context window exceeded" in message.lower()
+    ):
+        return "context_length_exceeded"
+    return code
+
+
 class DeepSeekHTTPError(RuntimeError):
     """Structured DeepSeek HTTP failure for retry policy consumers."""
 
@@ -92,14 +101,14 @@ class DeepSeekHTTPError(RuntimeError):
         retry_after_seconds: float | None,
     ) -> None:
         self.status_code = status_code
-        self.error_code = error_code
+        self.error_code = _deepseek_error_code(error_code, message)
         self.provider_request_id = provider_request_id
         self.retry_after_seconds = retry_after_seconds
         self.retryable = status_code in _DEEPSEEK_RETRYABLE_HTTP_STATUSES
         self.max_attempts = 3
         super().__init__(
             f"DeepSeek API error {status_code}"
-            f"{f' ({error_code})' if error_code else ''}: {message}"
+            f"{f' ({self.error_code})' if self.error_code else ''}: {message}"
         )
 
 
@@ -113,7 +122,7 @@ class _DeepSeekResponseError(RuntimeError):
         error_code: str | None = None,
         usage_recorded: bool = False,
     ) -> None:
-        self.error_code = error_code
+        self.error_code = _deepseek_error_code(error_code, message)
         self.usage_recorded = usage_recorded
         # A typed Responses terminal is an authoritative, potentially billable
         # outcome. Only transport/HTTP failures participate in request retry;
