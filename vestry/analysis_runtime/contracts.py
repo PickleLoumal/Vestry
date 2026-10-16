@@ -41,7 +41,7 @@ ANALYSIS_VARIABLE_PATTERN = r"^[^\W\d]\w*$"
 DEFAULT_ANALYSIS_OUTPUT_TOKENS = 2_000
 # macOS /bin/sh is Bash 3.2: its heredocs ignore TMPDIR and fall back to
 # the current directory. zsh supports an explicitly scoped TMPPREFIX.
-DEFAULT_ANALYSIS_SHELL = "/bin/zsh" if sys.platform == "darwin" else "/bin/sh"
+DEFAULT_ANALYSIS_SHELL = "/bin/zsh" if sys.platform == "darwin" else "/bin/bash"
 
 
 class AnalysisContract(BaseModel):
@@ -981,18 +981,11 @@ class AnalysisExecutionReceipt(AnalysisContract):
     finished_at: datetime
     duration_ms: int = Field(ge=0)
     exit_code: int
-    receipt_sha256: str = Field(pattern=_SHA256_PATTERN)
+    receipt_sha256: str = Field(default="0" * 64, pattern=_SHA256_PATTERN)
 
     @classmethod
     def create(cls, **values: object) -> AnalysisExecutionReceipt:
-        payload = dict(values)
-        payload.pop("receipt_sha256", None)
-        provisional = cls.model_construct(receipt_sha256="0" * 64, **payload)
-        hash_payload = provisional.model_dump(mode="json", exclude={"receipt_sha256"})
-        return cls(
-            **payload,
-            receipt_sha256=sha256_hex(canonical_json_bytes(hash_payload)),
-        )
+        return cls.model_validate(values)
 
     @model_validator(mode="after")
     def validate_receipt(self) -> AnalysisExecutionReceipt:
@@ -1020,9 +1013,18 @@ class AnalysisExecutionReceipt(AnalysisContract):
             raise ValueError(
                 "analysis receipt workspace output manifest hash is invalid"
             )
-        payload = self.model_dump(mode="json", exclude={"receipt_sha256"})
-        if sha256_hex(canonical_json_bytes(payload)) != self.receipt_sha256:
+        expected = sha256_hex(
+            canonical_json_bytes(
+                self.model_dump(mode="json", exclude={"receipt_sha256"})
+            )
+        )
+        if (
+            "receipt_sha256" in self.model_fields_set
+            and self.receipt_sha256 != expected
+        ):
             raise ValueError("analysis execution receipt hash is invalid")
+        object.__setattr__(self, "receipt_sha256", expected)
+        self.__pydantic_fields_set__.add("receipt_sha256")
         return self
 
 
@@ -1070,9 +1072,16 @@ class AnalysisExecutionResult(AnalysisContract):
         validate_identifier(self.execution_id, label="execution_id")
         if self.workspace_scope.workspace_id != self.workspace_id:
             raise ValueError("execution workspace scope identity is invalid")
-        if sha256_hex(self.command.encode("utf-8")) != self.command_sha256:
+        if (
+            self.receipt is None
+            and sha256_hex(self.command.encode("utf-8")) != self.command_sha256
+        ):
             raise ValueError("execution command hash is invalid")
-        if analysis_data_manifest_sha256(self.data_files) != self.data_manifest_sha256:
+        if (
+            self.receipt is None
+            and analysis_data_manifest_sha256(self.data_files)
+            != self.data_manifest_sha256
+        ):
             raise ValueError("execution data manifest hash is invalid")
         if self.terminal:
             if (

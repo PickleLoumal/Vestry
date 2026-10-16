@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shlex
 from collections.abc import Awaitable, Mapping
@@ -86,7 +87,7 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "69"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "70"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "48"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -107,6 +108,7 @@ class AnalysisToolOutput(_AnalysisToolModel):
         default=(), exclude_if=lambda value: not value
     )
     unlimited: bool = Field(default=False, exclude_if=lambda value: not value)
+    max_output_tokens: int = DEFAULT_ANALYSIS_OUTPUT_TOKENS
 
     schema_version: Literal[2] = 2
     status: Literal["running", "succeeded", "failed", "cancelled"]
@@ -697,6 +699,7 @@ def _tool_output(
     result: AnalysisExecutionResult,
     *,
     chat_session_id: str,
+    max_output_tokens: int,
 ) -> dict[str, Any]:
     quoted_session = quote(chat_session_id, safe="")
     quoted_workspace = quote(result.workspace_id, safe="")
@@ -726,45 +729,21 @@ def _tool_output(
         )
         for artifact in result.artifacts
     )
-    output = AnalysisToolOutput(
-        ledger_results=result.ledger_results,
-        unlimited=result.unlimited,
-        status=result.status,
-        # A command can fail after its database transaction committed. The
-        # tool still returned usable facts: retain process status/diagnostics,
-        # but let that committed result pass the ordinary proof pipeline.
-        error=result.status in {"failed", "cancelled"} and not result.ledger_results,
-        workspace_id=result.workspace_id,
-        workspace_scope=result.workspace_scope,
-        session_id=result.session_id,
-        execution_id=result.execution_id,
-        command=result.command,
-        command_sha256=result.command_sha256,
-        request_sha256=result.request_sha256,
-        shell=result.shell,
-        workdir=result.workdir,
-        tty=result.tty,
-        login=result.login,
-        data_files=result.data_files,
-        data_manifest_sha256=result.data_manifest_sha256,
-        values=result.values,
-        value_errors=result.value_errors,
-        artifacts=result.artifacts,
-        receipt=result.receipt,
-        public_artifacts=public_artifacts,
-        stdout=result.stdout,
-        stderr=result.stderr,
-        started_at=result.started_at.isoformat(),
-        finished_at=(
-            result.finished_at.isoformat() if result.finished_at is not None else None
-        ),
-        duration_ms=result.duration_ms,
-        exit_code=result.exit_code,
-        error_code=result.error_code,
-        error_message=result.error_message,
-        summary=_summary_for_result(result),
+    output = result.model_dump(mode="json")
+    output.update(
+        {
+            "schema_version": 2,
+            "max_output_tokens": max_output_tokens,
+            "error": result.status in {"failed", "cancelled"}
+            and not result.ledger_results,
+            "_artifacts": [
+                artifact.model_dump(mode="json", by_alias=True)
+                for artifact in public_artifacts
+            ],
+            "summary": _summary_for_result(result),
+        }
     )
-    return output.model_dump(mode="json", by_alias=True)
+    return output
 
 
 def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
@@ -1024,12 +1003,7 @@ def _model_projection(value: Any) -> Any:
         project_ledger_execution_results,
     )
 
-    return {
-        **(
-            {"ledger_results": project_ledger_execution_results(value)}
-            if value.get("ledger_results")
-            else {}
-        ),
+    projected = {
         "status": value.get("status"),
         **(
             {"session_id": value.get("session_id")}
@@ -1045,11 +1019,38 @@ def _model_projection(value: Any) -> Any:
         "error_code": value.get("error_code"),
         "error_message": value.get("error_message"),
         "summary": value.get("summary"),
-        "diagnostics": {
-            "stdout": value.get("stdout"),
-            "stderr": value.get("stderr"),
-        },
     }
+    budget = int(value.get("max_output_tokens", DEFAULT_ANALYSIS_OUTPUT_TOKENS)) * 4
+    if value.get("ledger_results"):
+        projected["ledger_results"] = project_ledger_execution_results(
+            value,
+            max_bytes=max(
+                0,
+                budget
+                - len(json.dumps(projected, ensure_ascii=False).encode("utf-8"))
+                - 400,
+            ),
+        )
+        projected["ledger_results_truncated"] = len(projected["ledger_results"]) < len(
+            value["ledger_results"]
+        )
+    remaining = max(
+        0, budget - len(json.dumps(projected, ensure_ascii=False).encode("utf-8")) - 400
+    )
+    diagnostics = {}
+    for stream in ("stdout", "stderr"):
+        snapshot = dict(value.get(stream) or {})
+        raw = str(snapshot.get("text") or "").encode("utf-8")
+        text = raw[:remaining].decode("utf-8", errors="ignore")
+        retained = len(text.encode("utf-8"))
+        diagnostics[stream] = {
+            **snapshot,
+            "text": text,
+            "omitted_bytes": snapshot.get("omitted_bytes", 0) + len(raw) - retained,
+        }
+        remaining -= retained
+    projected["diagnostics"] = diagnostics
+    return projected
 
 
 def _analysis_result_is_empty(value: Any) -> bool:
@@ -1331,6 +1332,7 @@ def make_analysis_tool_defs(
         output = _tool_output(
             result,
             chat_session_id=str(arguments["chat_session_id"]),
+            max_output_tokens=request.max_output_tokens,
         )
         return output
 
@@ -1342,6 +1344,7 @@ def make_analysis_tool_defs(
         output = _tool_output(
             result,
             chat_session_id=str(arguments["chat_session_id"]),
+            max_output_tokens=request.max_output_tokens,
         )
         return output
 
@@ -1384,6 +1387,10 @@ def make_analysis_tool_defs(
             "in a Python program. Ordered SQL statements commit in one transaction; "
             "the final result set returns automatically with bound ledger evidence, "
             "row count and currency totals. No post-write query or binding call is needed. "
+            "include_rows returns raw JSON values to your program, never value_marker objects. "
+            "The model view uses compact value markers and shares max_output_tokens with diagnostics. "
+            "Complete rows stay in the source snapshot; rows_truncated indicates a partial model view. "
+            "Use filtered SQL for further detail rather than parsing model value markers in Python. "
             "Direct CLI/stdout output is diagnostic, not an evidence source. "
             "Use typed ledger/quant reads for financial amounts, billing cadence "
             "and account identity; SQL result types alone do not define these semantics. "

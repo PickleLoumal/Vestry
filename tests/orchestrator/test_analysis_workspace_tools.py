@@ -179,7 +179,7 @@ def test_failed_command_retains_committed_database_facts():
             )
         }
     )
-    payload = _tool_output(result, chat_session_id="chat")
+    payload = _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
     # The process failed; the host's committed source result is still usable.
     assert payload["status"] == "failed" and payload["exit_code"] == 1
     assert ToolOutcome.from_handler_output(
@@ -203,6 +203,7 @@ def test_analysis_model_projection_exposes_structured_output_validation_error() 
             error_message="values.0.precision: value has 3 fractional digits",
         ),
         chat_session_id="chat",
+        max_output_tokens=2000,
     )
 
     projected = projector(output)
@@ -385,7 +386,9 @@ def test_runtime_receipt_owns_evidence_for_financial_value(
         exit_code=0,
     )
 
-    observations = _analysis_evidence(_tool_output(result, chat_session_id="chat"))
+    observations = _analysis_evidence(
+        _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
+    )
 
     assert len(observations) == 1
     observation = observations[0]

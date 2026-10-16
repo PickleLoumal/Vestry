@@ -1,5 +1,6 @@
 """Server-owned evidence for committed coding-runtime SQL results."""
 
+import json
 from decimal import Decimal, InvalidOperation
 
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
@@ -192,7 +193,7 @@ def extract_ledger_execution_evidence(payload):
     return observations
 
 
-def project_ledger_execution_results(payload):
+def project_ledger_execution_results(payload, *, max_bytes):
     evidence = {
         entry["item"]["locator"]: entry for entry in payload.get("evidence", ())
     }
@@ -211,25 +212,44 @@ def project_ledger_execution_results(payload):
             "operation": result.get("operation", "sql"),
             "row_count": cell(f"{root}.row_count"),
             "totals": {c: cell(f"{root}.totals.{c}") for c in result.get("totals", {})},
-            "source_revision": result["source_revision"],
-            "rows_retained": "Complete committed rows are retained in the source snapshot; include_rows exposes individual row facts.",
         }
         if state := result.get("ledger_state"):
             projected["ledger_state"] = {
                 field: cell(f"{root}.ledger_state.{field}") or value
                 for field, value in state.items()
             }
-        if result.get("include_rows"):
-            projected["rows"] = [
-                {
-                    # IDs are executable inputs. Keep them directly usable;
-                    # monetary/literal fields still carry their bound cells.
-                    field: value
-                    if field == "id" or field.endswith("_id")
-                    else cell(f"{root}.rows.{position}.{field}") or value
-                    for field, value in row.items()
-                }
-                for position, row in enumerate(result["rows"])
-            ]
+        projected["rows"] = []
+        projected["rows_truncated"] = False
+        if (
+            len(json.dumps([*results, projected], ensure_ascii=False).encode("utf-8"))
+            > max_bytes
+        ):
+            break
         results.append(projected)
+    used = len(json.dumps(results, ensure_ascii=False).encode("utf-8"))
+    for index, (result, projected) in enumerate(
+        zip(payload.get("ledger_results", ()), results, strict=False)
+    ):
+        if not result.get("include_rows"):
+            continue
+        for position, row in enumerate(result["rows"]):
+            values = {}
+            for field, value in row.items():
+                bound = cell(f"ledger_results.{index}.rows.{position}.{field}")
+                marker = (bound or {}).get("value_marker", value)
+                if bound and "value" in bound:
+                    marker = {"text": bound["value"], "value_marker": marker}
+                values[field] = (
+                    value
+                    if field == "id"
+                    or field.endswith("_id")
+                    or result.get("column_types", {}).get(field) == "uuid"
+                    else marker
+                )
+            size = len(json.dumps(values, ensure_ascii=False).encode("utf-8")) + 2
+            if used + size > max_bytes:
+                projected["rows_truncated"] = True
+                break
+            projected["rows"].append(values)
+            used += size
     return results

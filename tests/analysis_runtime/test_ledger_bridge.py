@@ -288,12 +288,12 @@ def test_sql_record_projection_preserves_literal_types_and_exact_field_identity(
         ).model_dump(mode="json")
         for item, handle in zip(snapshot.evidence, snapshot.handles, strict=True)
     ]
-    row = project_ledger_execution_results(output)[0]["rows"][0]
-    assert row["next_charge_date"]["datatype"] == "date"
-    assert row["remaining"]["dimension"] == "scalar"
-    assert row["notes"]["value"] == "first\nsecond"
+    row = project_ledger_execution_results(output, max_bytes=8000)[0]["rows"][0]
+    assert "value:v" in row["next_charge_date"]
+    assert "value:v" in row["remaining"]
+    assert row["notes"]["text"] == "first\nsecond"
     answer, _ = _compile_answer_for_delivery(
-        draft=f"Service {row['amount']['value_marker']} on Card, next 2026-11-01.",
+        draft=f"Service {row['amount']} on Card, next 2026-11-01.",
         snapshot=snapshot,
         visibility="user",
     )
@@ -336,6 +336,53 @@ def test_compact_receipt_keeps_private_rows_without_expanding_the_evidence_graph
     assert all(o.unit == "count" for o in observations if o.measure.endswith("_count"))
     result["include_rows"] = True
     assert len(extract_ledger_execution_evidence({"ledger_results": [result]})) > 2000
+
+
+def test_model_rows_and_receipts_share_output_budget_without_truncating_sources():
+    from vestry.orchestrator.tools.analysis_workspace import _model_projection
+
+    rows = [
+        {"id": str(i), "description": f"source row {i}", "amount": "10.00"}
+        for i in range(773)
+    ]
+    payload = {
+        "status": "succeeded",
+        "max_output_tokens": 2000,
+        "ledger_results": [
+            {
+                "operation": "sql",
+                "row_count": len(rows),
+                "include_rows": True,
+                "source_revision": "immutable",
+                "rows": rows,
+            }
+        ],
+        "evidence": [
+            {
+                "model_ref": "v1",
+                "item": {
+                    "locator": "ledger_results.0.row_count",
+                    "display_value": "773",
+                    "quantity": {"dimension": "count", "canonical_unit": "count"},
+                },
+            }
+        ],
+        "stdout": {
+            "text": "diagnostic" * 10000,
+            "total_bytes": 100000,
+            "omitted_bytes": 0,
+        },
+    }
+    projected = _model_projection(payload)
+    assert len(json.dumps(projected, ensure_ascii=False).encode()) <= 8000
+    assert projected["ledger_results"][0]["rows_truncated"] is True
+    assert len(projected["ledger_results"][0]["rows"]) < len(rows)
+    assert len(payload["ledger_results"][0]["rows"]) == 773
+    assert "source_revision" not in projected["ledger_results"][0]
+    payload["ledger_results"] *= 1000
+    projected = _model_projection(payload)
+    assert projected["ledger_results_truncated"] is True
+    assert len(json.dumps(projected, ensure_ascii=False).encode()) <= 8000
 
 
 def test_committed_count_semantics_bind_classifiers_and_reject_wrong_values():
