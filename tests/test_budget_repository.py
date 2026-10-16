@@ -28,6 +28,19 @@ from vestry.presentation.routers.budgets import (
 from vestry.presentation.schemas.budgets import BudgetPlanResponse, BudgetUpsertRequest
 
 
+@pytest.fixture(autouse=True)
+def empty_commitment_inventory(monkeypatch):
+    # These repository fixtures model budgets/flows, with no recurring objects.
+    # The real obligation reader is covered in test_budget_commitments.py.
+    from vestry.ledger.budget_commitments import BudgetCommitments
+
+    monkeypatch.setattr(
+        LedgerBudgetRepository,
+        "_category_commitments",
+        AsyncMock(return_value=BudgetCommitments()),
+    )
+
+
 def test_period_bounds_quarter_normalizes_case() -> None:
     repo = LedgerBudgetRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
@@ -263,6 +276,10 @@ async def test_assume_total_backfills_budget_and_returns_real_spending(
         ),
     )
     monkeypatch.setattr(repo, "_budget_pace_history", _pace_history)
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
+        AsyncMock(return_value=[]),
+    )
 
     payload = await repo._build_plan_payload(
         session=_Session(),
@@ -681,8 +698,8 @@ async def test_plan_spending_caps_current_month_at_as_of_date(
         as_of_date=date(2026, 1, 11),
     )
 
-    assert flow_rows_mock.await_args.kwargs["start_bound"] == date(2026, 1, 1)
-    assert flow_rows_mock.await_args.kwargs["end_bound"] == date(2026, 1, 11)
+    assert flow_rows_mock.await_args_list[0].kwargs["start_bound"] == date(2026, 1, 1)
+    assert flow_rows_mock.await_args_list[0].kwargs["end_bound"] == date(2026, 1, 11)
 
 
 class _DummySession:
@@ -2337,3 +2354,337 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
     assert result["total_spent"] == 50.0
     assert result["total_remaining"] == 50.0
     assert result["total_utilization_pct"] == 50.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("month", ["2026-07", "2026-09"])
+async def test_saved_plan_full_allocation_statistics_share_complete_month_history(
+    monkeypatch,
+    month,
+) -> None:
+    """Distributions share one read and exclude unfinished months."""
+    category_id = uuid4()
+    empty_category_id = uuid4()
+    roots = [
+        SimpleNamespace(id=category_id, name="Food"),
+        SimpleNamespace(id=empty_category_id, name="Gifts"),
+    ]
+    flows = [
+        {
+            "transaction_date": date(2026, index, 10),
+            "amount_base": Decimal(index * 100),
+            "root_category_id": str(category_id),
+            "tags": ["Daily Expenses"],
+        }
+        for index in range(1, 8)
+    ]
+    read_flows = AsyncMock(return_value=flows)
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
+        read_flows,
+    )
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=lambda: SimpleNamespace(all=lambda: roots)
+            )
+        )
+    )
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    monkeypatch.setattr(repo, "_plan_expense_flow_rows", AsyncMock(return_value=[]))
+    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    payload = await repo._build_plan_payload(
+        session=session,
+        ledger_id="ledger-test",
+        month=month,
+        currency="HKD",
+        root_categories=roots,
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        as_of_date=date(2026, 7, 16),
+        assume_total=Decimal("2000"),
+    )
+    result = BudgetPlanService.validate(payload)
+    stats = result.categories[0].allocation_stats
+    assert stats is not None
+    assert stats.months == [f"2026-{index:02d}" for index in range(1, 7)]
+    assert stats.mean_amount == 350
+    assert stats.p50_amount == 350
+    assert stats.three_month_average_amount == 500
+    assert stats.standard_deviation_amount == 170.78
+    assert stats.coefficient_of_variation == 0.488
+    assert (stats.p75_amount, stats.p90_amount, stats.p95_amount) == (475, 550, 575)
+    assert (stats.active_months, stats.zero_months) == (6, 0)
+    tag = next(row for row in result.tags if row.tag == "Daily Expenses")
+    assert tag.allocation_stats == stats
+    empty = result.categories[1].allocation_stats
+    assert empty is not None
+    assert (
+        empty.mean_amount
+        == empty.p50_amount
+        == empty.p95_amount
+        == empty.three_month_average_amount
+        == 0
+    )
+    assert empty.coefficient_of_variation is None
+    assert (empty.active_months, empty.zero_months) == (0, 6)
+    assert (
+        next(row for row in result.tags if row.tag == "Fixed Expenses").allocation_stats
+        == empty
+    )
+    read_flows.assert_awaited_once()
+    scope = read_flows.await_args.kwargs
+    assert scope["start_bound"] == date(2026, 1, 1)
+    assert scope["end_bound"] == date(2026, 6, 30)
+    assert scope["base_currency"] == "HKD"
+    assert scope["respect_budget_exclusion"] is True
+
+
+@pytest.mark.asyncio
+async def test_allocation_statistics_preserve_iso_precision_and_zero_months(
+    monkeypatch,
+) -> None:
+    category_id = uuid4()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "transaction_date": date(2026, 3, 10),
+                    "amount_base": Decimal("1.005"),
+                    "root_category_id": str(category_id),
+                    "tags": ["Daily Expenses"],
+                }
+            ]
+        ),
+    )
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    result = await repo._recent_allocation_stats(
+        session=None,
+        ledger_id="ledger-test",
+        base_currency="KWD",
+        root_categories=[SimpleNamespace(id=category_id)],
+        month="2026-04",
+        months=3,
+    )
+    stats = result["category_allocations"][0]
+    assert stats["mean_amount"] == stats["three_month_average_amount"] == 0.335
+    assert stats["p50_amount"] == 0
+    assert stats["p95_amount"] == 0.905
+    assert (stats["active_months"], stats["zero_months"]) == (1, 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("zero_spend", [False, True])
+async def test_subcategory_spending_preserves_booked_root_and_refunds(
+    monkeypatch, zero_spend
+):
+    root_id, other_id, child_id, moved_id, empty_id = [uuid4() for _ in range(5)]
+    roots = [
+        SimpleNamespace(id=root_id, name="Food", type="expense", is_budgetable=True),
+        SimpleNamespace(id=other_id, name="Travel", type="expense", is_budgetable=True),
+    ]
+    children = [
+        SimpleNamespace(id=child_id, name="Meals", parent_id=root_id),
+        SimpleNamespace(id=moved_id, name="Moved", parent_id=other_id),
+        SimpleNamespace(id=empty_id, name="Unused", parent_id=root_id),
+    ]
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=lambda: SimpleNamespace(all=lambda: [*roots, *children])
+            )
+        )
+    )
+    flows = [
+        {
+            "category_id": str(category_id),
+            "root_category_id": str(root_id),
+            "transaction_date": date(2026, 10, 2),
+            "amount_base": Decimal(0 if zero_spend else amount),
+        }
+        for category_id, amount in [
+            (root_id, 20),
+            (child_id, 50),
+            (child_id, -10),
+            (moved_id, 60),
+        ]
+    ]
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    monkeypatch.setattr(repo, "_plan_expense_flow_rows", AsyncMock(return_value=flows))
+    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
+        AsyncMock(return_value=[]),
+    )
+    payload = await repo._build_plan_payload(
+        session=session,
+        ledger_id="ledger-test",
+        month="2026-10",
+        currency="HKD",
+        root_categories=roots,
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        as_of_date=date(2026, 10, 16),
+        assume_total=Decimal("1000"),
+    )
+    result = BudgetPlanService.validate(payload)
+    food, travel = result.categories
+    by_id = {item.category_id: item for item in food.subcategories}
+    assert food.spent == (0 if zero_spend else 120)
+    assert by_id[str(child_id)].spent == (0 if zero_spend else 40)
+    assert by_id[str(child_id)].share_pct == (None if zero_spend else 33.33)
+    assert by_id[str(moved_id)].share_pct == (None if zero_spend else 50)
+    assert by_id[str(empty_id)].spent == 0
+    assert by_id[str(empty_id)].share_pct == (None if zero_spend else 0)
+    assert travel.subcategories[0].category_id == str(moved_id)
+    assert travel.subcategories[0].spent == 0
+    assert travel.subcategories[0].share_pct is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "as_of,expected_days",
+    [(date(2026, 10, 10), 10), (date(2026, 11, 1), 31), (date(2026, 9, 30), 0)],
+)
+async def test_category_daily_spend_uses_same_scoped_flows(
+    monkeypatch, as_of, expected_days
+):
+    root_id, leaf_id = uuid4(), uuid4()
+    root = SimpleNamespace(id=root_id, name="Food", type="expense", is_budgetable=True)
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=lambda: SimpleNamespace(all=lambda: [root])
+            )
+        )
+    )
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    flows = (
+        [
+            {
+                "transaction_date": date(2026, 10, 2),
+                "amount_base": Decimal("25.50"),
+                "category_id": str(leaf_id),
+                "root_category_id": str(root_id),
+            },
+            {
+                "transaction_date": "2026-10-02",
+                "amount_base": Decimal("10.00"),
+                "category_id": str(leaf_id),
+                "root_category_id": str(root_id),
+            },
+            {
+                "transaction_date": date(2026, 10, 3),
+                "amount_base": Decimal("-5.00"),
+                "category_id": str(leaf_id),
+                "root_category_id": str(root_id),
+            },
+        ]
+        if expected_days
+        else []
+    )
+    flow_read = AsyncMock(return_value=flows)
+    monkeypatch.setattr(repo, "_plan_expense_flow_rows", flow_read)
+    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
+        AsyncMock(return_value=[]),
+    )
+    payload = await repo._build_plan_payload(
+        session=session,
+        ledger_id="ledger-test",
+        month="2026-10",
+        currency="HKD",
+        root_categories=[root],
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        as_of_date=as_of,
+        assume_total=Decimal("310"),
+    )
+    result = BudgetPlanService.validate(payload)
+    category = result.categories[0]
+    assert len(category.forecast.daily_spend) == expected_days
+    assert sum(category.forecast.daily_spend) == category.spent
+    if expected_days:
+        assert category.forecast.daily_spend[:4] == [0, 35.5, -5, 0]
+    flow_read.assert_awaited_once()
+    assert flow_read.call_args.kwargs["end_bound"] == min(as_of, date(2026, 10, 31))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_date", [False, True])
+async def test_total_progress_includes_uncategorized_fixed_and_refunds(
+    monkeypatch, missing_date
+):
+    root_id = uuid4()
+    root = SimpleNamespace(id=root_id, name="Food", type="expense", is_budgetable=True)
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=lambda: SimpleNamespace(all=lambda: [root])
+            )
+        )
+    )
+    flows = [
+        {
+            "transaction_date": date(2026, 10, 1),
+            "amount_base": Decimal("50"),
+            "category_id": str(root_id),
+            "root_category_id": str(root_id),
+        },
+        {
+            "transaction_date": None if missing_date else date(2026, 10, 2),
+            "amount_base": Decimal("100"),
+            "tags": ["Fixed Expenses"],
+        },
+        {"transaction_date": "2026-10-02", "amount_base": Decimal("-10")},
+    ]
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    flow_read = AsyncMock(return_value=flows)
+    monkeypatch.setattr(repo, "_plan_expense_flow_rows", flow_read)
+    monkeypatch.setattr(repo, "_budget_pace_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository.load_posted_flow_rows",
+        AsyncMock(return_value=[]),
+    )
+    payload = await repo._build_plan_payload(
+        session=session,
+        ledger_id="ledger-test",
+        month="2026-10",
+        currency="HKD",
+        root_categories=[root],
+        plan_rows=[],
+        source_type="empty",
+        effective_month=None,
+        as_of_date=date(2026, 10, 16),
+        assume_total=Decimal("1000"),
+    )
+    result = BudgetPlanService.validate(payload)
+    assert result.spent == 140
+    assert result.categories[0].spent == 50
+    if missing_date:
+        assert result.progress.daily_spend is None
+        assert result.progress.cumulative_spend is None
+        assert result.progress.projected_cumulative_spend == []
+    else:
+        assert result.progress.daily_spend[:3] == [50, 90, 0]
+        assert result.progress.cumulative_spend[-1] == result.spent
+        assert (
+            result.progress.projected_cumulative_spend[-1]
+            == result.pace.projected_month_end_amount
+        )
+    flow_read.assert_awaited_once()

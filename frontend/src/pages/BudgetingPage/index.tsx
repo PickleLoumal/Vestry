@@ -1,8 +1,8 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetPaceKpiRow } from '@/components/budgeting/BudgetPaceKpiRow'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
 import { BudgetUtilizationHistory } from '@/components/budgeting/BudgetUtilizationHistory'
+import { CategoryBudgetForecast } from '@/components/budgeting/CategoryBudgetForecast'
 import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/grouped-form-surface'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelection } from '@/components/ui/vestry-selection-menu'
 import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -168,6 +169,10 @@ export function BudgetingPage() {
   const [categoryDrafts, setCategoryDrafts] = useState<CategoryDrafts>({})
   const [tagDrafts, setTagDrafts] = useState<TagDrafts>({})
   const [saveDialogOpen, setSaveDialogOpen] = useState(false)
+  const [categoryEdit, setCategoryEdit] = useState<{
+    category: BudgetPlanCategoryItem
+    amount: string
+  } | null>(null)
 
   const categoryKey = useMemo(
     () =>
@@ -204,34 +209,6 @@ export function BudgetingPage() {
   }, [plan?.total_amount, categoryKey, tagKey, plan, planResult?.availability, currency])
 
   const totalAmount = parseBudgetDraft(totalDraft) ?? 0
-  const categoryRows = useMemo<BudgetScopeTableRow[]>(() => {
-    return (plan?.categories ?? []).map((category: BudgetPlanCategoryItem) => {
-      const allocated = parseBudgetDraft(categoryDrafts[category.category_id] ?? '') ?? 0
-      const remaining = roundToTwo(allocated - category.spent)
-      const utilizationPct = allocated > 0 ? roundToTwo((category.spent / allocated) * 100) : 0
-      return {
-        key: `category-${category.category_id}`,
-        label: category.category_name,
-        budget: allocated,
-        budgetInput: categoryDrafts[category.category_id] ?? '',
-        spent: category.spent,
-        remaining,
-        utilizationPct,
-        currency,
-        editable: true,
-        inputLabel: `Monthly allocation for ${category.category_name}`,
-        allocationPct: category.allocation_pct,
-        dailyBudget: category.daily_budget_amount,
-        periodDailyBudget: category.period_daily_budget_amount,
-        onBudgetInputChange: (value: string) =>
-          setCategoryDrafts((current) => ({
-            ...current,
-            [category.category_id]: value,
-          })),
-      }
-    })
-  }, [categoryDrafts, currency, plan?.categories])
-
   const tagRows = useMemo<BudgetScopeTableRow[]>(() => {
     return (plan?.tags ?? []).map((tag: BudgetPlanTagItem) => {
       const allocated = parseBudgetDraft(tagDrafts[tag.tag] ?? '') ?? 0
@@ -252,6 +229,7 @@ export function BudgetingPage() {
         allocationPct: tag.allocation_pct,
         dailyBudget: tag.daily_budget_amount,
         periodDailyBudget: tag.period_daily_budget_amount,
+        allocationStats: tag.allocation_stats,
         onBudgetInputChange: (value: string) =>
           setTagDrafts((current) => ({
             ...current,
@@ -261,20 +239,24 @@ export function BudgetingPage() {
     })
   }, [currency, plan?.tags, tagDrafts])
 
-  const allocatedAmount = roundToTwo(categoryRows.reduce((total, row) => total + row.budget, 0))
+  const allocatedAmount = roundToTwo(
+    (plan?.categories ?? []).reduce(
+      (total, category) => total + (parseBudgetDraft(categoryDrafts[category.category_id] ?? '') ?? 0),
+      0
+    )
+  )
   const tagAllocatedAmount = roundToTwo(tagRows.reduce((total, row) => total + row.budget, 0))
-  const categoryBuffer = Math.max(0, roundToTwo(totalAmount - allocatedAmount))
   const tagBuffer = Math.max(0, roundToTwo(totalAmount - tagAllocatedAmount))
   const allocationExceeded = allocatedAmount > totalAmount || tagAllocatedAmount > totalAmount
 
-  function validateDrafts(): boolean {
+  function validateDrafts(drafts = categoryDrafts): boolean {
     const total = parseBudgetDraft(totalDraft)
     if (total == null || total <= 0 || Object.is(total, -0)) {
       toast.error('Enter a valid positive global monthly budget.')
       return false
     }
     for (const category of plan?.categories ?? []) {
-      const value = categoryDrafts[category.category_id] ?? ''
+      const value = drafts[category.category_id] ?? ''
       const amount = parseBudgetDraft(value)
       if (value.trim() && (amount == null || amount < 0 || Object.is(amount, -0))) {
         toast.error(`Enter a valid non-negative allocation for ${category.category_name}.`)
@@ -289,7 +271,13 @@ export function BudgetingPage() {
         return false
       }
     }
-    if (allocatedAmount > total) {
+    const nextAllocated = roundToTwo(
+      (plan?.categories ?? []).reduce(
+        (sum, category) => sum + (parseBudgetDraft(drafts[category.category_id] ?? '') ?? 0),
+        0
+      )
+    )
+    if (nextAllocated > total) {
       toast.error('Category allocations cannot exceed the global monthly budget.')
       return false
     }
@@ -302,10 +290,15 @@ export function BudgetingPage() {
 
   function requestSave() {
     if (!validateDrafts()) return
+    setCategoryEdit(null)
     setSaveDialogOpen(true)
   }
 
   async function commitSave(scope: BudgetPlanSaveScope) {
+    const drafts = categoryEdit
+      ? { ...categoryDrafts, [categoryEdit.category.category_id]: categoryEdit.amount }
+      : categoryDrafts
+    if (!validateDrafts(drafts)) return
     try {
       await savePlan.mutateAsync({
         scope,
@@ -314,7 +307,7 @@ export function BudgetingPage() {
         currency,
         allocations: (plan?.categories ?? []).map((category) => ({
           category_id: category.category_id,
-          amount: parseBudgetDraft(categoryDrafts[category.category_id] ?? '') ?? 0,
+          amount: parseBudgetDraft(drafts[category.category_id] ?? '') ?? 0,
         })),
         tag_allocations: (plan?.tags ?? []).map((tag) => ({
           tag: tag.tag,
@@ -326,6 +319,7 @@ export function BudgetingPage() {
       })
       await queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] })
       setSaveDialogOpen(false)
+      setCategoryEdit(null)
       toast.success(scope === 'this_month' ? 'Monthly budget saved.' : 'Budget template saved.', {
         icon: toastIcons.save,
       })
@@ -343,7 +337,12 @@ export function BudgetingPage() {
             <header>
               <h1
                 className="font-sans text-foreground [font-synthesis:none]"
-                style={{ fontSize: 24, fontWeight: 500, lineHeight: 1.33, letterSpacing: '-0.012em' }}
+                style={{
+                  fontSize: 24,
+                  fontWeight: 500,
+                  lineHeight: 1.33,
+                  letterSpacing: '-0.012em',
+                }}
               >
                 Budgeting
               </h1>
@@ -435,26 +434,6 @@ export function BudgetingPage() {
                   onSelectMonth={setSelectedMonth}
                 />
 
-                <section aria-labelledby="budgeting-category-allocations-heading">
-                  <OverviewSectionTitle id="budgeting-category-allocations-heading">
-                    Category allocations
-                  </OverviewSectionTitle>
-                  <MetricCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
-                    <div className="min-w-0 overflow-x-auto">
-                      {categoryRows.length > 0 ? (
-                        <BudgetScopeTable
-                          rows={categoryRows}
-                          bufferAmount={categoryBuffer}
-                          mixLabel="Category mix"
-                        />
-                      ) : (
-                        <div className="py-8 text-center text-sm text-muted-foreground">
-                          No budgetable root expense categories found.
-                        </div>
-                      )}
-                    </div>
-                  </MetricCard>
-                </section>
                 <section aria-labelledby="budgeting-tag-allocations-heading">
                   <OverviewSectionTitle id="budgeting-tag-allocations-heading">
                     Business tag allocations
@@ -475,6 +454,19 @@ export function BudgetingPage() {
                     </div>
                   </MetricCard>
                 </section>
+                <CategoryBudgetForecast
+                  key={plan.month}
+                  plan={plan}
+                  onEditCategory={(category) => {
+                    setCategoryEdit({
+                      category,
+                      amount:
+                        categoryDrafts[category.category_id] ??
+                        formatDraftValue(category.allocated_amount),
+                    })
+                    setSaveDialogOpen(true)
+                  }}
+                />
               </>
             ) : planResult?.availability === 'unavailable' ? (
               <BudgetUtilizationHistory
@@ -484,15 +476,39 @@ export function BudgetingPage() {
               />
             ) : null}
 
-            <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
+            <Dialog
+              open={saveDialogOpen}
+              onOpenChange={(open) => {
+                if (savePlan.isPending) return
+                setSaveDialogOpen(open)
+                if (!open) setCategoryEdit(null)
+              }}
+            >
               <DialogContent className="sm:rounded-[18px] rounded-[18px]">
                 <DialogHeader>
-                  <DialogTitle>Apply changes to</DialogTitle>
+                  <DialogTitle>
+                    {categoryEdit
+                      ? `Edit ${categoryEdit.category.category_name} budget`
+                      : 'Apply changes to'}
+                  </DialogTitle>
                   <DialogDescription className="sr-only">
                     Choose whether these budget changes apply only to this month or from this month
                     onward.
                   </DialogDescription>
                 </DialogHeader>
+                {categoryEdit && (
+                  <CurrencyAmountInput
+                    size="sm"
+                    id="category-budget-edit"
+                    currency={currency}
+                    amount={categoryEdit.amount}
+                    onAmountChange={(amount) =>
+                      setCategoryEdit((current) => (current ? { ...current, amount } : null))
+                    }
+                    amountAriaLabel={`Budget for ${categoryEdit.category.category_name}`}
+                    disabled={savePlan.isPending}
+                  />
+                )}
                 <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 sm:space-x-0">
                   <Button
                     type="button"

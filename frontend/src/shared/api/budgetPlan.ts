@@ -1,7 +1,14 @@
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { customFetch } from './fetcher'
-import type { BudgetHistoryQueryScope, BudgetPlanQueryScope } from './generated/model'
+import type {
+  BudgetAllocationStatistics,
+  BudgetCategoryForecast,
+  BudgetHistoryQueryScope,
+  BudgetPlanProgress,
+  BudgetPlanQueryScope,
+  BudgetPlanSubcategorySpend,
+} from './generated/model'
 
 export type BudgetPlanSaveScope = 'this_month' | 'from_month'
 export type BudgetPlanSourceType = 'override' | 'template' | 'assumed' | 'empty'
@@ -16,6 +23,9 @@ export type BudgetPlanCategoryItem = {
   allocation_pct: number
   period_daily_budget_amount: number
   daily_budget_amount: number
+  forecast?: BudgetCategoryForecast | null
+  allocation_stats?: BudgetAllocationStatistics | null
+  subcategories?: BudgetPlanSubcategorySpend[]
 }
 
 export type BudgetPlanTagItem = {
@@ -27,6 +37,7 @@ export type BudgetPlanTagItem = {
   allocation_pct: number
   period_daily_budget_amount: number
   daily_budget_amount: number
+  allocation_stats?: BudgetAllocationStatistics | null
 }
 
 export type BudgetPlanPace = {
@@ -94,6 +105,7 @@ export type BudgetPlanResponse = BudgetPlanIdentity & {
   period_daily_budget_amount: number
   daily_budget_amount: number
   pace: BudgetPlanPace
+  progress?: BudgetPlanProgress | null
   categories: BudgetPlanCategoryItem[]
   leaf_allocations: Array<{
     category_id: string

@@ -1,9 +1,12 @@
+import {
+  MonthlyBudgetHoverCard,
+  type MonthlyBudgetHoverSummary,
+} from '@/components/budgeting/MonthlyBudgetHoverCard'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { Period } from '@/components/transactions/PeriodSelector'
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
 import { OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { Skeleton } from '@/components/ui/skeleton'
-import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantReport } from '@/shared/api/generated/model'
@@ -23,8 +26,6 @@ import { Link } from 'react-router'
 import { type QuantMetricRouteKey, buildQuantMetricHref } from './quantMetricRoutes'
 
 const KPI_TICKS = 40
-const KPI_RING_TICKS = 16
-const KPI_RING_TICK_INDICES = Array.from({ length: KPI_RING_TICKS }, (_, tick) => tick)
 const KPI_LOADING_CARD_KEYS = ['net-wealth', 'cash', 'income', 'expenses'] as const
 
 /** Matches `TransactionList` summary NumberFlow locale. */
@@ -354,75 +355,6 @@ function KpiTickStrip({
   )
 }
 
-function BudgetUtilizationTickRing({
-  ratio,
-  paceMarkerRatio,
-  projectedMarkerRatio,
-  deficitOverPace,
-}: {
-  ratio: number
-  paceMarkerRatio: number
-  projectedMarkerRatio: number | null
-  deficitOverPace: boolean
-}) {
-  const size = 24
-  const center = size / 2
-  const innerRadius = 7
-  const outerRadius = 11
-  const actual = clamp01(ratio)
-  const pace = clamp01(paceMarkerRatio)
-  const projected = projectedMarkerRatio == null ? null : clamp01(projectedMarkerRatio)
-  const filled = Math.round(actual * KPI_RING_TICKS)
-  const paceMarker = Math.min(
-    KPI_RING_TICKS - 1,
-    Math.max(0, Math.round(pace * KPI_RING_TICKS) - 1)
-  )
-  const projectedMarker =
-    projected == null
-      ? null
-      : Math.min(KPI_RING_TICKS - 1, Math.max(0, Math.round(projected * KPI_RING_TICKS) - 1))
-
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      className="shrink-0 overflow-visible"
-      role="img"
-      aria-label={`Budget used ${(actual * 100).toFixed(1)} percent`}
-    >
-      <title>Budget utilization</title>
-      {KPI_RING_TICK_INDICES.map((tick) => {
-        const isProjectedMarker = projectedMarker === tick
-        const isPaceMarker = paceMarker === tick
-        const isDeficitOverPace = deficitOverPace && tick > paceMarker && tick < filled
-        const stroke = isProjectedMarker
-          ? KPI_TICK_PROJECTED_MARKER_FILL
-          : isPaceMarker
-            ? KPI_TICK_PACE_MARKER_FILL
-            : isDeficitOverPace
-              ? KPI_TICK_DEFICIT_FILL
-              : tick < filled
-                ? tickFillColor(tick, filled)
-                : KPI_TICK_EMPTY_FILL
-        return (
-          <line
-            key={`budget-ring-tick-${tick}`}
-            x1={center}
-            y1={center - outerRadius}
-            x2={center}
-            y2={center - innerRadius}
-            stroke={stroke}
-            strokeWidth={1.8}
-            strokeLinecap="round"
-            transform={`rotate(${(tick / KPI_RING_TICKS) * 360} ${center} ${center})`}
-          />
-        )
-      })}
-    </svg>
-  )
-}
-
 function clamp01(x: number): number {
   if (!Number.isFinite(x)) return 0
   return Math.min(1, Math.max(0, x))
@@ -435,16 +367,7 @@ function expenseBudgetStrip(
   expenseBarRatio: number
 ): {
   tickExpense: number
-  expenseBudgetLine:
-    | {
-        spent: number
-        budget: number
-        dailyBudget: number
-        currency: string
-        paceMarker: number
-        pace: BudgetPlanResponse['pace']
-      }
-    | undefined
+  expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
 } {
   const tb = budgetPlan?.total_amount ?? 0
   const ts = budgetPlan?.spent ?? 0
@@ -464,6 +387,8 @@ function expenseBudgetStrip(
         currency: budgetCurrency,
         paceMarker,
         pace: budgetPlan.pace,
+        elapsedDays: budgetPlan.elapsed_day_count,
+        plan: budgetPlan,
       },
     }
   }
@@ -479,16 +404,7 @@ export type ExpenseKpiBlock = {
   amount: number
   momExpense: MomDisplay
   tickExpense: number
-  expenseBudgetLine:
-    | {
-        spent: number
-        budget: number
-        dailyBudget: number
-        currency: string
-        paceMarker: number
-        pace: BudgetPlanResponse['pace']
-      }
-    | undefined
+  expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
 }
 
 export function buildExpenseKpiBlock(
@@ -544,128 +460,6 @@ function toolbarTodayVsDailyBudgetRatio(
     return 0
   }
   return Math.min(1, Math.max(0, todaySpent / dailyBudgetAmount))
-}
-
-function MonthlyPaceHoverDetails({
-  id,
-  open,
-  line,
-}: {
-  id: string
-  open: boolean
-  line: NonNullable<ExpenseKpiBlock['expenseBudgetLine']>
-}) {
-  const pace = line.pace
-  const projectedAmount = pace.projected_month_end_amount
-  const projectedPct =
-    projectedAmount != null && line.budget > 0 ? (projectedAmount / line.budget) * 100 : null
-  const budgetUsedLabel = `${pace.actual_pct.toFixed(1)}%`
-  const pacePosition =
-    pace.status === 'reserve' ? 'Reserved' : pace.status === 'deficit' ? 'Deficit' : null
-  const paceRows = [
-    {
-      label: 'Actual',
-      color: pace.status === 'deficit' ? KPI_TICK_DEFICIT_FILL : KPI_TICK_ACTUAL_MIDDLE_FILL,
-      amount: line.spent,
-      percentage: pace.actual_pct,
-    },
-    {
-      label: 'Expected',
-      color: KPI_TICK_PACE_MARKER_FILL,
-      amount: pace.expected_amount,
-      percentage: pace.expected_pct,
-    },
-    {
-      label: 'Projected',
-      color: KPI_TICK_PROJECTED_MARKER_FILL,
-      amount: projectedAmount,
-      percentage: projectedPct,
-    },
-  ]
-
-  return (
-    <VestrySelectionMenuShell
-      id={id}
-      className={cn(
-        'electron-no-drag pointer-events-auto absolute top-full left-1/2 z-50 mt-2 w-[22rem] -translate-x-1/2 px-4 pt-3.5 pb-4 text-[12px] [--vestry-type-money-line-height:24px] [--vestry-type-money-size:20px] [--vestry-type-money-weight:400]',
-        open ? 'block' : 'hidden'
-      )}
-    >
-      <p className="font-medium text-[13px] leading-4 tracking-[-0.01em] text-foreground">
-        Monthly budget
-      </p>
-
-      <div className="py-3.5">
-        <div className="flex items-center gap-2">
-          <BudgetUtilizationTickRing
-            ratio={pace.actual_pct / 100}
-            paceMarkerRatio={pace.expected_pct / 100}
-            projectedMarkerRatio={
-              projectedAmount != null && line.budget > 0 ? projectedAmount / line.budget : null
-            }
-            deficitOverPace={pace.status === 'deficit'}
-          />
-          <p className="vestry-type-money text-foreground">{budgetUsedLabel}</p>
-          {pacePosition ? (
-            <p
-              className={cn(
-                'ml-auto flex items-baseline gap-1.5 whitespace-nowrap text-[11px] tabular-nums',
-                pace.status === 'reserve' ? 'text-emerald-ink' : 'text-rose-ink'
-              )}
-            >
-              <span>{Math.abs(pace.delta_pct).toFixed(1)}%</span>
-              <span>{pacePosition}</span>
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="space-y-3 leading-5">
-        <div className="flex flex-col gap-3">
-          {paceRows.map(({ label, color, amount, percentage }) => (
-            <div
-              key={label}
-              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-3"
-            >
-              <span className="flex min-w-0 items-center gap-2 text-secondary-text">
-                <span
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: color }}
-                  aria-hidden
-                />
-                {label}
-              </span>
-              <span className="text-right text-foreground tabular-nums">
-                {amount == null ? (
-                  '—'
-                ) : (
-                  <MoneyParts
-                    amount={amount}
-                    currency={line.currency}
-                    options={currencyMoneyOptions(line.currency)}
-                  />
-                )}
-              </span>
-              <span className="w-11 text-right text-subtle tabular-nums">
-                {percentage == null ? '—' : `${percentage.toFixed(1)}%`}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-muted-foreground">Daily budget</span>
-          <span className="text-right text-foreground tabular-nums">
-            <MoneyParts
-              amount={line.dailyBudget}
-              currency={line.currency}
-              options={currencyMoneyOptions(line.currency)}
-            />
-          </span>
-        </div>
-      </div>
-    </VestrySelectionMenuShell>
-  )
 }
 
 function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
@@ -730,9 +524,7 @@ function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
           deficitOverPace={block.expenseBudgetLine?.pace.status === 'deficit'}
         />
       </button>
-      {block.expenseBudgetLine ? (
-        <MonthlyPaceHoverDetails id={detailsId} open={open} line={block.expenseBudgetLine} />
-      ) : null}
+      <MonthlyBudgetHoverCard id={detailsId} open={open} line={block.expenseBudgetLine} />
     </div>
   )
 }
@@ -944,7 +736,9 @@ export function OverviewKpiRow({
       income: period?.income.current ?? null,
       expense: period?.expense.current ?? null,
       momBalance: period ? periodComparison(period.net_worth) : ({ mode: 'dash' } as const),
-      momCash: period?.liquid_assets ? periodComparison(period.liquid_assets) : ({ mode: 'dash' } as const),
+      momCash: period?.liquid_assets
+        ? periodComparison(period.liquid_assets)
+        : ({ mode: 'dash' } as const),
       momIncome: period ? periodComparison(period.income) : ({ mode: 'dash' } as const),
       momExpense: period ? periodComparison(period.expense, true) : ({ mode: 'dash' } as const),
       netWorthTrend: period?.positions.some((point) => point.net_worth == null)

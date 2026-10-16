@@ -7,7 +7,7 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -21,19 +21,22 @@ from vestry.application.services.journal import (
     build_budget_comparison_snapshot,
 )
 from vestry.attribution.scope import scope_fingerprint
+from vestry.ledger.budget_commitments import load_budget_commitments
 from vestry.ledger.budget_pace import (
     BUDGET_HISTORY_WINDOW_MONTHS,
     BudgetHistoryMonth,
     BudgetPaceCalculator,
 )
+from vestry.ledger.budget_plan_progress import budget_plan_progress
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
+from vestry.ledger.category_budget_forecast import category_budget_forecast
 from vestry.ledger.currencies import (
     currency_quantum,
     normalize_currency_code,
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
-from vestry.ledger.db import session_scope
+from vestry.ledger.db import ledger_read_snapshot_scope, session_scope
 from vestry.ledger.models import (
     BudgetModel,
     CategoryModel,
@@ -119,6 +122,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 raise ValueError("Ledger not found")
             base_currency = ledger.reporting_currency.upper()
 
+        async with ledger_read_snapshot_scope(reuse_existing=True) as session:
+            # Re-read plan identity and money in the same snapshot as commitments.
+            ledger = await session.get(LedgerModel, ledger_id)
+            if ledger is None:
+                raise ValueError("Ledger not found")
+            base_currency = ledger.reporting_currency.upper()
             root_categories = await self._budgetable_root_categories(
                 session=session,
                 ledger_id=ledger_id,
@@ -128,18 +137,18 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 month=month,
             )
-        return await self._build_plan_payload(
-            session=None,
-            ledger_id=ledger_id,
-            month=month,
-            currency=base_currency,
-            root_categories=root_categories,
-            plan_rows=plan_rows,
-            source_type=source_type,
-            effective_month=effective_month,
-            as_of_date=as_of_date,
-            assume_total=assume_total,
-        )
+            return await self._build_plan_payload(
+                session=session,
+                ledger_id=ledger_id,
+                month=month,
+                currency=base_currency,
+                root_categories=root_categories,
+                plan_rows=plan_rows,
+                source_type=source_type,
+                effective_month=effective_month,
+                as_of_date=as_of_date,
+                assume_total=assume_total,
+            )
 
     async def get_history(
         self,
@@ -575,15 +584,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         months: int = BUDGET_HISTORY_WINDOW_MONTHS,
     ) -> dict[str, Any]:
         """Return trailing complete-month spending statistics for budget planning."""
-        target_month = date.fromisoformat(f"{month}-01")
-        month_count = max(1, int(months or BUDGET_HISTORY_WINDOW_MONTHS))
-        start_month = self._add_months(target_month, -month_count)
-        month_keys = [
-            self._add_months(start_month, offset).isoformat()[:7]
-            for offset in range(month_count)
-        ]
-        end_date = target_month - timedelta(days=1)
-
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             ledger = await session.get(LedgerModel, ledger_id)
@@ -594,133 +594,171 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
             )
-            root_id_set = {
-                self._uuid_str(category.id)
-                for category in root_categories
-                if self._uuid_str(category.id) is not None
-            }
+        return await self._recent_allocation_stats(
+            session=None,
+            ledger_id=ledger_id,
+            base_currency=base_currency,
+            root_categories=root_categories,
+            month=month,
+            months=months,
+        )
 
-            analytics_repo = LedgerAnalyticsRepository(
-                self._ledger_id,
-                market_data_provider=self._market_data_provider,
-                owner_user_id=self._owner_user_id,
+    async def _recent_allocation_stats(
+        self,
+        *,
+        session,
+        ledger_id,
+        base_currency: str,
+        root_categories: list[CategoryModel],
+        month: str,
+        months: int = BUDGET_HISTORY_WINDOW_MONTHS,
+        as_of_date: date | None = None,
+        tags: tuple[str, ...] = (),
+    ) -> dict[str, Any]:
+        """Shared history read/calculation for proposal and saved-plan allocations."""
+        target_month = date.fromisoformat(f"{month}-01")
+        if as_of_date is not None:
+            target_month = min(target_month, as_of_date.replace(day=1))
+        month_count = max(1, int(months or BUDGET_HISTORY_WINDOW_MONTHS))
+        start_month = self._add_months(target_month, -month_count)
+        month_keys = [
+            self._add_months(start_month, offset).isoformat()[:7]
+            for offset in range(month_count)
+        ]
+        end_date = target_month - timedelta(days=1)
+
+        root_id_set = {
+            self._uuid_str(category.id)
+            for category in root_categories
+            if self._uuid_str(category.id) is not None
+        }
+
+        analytics_repo = LedgerAnalyticsRepository(
+            self._ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
+        flow_rows = await analytics_repo.load_posted_flow_rows(
+            session=session,
+            ledger_id=ledger_id,
+            base_currency=base_currency,
+            start_bound=start_month,
+            end_bound=end_date,
+            tx_type="expense",
+            respect_budget_exclusion=True,
+        )
+
+        monthly_by_root = {
+            self._uuid_str(category.id): {
+                month_key: Decimal("0") for month_key in month_keys
+            }
+            for category in root_categories
+            if self._uuid_str(category.id) is not None
+        }
+        monthly_by_tag: dict[str, dict[str, Decimal]] = {
+            tag: {month_key: Decimal("0") for month_key in month_keys}
+            for tag in self._ordered_plan_tags(
+                list(PLAN_DEFAULT_BUDGET_TAGS) + list(tags)
             )
-            flow_rows = await analytics_repo.load_posted_flow_rows(
-                session=session,
-                ledger_id=ledger_id,
-                base_currency=base_currency,
-                start_bound=start_month,
-                end_bound=end_date,
-                tx_type="expense",
-                respect_budget_exclusion=True,
-            )
+        }
 
-            monthly_by_root = {
-                self._uuid_str(category.id): {
-                    month_key: Decimal("0") for month_key in month_keys
-                }
-                for category in root_categories
-                if self._uuid_str(category.id) is not None
-            }
-            monthly_by_tag: dict[str, dict[str, Decimal]] = {
-                tag: {month_key: Decimal("0") for month_key in month_keys}
-                for tag in self._ordered_plan_tags(list(PLAN_DEFAULT_BUDGET_TAGS))
-            }
+        for flow in flow_rows:
+            month_key = self._flow_month_key(flow.get("transaction_date"))
+            if month_key not in month_keys:
+                continue
+            amount = Decimal(str(flow.get("amount_base") or 0))
 
-            for flow in flow_rows:
-                month_key = self._flow_month_key(flow.get("transaction_date"))
-                if month_key not in month_keys:
-                    continue
-                amount = Decimal(str(flow.get("amount_base") or 0))
+            root_id = flow.get("root_category_id")
+            if root_id in root_id_set:
+                monthly_by_root.setdefault(
+                    root_id,
+                    {key: Decimal("0") for key in month_keys},
+                )[month_key] += amount
 
-                root_id = flow.get("root_category_id")
-                if root_id in root_id_set:
-                    monthly_by_root.setdefault(
-                        root_id,
-                        {key: Decimal("0") for key in month_keys},
-                    )[month_key] += amount
+            business_tag = extract_business_tag_from_stored(flow.get("tags") or [])
+            normalized_tag = self._normalize_plan_tag(business_tag)
+            if normalized_tag:
+                monthly_by_tag.setdefault(
+                    normalized_tag,
+                    {key: Decimal("0") for key in month_keys},
+                )[month_key] += amount
 
-                business_tag = extract_business_tag_from_stored(flow.get("tags") or [])
-                normalized_tag = self._normalize_plan_tag(business_tag)
-                if normalized_tag:
-                    monthly_by_tag.setdefault(
-                        normalized_tag,
-                        {key: Decimal("0") for key in month_keys},
-                    )[month_key] += amount
+        def percentile(values: list[Decimal], pct: Decimal) -> Decimal:
+            if not values:
+                return Decimal("0")
+            if len(values) == 1:
+                return values[0]
+            ordered = sorted(values)
+            rank = Decimal(len(ordered) - 1) * pct
+            lower = int(rank)
+            upper = min(lower + 1, len(ordered) - 1)
+            weight = rank - Decimal(lower)
+            return ordered[lower] * (Decimal("1") - weight) + ordered[upper] * weight
 
-            def percentile(values: list[Decimal], pct: Decimal) -> Decimal:
-                if not values:
-                    return Decimal("0")
-                if len(values) == 1:
-                    return values[0]
-                ordered = sorted(values)
-                rank = Decimal(len(ordered) - 1) * pct
-                lower = int(rank)
-                upper = min(lower + 1, len(ordered) - 1)
-                weight = rank - Decimal(lower)
-                return (
-                    ordered[lower] * (Decimal("1") - weight) + ordered[upper] * weight
+        def allocation_stats(monthly_amounts: dict[str, Decimal]) -> dict[str, Any]:
+            values = [monthly_amounts.get(key, Decimal("0")) for key in month_keys]
+            total = sum(values, Decimal("0"))
+            mean = total / Decimal(month_count)
+            variance = (
+                sum(
+                    ((value - mean) ** 2 for value in values),
+                    Decimal("0"),
                 )
+                / Decimal(month_count)
+                if month_count > 0
+                else Decimal("0")
+            )
+            standard_deviation = variance.sqrt()
+            active_months = sum(1 for value in values if value > 0)
+            coefficient_of_variation = standard_deviation / mean if mean > 0 else None
+            return {
+                "amount": _published_money(mean, base_currency),
+                "mean_amount": _published_money(mean, base_currency),
+                "three_month_average_amount": _published_money(
+                    sum(values[-3:], Decimal("0")) / Decimal(len(values[-3:])),
+                    base_currency,
+                ),
+                "standard_deviation_amount": _published_money(
+                    standard_deviation, base_currency
+                ),
+                "coefficient_of_variation": (
+                    round(float(coefficient_of_variation), 4)
+                    if coefficient_of_variation is not None
+                    else None
+                ),
+                "p50_amount": _published_money(
+                    percentile(values, Decimal("0.5")), base_currency
+                ),
+                "p75_amount": _published_money(
+                    percentile(values, Decimal("0.75")), base_currency
+                ),
+                "p90_amount": _published_money(
+                    percentile(values, Decimal("0.9")), base_currency
+                ),
+                "p95_amount": _published_money(
+                    percentile(values, Decimal("0.95")), base_currency
+                ),
+                "active_months": active_months,
+                "zero_months": month_count - active_months,
+            }
 
-            def allocation_stats(monthly_amounts: dict[str, Decimal]) -> dict[str, Any]:
-                values = [monthly_amounts.get(key, Decimal("0")) for key in month_keys]
-                total = sum(values, Decimal("0"))
-                mean = total / Decimal(month_count)
-                variance = (
-                    sum(
-                        ((value - mean) ** 2 for value in values),
-                        Decimal("0"),
+        category_allocations = [
+            {
+                "category_id": self._uuid_str(category.id),
+                **allocation_stats(
+                    monthly_by_root.get(
+                        self._uuid_str(category.id),
+                        {month_key: Decimal("0") for month_key in month_keys},
                     )
-                    / Decimal(month_count)
-                    if month_count > 0
-                    else Decimal("0")
-                )
-                standard_deviation = variance.sqrt()
-                active_months = sum(1 for value in values if value > 0)
-                coefficient_of_variation = (
-                    standard_deviation / mean if mean > 0 else None
-                )
-                return {
-                    "amount": _published_money(mean, base_currency),
-                    "mean_amount": _published_money(mean, base_currency),
-                    "standard_deviation_amount": _published_money(
-                        standard_deviation, base_currency
-                    ),
-                    "coefficient_of_variation": (
-                        round(float(coefficient_of_variation), 4)
-                        if coefficient_of_variation is not None
-                        else None
-                    ),
-                    "p75_amount": _published_money(
-                        percentile(values, Decimal("0.75")), base_currency
-                    ),
-                    "p90_amount": _published_money(
-                        percentile(values, Decimal("0.9")), base_currency
-                    ),
-                    "p95_amount": _published_money(
-                        percentile(values, Decimal("0.95")), base_currency
-                    ),
-                    "active_months": active_months,
-                    "zero_months": month_count - active_months,
-                }
-
-            category_allocations = [
-                {
-                    "category_id": self._uuid_str(category.id),
-                    **allocation_stats(
-                        monthly_by_root.get(
-                            self._uuid_str(category.id),
-                            {month_key: Decimal("0") for month_key in month_keys},
-                        )
-                    ),
-                }
-                for category in root_categories
-                if self._uuid_str(category.id) is not None
-            ]
-            tag_allocations = [
-                {"tag": tag, **allocation_stats(monthly_amounts)}
-                for tag, monthly_amounts in monthly_by_tag.items()
-            ]
+                ),
+            }
+            for category in root_categories
+            if self._uuid_str(category.id) is not None
+        ]
+        tag_allocations = [
+            {"tag": tag, **allocation_stats(monthly_amounts)}
+            for tag, monthly_amounts in monthly_by_tag.items()
+        ]
 
         return {
             "months": month_keys,
@@ -1050,12 +1088,47 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             end_bound=min(period_end, as_of_date),
             base_currency=currency,
         )
+        commitments = await self._category_commitments(
+            session=session,
+            ledger_id=ledger_id,
+            categories=category_by_id,
+            start=period_start,
+            end=period_end,
+            as_of=as_of_date,
+            currency=currency,
+        )
+        fixed_daily_by_root: dict[str, list[Decimal]] = {}
         spent_by_root: dict[str, Decimal] = {}
+        subcategories_by_root: dict[str, dict[str, dict[str, Any]]] = {}
+        for child in all_categories:
+            parent_id = self._uuid_str(getattr(child, "parent_id", None))
+            if parent_id is None or getattr(child, "archived_at", None) is not None:
+                continue
+            subcategories_by_root.setdefault(parent_id, {})[str(child.id)] = {
+                "category_id": str(child.id),
+                "category_name": child.name,
+                "amount": Decimal("0"),
+                "sort_order": getattr(child, "sort_order", 0) or 0,
+            }
+        observed_days = max(0, (min(period_end, as_of_date) - period_start).days + 1)
+        total_daily = [Decimal(0)] * observed_days
+        total_daily_available = True
+        daily_by_root: dict[str, list[Decimal]] = {}
+        missing_daily_roots: set[str] = set()
         spent_by_tag: dict[str, Decimal] = {}
         total_spent = Decimal("0")
         for flow in flow_rows:
             amount = Decimal(str(flow["amount_base"]))
             total_spent += amount
+            tx_date = flow.get("transaction_date")
+            if isinstance(tx_date, str):
+                tx_date = date.fromisoformat(tx_date[:10])
+            if isinstance(tx_date, date) and period_start <= tx_date <= min(
+                period_end, as_of_date
+            ):
+                total_daily[(tx_date - period_start).days] += amount
+            else:
+                total_daily_available = False
             root = category_by_id.get(self._coerce_uuid(flow.get("root_category_id")))
             if (
                 flow.get("category_id")
@@ -1067,6 +1140,41 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 spent_by_root[root_id] = (
                     spent_by_root.get(root_id, Decimal("0")) + amount
                 )
+                child_id = str(flow["category_id"])
+                if child_id != root_id:
+                    # Keep the booked root even if the child was moved or archived.
+                    child = category_by_id.get(self._coerce_uuid(child_id))
+                    child_spend = subcategories_by_root.setdefault(
+                        root_id, {}
+                    ).setdefault(
+                        child_id,
+                        {
+                            "category_id": child_id,
+                            "category_name": flow.get("category_name")
+                            or getattr(child, "name", "Uncategorized"),
+                            "amount": Decimal("0"),
+                            "sort_order": getattr(child, "sort_order", 0) or 0,
+                        },
+                    )
+                    child_spend["amount"] += amount
+                daily = daily_by_root.setdefault(
+                    root_id, [Decimal("0") for _ in range(observed_days)]
+                )
+                if isinstance(tx_date, date) and period_start <= tx_date <= min(
+                    period_end, as_of_date
+                ):
+                    day_index = (tx_date - period_start).days
+                    daily[day_index] += amount
+                    if (
+                        extract_business_tag_from_stored(flow.get("tags") or [])
+                        == "Fixed Expenses"
+                        or str(flow.get("id")) in commitments.fixed_transaction_ids
+                    ):
+                        fixed_daily_by_root.setdefault(
+                            root_id, [Decimal(0)] * observed_days
+                        )[day_index] += amount
+                else:
+                    missing_daily_roots.add(root_id)
             tag = extract_business_tag_from_stored(flow.get("tags") or [])
             if tag:
                 tag = self._normalize_plan_tag(tag)
@@ -1145,6 +1253,44 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 {
                     "category_id": category_id,
                     "category_name": category.name,
+                    "subcategories": [
+                        {
+                            "category_id": child["category_id"],
+                            "category_name": child["category_name"],
+                            "spent": _published_money(child["amount"], currency),
+                            "share_pct": float(
+                                round(child["amount"] / spent * Decimal("100"), 2)
+                            )
+                            if spent > 0
+                            else None,
+                        }
+                        for child in sorted(
+                            subcategories_by_root.get(category_id, {}).values(),
+                            key=lambda child: (
+                                child["sort_order"],
+                                child["category_name"],
+                                child["category_id"],
+                            ),
+                        )
+                    ],
+                    "forecast": category_budget_forecast(
+                        period_start=period_start,
+                        period_end=period_end,
+                        as_of_date=as_of_date,
+                        allocated=allocated,
+                        spent=spent,
+                        daily_spend=None
+                        if category_id in missing_daily_roots
+                        else daily_by_root.get(
+                            category_id, [Decimal("0") for _ in range(observed_days)]
+                        ),
+                        currency=currency,
+                        daily_fixed_spend=fixed_daily_by_root.get(category_id),
+                        commitments=commitments.by_root.get(category_id, [])
+                        if commitments.available
+                        and category_id not in commitments.unavailable_roots
+                        else None,
+                    ),
                     "allocated_amount": _published_money(allocated, currency),
                     "spent": _published_money(spent, currency),
                     "remaining": _published_money(category_remaining, currency),
@@ -1211,6 +1357,33 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 }
             )
 
+        statistics = await self._recent_allocation_stats(
+            session=session,
+            ledger_id=ledger_id,
+            base_currency=currency,
+            root_categories=root_categories,
+            month=month,
+            as_of_date=effective_as_of,
+            tags=tuple(tag_labels),
+        )
+        for items, stats_key, identity_key in (
+            (categories, "category_allocations", "category_id"),
+            (tags, "tag_allocations", "tag"),
+        ):
+            stats_by_key = {
+                row[identity_key]: {
+                    "months": statistics["months"],
+                    **{
+                        key: value
+                        for key, value in row.items()
+                        if key not in {identity_key, "amount"}
+                    },
+                }
+                for row in statistics[stats_key]
+            }
+            for item in items:
+                item["allocation_stats"] = stats_by_key[item[identity_key]]
+
         return {
             **identity,
             "availability": "available",
@@ -1225,6 +1398,16 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "utilization_pct": round(float(utilization_pct), 2),
             **pacing,
             "pace": pace,
+            "progress": budget_plan_progress(
+                period_start=period_start,
+                period_end=period_end,
+                as_of_date=as_of_date,
+                budget=total_amount,
+                spent=total_spent,
+                daily_spend=total_daily if total_daily_available else None,
+                projected_amount=pace["projected_month_end_amount"],
+                currency=currency,
+            ),
             "categories": categories,
             "leaf_allocations": leaf_allocations,
             "tags": tags,
@@ -1650,6 +1833,21 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         if isinstance(value, str) and len(value) >= 7:
             return value[:7]
         return None
+
+    async def _category_commitments(
+        self, *, session, ledger_id, categories, start, end, as_of, currency
+    ):
+        return await load_budget_commitments(
+            session=session,
+            ledger_id=ledger_id,
+            categories=categories,
+            start=start,
+            end=end,
+            as_of=as_of,
+            current_date=datetime.now(resolve_ledger_timezone()).date(),
+            currency=currency,
+            fx_service=self._get_fx_service(),
+        )
 
     async def _plan_expense_flow_rows(
         self,

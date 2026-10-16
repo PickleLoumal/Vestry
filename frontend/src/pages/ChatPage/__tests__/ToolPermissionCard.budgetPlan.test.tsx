@@ -131,7 +131,6 @@ describe('ToolPermissionCard.budgetPlan', () => {
     expect(screen.getByText('Percentiles')).toBeInTheDocument()
     expect(screen.getByText('Budget read')).toBeInTheDocument()
     expect(screen.getByText('SD')).toBeInTheDocument()
-    expect(screen.getByText('Variance')).toBeInTheDocument()
     expect(screen.getByText('CV')).toBeInTheDocument()
     expect(screen.getByText('Variable · 23%')).toBeInTheDocument()
     expect(screen.getByText('P75 target')).toBeInTheDocument()
@@ -184,11 +183,11 @@ describe('ToolPermissionCard.budgetPlan', () => {
     }
 
     fireEvent.mouseEnter(foodStripSegment)
-    expect(foodRow).toHaveClass('bg-zinc-50')
+    expect(foodRow).toHaveClass('bg-surface-soft')
     expect(screen.getByText('25%')).toBeInTheDocument()
 
     fireEvent.mouseLeave(foodStripSegment)
-    expect(foodRow).not.toHaveClass('bg-zinc-50')
+    expect(foodRow).not.toHaveClass('bg-surface-soft')
   })
 
   it('does not reuse colors across the current budget category allocation set', () => {

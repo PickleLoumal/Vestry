@@ -211,25 +211,15 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 
 ### Budgeting workspace
 
-- The app-toolbar monthly-budget hover shows `Budget used` with the absolute
-  pace-delta percentage aligned at the right of the same value row, labeled
-  `Reserved` or `Deficit` from the canonical pace status. Omit Savings rate,
-  the former change row, explanatory sentences, saved-amount narration, the
-  redundant Budget position summary, and its repeated linear strip; keep
-  Actual / Expected / Projected and daily-budget detail rows. Budget used
-  renders through the Overview KPI
-  `vestry-type-money` role at weight `400` and tracking `-0.02em`; only their
-  size is locally reduced to `20px`.
-- Place a compact segmented utilization ring directly to the left of the
-  `Budget used` percentage. It has no decorative wrapper and shares the linear
-  `KpiTickStrip` actual / expected / projected / deficit colors and progress
-  ratios. Use a compact `24px`, sparse 16-segment rhythm with slightly longer,
-  heavier radial ticks rather than a dense gear-like ring; keep the pace
-  position on the same row to the right of the utilization value.
-- Keep the toolbar budget hover as one continuous surface with no internal
-  separators. Removing a hairline also removes the margin and padding band that
-  existed only to frame it; use the normal row/section gap instead of leaving
-  separator-shaped blank space.
+- The app-toolbar monthly-budget hover uses a narrow `MonthlyBudgetHoverCard`
+  with one 15px inset on all four sides and matching 13px Budget/Overview headings:
+  Budget heading, the same `LinearGoalHealthStatus` used by Run-out risk,
+  sans-serif budget/projected amounts, then Overview and an amber/rose/green
+  composition bar at 4px height. Omit the pace preview chart. Preserve the shared popover
+  surface and theme tokens for light/dark mode.
+  The composition partitions actual spending, projected remaining spending,
+  and projected budget headroom. Daily average is a separate amount, never an
+  additive segment. Show unavailable projections and over-budget states explicitly.
 - The trigger and card share one explicit hover/focus disclosure owner. Keep
   the card open through a short delayed close while the pointer crosses the
   visual gap, and cancel that close when the card is entered. Do not emulate
@@ -239,6 +229,11 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 - A month without a saved plan may display real spending under an explicit
   assumed-total identity. Never present the assumption as a persisted plan or
   offer it as an editable category definition without an explicit create flow.
+- Budget history uses the shared `DailyPaceChart` for the previous six months,
+  current month, and next five months, without a date-range picker. Actuals use
+  neutral bars; the current month uses Account detail’s shared blue gradient.
+  The current-month remainder uses canonical Budget pace; future months use an
+  explicitly labeled completed-month-average estimate in pale bars.
 - Average/reference lines use completed months only; current-month pace and
   projection stay separately labeled.
 - Match Overview section/surface language. Pace KPIs and projected markers are
