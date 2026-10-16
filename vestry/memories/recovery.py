@@ -9,7 +9,7 @@ from vestry.infrastructure.clients.responses_types import ResponseCompleted
 from vestry.infrastructure.credit_costs import provider_request_guard
 
 from .publication import checkout, materialize
-from .store import PHASE2, MemoryBudgetExceeded
+from .store import PHASE2
 from .workspace import _git, _snapshot_index
 
 
@@ -113,9 +113,7 @@ class MemoryClient:
                             )
                         if cost is None:
                             if event.usage:
-                                raise MemoryBudgetExceeded(
-                                    "Unknown Memory model pricing"
-                                )
+                                raise ValueError("Unknown Memory model pricing")
                             cost = 0
                         self.store.account_response(
                             self.kind,

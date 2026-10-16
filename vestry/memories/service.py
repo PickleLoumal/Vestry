@@ -295,7 +295,8 @@ class Memories:
                     user_id, candidates, limit=self.config.max_rollouts_per_startup
                 )
                 if self.is_online(user_id) and any(
-                    job["kind"] == PHASE2 and job["status"] != "done"
+                    job["kind"] == PHASE2
+                    and job["status"] not in {"done", "budget_exhausted"}
                     for job in store.status()["jobs"]
                 ):
                     await self.consolidate(user_id, thread_id)
@@ -540,17 +541,32 @@ class Memories:
                     response_bytes=len(result.encode()),
                     completion=asdict(completion) if completion else None,
                 )
-                logger.exception(
-                    "memory_extraction_failed",
-                    thread_id=thread_id,
-                    user_id=user_id,
-                    run_id=diagnostics["run_id"],
-                    stage="memory_extraction",
-                    provider=diagnostics.get("provider"),
-                    model=diagnostics.get("model"),
-                    diagnostics=diagnostics,
-                )
-                await asyncio.to_thread(store.fail_stage1, thread_id, token, str(exc))
+                if isinstance(exc, MemoryBudgetExceeded):
+                    logger.info(
+                        "memory_extraction_budget_exhausted",
+                        thread_id=thread_id,
+                        user_id=user_id,
+                        dimension=exc.dimension,
+                        used=exc.used,
+                        limit=exc.limit,
+                    )
+                    await asyncio.to_thread(
+                        store.exhaust_job, STAGE1, thread_id, token, str(exc)
+                    )
+                else:
+                    logger.exception(
+                        "memory_extraction_failed",
+                        thread_id=thread_id,
+                        user_id=user_id,
+                        run_id=diagnostics["run_id"],
+                        stage="memory_extraction",
+                        provider=diagnostics.get("provider"),
+                        model=diagnostics.get("model"),
+                        diagnostics=diagnostics,
+                    )
+                    await asyncio.to_thread(
+                        store.fail_stage1, thread_id, token, str(exc)
+                    )
 
     def organization(self, user_id: str) -> wiki.WikiOrganization | None:
         return self._organizations.get(user_id)
@@ -1212,12 +1228,24 @@ class Memories:
                 )
                 return "pending"
             except Exception as exc:
-                logger.exception(
-                    "memory_consolidation_failed",
-                    **diagnostics,
-                    diagnostics=diagnostics,
-                )
-                await asyncio.to_thread(store.fail_phase2, token, str(exc))
+                if isinstance(exc, MemoryBudgetExceeded):
+                    logger.info(
+                        "memory_consolidation_budget_exhausted",
+                        **diagnostics,
+                        dimension=exc.dimension,
+                        used=exc.used,
+                        limit=exc.limit,
+                    )
+                    await asyncio.to_thread(
+                        store.exhaust_job, PHASE2, "global", token, str(exc)
+                    )
+                else:
+                    logger.exception(
+                        "memory_consolidation_failed",
+                        **diagnostics,
+                        diagnostics=diagnostics,
+                    )
+                    await asyncio.to_thread(store.fail_phase2, token, str(exc))
                 if organization:
                     organization.stage = "failed"
                     organization.commentary = None
@@ -1242,7 +1270,8 @@ class Memories:
                     )
                     if isinstance(exc, MemoryBudgetExceeded):
                         organization.detail = (
-                            "Memory update paused at its background budget"
+                            "Memory update reached its background budget. "
+                            "Start another update to continue."
                         )
                     organization.updated_at = time.time()
                 return "failed"
