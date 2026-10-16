@@ -61,13 +61,13 @@ async def test_delivery_is_idempotent_and_read_state_survives_retry(inbox):
     store, _, _, owner = inbox
     await store.publish(owner, event())
     first = (await store.list_page(owner)).items[0]
-    await store.mark_read(owner, [first.id])
+    assert await store.mark_read(owner, [first.id]) == 0
     await store.publish(owner, event())
     page = await store.list_page(owner)
     assert len(page.items) == 1
     assert page.unread_count == 0
     assert page.items[0].read_at is not None
-    await store.mark_read(owner, [first.id], read=False)
+    assert await store.mark_read(owner, [first.id], read=False) == 1
     assert (await store.list_page(owner)).unread_count == 1
 
 
@@ -509,3 +509,27 @@ async def test_payment_snapshot_backfill_preserves_read_state_and_historical_pri
     assert page.items[0].payment_amount == 200
     assert page.items[0].payment_date == date(2026, 10, 20)
     assert page.items[0].read_at is not None
+
+
+@pytest.mark.asyncio
+async def test_notification_mutations_return_authoritative_unread_count(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from vestry.presentation.routers import notifications as routes
+
+    monkeypatch.setattr(routes, "get_runtime_store", lambda: None)
+    mark = AsyncMock(return_value=0)
+    state = AsyncMock(return_value=2)
+    monkeypatch.setattr(NotificationStore, "mark_read", mark)
+    monkeypatch.setattr(NotificationStore, "update_state", state)
+    user = SimpleNamespace(actor="owner")
+    result = await routes.mark_notifications_read(
+        routes.NotificationReadUpdate(ids=[1]), user
+    )
+    assert result.unread_count == 0
+    mark.assert_awaited_once_with("owner", [1], read=True)
+    result = await routes.update_notifications(
+        routes.NotificationStateUpdate(ids=[2], delete=True), user
+    )
+    assert result.unread_count == 2
+    assert state.await_args.args[:2] == ("owner", [2])

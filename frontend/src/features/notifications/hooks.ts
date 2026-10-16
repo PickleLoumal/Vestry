@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-query'
 import type {
   NotificationPage,
+  NotificationReadResult,
   NotificationReadUpdate,
   NotificationStateUpdate,
 } from '@/shared/api/generated/model'
@@ -73,16 +74,26 @@ export function useNotificationRead() {
   const client = useQueryClient()
   const { me } = useUserAuth()
   return useMutation({
+    scope: { id: `notifications:${me?.id}` },
     mutationFn: async (update: NotificationReadUpdate) => {
+      let result: NotificationReadResult | undefined
       for (let start = 0; start < update.ids.length; start += 500) {
-        await customFetch('/notifications/read', {
+        result = await customFetch<NotificationReadResult>('/notifications/read', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...update, ids: update.ids.slice(start, start + 500) }),
         })
       }
+      return result
     },
-    onSuccess: async (_, update) => {
+    onSuccess: async (result, update) => {
+      // A pre-write poll must not overwrite the acknowledged count/read state.
+      await client.cancelQueries({ queryKey: [...notificationKeys, me?.id] })
+      client.setQueryData<NotificationPage>(
+        [...notificationKeys, me?.id, 'count'],
+        (previous) =>
+          previous && { ...previous, unread_count: result?.unread_count ?? previous.unread_count }
+      )
       const ids = new Set(update.ids)
       client.setQueriesData<InfiniteData<NotificationPage>>(
         { queryKey: [...notificationKeys, me?.id, 'list'] },
@@ -91,6 +102,7 @@ export function useNotificationRead() {
             ...previous,
             pages: previous.pages.map((page) => ({
               ...page,
+              unread_count: result?.unread_count ?? page.unread_count,
               items: page.items.map((item) =>
                 ids.has(item.id)
                   ? {
@@ -103,9 +115,11 @@ export function useNotificationRead() {
             })),
           }
       )
-      await client.invalidateQueries({ queryKey: [...notificationKeys, me?.id, 'count'] })
+    },
+    onSettled: () => {
       // Keep loaded rows mounted; background reads reconcile filtered membership.
-      await client.invalidateQueries({ queryKey: [...notificationKeys, me?.id, 'list'] })
+      // Also reconcile partial success if a later 500-item batch failed.
+      return client.invalidateQueries({ queryKey: [...notificationKeys, me?.id] })
     },
   })
 }
@@ -114,14 +128,25 @@ export function useNotificationState() {
   const client = useQueryClient()
   const { me } = useUserAuth()
   return useMutation({
+    scope: { id: `notifications:${me?.id}` },
     mutationFn: async (update: NotificationStateUpdate) => {
+      let result: NotificationReadResult | undefined
       for (let start = 0; start < update.ids.length; start += 500) {
-        await customFetch('/notifications/state', {
+        result = await customFetch<NotificationReadResult>('/notifications/state', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...update, ids: update.ids.slice(start, start + 500) }),
         })
       }
+      return result
+    },
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: [...notificationKeys, me?.id] })
+      client.setQueryData<NotificationPage>(
+        [...notificationKeys, me?.id, 'count'],
+        (previous) =>
+          previous && { ...previous, unread_count: result?.unread_count ?? previous.unread_count }
+      )
     },
     onSettled: () => client.invalidateQueries({ queryKey: [...notificationKeys, me?.id] }),
   })

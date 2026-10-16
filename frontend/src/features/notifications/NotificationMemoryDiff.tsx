@@ -1,3 +1,7 @@
+import { Link } from 'react-router'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { ArrowUpRight01Icon } from '@/components/common/sharpArrowIcons'
+import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { MemoryTopicActivity, memoryTopicHistoryOptions } from './MemoryTopicActivity'
 import { useEffect } from 'react'
 import { WorkerPoolContextProvider } from '@pierre/diffs/react'
@@ -13,10 +17,20 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { customFetch } from '@/shared/api'
 import type { WikiTopicChange } from '@/shared/api/generated/model'
 
+type NotificationMemoryDiffProps = {
+  notificationId: number
+  topicId?: string
+  title?: string
+  occurredAt?: string
+}
+
 function NotificationMemoryDiffContent({
   notificationId,
   topicId,
-}: { notificationId: number; topicId?: string }) {
+  title,
+  occurredAt,
+}: NotificationMemoryDiffProps) {
+  const timezone = useProfileTimezone()
   const { me } = useUserAuth()
   const queryClient = useQueryClient()
   useEffect(() => {
@@ -56,7 +70,20 @@ function NotificationMemoryDiffContent({
         </Button>
       </div>
     )
+  const target = files.length === 1 && files[0].change.kind !== 'deleted'
+    ? `/memory?topic=${encodeURIComponent(files[0].change.id)}`
+    : '/memory'
   return (
+    <>
+      {title && <h1 className="text-xl font-medium tracking-[-0.03em] text-black dark:text-white">
+        <Link to={target} className="-mx-2 -my-1 inline-flex max-w-full items-center gap-2 rounded-xl px-2 py-1 no-underline transition-colors hover:bg-muted hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong">
+          <span>{title}</span>
+          <HugeiconsIcon icon={ArrowUpRight01Icon} size={20} strokeWidth={1.6} className="shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
+      </h1>}
+      {occurredAt && <time dateTime={occurredAt} className="mt-3 block text-xs text-muted-foreground">
+        {new Date(occurredAt).toLocaleString(undefined, { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' })}
+      </time>}
     <div className="mt-8 space-y-4">
       {files.map(({ change, fileDiff }) => (
         <div key={change.id}>
@@ -66,10 +93,11 @@ function NotificationMemoryDiffContent({
       ))}
       {files.length === 0 && <p className="text-sm text-muted-foreground">No changes</p>}
     </div>
+    </>
   )
 }
 
-export function NotificationMemoryDiff(props: { notificationId: number; topicId?: string }) {
+export function NotificationMemoryDiff(props: NotificationMemoryDiffProps) {
   return (
     <WorkerPoolContextProvider
       poolOptions={MEMORY_DIFF_WORKER_POOL_OPTIONS}

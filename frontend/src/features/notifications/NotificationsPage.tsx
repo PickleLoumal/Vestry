@@ -45,6 +45,9 @@ import { formatDistanceToNowStrict } from 'date-fns'
 import { lazy, Suspense, memo, useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { type NotificationCategory, useNotificationRead, useNotifications } from './hooks'
+import { NotificationGroupHeader, NotificationUnreadDot } from './NotificationMicrointeractions'
+import { useNotificationGroups } from './useNotificationGroups'
+import './notification-microinteractions.css'
 
 const NotificationMemoryDiff = lazy(() =>
   import('./NotificationMemoryDiff').then((module) => ({ default: module.NotificationMemoryDiff }))
@@ -76,6 +79,7 @@ const NotificationRow = memo(function NotificationRow({
   onSelect,
   onRemoved,
   onRead,
+  hidden = false,
 }: {
   item: Notification
   subscription?: SubscriptionResponse
@@ -83,7 +87,11 @@ const NotificationRow = memo(function NotificationRow({
   onSelect: (item: Notification) => void
   onRemoved: (id: number) => void
   onRead: (id: number, read: boolean) => void
+  hidden?: boolean
 }) {
+  const unread = !item.read_at
+  const muted = !unread && !selected
+  const readTextClass = cn('notification-read-text', muted && 'opacity-80 dark:opacity-70')
   const category = categories.find((entry) => entry.value === item.category) ?? categories[0]
   const renewal =
     item.category === 'subscription' &&
@@ -96,15 +104,17 @@ const NotificationRow = memo(function NotificationRow({
     </span>
   )
   return (
-    <li>
+    <li hidden={hidden}>
       <NotificationMenu item={item} onRemoved={onRemoved} onRead={onRead}>
         <button
           type="button"
           data-notification-id={item.id}
+          data-read={!unread}
           aria-current={selected ? 'true' : undefined}
           onClick={() => onSelect(item)}
           className={cn(
-            'group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-border-strong motion-reduce:transition-none',
+            'group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+            !unread && 'notification-read-transition',
             selected ? 'bg-muted/80' : 'hover:bg-muted/50'
           )}
         >
@@ -123,20 +133,19 @@ const NotificationRow = memo(function NotificationRow({
             defaultAvatar
           )}
           <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-1.5">
-              {!item.read_at && (
-                <span className="size-1.5 shrink-0 rounded-full bg-blue-ink" aria-label="Unread" />
-              )}
+            <span className="flex items-center">
+              <NotificationUnreadDot unread={unread} />
               <span
                 className={cn(
-                  'truncate text-[13px] text-black dark:text-white',
-                  !item.read_at && 'font-medium'
+                  'truncate text-[13px] font-medium',
+                  readTextClass,
+                  muted ? 'text-muted-foreground' : 'text-black dark:text-white'
                 )}
               >
                 {item.title}
               </span>
             </span>
-            <span className="mt-1 block truncate text-xs text-muted-foreground">
+            <span className={cn('mt-1 block truncate text-xs text-muted-foreground', readTextClass)}>
               {renewal
                 ? `Renewed ${dateFromLocalDateKey(item.payment_date!).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
                 : item.body}
@@ -165,7 +174,7 @@ const NotificationRow = memo(function NotificationRow({
               </Tooltip>
             )}
             {renewal ? (
-              <span className="text-xs text-muted-foreground">
+              <span className={cn('text-xs text-muted-foreground', readTextClass)}>
                 <MoneyParts
                   amount={item.payment_amount!}
                   currency={item.payment_currency!}
@@ -174,7 +183,7 @@ const NotificationRow = memo(function NotificationRow({
                 />
               </span>
             ) : (
-              <time dateTime={item.occurred_at} title={new Date(item.occurred_at).toLocaleString()}>
+              <time className={readTextClass} dateTime={item.occurred_at} title={new Date(item.occurred_at).toLocaleString()}>
                 {formatDistanceToNowStrict(new Date(item.occurred_at))}
               </time>
             )}
@@ -202,9 +211,32 @@ function NotificationInbox() {
   const showSnoozed = params.get('snoozed') === 'true'
   const [filterOpen, setFilterOpen] = useState(false)
   const [selectedSnapshot, setSelectedSnapshot] = useState<Notification | null>(null)
+  const [selectionView, setSelectionView] = useState<string | null>(null)
+  const [collapsedGroups, setCollapsedGroups] = useState({ Unread: false, Read: false })
   const query = useNotifications(selectedCategories, unread, favorite, showSnoozed)
   const markRead = useNotificationRead()
-  const items = query.data?.pages.flatMap((page) => page.items) ?? []
+  const loadedItems = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data])
+  const viewScope = JSON.stringify([selectedCategories, unread, favorite, showSnoozed])
+  const loadedSelection = loadedItems.find((item) => item.id === selectedSnapshot?.id)
+  // Read mutations update the cache before the filtered refetch. Keep that real
+  // state in the selection snapshot so its dot can finish exiting in-place.
+  if (loadedSelection && loadedSelection !== selectedSnapshot) setSelectedSnapshot(loadedSelection)
+  const items = useMemo(() => {
+    if (!unread || selectionView !== viewScope || !selectedSnapshot?.read_at ||
+        loadedItems.some((item) => item.id === selectedSnapshot.id) || query.isPlaceholderData) {
+      return loadedItems
+    }
+    const retained = [...loadedItems]
+    // Match the API's occurred_at DESC, id DESC order, including new arrivals.
+    const selectedTime = Date.parse(selectedSnapshot.occurred_at)
+    const index = retained.findIndex((item) => {
+      const time = Date.parse(item.occurred_at)
+      return time < selectedTime || (time === selectedTime && item.id < selectedSnapshot.id)
+    })
+    retained.splice(index < 0 ? retained.length : index, 0, selectedSnapshot)
+    return retained
+  }, [loadedItems, query.isPlaceholderData, selectedSnapshot, selectionView, unread, viewScope])
+  const groups = useNotificationGroups(items, viewScope, query.isPlaceholderData)
   const subscriptions = useSubscriptions(
     false,
     getLocalDateKey(new Date(), timezone),
@@ -234,6 +266,7 @@ function NotificationInbox() {
   const selectNotification = useCallback(
     (item: Notification) => {
       setSelectedSnapshot(item)
+      setSelectionView(viewScope)
       if (!item.read_at)
         markRead.mutate(
           { ids: [item.id], read: true },
@@ -247,7 +280,7 @@ function NotificationInbox() {
           }
         )
     },
-    [markRead.mutate]
+    [markRead.mutate, viewScope]
   )
   function updateCategories(values: NotificationCategory[]) {
     setParams(
@@ -477,21 +510,36 @@ function NotificationInbox() {
               </div>
             )}
             <ul className="flex flex-col gap-px">
-              {items.map((item) => (
-                <NotificationRow
-                  key={item.id}
-                  item={item}
-                  subscription={
-                    item.category === 'subscription' && item.source_id
-                      ? subscriptionById.get(item.source_id)
-                      : undefined
-                  }
-                  selected={item.id === selected?.id}
-                  onSelect={selectNotification}
-                  onRemoved={onRemoved}
-                  onRead={onRead}
-                />
-              ))}
+              {groups.flatMap(({ label, items: groupItems }) => [
+                label && (
+                  <li key={`group-${label}`} className="py-1">
+                    <NotificationGroupHeader
+                      label={label}
+                      count={groupItems.length}
+                      collapsed={collapsedGroups[label]}
+                      onToggle={() =>
+                        setCollapsedGroups((current) => ({ ...current, [label]: !current[label] }))
+                      }
+                    />
+                  </li>
+                ),
+                ...groupItems.map((item) => (
+                  <NotificationRow
+                    key={item.id}
+                    item={item}
+                    hidden={label ? collapsedGroups[label] : false}
+                    subscription={
+                      item.category === 'subscription' && item.source_id
+                        ? subscriptionById.get(item.source_id)
+                        : undefined
+                    }
+                    selected={item.id === selected?.id}
+                    onSelect={selectNotification}
+                    onRemoved={onRemoved}
+                    onRead={onRead}
+                  />
+                )),
+              ])}
             </ul>
             {query.hasNextPage && (
               <Button
@@ -574,6 +622,15 @@ function NotificationInbox() {
                   />
                 ) : selected.category === 'automation' ? (
                   <AutomationNotificationDetails item={selected} />
+                ) : selected.category === 'memory' ? (
+                  <Suspense fallback={<span hidden data-notification-detail-loading />}>
+                    <NotificationMemoryDiff
+                      notificationId={selected.id}
+                      title={selected.title}
+                      occurredAt={selected.occurred_at}
+                      topicId={new URLSearchParams(selected.href.split('?')[1]).get('topic') ?? undefined}
+                    />
+                  </Suspense>
                 ) : (
                   <>
                     <h1 className="text-xl font-medium tracking-[-0.03em] text-black dark:text-white">
@@ -589,23 +646,9 @@ function NotificationInbox() {
                         timeStyle: 'short',
                       })}
                     </time>
-                    {selected.category === 'memory' ? (
-                      <Suspense
-                        fallback={<span hidden data-notification-detail-loading />}
-                      >
-                        <NotificationMemoryDiff
-                          notificationId={selected.id}
-                          topicId={
-                            new URLSearchParams(selected.href.split('?')[1]).get('topic') ??
-                            undefined
-                          }
-                        />
-                      </Suspense>
-                    ) : (
-                      <p className="mt-8 whitespace-pre-wrap break-words text-sm leading-7 text-secondary-text">
-                        {selected.body}
-                      </p>
-                    )}
+                    <p className="mt-8 whitespace-pre-wrap break-words text-sm leading-7 text-secondary-text">
+                      {selected.body}
+                    </p>
                   </>
                 )}
               </div>
