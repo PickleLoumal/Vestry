@@ -13,6 +13,8 @@ export interface SidebarPreferences {
   tagFilter: string
   collapsedGroups: string[]
   expandedGroups: string[]
+  pinnedSessionOrder: string[]
+  favoriteAccountIds: string[]
 }
 
 const DEFAULTS: SidebarPreferences = {
@@ -23,6 +25,8 @@ const DEFAULTS: SidebarPreferences = {
   tagFilter: 'all',
   collapsedGroups: [],
   expandedGroups: [],
+  pinnedSessionOrder: [],
+  favoriteAccountIds: [],
 }
 const CHANGE_EVENT = 'vestry:sidebar-preferences-changed'
 export const SIDEBAR_PREFERENCES_STORAGE_KEY = 'vestry_sidebar_preferences_v1'
@@ -45,6 +49,16 @@ function readPreferences(key: string | null): SidebarPreferences {
       tagFilter: typeof stored.tagFilter === 'string' ? stored.tagFilter : 'all',
       collapsedGroups: Array.isArray(stored.collapsedGroups)
         ? stored.collapsedGroups.filter((key) => typeof key === 'string')
+        : [],
+      pinnedSessionOrder: Array.isArray(stored.pinnedSessionOrder)
+        ? stored.pinnedSessionOrder.filter((id) => typeof id === 'string')
+        : [],
+      favoriteAccountIds: Array.isArray(stored.favoriteAccountIds)
+        ? [
+            ...new Set(
+              stored.favoriteAccountIds.filter((id) => typeof id === 'string' && id.length > 0)
+            ),
+          ]
         : [],
       expandedGroups: Array.isArray(stored.expandedGroups)
         ? stored.expandedGroups.filter((key) => typeof key === 'string')

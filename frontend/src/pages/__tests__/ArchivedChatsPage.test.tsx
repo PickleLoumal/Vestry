@@ -1,3 +1,5 @@
+import { archivedSessionListQueryOptions } from '@/features/chat/archivedSessionListQuery'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -23,6 +25,17 @@ vi.mock('@/shared/api', () => ({
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
 }))
+
+function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  return {
+    ...render(
+      <QueryClientProvider client={client}>
+        <ArchivedChatsPage />
+      </QueryClientProvider>
+    ),
+    client,
+  }
+}
 
 describe('ArchivedChatsPage', () => {
   beforeEach(() => {
@@ -52,7 +65,7 @@ describe('ArchivedChatsPage', () => {
       })
     })
 
-    render(<ArchivedChatsPage />)
+    mount()
 
     expect(await screen.findByText('Archived retirement plan')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Unarchive Archived retirement plan' }))
@@ -66,7 +79,9 @@ describe('ArchivedChatsPage', () => {
         }
       )
     })
-    expect(screen.queryByText('Archived retirement plan')).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByText('Archived retirement plan')).not.toBeInTheDocument()
+    )
     expect(screen.getByText('No archived chats')).toBeInTheDocument()
     expect(apiMocks.toastSuccess).toHaveBeenCalledWith('Chat restored', expect.any(Object))
     apiMocks.toastSuccess.mock.calls[0][1].cancel.props.onClick()
@@ -74,15 +89,16 @@ describe('ArchivedChatsPage', () => {
   })
   it('undo cancels deletion, including a later toast close callback', async () => {
     apiMocks.customFetch.mockResolvedValue([{ session_id: 'saved', title: 'Saved chat' }])
-    render(<ArchivedChatsPage />)
+    mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Saved chat' }))
+    await waitFor(() => expect(apiMocks.toastSuccess).toHaveBeenCalled())
     const options = apiMocks.toastSuccess.mock.calls[0][1]
     expect(apiMocks.toastSuccess.mock.calls[0][0]).toBe('Chat deleted')
     expect(options.cancel.props.children).toBe('Undo')
     expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
     act(() => options.cancel.props.onClick())
     act(() => options.onAutoClose())
-    expect(screen.getByText('Saved chat')).toBeInTheDocument()
+    expect(await screen.findByText('Saved chat')).toBeInTheDocument()
     expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
   })
 
@@ -92,8 +108,9 @@ describe('ArchivedChatsPage', () => {
         ? Promise.reject(new Error('offline'))
         : Promise.resolve([{ session_id: 'saved', title: 'Saved chat' }])
     )
-    render(<ArchivedChatsPage />)
+    mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Saved chat' }))
+    await waitFor(() => expect(apiMocks.toastSuccess).toHaveBeenCalled())
     const options = apiMocks.toastSuccess.mock.calls[0][1]
     await act(async () => {
       options.onAutoClose()
@@ -103,7 +120,7 @@ describe('ArchivedChatsPage', () => {
       method: 'DELETE',
     })
     expect(apiMocks.customFetch).toHaveBeenCalledTimes(2)
-    expect(screen.getByText('Saved chat')).toBeInTheDocument()
+    expect(await screen.findByText('Saved chat')).toBeInTheDocument()
     expect(apiMocks.toastError).toHaveBeenCalledWith('Could not delete chat')
   })
   it('undoing restore rearchives the same chat and returns it to the archived list', async () => {
@@ -115,8 +132,9 @@ describe('ArchivedChatsPage', () => {
         archived_at: options.body.is_archived ? '2026-10-06T01:00:00Z' : null,
       })
     })
-    render(<ArchivedChatsPage />)
+    mount()
     fireEvent.click(await screen.findByRole('button', { name: 'Unarchive Saved chat' }))
+    await waitFor(() => expect(apiMocks.toastSuccess).toHaveBeenCalled())
     await waitFor(() => expect(apiMocks.toastSuccess).toHaveBeenCalled())
     const options = apiMocks.toastSuccess.mock.calls[0][1]
     expect(options.cancel.props.children).toBe('View')
@@ -126,7 +144,41 @@ describe('ArchivedChatsPage', () => {
       method: 'PUT',
       body: { is_archived: true },
     })
-    expect(screen.getByText('Saved chat')).toBeInTheDocument()
+    expect(await screen.findByText('Saved chat')).toBeInTheDocument()
     expect(apiMocks.dismiss).toHaveBeenCalled()
+  })
+})
+
+describe('archived navigation cache', () => {
+  it('returns cached rows immediately and preserves undo across unmount and refetch', async () => {
+    apiMocks.customFetch.mockResolvedValue([{ session_id: 'saved', title: 'Saved chat' }])
+    const first = mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Saved chat' }))
+    await waitFor(() => expect(apiMocks.toastSuccess).toHaveBeenCalled())
+    const undo = apiMocks.toastSuccess.mock.calls.at(-1)![1].cancel.props.onClick
+    await act(async () => {
+      await first.client.refetchQueries({
+        queryKey: archivedSessionListQueryOptions('user').queryKey,
+      })
+    })
+    expect(screen.queryByText('Saved chat')).not.toBeInTheDocument()
+    first.unmount()
+    mount(first.client)
+    expect(screen.getByText('No archived chats')).toBeInTheDocument()
+    act(() => undo())
+    expect(await screen.findByText('Saved chat')).toBeInTheDocument()
+  })
+  it('keeps cached rows visible during a stale refresh on return', async () => {
+    apiMocks.customFetch.mockResolvedValue([{ session_id: 'saved', title: 'Saved chat' }])
+    const first = mount()
+    await screen.findByText('Saved chat')
+    first.unmount()
+    await first.client.invalidateQueries({
+      queryKey: archivedSessionListQueryOptions('user').queryKey,
+    })
+    apiMocks.customFetch.mockImplementation(() => new Promise(() => {}))
+    mount(first.client)
+    expect(screen.getByText('Saved chat')).toBeInTheDocument()
+    expect(first.client.isFetching()).toBe(1)
   })
 })

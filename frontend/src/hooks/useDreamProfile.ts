@@ -13,7 +13,7 @@ import type {
   DreamProfileStatusResponse,
   DreamProfileWriteRequest,
 } from '@/shared/api/generated/model'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 const MEMORY_BASE = '/memory'
 
@@ -35,8 +35,8 @@ export const dreamKeys = {
   ) => [...dreamKeys.dream(), 'comparison', userId, headRevisionId, baseRevisionId] as const,
 }
 
-export function useDreamProfile(userId: string | null, options?: { enabled?: boolean }) {
-  return useQuery({
+export function dreamProfileQueryOptions(userId: string | null, options?: { enabled?: boolean }) {
+  return queryOptions({
     queryKey: dreamKeys.dreamProfile(userId),
     queryFn: () => userClient.get<DreamProfileResponse>(`${MEMORY_BASE}/dream/profile`),
     enabled: (options?.enabled ?? true) && Boolean(userId),
@@ -44,6 +44,10 @@ export function useDreamProfile(userId: string | null, options?: { enabled?: boo
     staleTime: 10_000,
     refetchOnMount: 'always',
   })
+}
+
+export function useDreamProfile(userId: string | null, options?: { enabled?: boolean }) {
+  return useQuery(dreamProfileQueryOptions(userId, options))
 }
 
 export function useDreamProfileStatus(

@@ -1,6 +1,8 @@
+import { NavigationStateProvider } from '@/components/layout/NavigationState'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => vi.fn())
@@ -126,5 +128,31 @@ describe('Suggested prompt settings', () => {
     expect(await screen.findByText('Could not save settings')).toBeVisible()
     expect(prompt).toHaveValue('Keep this unsaved draft')
     expect(api.mock.calls.some(([path]) => path === '/chat-suggestions/refresh')).toBe(false)
+  })
+
+  it('retains unsaved edits across page unmount and a cache refresh', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const tree = (visible: boolean) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <NavigationStateProvider>
+            {visible ? <SuggestedPromptsSettingsPage /> : null}
+          </NavigationStateProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    const view = render(tree(true))
+    const prompt = await screen.findByLabelText('Prompt')
+    await userEvent.clear(prompt)
+    await userEvent.type(prompt, 'Keep my draft')
+    view.rerender(tree(false))
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ['chat-suggestions', 'settings', 'isolated-settings-user'],
+      })
+    })
+    view.rerender(tree(true))
+    expect(screen.getByLabelText('Prompt')).toHaveValue('Keep my draft')
+    expect(api.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false)
   })
 })

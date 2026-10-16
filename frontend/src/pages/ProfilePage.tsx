@@ -1,3 +1,4 @@
+import { useNavigationState } from '@/components/layout/NavigationState'
 import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
 import { BookkeepingActivity } from '@/components/settings/BookkeepingActivity'
 import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
@@ -10,53 +11,10 @@ import {
 import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { UserApiError } from '@/lib/userClient'
-import { useGSAP } from '@gsap/react'
 import { PencilEdit02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import gsap from 'gsap'
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-
-gsap.registerPlugin(useGSAP)
-
-function useProfileMotion(rootRef: { current: HTMLDivElement | null }) {
-  useGSAP(() => {
-    const root = rootRef.current
-    if (!root) return
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-
-    const mm = gsap.matchMedia()
-
-    mm.add(
-      { reduceMotion: '(prefers-reduced-motion: reduce)' },
-      (context) => {
-        if (context.conditions?.reduceMotion) return
-
-        const header = root.querySelector<HTMLElement>('[data-profile-header]')
-        const cards = gsap.utils.toArray<HTMLElement>('[data-profile-card]', root)
-        const targets = [header, ...cards].filter((target): target is HTMLElement =>
-          Boolean(target)
-        )
-
-        const tl = gsap.timeline({ defaults: { ease: 'power2.out' } })
-
-        tl.from(targets, {
-          autoAlpha: 0,
-          y: 14,
-          scale: 0.99,
-          duration: 0.46,
-          stagger: 0.07,
-          clearProps: 'all',
-        })
-
-        return () => tl.kill()
-      },
-      root
-    )
-
-    return () => mm.revert()
-  }, [])
-}
 
 function AvatarPreview({
   avatarUrl,
@@ -112,20 +70,32 @@ function AvatarPreview({
 
 export function ProfilePage() {
   const { me, updateProfile, uploadAvatar } = useUserAuth()
-  const profileRootRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [username, setUsername] = useState('')
-  const [displayName, setDisplayName] = useState('')
-  const [avatarUrl, setAvatarUrl] = useState('')
+  const [username, setUsername] = useNavigationState('profile:username', me?.username ?? '')
+  const [displayName, setDisplayName] = useNavigationState(
+    'profile:displayName',
+    me?.displayName ?? ''
+  )
+  const [avatarUrl, setAvatarUrl] = useNavigationState('profile:avatarUrl', me?.avatarUrl ?? '')
   const [saving, setSaving] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useProfileMotion(profileRootRef)
+  const previousProfile = useRef(me)
   useEffect(() => {
-    setUsername(me?.username ?? '')
-    setDisplayName(me?.displayName ?? '')
-    setAvatarUrl(me?.avatarUrl ?? '')
-  }, [me?.username, me?.displayName, me?.avatarUrl])
+    const previous = previousProfile.current
+    // A refreshed profile may update clean fields, but must not erase edits.
+    if (previous?.username !== me?.username)
+      setUsername((value) => (value === (previous?.username ?? '') ? (me?.username ?? '') : value))
+    if (previous?.displayName !== me?.displayName)
+      setDisplayName((value) =>
+        value === (previous?.displayName ?? '') ? (me?.displayName ?? '') : value
+      )
+    if (previous?.avatarUrl !== me?.avatarUrl)
+      setAvatarUrl((value) =>
+        value === (previous?.avatarUrl ?? '') ? (me?.avatarUrl ?? '') : value
+      )
+    previousProfile.current = me
+  }, [me, setUsername, setDisplayName, setAvatarUrl])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -169,7 +139,7 @@ export function ProfilePage() {
     displayName !== (me?.displayName ?? '') ||
     avatarUrl !== (me?.avatarUrl ?? '')
   return (
-    <div ref={profileRootRef} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <form onSubmit={(event) => void handleSubmit(event)} className="flex min-h-0 flex-1 flex-col">
         <SettingsPage
           title={SETTINGS_PAGES.profile.text}

@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
-import { findTimeZone } from 'react-timezone-map-select'
+import { findTimeZone } from 'react-timezone-map-select/dist/Util'
 import WorldMap from 'react-timezone-map-select/dist/WorldMap'
 import { getTimezoneDisplayParts } from './timezoneDisplay'
 

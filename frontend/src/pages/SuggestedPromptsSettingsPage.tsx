@@ -1,7 +1,12 @@
+import { useNavigationState } from '@/components/layout/NavigationState'
 import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
 import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
+import {
+  suggestionSettingsDraft,
+  suggestionSettingsQueryOptions,
+} from '@/components/settings/suggestionSettings'
 import { Button } from '@/components/ui/Button'
 import {
   GROUPED_FORM_BORDER_CLASS,
@@ -24,7 +29,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { toast } from 'sonner'
 
 type SuggestionSettings = Required<import('@/shared/api/generated/model').SuggestionSettings>
@@ -73,23 +78,23 @@ const frequencies = [
 export function SuggestedPromptsSettingsPage() {
   const { me } = useUserAuth()
   const client = useQueryClient()
-  const key = ['chat-suggestions', 'settings', me?.id]
-  const query = useQuery({
-    queryKey: key,
-    queryFn: () => customFetch<SuggestionSettings>('/chat-suggestions/settings'),
-    enabled: Boolean(me),
-  })
-  const [draft, setDraft] = useState<SuggestionSettings | null>(null)
+  const options = suggestionSettingsQueryOptions(me?.id ?? null)
+  const key = options.queryKey
+  const query = useQuery(options)
+  const [draft, setDraft] = useNavigationState<SuggestionSettings | null>(
+    'suggestions:draft',
+    () => (query.data ? suggestionSettingsDraft(query.data) : null)
+  )
+  const [savedKey, setSavedKey] = useNavigationState('suggestions:savedKey', () =>
+    JSON.stringify(query.data ? suggestionSettingsDraft(query.data) : null)
+  )
   useEffect(() => {
-    if (query.data) {
-      const prompt = query.data.prompt
-        .replace(/\r\n?/g, '\n')
-        .split(/(\n[\t ]*\n)/)
-        .map((part, index) => (index % 2 === 0 ? part.replace(/[\t ]*\n[\t ]*/g, ' ') : part))
-        .join('')
-      setDraft({ ...query.data, prompt })
-    }
-  }, [query.data])
+    if (!query.data || JSON.stringify(draft) !== savedKey) return
+    const next = suggestionSettingsDraft(query.data)
+    if (JSON.stringify(next) === savedKey) return
+    setDraft(next)
+    setSavedKey(JSON.stringify(next))
+  }, [query.data, draft, savedKey, setDraft, setSavedKey])
   const projection = useQuery({
     queryKey: ['chat-suggestions', me?.id],
     queryFn: () =>
@@ -103,7 +108,9 @@ export function SuggestedPromptsSettingsPage() {
     mutationFn: () =>
       customFetch<SuggestionSettings>('/chat-suggestions/settings', { method: 'PUT', body: draft }),
     onSuccess: (data) => {
-      setDraft(data)
+      const next = suggestionSettingsDraft(data)
+      setDraft(next)
+      setSavedKey(JSON.stringify(next))
       client.setQueryData(key, data)
       void client.invalidateQueries({ queryKey: ['agents', 'model-preferences'] })
       void client.invalidateQueries({ queryKey: ['chat-suggestions', me?.id] })
@@ -132,7 +139,9 @@ export function SuggestedPromptsSettingsPage() {
           </Button>
         </p>
       )}
-      {query.isPending && <p className="text-sm text-muted-foreground">Loading settings…</p>}
+      {query.isPending && !draft && (
+        <p className="text-sm text-muted-foreground">Loading settings…</p>
+      )}
       {draft && (
         <>
           <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>

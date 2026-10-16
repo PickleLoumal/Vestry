@@ -1,3 +1,6 @@
+import { useNavigationState } from '@/components/layout/NavigationState'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { getGetProviderCredentialStatusProviderCredentialsGetQueryKey } from '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
 import { Input } from '@/components/ui/Input'
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
 import typesafeIconUrl from '@/assets/icons/typesafe.svg'
@@ -9,7 +12,7 @@ import { UserApiError, userClient } from '@/lib/userClient'
 import { CancelCircleIcon, InformationCircleIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { toast } from 'sonner'
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 /** Write-only BYOK management for locally executed AI providers. */
 
@@ -76,8 +79,15 @@ export function DesktopApiKeysCard({
   const submitting = useRef(false)
   const pendingVerifications = useRef(new Map<string, Promise<boolean>>())
   const [verifying, setVerifying] = useState<Record<string, boolean>>({})
-  const [status, setStatus] = useState<Record<string, boolean>>({})
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const queryClient = useQueryClient()
+  const statusKey = getGetProviderCredentialStatusProviderCredentialsGetQueryKey()
+  const statusQuery = useQuery({
+    queryKey: statusKey,
+    queryFn: () => userClient.get<CredentialStatusResponse>('/provider-credentials'),
+    staleTime: 15_000,
+  })
+  const status = statusQuery.data?.configured ?? {}
+  const [drafts, setDrafts] = useNavigationState<Record<string, string>>(`providerKeys:${appearance}:drafts`, {})
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -86,19 +96,6 @@ export function DesktopApiKeysCard({
   const hasChanges = fields.some((field) => Boolean((drafts[field.name] ?? '').trim()))
   const isSaving = busyKey !== null
   const isVerifying = Object.values(verifying).some(Boolean)
-
-  const refreshStatus = useCallback(async () => {
-    try {
-      const response = await userClient.get<CredentialStatusResponse>('/provider-credentials')
-      setStatus(response.configured)
-    } catch {
-      setError('Unable to load provider credential status.')
-    }
-  }, [])
-
-  useEffect(() => {
-    void refreshStatus()
-  }, [refreshStatus])
 
   useEffect(() => {
     onSaveStateChange?.({ hasChanges, isSaving: isSaving || isVerifying })
@@ -126,7 +123,10 @@ export function DesktopApiKeysCard({
           `/provider-credentials/${provider}`,
           { apiKey: value }
         )
-        setStatus((current) => ({ ...current, [provider]: response.configured[provider] }))
+        await queryClient.cancelQueries({ queryKey: statusKey })
+        queryClient.setQueryData<CredentialStatusResponse>(statusKey, (current) => ({
+          configured: { ...current?.configured, ...response.configured },
+        }))
         setVerifiedKeys((current) => ({ ...current, [provider]: true }))
         setDrafts((current) => ({ ...current, [provider]: '' }))
         return true
@@ -208,7 +208,11 @@ export function DesktopApiKeysCard({
     setError(null)
     try {
       await userClient.delete(`/provider-credentials/${provider}`)
-      await refreshStatus()
+      await queryClient.cancelQueries({ queryKey: statusKey })
+      queryClient.setQueryData<CredentialStatusResponse>(statusKey, (current) => ({
+        configured: { ...current?.configured, [provider]: false },
+      }))
+      await queryClient.invalidateQueries({ queryKey: statusKey })
       setMessage('Key removed from your account.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove key.')
@@ -354,12 +358,12 @@ export function DesktopApiKeysCard({
         })}
 
         {message ? <p className="text-sm text-strong">{message}</p> : null}
-        {error ? (
+        {error || statusQuery.isError ? (
           <p
             role="alert"
             className={cn('text-red-ink', onboarding ? 'onboarding-detail' : 'text-sm')}
           >
-            {error}
+            {error || 'Unable to load provider credential status.'}
           </p>
         ) : null}
       </section>

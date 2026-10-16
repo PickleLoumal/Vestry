@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { fireEvent, render as renderView, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 
@@ -18,6 +20,11 @@ vi.mock('@/lib/userClient', async (importOriginal) => ({
 
 import { DesktopApiKeysCard } from './DesktopApiKeysCard'
 import { UserApiError } from '@/lib/userClient'
+
+function render(view: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return renderView(<QueryClientProvider client={client}>{view}</QueryClientProvider>)
+}
 
 describe('DesktopApiKeysCard', () => {
   beforeEach(() => {

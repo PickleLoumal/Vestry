@@ -1,24 +1,19 @@
 import { SETTINGS_FIELDS } from '@/components/layout/settingsNavigation'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
-import { transactionKeys } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
-import { customFetch } from '@/shared/api'
-import type { BookkeepingActivityResponse } from '@/shared/api/generated/model'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ActivityHeatmap, ActivityViewSelector } from './ActivityHeatmap'
 import type { ActivityView } from './bookkeepingActivityChart'
+import { bookkeepingActivityQueryOptions } from './bookkeepingActivityQuery'
 
 export function BookkeepingActivity() {
   const timezone = useProfileTimezone()
   const [view, setView] = useState<ActivityView>('daily')
-  const query = useQuery({
-    queryKey: [...transactionKeys.all, 'bookkeeping-activity', timezone],
-    queryFn: () => customFetch<BookkeepingActivityResponse>('/transactions/activity'),
-  })
+  const query = useQuery(bookkeepingActivityQueryOptions(timezone))
   return (
     <section
       id={SETTINGS_FIELDS.bookkeeping.id}

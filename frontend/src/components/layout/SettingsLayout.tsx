@@ -1,3 +1,5 @@
+import { AppNavigationLink } from './AppNavigationLink'
+import { useAppReturnLocation, useNavigationState } from './NavigationState'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import {
   type SettingsNavItem,
@@ -13,8 +15,8 @@ import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
 import '@/components/ui/GlobalNav.css'
 
 const SETTINGS_SIDEBAR_WIDTH = 248
@@ -30,8 +32,10 @@ function isSettingsItemActive(item: SettingsNavItem, pathname: string) {
 export function SettingsLayout() {
   const location = useLocation()
   const navigate = useNavigate()
+  const returnLocation = useAppReturnLocation()
+  const returnHref = returnLocation ? `${returnLocation.pathname}${returnLocation.search}${returnLocation.hash}` : '/chat'
   const hasDesktopApi = typeof window !== 'undefined' && Boolean(window.vestryDesktop)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useNavigationState('settings:search', '')
   const models = useQuery({
     queryKey: MODEL_PREFERENCES_QUERY_KEY,
     queryFn: fetchModelPreferences,
@@ -109,7 +113,7 @@ export function SettingsLayout() {
           <div className="flex shrink-0 flex-col gap-1 px-2 pb-1 pt-3">
             <button
               type="button"
-              onClick={() => navigate('/chat')}
+              onClick={() => navigate(returnHref, { state: returnLocation?.state })}
               className={cn(
                 'flex min-h-8 select-none items-center gap-2 rounded-[10px] py-1 text-[13px] font-medium transition-colors duration-150',
                 '-ml-0.5 pr-2 pl-2.5 text-secondary-text hover:bg-surface-pressed/30 hover:text-foreground'
@@ -150,7 +154,7 @@ export function SettingsLayout() {
                   <ul className="flex flex-col gap-1">
                     {results.map((result) => (
                       <li key={`${result.href}:${result.text}`}>
-                        <Link
+                        <AppNavigationLink
                           to={result.href}
                           aria-label={result.page ? `${result.text} ${result.page}` : result.text}
                           className="flex min-h-8 items-start gap-2 rounded-[10px] px-2 py-2 text-[13px] text-secondary-text transition-colors hover:bg-surface-pressed/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
@@ -168,7 +172,7 @@ export function SettingsLayout() {
                               <span className="mt-1 block truncate text-subtle">{result.page}</span>
                             )}
                           </span>
-                        </Link>
+                        </AppNavigationLink>
                       </li>
                     ))}
                   </ul>
@@ -191,7 +195,7 @@ export function SettingsLayout() {
                       const isActive = isSettingsItemActive(item, location.pathname)
                       return (
                         <li key={item.href} className="relative h-8">
-                          <Link
+                          <AppNavigationLink
                             to={item.href}
                             aria-current={isActive ? 'page' : undefined}
                             className={cn(
@@ -214,7 +218,7 @@ export function SettingsLayout() {
                               />
                             </span>
                             <span className="min-w-0 flex-1 truncate">{item.text}</span>
-                          </Link>
+                          </AppNavigationLink>
                         </li>
                       )
                     })}
@@ -233,7 +237,9 @@ export function SettingsLayout() {
             />
           )}
           <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            <Outlet />
+            <Suspense fallback={<div className="min-h-0 flex-1 bg-background" aria-busy="true" />}>
+              <Outlet />
+            </Suspense>
           </div>
         </div>
       </div>

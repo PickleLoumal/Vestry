@@ -2,20 +2,20 @@ import { userClient } from '@/lib/userClient'
 import type {
   MemoryFileResponse,
   WikiCatalog,
-  WikiPage,
-  WikiWrite,
-  WikiPreferences,
-  WikiOrganization,
-  WikiRestoreInput,
   WikiDeletion,
+  WikiOrganization,
+  WikiPage,
+  WikiPreferences,
+  WikiRestoreInput,
+  WikiWrite,
 } from '@/shared/api/generated/model'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export type MemoryRestoreSnapshot = WikiRestoreInput
 export type MemoryDeletionResponse = WikiDeletion
 
-export function useMemoryWiki(userId: string | null) {
-  return useQuery({
+export function memoryWikiQueryOptions(userId: string | null) {
+  return queryOptions({
     queryKey: ['memory-knowledge', userId],
     queryFn: ({ signal }) => userClient.get<WikiCatalog>('/memory/knowledge', { signal }),
     enabled: Boolean(userId),
@@ -23,6 +23,10 @@ export function useMemoryWiki(userId: string | null) {
     refetchInterval: (query) =>
       ['waiting', 'updating'].includes(query.state.data?.state ?? '') ? 2000 : false,
   })
+}
+
+export function useMemoryWiki(userId: string | null) {
+  return useQuery(memoryWikiQueryOptions(userId))
 }
 
 export function useMemoryEdit(userId: string | null) {

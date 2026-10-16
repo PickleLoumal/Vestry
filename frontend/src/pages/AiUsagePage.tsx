@@ -1,3 +1,4 @@
+import { aiUsageQueryOptions } from '@/components/settings/aiUsageQuery'
 import {
   ArrowDown01Icon,
   ArrowDown02Icon,
@@ -27,7 +28,6 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
-import { customFetch } from '@/shared/api'
 import type {
   AiUsageTotals as TokenTotals,
   AiUsageDailyPoint as UsageDailyPoint,
@@ -38,7 +38,7 @@ import type {
 } from '@/shared/api/generated/model'
 import { AiBrain01Icon, Analytics01Icon, ApiIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -452,24 +452,7 @@ export function AiUsagePage() {
   const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
-  const dateRangeReady = Boolean(startDate && endDate)
-
-  const query = useQuery({
-    queryKey: ['ai-usage', 'analytics', me?.id, timezone, startDate, endDate, page, pageSize],
-    enabled: Boolean(me?.id && dateRangeReady),
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams({
-        start_date: startDate!,
-        end_date: endDate!,
-        page: String(page),
-        page_size: String(pageSize),
-      })
-      return customFetch<UsageResponse>(`/ai/usage?${params}`, {}, signal)
-    },
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === me?.id ? keepPreviousData(previous) : undefined,
-    staleTime: 60_000,
-  })
+  const query = useQuery(aiUsageQueryOptions(me?.id, timezone, startDate, endDate, page, pageSize))
   const data = query.data ?? null
   const isLoading = query.isPending
   const error = query.isError ? 'Analytics could not be loaded.' : null
