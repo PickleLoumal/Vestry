@@ -56,6 +56,56 @@ function ActivityHarness({
 }
 
 describe('TransactionActivityTable', () => {
+  it('keeps selection in its own cell and shows the account-native balance', async () => {
+    const onSelect = vi.fn()
+    const onActivate = vi.fn()
+    render(
+      <TransactionActivityTable
+        appearance="data-table"
+        showBalance
+        transactions={[
+          {
+            ...EXPENSE_TRANSACTION,
+            account_balance_after: 1234.56,
+            account_balance_currency: 'HKD',
+          },
+        ]}
+        onActivate={onActivate}
+        onToggleSelect={onSelect}
+        onToggleSelectAll={vi.fn()}
+      />
+    )
+    const checkbox = screen.getByRole('checkbox', { name: 'Select transaction: Xbox Game Pass' })
+    expect(checkbox.closest('td')).not.toBe(screen.getByText('May 27').closest('td'))
+    expect(screen.getByRole('columnheader', { name: 'Balance after' })).toBeInTheDocument()
+    expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+    await userEvent.click(checkbox)
+    expect(onSelect).toHaveBeenCalledWith('tx-1')
+    expect(onActivate).not.toHaveBeenCalled()
+  })
+
+  it('keeps history headers through loading and empty results, then opens a transaction', async () => {
+    const onActivate = vi.fn()
+    const user = userEvent.setup()
+    const props = {
+      appearance: 'data-table' as const,
+      onActivate,
+      emptyMessage: 'No transactions found for this account.',
+    }
+    const view = render(<TransactionActivityTable {...props} transactions={[]} loading />)
+    expect(screen.getAllByRole('columnheader')).toHaveLength(5)
+    expect(screen.queryByText(props.emptyMessage)).not.toBeInTheDocument()
+
+    view.rerender(<TransactionActivityTable {...props} transactions={[]} />)
+    const table = screen.getByRole('table')
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(5)
+    expect(within(table).getByText(props.emptyMessage)).toBeInTheDocument()
+
+    view.rerender(<TransactionActivityTable {...props} transactions={[EXPENSE_TRANSACTION]} />)
+    await user.click(screen.getByRole('button', { name: 'Review transaction: Xbox Game Pass' }))
+    expect(onActivate).toHaveBeenCalledWith(EXPENSE_TRANSACTION)
+  })
+
   it('renders the header and activity rows as one formal table', async () => {
     const user = userEvent.setup()
     const onActivate = vi.fn()

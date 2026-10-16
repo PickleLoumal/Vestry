@@ -98,7 +98,7 @@ def test_list_route_passes_subscription_scope_and_rejects_invalid_id(
         params.update(start_date="2026-09-01", end_date="2026-09-05")
     response = client.get("/transactions/list", params=params)
     assert response.status_code == 200
-    method = repo.get_by_date_range if date_filtered else repo.get_page
+    method = repo.get_page
     assert method.call_args.kwargs["subscription_id"] == subscription_id
     if not date_filtered:
         assert method.call_args.kwargs["limit"] == 10

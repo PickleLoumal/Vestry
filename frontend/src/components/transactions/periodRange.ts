@@ -104,3 +104,10 @@ export function daySpanInclusive(startDate: string, endDate: string): number {
   const msPerDay = 24 * 60 * 60 * 1000
   return Math.round((end.getTime() - start.getTime()) / msPerDay) + 1
 }
+
+export function rollingMonthDates(timezone: string): { start: string; end: string } {
+  const end = getLocalDateKey(new Date(), timezone)
+  const [year, month, day] = end.split('-').map(Number)
+  const endDate = new Date(year, month - 1, day)
+  return { start: formatLocalDate(addCalendarMonths(endDate, -1)), end }
+}

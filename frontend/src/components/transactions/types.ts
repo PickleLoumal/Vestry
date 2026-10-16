@@ -32,6 +32,8 @@ export interface CategoryOption {
 }
 
 export interface TransactionResponse {
+  account_balance_after?: number | null
+  account_balance_currency?: string | null
   id: string
   journal_entry_id?: string
   type: string

@@ -7,6 +7,12 @@
 
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
+import {
+  type TransactionDateRange,
+  normalizedSearchParamValues,
+  readFilterOperator,
+  readTransactionDateRange,
+} from '@/components/transactions/transactionListView'
 import { useCategories } from '@/features/categories/hooks'
 import { customFetch } from '@/shared/api/fetcher'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -38,23 +44,6 @@ function resolveActiveTagLabel(tag: string): string {
   return tag
 }
 
-function normalizedSearchParamValues(searchParams: URLSearchParams, key: string): string[] {
-  const seen = new Set<string>()
-  return searchParams.getAll(key).flatMap((raw) => {
-    const value = raw.trim()
-    if (!value || value.toLowerCase() === 'all' || seen.has(value)) return []
-    seen.add(value)
-    return [value]
-  })
-}
-
-function readFilterOperator(
-  searchParams: URLSearchParams,
-  key: 'tag_operator' | 'category_operator'
-): TransactionFilterOperator {
-  return searchParams.get(key) === 'not' ? 'not' : 'any'
-}
-
 export function TransactionsPage() {
   const [transactionDialog, setTransactionDialog] = useState<TransactionDialogState>(null)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -70,6 +59,21 @@ export function TransactionsPage() {
   const tagOperator = readFilterOperator(searchParams, 'tag_operator')
   const categoryOperator = readFilterOperator(searchParams, 'category_operator')
   const accountId = searchParams.get('account_id')?.trim() || null
+  const dateRange = useMemo(() => readTransactionDateRange(searchParams), [searchParams])
+  const handleDateRangeChange = useCallback(
+    (range: TransactionDateRange | undefined) => {
+      const next = new URLSearchParams(searchParams)
+      if (range) {
+        next.set('start_date', range.start)
+        next.set('end_date', range.end)
+      } else {
+        next.delete('start_date')
+        next.delete('end_date')
+      }
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
   const accountLabel = accountId
     ? (accountsResponse?.data.find((account) => account.id === accountId)?.name ??
       'Unknown account')
@@ -209,6 +213,8 @@ export function TransactionsPage() {
             <div className="scrollbar-hide -mx-2 flex min-h-0 flex-1 flex-col overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
               <div className="flex min-h-0 flex-1 flex-col pb-4 pt-5">
                 <TransactionList
+                  dateRange={dateRange}
+                  onDateRangeChange={handleDateRangeChange}
                   accountId={accountId}
                   onAccountIdChange={handleAccountIdChange}
                   onEdit={handleEdit}
