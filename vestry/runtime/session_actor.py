@@ -1304,6 +1304,9 @@ class SessionActor:
         if run_id is not None:
             latency_attributes = {
                 **(op.runtime_metadata or {}),
+                "client_user_message_id": op.client_user_message_id,
+                "user_id": self.owner_user_id,
+                "session_id": self.session_id,
                 "surface": op.surface,
                 "provider": op.provider,
                 "model": op.provider_model,

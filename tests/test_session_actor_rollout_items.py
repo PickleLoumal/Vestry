@@ -1273,6 +1273,58 @@ async def test_turn_cleanup_abandons_latency_when_terminal_persistence_fails(
 
 
 @pytest.mark.asyncio
+async def test_completed_actor_turn_accepts_its_browser_paint_observation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.presentation.routers.agents import _execute_ws_request
+    from vestry.presentation.schemas.ws import LatencyObservationRequestModel
+
+    registry = RunLatencyRegistry(clock_ns=lambda: 3_000_000_000)
+    monkeypatch.setattr("vestry.runtime.session_actor.run_latency_registry", registry)
+    monkeypatch.setattr("vestry.runtime.run_latency.run_latency_registry", registry)
+    actor = SessionActor(
+        "session-paint",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+    )
+    await _run_admitted_turn(
+        actor,
+        TurnStartOp(
+            kind="turn/start",
+            query="Hello",
+            actor="dev-token",
+            user_id="dev-token",
+            provider="glm",
+            provider_model="glm-5.2",
+            run_id="run-paint",
+            client_user_message_id="message-paint",
+            received_at_ns=2_900_000_000,
+        ),
+    )
+    await _execute_ws_request(
+        actor,
+        LatencyObservationRequestModel(
+            id="paint",
+            params={
+                "runId": "run-paint",
+                "clientTurnId": "message-paint",
+                "milestone": "browser_first_agent_message_paint",
+                "elapsedMs": 125.0,
+            },
+        ),
+        actor="dev-token",
+        thread_id="session-paint",
+    )
+    assert registry.percentiles()["browser_first_agent_message_paint"] == {
+        "count": 1,
+        "p50_ms": 125.0,
+        "p90_ms": 125.0,
+    }
+    await actor.close()
+
+
+@pytest.mark.asyncio
 async def test_session_actor_persists_response_items_after_successful_turn() -> None:
     store = _FakeStore()
     actor = SessionActor(
@@ -3442,8 +3494,8 @@ async def test_protocol_delta_batch_preserves_replay_and_completion(
     monkeypatch, fail_once
 ):
     from vestry.runtime.contracts import (
-        ReasoningWindowStartedEvent,
         ReasoningWindowCompletedEvent,
+        ReasoningWindowStartedEvent,
     )
 
     actor = SessionActor(

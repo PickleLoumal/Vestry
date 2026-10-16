@@ -1380,7 +1380,11 @@ async def _execute_ws_request(
             params.run_id,
             params.milestone,
             elapsed_ms=params.elapsed_ms,
-            required_attributes={"client_turn_id": params.client_turn_id},
+            required_attributes={
+                "client_user_message_id": params.client_turn_id,
+                "user_id": actor,
+                "session_id": thread_id,
+            },
         )
         return _WsExecution()
     if isinstance(request, TurnInterruptRequestModel):
