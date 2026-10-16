@@ -1,0 +1,56 @@
+.account-card-drawer-flip {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.586;
+  perspective: 1200px;
+}
+
+.account-card-drawer-3d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.account-card-drawer-side {
+  position: absolute;
+  inset: 0;
+  /* The shared face owns rounded clipping; don't raster-clip the same edge twice. */
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.account-card-drawer-back {
+  transform: rotateY(180deg);
+}
+
+.account-card-drawer-reflection {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.account-card-drawer-controls {
+  border-radius: 20px;
+  padding: 4px 24px;
+  background: var(--surface-soft);
+  box-shadow: none;
+  border: 1px solid var(--border-soft);
+}
+
+.account-card-drawer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+}
+
+.account-card-drawer-row + .account-card-drawer-row {
+  border-top: 1px solid var(--border-soft);
+}
+@container (max-width: 330px) {
+  .account-card-drawer-controls {
+    padding-inline: 16px;
+  }
+}

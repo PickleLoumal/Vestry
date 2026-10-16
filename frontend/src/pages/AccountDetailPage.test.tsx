@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,10 @@ import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { customFetch } from '@/shared/api'
 
 import { AccountDetailPage } from './AccountDetailPage'
+
+vi.mock('@/components/accounts/AccountFavoriteButton', () => ({
+  AccountFavoriteButton: () => null,
+}))
 
 const accountHooks = vi.hoisted(() => {
   const account = Object.fromEntries([
@@ -32,17 +36,21 @@ const accountHooks = vi.hoisted(() => {
     updateTransaction: { mutateAsync: vi.fn(), isPending: false },
     deleteTransaction: { mutateAsync: vi.fn(), isPending: false },
     updateAccount: { mutateAsync: vi.fn() },
-    deleteAccount: { mutateAsync: vi.fn(), isPending: false },
   }
 })
 
 vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
   getListAccountsAccountsGetQueryKey: () => ['/accounts/'],
+  getGetAccountAccountsAccountIdGetQueryKey: (id: string) => ['/accounts', id],
+  updateAccountAccountsAccountIdPut: (accountId: string, data: unknown) =>
+    accountHooks.updateAccount.mutateAsync({ accountId, data }),
+  useGetAccountAccountsAccountIdGet: () => ({ data: accountHooks.account }),
   useListAccountsAccountsGet: () => ({
     data: { data: [accountHooks.account, ...accountHooks.otherAccounts] },
   }),
   useUpdateAccountAccountsAccountIdPut: () => accountHooks.updateAccount,
-  useDeleteAccountAccountsAccountIdDelete: () => accountHooks.deleteAccount,
+  listCreditCardStatementsAccountsAccountIdStatementsGet: (accountId: string) =>
+    customFetch(`/accounts/${accountId}/statements`, { method: 'GET' }),
 }))
 
 vi.mock('@/components/transactions/api', () => ({
@@ -127,7 +135,6 @@ describe('AccountDetailPage', () => {
       }))
     )
     accountHooks.updateAccount.mutateAsync.mockReset()
-    accountHooks.deleteAccount.mutateAsync.mockReset()
     accountHooks.updateTransaction.mutateAsync.mockReset()
     accountHooks.deleteTransaction.mutateAsync.mockReset()
     vi.mocked(customFetch).mockReset()
@@ -150,10 +157,107 @@ describe('AccountDetailPage', () => {
     })
   })
 
-  it('renders the account balance with shared MoneyParts typography', () => {
+  it.each([
+    ['statement', 'pointer', 1000],
+    ['activity group', 'pointer', 1000],
+    ['statement', 'keyboard', 1000],
+    ['statement', 'pointer', 1600],
+  ] as const)(
+    'keeps the %s toggle in place after expand, scroll, collapse (%s, content height %s)',
+    async (target, input, collapsedHeight) => {
+      Object.assign(accountHooks.account, {
+        type: 'credit_card',
+        account_role: 'liability',
+        credit_card: { current_statement_date: '2026-06-14' },
+      })
+      accountHooks.transactions = [transactionFixture()]
+      vi.mocked(customFetch).mockImplementation((url: string) =>
+        Promise.resolve(
+          url.endsWith('/statements')
+            ? [statementFixture({ charge_transaction_ids: ['tx-1'] })]
+            : []
+        )
+      )
+      renderAccountDetailPage()
+      const statementToggle = await screen.findByRole('button', {
+        name: 'Collapse Statement June 2026',
+      })
+      const toggle =
+        target === 'statement' ? statementToggle : screen.getByRole('button', { name: /Charges/ })
+      const main = screen.getByRole('main')
+      const scroller = main.parentElement!
+      const activate = async () => {
+        if (input === 'keyboard') {
+          toggle.focus()
+          await userEvent.keyboard('{Enter}')
+        } else {
+          await userEvent.click(toggle)
+        }
+      }
+
+      // JSDOM has no layout. Model CSSOM's scroll-range clamp using the actual
+      // disclosure state and content min-height; this is not browser visual QA.
+      let offset = 0
+      Object.defineProperties(scroller, {
+        clientHeight: { configurable: true, value: 800 },
+        scrollHeight: {
+          configurable: true,
+          get: () =>
+            Math.max(
+              toggle.getAttribute('aria-expanded') === 'true' ? 2400 : collapsedHeight,
+              Number.parseFloat(main.style.minHeight) || 0
+            ),
+        },
+        scrollTop: {
+          configurable: true,
+          get: () => {
+            offset = Math.min(offset, scroller.scrollHeight - scroller.clientHeight)
+            return offset
+          },
+          set: (value: number) => {
+            offset = value
+          },
+        },
+      })
+      const toggleViewportTop = () => 800 - scroller.scrollTop
+      await activate()
+      await activate()
+      scroller.scrollTop = 400
+      fireEvent.scroll(scroller)
+      const before = toggleViewportTop()
+      await activate()
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggleViewportTop()).toBe(before)
+
+      // Repeated toggles do not accumulate empty height.
+      await activate()
+      await activate()
+      expect(scroller.scrollHeight).toBe(Math.max(collapsedHeight, 1200))
+      expect(toggleViewportTop()).toBe(before)
+
+      // Release the retained tail only as the user scrolls back up.
+      scroller.scrollTop = 250
+      fireEvent.scroll(scroller)
+      expect(scroller.scrollHeight).toBe(Math.max(collapsedHeight, 1050))
+      expect(scroller.scrollTop).toBe(250)
+      scroller.scrollTop = 0
+      fireEvent.scroll(scroller)
+      expect(scroller.scrollHeight).toBe(collapsedHeight)
+      expect(main.style.minHeight).toBe('')
+    }
+  )
+
+  it('renders the period-end balance with shared MoneyParts typography', async () => {
+    vi.mocked(customFetch).mockImplementation(async (url) =>
+      String(url).includes('/balance-history')
+        ? ({ points: [{ date: '2026-10-16', balance: 1234.56 }] } as never)
+        : ([] as never)
+    )
     renderAccountDetailPage()
 
-    expect(screen.getAllByLabelText('1,234.56 HKD').length).toBeGreaterThan(0)
+    await waitFor(() =>
+      expect(screen.getByLabelText('Balance at period end')).toHaveTextContent('1,234.56')
+    )
     expect(document.querySelector('[data-card-surface="vestry"]')).not.toBeNull()
     expect(document.querySelector('[data-card-surface="brand"]')).toBeNull()
   })
@@ -202,24 +306,30 @@ describe('AccountDetailPage', () => {
       await userEvent.click(deleteButton)
       expect(accountHooks.deleteTransaction.mutateAsync).not.toHaveBeenCalled()
       await userEvent.click(deleteButton)
-      expect(accountHooks.deleteTransaction.mutateAsync).toHaveBeenCalledExactlyOnceWith(accountHooks.transactions[0])
+      expect(accountHooks.deleteTransaction.mutateAsync).toHaveBeenCalledExactlyOnceWith(
+        accountHooks.transactions[0]
+      )
       expect(accountHooks.updateTransaction.mutateAsync).not.toHaveBeenCalled()
     }
   )
 
-  it.each([
-    [45678.9, '45,678.90 HKD'],
-    [-17914.84, '-17,914.84 HKD'],
-    [0, '0.00 HKD'],
-  ])('uses the canonical signed card balance %s for the detail headline', (balance, formatted) => {
-    Object.assign(accountHooks.account, { type: 'credit_card', current_balance: balance })
-    renderAccountDetailPage()
-    const label = screen.getByText('Balance', { selector: 'div.text-secondary-text' })
-    expect(
-      within(label.nextElementSibling as HTMLElement).getByLabelText(String(formatted))
-    ).toBeInTheDocument()
-    expect(screen.queryByText('Current amount owed')).not.toBeInTheDocument()
-  })
+  it.each([45678.9, -17914.84, 0])(
+    'shows the canonical historical card balance %s',
+    async (balance) => {
+      Object.assign(accountHooks.account, { type: 'credit_card', current_balance: 999 })
+      vi.mocked(customFetch).mockImplementation(async (url) =>
+        String(url).includes('/balance-history')
+          ? ({ points: [{ date: '2026-10-16', balance }] } as never)
+          : ([] as never)
+      )
+      renderAccountDetailPage()
+      await waitFor(() =>
+        expect(screen.getByLabelText('Balance at period end')).toHaveTextContent(
+          balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        )
+      )
+    }
+  )
 
   it('lets the account activity scrollport own unclipped rounded row bleed', () => {
     accountHooks.transactions = [transactionFixture({ description: 'Anytime Fitness' })]
@@ -227,8 +337,8 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     const table = screen.getByRole('table', { name: 'Transaction activity' })
-    expect(table.parentElement).toHaveClass('overflow-auto', 'scrollbar-hide')
-    expect(table.parentElement?.parentElement).not.toHaveClass('overflow-auto')
+    expect(table.closest('.overflow-y-auto')).toHaveClass('min-h-0', 'flex-1')
+    expect(table.parentElement).not.toHaveClass('overflow-hidden')
     expect(within(table).getAllByRole('columnheader')[0]?.closest('thead')).not.toHaveClass(
       'sticky'
     )
@@ -293,43 +403,6 @@ describe('AccountDetailPage', () => {
         fx_rate_source: null,
       })
     )
-  })
-
-  it('deletes an account through an explicit confirmation dialog', async () => {
-    accountHooks.deleteAccount.mutateAsync.mockResolvedValue({
-      data: { success: true, message: 'Account deleted successfully' },
-      status: 200,
-    })
-    renderAccountDetailPage()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Account actions' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete account' }))
-
-    const confirmation = screen.getByRole('alertdialog')
-    expect(within(confirmation).getByText('Cash account')).toBeInTheDocument()
-    expect(within(confirmation).getByText('This action cannot be undone.')).toBeInTheDocument()
-
-    await userEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }))
-
-    await waitFor(() => {
-      expect(accountHooks.deleteAccount.mutateAsync).toHaveBeenCalledWith({
-        accountId: 'acct_cash',
-      })
-    })
-  })
-
-  it('offers reversible archive separately from permanent deletion', async () => {
-    renderAccountDetailPage()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Account actions' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Archive account' }))
-
-    await waitFor(() => {
-      expect(customFetch).toHaveBeenCalledWith('/accounts/acct_cash/archive', {
-        method: 'POST',
-      })
-    })
-    expect(accountHooks.deleteAccount.mutateAsync).not.toHaveBeenCalled()
   })
 
   it('opens the reconcile balance dialog and prefills the current balance', async () => {
@@ -706,7 +779,7 @@ describe('AccountDetailPage', () => {
 
     expect(await screen.findByText('Closed')).toBeInTheDocument()
     expect(screen.queryByText('Overdue')).not.toBeInTheDocument()
-    expect(screen.getAllByLabelText('282.00 CNY').length).toBeGreaterThan(0)
+    expect(screen.queryByLabelText('282.00 CNY')).not.toBeInTheDocument()
     await openStatementBreakdown()
     expect(within(screen.getByRole('dialog')).getByText('Manually closed')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reopen statement' })).toBeVisible()
@@ -992,7 +1065,9 @@ describe('AccountDetailPage', () => {
         await screen.findByRole('heading', { name: 'Statement September 2026' })
       ).closest('section')!
       expect(within(september).getByText('Payment for September')).toBeInTheDocument()
-      expect(within(september).getByText('60% paid')).toBeInTheDocument()
+      expect(within(september).queryByText('60% paid')).not.toBeInTheDocument()
+      expect(within(september).queryByText('paid', { exact: true })).not.toBeInTheDocument()
+      expect(within(september).queryByText('due', { exact: true })).not.toBeInTheDocument()
       if (closed) {
         const october = screen
           .getByRole('heading', { name: 'Statement October 2026' })
@@ -1005,154 +1080,49 @@ describe('AccountDetailPage', () => {
     }
   )
 
-  it('edits credit card last 4 digits from card setup', async () => {
-    Object.assign(accountHooks.account, {
-      name: 'HSBC Visa',
-      type: 'credit_card',
-      currency_code: 'HKD',
-      current_balance: -1500,
-      account_role: 'liability',
-      card_network: 'visa',
-      card_last4: '8888',
-      credit_card: {
-        issuer: 'HSBC',
-        credit_limit: 10000,
-        statement_day: 14,
-        payment_due_day: 8,
-        default_funding_account_id: null,
-        next_statement_amount: 500,
-        next_statement_new_charges: 500,
-        next_statement_cycle_start: '2026-05-14',
-        next_statement_cycle_end: '2026-06-14',
-      },
-    })
-
+  it('opens inline account properties after flipping the card', async () => {
+    accountHooks.updateAccount.mutateAsync.mockResolvedValue({ success: true })
     renderAccountDetailPage()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    const last4Input = screen.getByLabelText('Card number')
-    expect(last4Input).toHaveValue('8888')
-
-    await userEvent.clear(last4Input)
-    await userEvent.type(last4Input, '12ab345')
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
-
-    expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
-      accountId: 'acct_cash',
-      data: expect.objectContaining({
-        card_network: 'visa',
-        card_last4: '1234',
-      }),
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Show back of Cash account' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit account' }))
+    const input = screen.getByLabelText('Account name')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Travel card{Enter}')
+    await waitFor(() =>
+      expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
+        accountId: 'acct_cash',
+        data: { name: 'Travel card' },
+      })
+    )
+    expect(screen.queryByRole('button', { name: 'Card setup' })).not.toBeInTheDocument()
   })
 
-  it('edits the account card name from card setup', async () => {
-    Object.assign(accountHooks.account, {
-      name: 'HSBC Visa',
-      type: 'credit_card',
-      currency_code: 'HKD',
-      current_balance: -1500,
-      account_role: 'liability',
-      card_network: 'visa',
-      card_last4: '8888',
-      credit_card: {
-        issuer: 'HSBC',
-        credit_limit: 10000,
-        statement_day: 14,
-        payment_due_day: 8,
-        default_funding_account_id: null,
-        next_statement_amount: 500,
-        next_statement_new_charges: 500,
-        next_statement_cycle_start: '2026-05-14',
-        next_statement_cycle_end: '2026-06-14',
-      },
-    })
-
+  it('changes the network inline without sending structural fields or payment rules', async () => {
+    accountHooks.updateAccount.mutateAsync.mockResolvedValue({ success: true })
     renderAccountDetailPage()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    const cardNameInput = screen.getByLabelText('Account name')
-    expect(cardNameInput).toHaveValue('HSBC Visa')
-
-    await userEvent.clear(cardNameInput)
-    await userEvent.type(cardNameInput, 'HSBC Pulse')
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
-
-    expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
-      accountId: 'acct_cash',
-      data: expect.objectContaining({
-        name: 'HSBC Pulse',
-      }),
-    })
-  })
-
-  it('changes card brand without sending structural account fields', async () => {
-    Object.assign(accountHooks.account, {
-      name: 'HSBC One',
-      type: 'asset',
-      currency_code: 'HKD',
-      account_role: 'asset',
-      card_network: 'mastercard',
-      card_last4: '8888',
-      credit_card: null,
-    })
-
-    renderAccountDetailPage()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Card brand' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show back of Cash account' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Edit network' }))
     await userEvent.click(screen.getByRole('button', { name: 'Amex' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
-
-    const update = accountHooks.updateAccount.mutateAsync.mock.calls[0]?.[0]
-    expect(update).toEqual({
-      accountId: 'acct_cash',
-      data: expect.objectContaining({ card_network: 'amex' }),
-    })
-    expect(update?.data).not.toHaveProperty('subtype')
-    expect(update?.data).not.toHaveProperty('account_type')
-    expect(update?.data).not.toHaveProperty('currency_code')
-  })
-
-  it('saves card setup without account-level payment rules', async () => {
-    Object.assign(accountHooks.account, {
-      name: 'HSBC Visa',
-      type: 'credit_card',
-      currency_code: 'HKD',
-      current_balance: -1500,
-      account_role: 'liability',
-      card_network: 'visa',
-      card_last4: '8888',
-      credit_card: {
-        statement_day: 14,
-        payment_due_day: 8,
-      },
-    })
-
-    renderAccountDetailPage()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() =>
+      expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
+        accountId: 'acct_cash',
+        data: { card_network: 'amex' },
+      })
+    )
     expect(screen.queryByLabelText('Autopay')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Minimum payment rule')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
-    const update = accountHooks.updateAccount.mutateAsync.mock.calls[0]?.[0]
-    expect(update.data.credit_card).toEqual({
-      credit_limit: undefined,
-      statement_day: 14,
-      payment_due_day: 8,
-      default_funding_account_id: undefined,
-    })
   })
 
-  it('keeps manual recording available for a zero forecast and exposes settings directly', async () => {
+  it('hides payment for a zero open forecast and keeps statement settings available', async () => {
+    accountHooks.otherAccounts = [
+      {
+        id: 'cash',
+        name: 'Cash',
+        type: 'asset',
+        currency_code: 'HKD',
+        current_balance: 1000,
+      },
+    ]
     Object.assign(accountHooks.account, {
       name: 'Visa Gold',
       type: 'credit_card',
@@ -1179,14 +1149,117 @@ describe('AccountDetailPage', () => {
       )
     )
     renderAccountDetailPage()
-    expect(await screen.findByText('forecast', { exact: true })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Record statement payment' }))
-    expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('')
-    await userEvent.click(screen.getByRole('button', { name: 'Close statement payment' }))
+    expect(await screen.findByRole('heading', { name: 'Statement June 2026' })).toBeVisible()
+    expect(screen.queryByText('forecast', { exact: true })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Record statement payment' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make a payment' })).not.toBeInTheDocument()
     await openStatementBreakdown()
     expect(screen.queryByRole('button', { name: 'Disable carry forward' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Close statement' })).toBeVisible()
     expect(screen.getByRole('dialog').querySelector('details')).toBeNull()
+  })
+
+  it.each(['HKD', 'JPY'])(
+    'only offers payment on the current issued statement in %s',
+    async (currency) => {
+      Object.assign(accountHooks.account, {
+        type: 'credit_card',
+        account_role: 'liability',
+        currency_code: currency,
+        credit_card: { current_statement_date: '2026-06-14' },
+      })
+      vi.mocked(customFetch).mockImplementation((url: string) =>
+        Promise.resolve(
+          url.endsWith('/statements')
+            ? [
+                statementFixture({
+                  id: 'future',
+                  closing_date: '2026-07-14',
+                  is_open: true,
+                  cycle_state: 'open',
+                  obligation_state: 'forecast',
+                  timeline_node_state: 'pending',
+                  spending_progress: {
+                    as_of_date: '2026-06-16',
+                    period_day_count: 56,
+                    observed_day_count: 3,
+                    daily_spend: [10, 20, 30],
+                    cumulative_spend: [10, 30, 60],
+                    daily_payments: [0, 0, 0],
+                    cumulative_payments: [0, 0, 0],
+                    projected_cumulative_spend: [],
+                    closing_day: 31,
+                  },
+                }),
+                statementFixture(),
+                statementFixture({
+                  id: 'history',
+                  closing_date: '2026-05-14',
+                  timeline_node_state: 'inactive',
+                }),
+              ]
+            : []
+        )
+      )
+      renderAccountDetailPage()
+      const current = await screen.findByRole('heading', { name: 'Statement June 2026' })
+      expect(screen.getAllByRole('button', { name: 'Record statement payment' })).toHaveLength(1)
+      expect(
+        within(current.closest('section')!).getByRole('button', {
+          name: 'Record statement payment',
+        })
+      ).toBeVisible()
+      for (const title of ['Statement July 2026', 'Statement May 2026']) {
+        await userEvent.click(screen.getByRole('button', { name: `Expand ${title}` }))
+        const section = screen.getByRole('heading', { name: title }).closest('section')!
+        expect(within(section).queryByRole('button', { name: /payment/i })).not.toBeInTheDocument()
+        if (title === 'Statement July 2026') {
+          expect(
+            within(section).getByRole('slider', { name: 'Statement cycle spending progress' })
+          ).toBeVisible()
+        }
+      }
+    }
+  )
+
+  it('does not offer payment before the first statement is issued even when marked current', async () => {
+    Object.assign(accountHooks.account, {
+      type: 'credit_card',
+      account_role: 'liability',
+      credit_card: { current_statement_date: '2026-06-14' },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/statements')
+          ? [
+              statementFixture({
+                is_open: true,
+                cycle_state: 'open',
+                obligation_state: 'forecast',
+                spending_progress: {
+                  as_of_date: '2026-06-01',
+                  period_day_count: 56,
+                  observed_day_count: 19,
+                  daily_spend: [],
+                  cumulative_spend: [],
+                  daily_payments: [],
+                  cumulative_payments: [],
+                  projected_cumulative_spend: [],
+                  closing_day: 31,
+                },
+              }),
+            ]
+          : []
+      )
+    )
+    renderAccountDetailPage()
+    await screen.findByRole('heading', { name: 'Statement June 2026' })
+    expect(
+      screen.queryByRole('button', { name: 'Record statement payment' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Make a payment' })).not.toBeInTheDocument()
   })
 
   it('offers asset accounts in every currency for statement payment', async () => {
@@ -1197,6 +1270,7 @@ describe('AccountDetailPage', () => {
       current_balance: -1500,
       account_role: 'liability',
       credit_card: {
+        current_statement_date: '2026-06-14',
         statement_day: 14,
         payment_due_day: 8,
         default_funding_account_id: null,
@@ -1250,6 +1324,7 @@ describe('AccountDetailPage', () => {
       current_balance: -1500,
       account_role: 'liability',
       credit_card: {
+        current_statement_date: '2026-06-14',
         statement_day: 14,
         payment_due_day: 8,
         default_funding_account_id: null,
@@ -1285,6 +1360,7 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Make a payment' }))
     expect(screen.getByLabelText('Payment amount in CNY')).toHaveValue('1500.00')
     await userEvent.click(screen.getByRole('button', { name: /Pay from:/ }))
     await userEvent.click(screen.getByText('USD current account'))
@@ -1318,6 +1394,7 @@ describe('AccountDetailPage', () => {
       current_balance: -1800,
       account_role: 'liability',
       credit_card: {
+        current_statement_date: '2026-06-14',
         statement_day: 14,
         payment_due_day: 8,
         default_funding_account_id: 'acct-hkd',
@@ -1358,6 +1435,7 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Make a payment' }))
     expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('1800.00')
     await userEvent.click(screen.getByRole('button', { name: /Minimum amount due/ }))
     expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('300.00')
@@ -1371,6 +1449,7 @@ describe('AccountDetailPage', () => {
       current_balance: -1500,
       account_role: 'liability',
       credit_card: {
+        current_statement_date: '2026-06-14',
         statement_day: 14,
         payment_due_day: 8,
         default_funding_account_id: 'acct-hkd',
@@ -1408,6 +1487,7 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Make a payment' }))
     await userEvent.click(
       await screen.findByRole('button', { name: 'Record payment', exact: true })
     )

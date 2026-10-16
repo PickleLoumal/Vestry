@@ -4,7 +4,7 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from '
 import { createPortal } from 'react-dom'
 import { AccountCardFace } from './AccountCardFace'
 import { CARD_DETAIL_ENTER, type AccountCardOrigin } from './accountCardMotion'
-import './account-card-dialog.css'
+import './account-card-interactive.css'
 
 type CardFlight = { origin: AccountCardOrigin; target: DOMRect }
 

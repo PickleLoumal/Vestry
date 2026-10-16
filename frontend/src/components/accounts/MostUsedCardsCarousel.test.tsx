@@ -1,6 +1,6 @@
 import type { AccountResponse } from '@/shared/api'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MostUsedCardsCarousel, selectMostUsedCards } from './MostUsedCardsCarousel'
 
@@ -38,6 +38,28 @@ function account(
 }
 
 describe('Most used cards carousel', () => {
+  it.each(['Open card Visa Gold', 'View card details for Visa Gold'])(
+    'opens detail directly from %s',
+    (trigger) => {
+      render(
+        <MemoryRouter initialEntries={['/accounts']}>
+          <Routes>
+            <Route
+              path="/accounts"
+              element={
+                <MostUsedCardsCarousel accounts={[account('visa-id', 10, { name: 'Visa Gold' })]} />
+              }
+            />
+            <Route path="/accounts/visa-id" element={<p>Account detail page</p>} />
+          </Routes>
+        </MemoryRouter>
+      )
+      fireEvent.click(screen.getByRole('button', { name: trigger }))
+      expect(screen.getByText('Account detail page')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    }
+  )
+
   it('ranks real purchase counts, includes debit cards and excludes archived/non-card/unknown usage', () => {
     const accounts = [
       account('older', 8, { last_activity_date: '2026-08-01' }),
@@ -63,7 +85,7 @@ describe('Most used cards carousel', () => {
     expect(selectMostUsedCards([account('only', 0)])).toHaveLength(1)
   })
 
-  it('renders the shared card face and real money, dialog triggers and keyboard/arrow scrolling', () => {
+  it('renders the shared card face and real money, detail triggers and keyboard/arrow scrolling', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
     const scrollWidth = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1500)
     const cardWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(248)
@@ -76,7 +98,7 @@ describe('Most used cards carousel', () => {
         </MemoryRouter>
       )
       const link = screen.getByRole('button', { name: 'Open card Visa Gold' })
-      expect(link).toHaveAttribute('aria-haspopup', 'dialog')
+      expect(link).not.toHaveAttribute('aria-haspopup')
       const card = link.closest('li')!
       const face = card.querySelector('[data-card-surface="vestry"]')
       if (!face) throw new Error('Missing card artwork')

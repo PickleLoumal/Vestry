@@ -31,6 +31,7 @@ interface BreadcrumbItem {
   onClick?: () => void
   icon?: HeaderIcon
   iconNode?: ReactNode
+  trailing?: ReactNode
 }
 
 interface AccountsWorkspaceHeaderProps {
@@ -88,7 +89,8 @@ function BreadcrumbControl({
     <span
       className={cn(
         'flex cursor-default items-center gap-1.5 rounded-md px-2 py-1 font-medium tracking-[-0.08px] transition-colors hover:bg-muted',
-        isLast ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+        isLast ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+        item.trailing && 'pr-0'
       )}
     >
       {children}
@@ -140,10 +142,18 @@ export function AccountsWorkspaceHeader({
             )
 
             return (
-              <div key={`${item.label}-${index}`} className="flex min-w-0 items-center gap-1">
+              <div
+                key={`${item.label}-${index}`}
+                className={cn('flex min-w-0 items-center', item.trailing ? 'gap-0.5' : 'gap-1')}
+              >
                 <BreadcrumbControl item={item} isLast={isLast}>
                   {content}
                 </BreadcrumbControl>
+                {item.trailing ? (
+                  <span className="electron-no-drag flex shrink-0 items-center">
+                    {item.trailing}
+                  </span>
+                ) : null}
                 {!isLast ? (
                   <ChevronRightIcon className="size-3 shrink-0 text-subtle" aria-hidden />
                 ) : null}

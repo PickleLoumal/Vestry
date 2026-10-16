@@ -3,6 +3,7 @@ import type { AccountResponse } from '@/shared/api'
 import { type ReactNode, type Ref, useState } from 'react'
 import { Link } from 'react-router'
 import { AccountBalancePrivacy } from './AccountBalancePrivacy'
+import { useAccountArchived } from './AccountArchiveState'
 import { AccountCardFrost } from './AccountCardFrost'
 import { AccountCardNumberCharacters } from './AccountCardNumberCharacters'
 import { CardNetworkLogo } from './CardNetworkLogo'
@@ -239,6 +240,7 @@ export function AccountCardFace({
   animateBalance,
   artworkOnly,
 }: AccountCardFaceProps) {
+  const archived = useAccountArchived(account)
   const savedArtId = useAccountCardArt(account.id)
   const [failedArtIds, setFailedArtIds] = useState<Set<string>>(() => new Set())
   const selectedArtwork = resolveCardArtwork(artId === undefined ? savedArtId : artId)
@@ -255,7 +257,7 @@ export function AccountCardFace({
         faceRef={faceRef}
         side={side}
         overlay={overlay}
-        frozen={frozen}
+        frozen={frozen ?? archived}
         artId={artId === undefined ? savedArtId : artId}
         animateBalance={animateBalance}
         artworkOnly={artworkOnly}
@@ -267,7 +269,7 @@ export function AccountCardFace({
       <div
         data-card-surface={surface}
         className={cn(
-          'relative flex aspect-[1.586] w-full flex-col justify-between overflow-hidden rounded-2xl p-6',
+          'relative isolate flex aspect-[1.586] w-full flex-col justify-between overflow-hidden rounded-2xl p-6',
           'text-white shadow-[0_2px_4px_rgba(0,0,0,0.18),0_18px_40px_rgba(0,0,0,0.28)] ring-1 ring-white/10'
         )}
         style={{ backgroundColor: '#3A2C22' }}
@@ -282,6 +284,7 @@ export function AccountCardFace({
             onError={() => setFailedArtIds((ids) => new Set(ids).add(artwork.id))}
           />
         )}
+        <AccountCardFrost archived={frozen ?? archived} />
       </div>
     </div>
   )

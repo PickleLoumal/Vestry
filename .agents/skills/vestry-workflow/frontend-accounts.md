@@ -8,11 +8,23 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 Account pages should share one financial table language across asset types.
 Credit-card polish is not a card-only theme.
 
+- The account-detail breadcrumb shows the saved `AccountCardThumbnail` before
+  the account name and a compact `AccountFavoriteButton` immediately after it.
+  Keep that favorite action outside the Electron drag region and share the
+  existing favorite-account preference with the page title and sidebar.
+
 - Clicking the selected account-detail transaction again collapses its sidebar;
   clicking another transaction switches details, and clicking a row while
   collapsed reopens it. Retain content during the collapse animation and clear
   the visible active-row highlight while closed.
-- Account-detail tables are compact and separator-free (September 5, 2026):
+- Historical Data uses the Chat `VestryDataTable` shell and table styling,
+  including theme-aware surfaces and an in-table empty state with column headers.
+  Preserve range filtering, selection, pagination and the transaction detail sidebar.
+  Selection has a dedicated column; dates and money stay on one line, with
+  horizontal scrolling when necessary. Include the requested account's native
+  posted balance after each entry, supplied by the ledger before pagination;
+  unavailable historical balances remain an em dash, never a client-side guess.
+- Overview account-detail tables are compact and separator-free (September 5, 2026):
   statement rows use 6px vertical cell padding, 28px column headers and 32px
   group headers; remove row/header/group rules across all statement groups.
   Credit-profile rows use 8px vertical padding without dividers; the ordinary
@@ -197,31 +209,17 @@ Credit-card polish is not a card-only theme.
   card sides (`•••• •••• •••• ••••`), not an unavailable-number sentence.
   Remove holder/expiry labels and placeholders entirely.
   Balance visibility uses a real button outside navigation links.
-  No account-name/purchase-count footer below the faces. Clicking the face or
-  keyboard-activating its name opens `AccountCardDialog`; the privacy eye must
-  not open it. Use Radix focus trapping, Escape/backdrop close and restoration
-  to the native title trigger. Remove the duplicate Account/name row and the
-  Direct deposit/Wire details placeholders from the dialog. Below Balance and
-  Last activity, show the selected account's latest 3 real transactions from
-  the canonical list query (server-side source/counter-account filtering before
-  pagination, newest first). Fetch only while open; distinguish loading, error
-  with retry, and empty states. Preserve MoneyParts and proportional numerals;
-  FX transfers show the selected account's sent or received currency/amount.
-  Account information uses proportional lining numerals, including MoneyParts
-  balance and last-activity date. Last activity displays relative calendar days
-  (Today, Yesterday, 3 days ago), using the profile-timezone local date key;
-  retain the exact ISO date in the time element's title/dateTime and No activity
-  for missing data. Disable inherited OpenType `tnum` as well as
-  the tabular utility locally; don't change table or carousel number typography.
-  The outer card-details dialog inherits the shared `VestryLightDialogContent`
-  18px radius without a local radius override; the card face itself stays 24px.
+  Clicking a carousel face/name, account mention or account-result toast View
+  navigates directly to `/accounts/:id`. The quick card dialog is removed;
+  do not reintroduce a preview fetch or popup before navigation. Keep privacy
+  controls independent of navigation, and keep flip/settings/frost on detail.
   Below the flip card show three compact color-dot buttons: Vestry blue,
   graphite, and deep pine, with a selected ring and accessible pressed labels.
   Keep a 32px hit target around each 16px visible swatch. Persist this local
   appearance preference by account ID and synchronize carousel/front/back faces.
   The shared palette owns the face gradient;
   never recolor the payment-network artwork, money, or the whole app theme.
-  Both popup card sides reuse `AccountCardFace`: same measured carousel width,
+  Both detail card sides reuse `AccountCardFace`: same measured carousel width,
   aspect/min-height, 24px radius, padding, typography and undecorated edge.
   No separate 240px miniature, 11/17px clipping radius, metal
   font or duplicate card-surface CSS. Reflection overlays belong inside the
@@ -244,6 +242,12 @@ Credit-card polish is not a card-only theme.
   Use real account data and safe last4 only. Full PAN, expiry, CVC, deposit/wire
   instructions and bank locking are not connected; never substitute demo values
   or simulate a successful bank lock. No popup/card shadows.
+  Archiving must not block account detail, activity, reconciliation history or
+  mention previews. Detail resolves by ID independently of the active list.
+  `AccountArchiveStateProvider` shares the canonical archived-list query across
+  full cards and thumbnails (including ID-only mentions and transaction pills);
+  archive/restore actions use `useAccountArchiveMutation` for cache publication
+  and refresh. Preserve owner/auth boundaries and active-only creation pickers.
   Replace the disabled bank-lock control with a real Archive account switch:
   Start the switch and frost animation immediately from local presentation
   state, then POST the explicit target action to the archive/restore endpoint
@@ -251,9 +255,8 @@ Credit-card polish is not a card-only theme.
   delay the animation until the server responds. Reconcile the returned state
   on success; roll the switch and frost back to confirmed state on failure.
   Disable repeat submission during mutation and invalidate
-  account/ledger-derived reads on success. Keep the selected dialog above the
-  carousel rows so removing an archived card does not dismiss it; allow restore
-  from the still-open dialog. This is Vestry archiving, never a bank-card lock.
+  account/ledger-derived reads on success. Stay on account detail after archiving
+  and allow restoring there. This is Vestry archiving, never a bank-card lock.
   Reuse the extracted LockSwitch's 40×22 track, 18px thumb/travel, #409652 on
   color and gray off/hover outlines. Translation lasts 240ms; thumb scale uses
   current→1.5→0.9→1 over 690ms with the source elastic easing; hover stretches

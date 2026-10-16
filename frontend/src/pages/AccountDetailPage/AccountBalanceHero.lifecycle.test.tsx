@@ -124,6 +124,53 @@ it('does not hide usable history when a background refresh fails', async () => {
   client.clear()
 })
 
+it('restores the balance after changing a cached range while Overview is hidden', async () => {
+  const { getPeriodDates } = await import('@/components/transactions/periodRange')
+  const target = getPeriodDates('3m', 'Asia/Hong_Kong')!
+  vi.mocked(customFetch).mockReset().mockImplementation(async (url) => {
+    const params = new URL(String(url), 'http://localhost').searchParams
+    return {
+      points: [
+        { date: params.get('start_date'), balance: params.get('start_date') === target.start ? 200 : 100 },
+        // The balance stays unchanged, while its grouped comparison changes.
+        { date: params.get('end_date'), balance: 250 },
+      ],
+    } as never
+  })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const tree = (view: 'overview' | 'history') => (
+    <QueryClientProvider client={client}>
+      <AccountBalanceHero accountId="hidden-range" currency="HKD" view={view} />
+    </QueryClientProvider>
+  )
+  const view = render(tree('overview'))
+  const region = screen.getByRole('region', { name: 'Balance trend' })
+  await waitFor(() => expect(screen.getByLabelText('Balance at period end')).toHaveTextContent('250'))
+  const svg = region.querySelector('svg')
+  const flow = screen.getByLabelText('Balance at period end').querySelector('number-flow-react')!
+  expect(flow).not.toBeNull()
+  await waitFor(() => expect(client.getQueryData([
+    'accounts', 'hidden-range', 'balance-history', target.start, target.end,
+  ])).toBeDefined())
+
+  view.rerender(tree('history'))
+  fireEvent.click(screen.getByRole('button', { name: '3M' }))
+  // NumberFlowGroup must not measure a retained, unchanged headline under
+  // display:none when another member (the period change) receives new data.
+  expect(flow.isConnected).toBe(false)
+  view.rerender(tree('overview'))
+
+  const headline = screen.getByLabelText('Balance at period end')
+  await waitFor(() => expect(headline).toHaveTextContent('250'))
+  expect(headline).toBeVisible()
+  expect(headline.querySelector('number-flow-react')).not.toBe(flow)
+  expect(screen.getByLabelText('Balance change in displayed period')).toHaveTextContent('25.00%')
+  expect(region.querySelector('svg')).toBe(svg)
+  expect(screen.getByRole('button', { name: '3M' })).toHaveAttribute('aria-pressed', 'true')
+  view.unmount()
+  client.clear()
+})
+
 it('fills the plot width when YTD history starts after January 1', async () => {
   vi.mocked(customFetch).mockReset().mockResolvedValue({
     covered_from: '2026-02-13',

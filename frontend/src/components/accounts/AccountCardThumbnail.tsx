@@ -1,17 +1,32 @@
 import type { AccountResponse } from '@/shared/api'
 import { type CSSProperties, useState } from 'react'
+import { AccountCardFrost } from './AccountCardFrost'
+import { useAccountArchived } from './AccountArchiveState'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { useAccountCardArt } from './accountCardArt'
-import { cardArtworkImageStyle, cardArtworkUrl, DEFAULT_CARD_ARTWORK, resolveCardArtwork } from './card-art/catalogue'
+import {
+  cardArtworkImageStyle,
+  cardArtworkUrl,
+  DEFAULT_CARD_ARTWORK,
+  resolveCardArtwork,
+} from './card-art/catalogue'
 import { resolveCardNetwork } from './cardNetwork'
 import './account-card-face.css'
 
 /** Compact account appearance, backed by the same preferences as the full card. */
-export function AccountCardThumbnail({ account, width = 30, artId }: {
-  account: Pick<AccountResponse, 'id' | 'name'> & { card_network?: string | null }
+export function AccountCardThumbnail({
+  account,
+  width = 30,
+  artId,
+}: {
+  account: Pick<AccountResponse, 'id' | 'name'> & {
+    card_network?: string | null
+    archived_at?: string | null
+  }
   width?: number
   artId?: string | null
 }) {
+  const archived = useAccountArchived(account)
   const savedArtId = useAccountCardArt(account.id)
   const [failedArtIds, setFailedArtIds] = useState<Set<string>>(() => new Set())
   const selectedArtwork = resolveCardArtwork(artId === undefined ? savedArtId : artId)
@@ -52,6 +67,7 @@ export function AccountCardThumbnail({ account, width = 30, artId }: {
           />
         </>
       )}
+      <AccountCardFrost archived={archived} />
     </span>
   )
 }

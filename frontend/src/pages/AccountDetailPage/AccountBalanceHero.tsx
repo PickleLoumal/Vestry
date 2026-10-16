@@ -101,36 +101,41 @@ export function AccountBalanceHero({
   return (
     <section aria-label="Account balance history" className="mb-8 min-w-0 shrink-0 pt-6">
       <div hidden={view !== 'overview'}>
-        <NumberFlowGroup>
-          <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-2">
-            <div
-              aria-label="Balance at period end"
-              className={cn(ACCOUNT_BALANCE_TYPOGRAPHY, 'text-[32px] leading-tight sm:text-[40px]')}
-            >
-              {lastBalance == null ? '—' : <MoneyParts
-                animated
-                amount={lastBalance}
-                currency={currency}
-                options={currencyMoneyOptions(currency)}
-              />}
-            </div>
-            {change != null && (
+        {/* Grouped digits measure every member when any value changes. Mount
+            them only while visible so cached range updates cannot store zero
+            widths; keep the chart mounted independently below. */}
+        {view === 'overview' && (
+          <NumberFlowGroup>
+            <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-2">
               <div
-                aria-label="Balance change in displayed period"
-                title="Change from the first to the last available balance in this period"
-                className={cn('flex flex-wrap items-baseline gap-x-2 text-lg tabular-nums sm:text-xl',
-                  change > 0 ? 'text-green-ink' : change < 0 ? 'text-rose-ink' : 'text-muted-foreground')}
+                aria-label="Balance at period end"
+                className={cn(ACCOUNT_BALANCE_TYPOGRAPHY, 'text-[32px] leading-tight sm:text-[40px]')}
               >
-                <span><MoneyParts animated sign={change > 0 ? '+' : change < 0 ? '−' : ''}
-                  amount={Math.abs(change)} currency={currency} options={currencyMoneyOptions(currency)}
-                /></span>
-                <span>{change > 0 ? '↗' : change < 0 ? '↘' : '–'} {changePercent == null ? '—' : <NumberFlow value={Math.abs(changePercent)} locales="en-HK" format={{
-                  style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2,
-                }} />}</span>
+                {lastBalance == null ? '—' : <MoneyParts
+                  animated
+                  amount={lastBalance}
+                  currency={currency}
+                  options={currencyMoneyOptions(currency)}
+                />}
               </div>
-            )}
-          </div>
-        </NumberFlowGroup>
+              {change != null && (
+                <div
+                  aria-label="Balance change in displayed period"
+                  title="Change from the first to the last available balance in this period"
+                  className={cn('flex flex-wrap items-baseline gap-x-2 text-lg tabular-nums sm:text-xl',
+                    change > 0 ? 'text-green-ink' : change < 0 ? 'text-rose-ink' : 'text-muted-foreground')}
+                >
+                  <span><MoneyParts animated sign={change > 0 ? '+' : change < 0 ? '−' : ''}
+                    amount={Math.abs(change)} currency={currency} options={currencyMoneyOptions(currency)}
+                  /></span>
+                  <span>{change > 0 ? '↗' : change < 0 ? '↘' : '–'} {changePercent == null ? '—' : <NumberFlow value={Math.abs(changePercent)} locales="en-HK" format={{
+                    style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2,
+                  }} />}</span>
+                </div>
+              )}
+            </div>
+          </NumberFlowGroup>
+        )}
         <section
           className="h-[260px] min-w-0 sm:h-[340px]"
           aria-label="Balance trend"

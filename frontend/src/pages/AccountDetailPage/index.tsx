@@ -1,20 +1,22 @@
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import { AccountFavoriteButton } from '@/components/accounts/AccountFavoriteButton'
+import { StatementCycleProgress } from './StatementCycleProgress'
 import { AccountSpendingForecast } from './AccountSpendingForecastPanel'
-import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
+import {
+  accountStatementsQueryOptions,
+  currentAccountStatement,
+} from '@/components/accounts/accountStatementsQuery'
 import { getPeriodDates } from '@/components/transactions/periodRange'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AccountBalanceHero } from './AccountBalanceHero'
-import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
-  Archive03Icon,
   CheckmarkCircle02Icon,
   CreditCardIcon,
-  Delete02Icon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   MinusPlus02Icon,
-  MoreHorizontalIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -24,7 +26,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { AccountDetailsSidebar } from './AccountDetailsSidebar'
+import { AccountCardDetailHeader } from './AccountCardDetailHeader'
+import { useStatementScrollRange } from './useStatementScrollRange'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BalanceReconciliationDialog } from '@/components/accounts/BalanceReconciliationDialog'
 import {
@@ -48,73 +51,30 @@ import {
 } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
-import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
-  TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {
-  VestrySelectionMenuContent,
-  VestrySelectionMenuOption,
-} from '@/components/ui/vestry-selection-menu'
-import { WORKSPACE_FORM_OVERLAY_CLASS } from '@/components/ui/workspace-form-dialog'
 import { useCategories } from '@/features/categories/hooks'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
-import {
-  type CreateAccountCardNetwork,
-  CreateAccountMorphingForm,
-  type CreateAccountMorphingSubmitData,
-} from '@/pages/AccountsPage/CreateAccountMorphingForm'
-import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
+import { ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
 import {
-  useDeleteAccountAccountsAccountIdDelete,
+  useGetAccountAccountsAccountIdGet,
   useListAccountsAccountsGet,
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
+import type { TargetBalanceReconcileResponse } from '@/shared/api/generated/model/targetBalanceReconcileResponse'
 import {
   currencyAmountInputToWire,
   currencyInputStep,
   currencyMoneyOptions,
   formatCurrencyAmountForWire,
 } from '@/shared/currencyMoney'
-
-type ReconciliationRecord = {
-  id: string
-  account_id: string
-  currency: string
-  balance_before: number
-  target_balance: number
-  difference_amount: number
-  balance_after: number
-  correction_transaction_id: string | null
-  status: string
-  notes: string | null
-  trigger_source: string
-  created_at: string
-}
-
-type TargetBalanceReconcileResponse = {
-  reconciliation: ReconciliationRecord
-  idempotent_retry: boolean
-}
 
 type CreditCardStatement = CreditCardStatementResponse
 
@@ -139,31 +99,10 @@ type CreditCardDetailMetrics = {
   next_statement_cycle_end?: string | null
 }
 
-type PaymentProgressKind = CreditCardStatement['payment_progress_kind']
 type StatementDisplayStatus = 'open' | 'paid' | 'closed' | 'overdue' | 'unpaid' | 'partially paid'
 type TimelineState = 'pending' | 'active' | 'inactive'
 
-type CreditCardProfileUpdatePayload = NonNullable<AccountUpdateRequest['credit_card']> & {
-  default_funding_account_id?: string
-}
-
-type AccountSettingsUpdatePayload = Omit<AccountUpdateRequest, 'account_type'> & {
-  account_type?: 'asset' | 'liability' | 'credit_card'
-  credit_card?: CreditCardProfileUpdatePayload | null
-}
-
 const EMPTY_STATEMENTS: CreditCardStatement[] = []
-
-function isCardNetworkOption(value: string | null | undefined): value is CreateAccountCardNetwork {
-  return (
-    value === 'generic' ||
-    value === 'visa' ||
-    value === 'mastercard' ||
-    value === 'amex' ||
-    value === 'unionpay' ||
-    value === 'jcb'
-  )
-}
 
 function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   if (a.size !== b.size) return false
@@ -206,39 +145,6 @@ function timelineSegmentClassName(state?: TimelineState | null): string | null {
   if (state === 'active') return 'bg-emerald-400'
   if (state === 'inactive') return 'bg-surface-pressed'
   return 'border-l border-dashed border-border-strong'
-}
-
-function dueAmountUnderlineClassName(state?: TimelineState | null): string {
-  if (state === 'active') return 'decoration-emerald-400 group-hover:decoration-emerald-ink'
-  return 'decoration-disabled group-hover:decoration-strong'
-}
-
-function PaymentProgressRing({
-  paidPercent,
-  state,
-}: {
-  kind: PaymentProgressKind
-  paidPercent: number
-  overpaidPercent?: number | null
-  state?: TimelineState | null
-}) {
-  return (
-    <svg className="size-4" viewBox="0 0 16 16" aria-hidden>
-      <title>Payment progress</title>
-      <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-progress-track" />
-      <circle
-        cx="8"
-        cy="8"
-        r="5.8"
-        fill="none"
-        strokeWidth="1.7"
-        pathLength="100"
-        strokeDasharray={`${paidPercent} 100`}
-        transform="rotate(-90 8 8)"
-        className={state === 'active' ? 'stroke-emerald-ink' : 'stroke-muted-foreground'}
-      />
-    </svg>
-  )
 }
 
 export function TransactionTableRow({
@@ -454,11 +360,6 @@ function StatementActivityRow({
   const categoryLabel = categoryMeta
     ? [categoryMeta.parent, categoryMeta.child].filter(Boolean).join(' · ')
     : null
-  const accountLabel =
-    transaction.source_account || transaction.destination_account
-      ? [transaction.source_account, transaction.destination_account].filter(Boolean).join(' → ')
-      : '—'
-
   const showOriginal =
     transaction.original_amount != null &&
     transaction.original_currency != null &&
@@ -492,11 +393,6 @@ function StatementActivityRow({
       <TableCell className="py-1.5 pl-3 pr-3 align-middle">
         <span className="block truncate text-[13px] leading-snug text-foreground">
           {categoryLabel ?? '—'}
-        </span>
-      </TableCell>
-      <TableCell className="py-1.5 pl-3 pr-3 align-middle">
-        <span className="block truncate text-[13px] leading-snug text-foreground">
-          {accountLabel}
         </span>
       </TableCell>
       <TableCell className="py-1.5 pl-3 pr-4 text-right align-middle">
@@ -539,6 +435,7 @@ function StatementActivityGroup({
   transactions,
   currencyCode,
   onEdit,
+  onBeforeCollapse,
   defaultOpen = true,
 }: {
   label: string
@@ -547,6 +444,7 @@ function StatementActivityGroup({
   transactions: TransactionResponse[]
   currencyCode: string
   onEdit?: (transaction: TransactionResponse) => void
+  onBeforeCollapse: () => void
   defaultOpen?: boolean
 }) {
   const [open, setOpen] = useState(defaultOpen)
@@ -556,21 +454,23 @@ function StatementActivityGroup({
     <div className="py-1">
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (open) onBeforeCollapse()
+          setOpen((value) => !value)
+        }}
         className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg bg-muted/80 px-4 py-1.5 text-left transition-colors hover:bg-muted"
         aria-expanded={open}
       >
         <span className="flex items-center gap-2">
           <ChevronRight
-            className={cn(
-              'size-3 shrink-0 text-subtle transition-transform',
-              open && 'rotate-90'
-            )}
+            className={cn('size-3 shrink-0 text-subtle transition-transform', open && 'rotate-90')}
             strokeWidth={2}
             aria-hidden
           />
           <span className="text-[13px] font-normal text-strong">{label}</span>
-          <span className="text-[12px] tabular-nums text-muted-foreground">{transactions.length}</span>
+          <span className="text-[12px] tabular-nums text-muted-foreground">
+            {transactions.length}
+          </span>
         </span>
         <MoneyParts
           amount={subtotal}
@@ -583,29 +483,11 @@ function StatementActivityGroup({
       {open ? (
         <Table className="mt-1 table-fixed">
           <colgroup>
-            <col className="w-[30%]" />
+            <col className="w-[52%]" />
             <col className="w-[10%]" />
             <col className="w-[24%]" />
-            <col className="w-[22%]" />
             <col className="w-[14%]" />
           </colgroup>
-          <TableHeader className="[&_tr]:border-0">
-            <TableRow className="border-0 hover:bg-transparent">
-              <TableHead className="h-7 pl-4 pr-3 text-[11px] font-normal text-subtle">
-                Description
-              </TableHead>
-              <TableHead className="h-7 px-3 text-[11px] font-normal text-subtle">Date</TableHead>
-              <TableHead className="h-7 px-3 text-[11px] font-normal text-subtle">
-                Category
-              </TableHead>
-              <TableHead className="h-7 px-3 text-[11px] font-normal text-subtle">
-                Account
-              </TableHead>
-              <TableHead className="h-7 pl-3 pr-4 text-right text-[11px] font-normal text-subtle">
-                Amount
-              </TableHead>
-            </TableRow>
-          </TableHeader>
           <TableBody>
             {transactions.map((tx) => (
               <StatementActivityRow
@@ -624,9 +506,10 @@ function StatementActivityGroup({
 }
 
 export function AccountDetailPage() {
-  const [headerCardExpanded, setHeaderCardExpanded] = useState(false)
   const [detailView, setDetailView] = useState<'overview' | 'history'>('overview')
   const { id } = useParams<{ id: string }>()
+  const { scrollRef, minHeight, preserveScrollRange, releaseUnusedScrollRange } =
+    useStatementScrollRange(`${id}:${detailView}`)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -639,11 +522,6 @@ export function AccountDetailPage() {
   const [reconcileBusy, setReconcileBusy] = useState(false)
   const [reconcileFlash, setReconcileFlash] = useState<string | null>(null)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
-  const [settingsEditOpen, setSettingsEditOpen] = useState(false)
-  const [archiveBusy, setArchiveBusy] = useState(false)
-  const [accountActionsOpen, setAccountActionsOpen] = useState(false)
-  const [deleteOpen, setDeleteOpen] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [activeTransaction, setActiveTransaction] = useState<TransactionResponse | null>(null)
   const [detailSidebarOpen, setDetailSidebarOpen] = useState(false)
   const [checkedTransactionIds, setCheckedTransactionIds] = useState<Set<string>>(() => new Set())
@@ -690,10 +568,10 @@ export function AccountDetailPage() {
   const { data: accountsRes } = useListAccountsAccountsGet()
   const categoriesQuery = useCategories()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
-  const deleteAccount = useDeleteAccountAccountsAccountIdDelete()
   const accounts = accountsRes?.data ?? []
 
   const toggleStatementCollapsed = (statementKey: string) => {
+    if (!collapsedStatementKeys.has(statementKey)) preserveScrollRange()
     setCollapsedStatementKeys((current) => {
       const next = new Set(current)
       if (next.has(statementKey)) {
@@ -705,7 +583,9 @@ export function AccountDetailPage() {
     })
   }
 
-  const account = useMemo(() => accounts.find((a) => a.id === id), [accounts, id])
+  const { data: account } = useGetAccountAccountsAccountIdGet(id ?? '', {
+    query: { enabled: Boolean(id) },
+  })
   const accountId = account?.id ?? null
   const isCreditCardAccount = account?.type === 'credit_card'
 
@@ -740,18 +620,20 @@ export function AccountDetailPage() {
     [accountId, allTransactions]
   )
 
-  const statementsQueryKey = ['accounts', accountId, 'statements']
+  const statementQueryOptions = accountStatementsQueryOptions(accountId ?? '')
+  const statementsQueryKey = statementQueryOptions.queryKey
   const { data: statementsData, isLoading: statementsLoading } = useQuery({
-    queryKey: statementsQueryKey,
+    ...statementQueryOptions,
     enabled: Boolean(accountId && isCreditCardAccount),
-    queryFn: () => {
-      if (!accountId) throw new Error('Account id is required to load statements.')
-      return customFetch<CreditCardStatement[]>(`/accounts/${accountId}/statements`, {
-        method: 'GET',
-      })
-    },
   })
   const statements = statementsData ?? EMPTY_STATEMENTS
+  // The account projection owns which statement is current. Its pre-issuance
+  // fallback is an open forecast, which must never expose a statement payment.
+  const currentStatement = account ? currentAccountStatement(account, statements) : undefined
+  const paymentStatementId =
+    currentStatement && !currentStatement.is_open && currentStatement.cycle_state !== 'open'
+      ? currentStatement.id
+      : null
 
   const statementGroups = useMemo(() => {
     const sorted = statements
@@ -794,11 +676,18 @@ export function AccountDetailPage() {
     [statementGroups]
   )
 
-  const visibleTransactions = useMemo(() => detailView === 'history'
-    ? accountTransactions
-        .filter((transaction) => transaction.date >= historyRange.start && transaction.date <= historyRange.end)
-        .toSorted((a, b) => b.date.localeCompare(a.date))
-    : accountTransactions, [accountTransactions, detailView, historyRange.start, historyRange.end])
+  const visibleTransactions = useMemo(
+    () =>
+      detailView === 'history'
+        ? accountTransactions
+            .filter(
+              (transaction) =>
+                transaction.date >= historyRange.start && transaction.date <= historyRange.end
+            )
+            .toSorted((a, b) => b.date.localeCompare(a.date))
+        : accountTransactions,
+    [accountTransactions, detailView, historyRange.start, historyRange.end]
+  )
   const totalPages = Math.max(1, Math.ceil(visibleTransactions.length / pageSize) || 1)
   const paginatedTransactions = useMemo(() => {
     const start = (page - 1) * pageSize
@@ -822,12 +711,12 @@ export function AccountDetailPage() {
 
   const statementCollapseDefaultSignatureRef = useRef<string | null>(null)
   const expectedBalanceSnapshotStrRef = useRef<string | null>(null)
+  const reconcileRequestRef = useRef<{ payload: string; key: string } | null>(null)
   const targetAmountInputRef = useRef<HTMLInputElement | null>(null)
   const payIdempotencyKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
     setPage(1)
-    setHeaderCardExpanded(false)
     setCheckedTransactionIds(new Set())
     setActiveTransaction(null)
   }, [accountId])
@@ -887,85 +776,6 @@ export function AccountDetailPage() {
     ? 'Enter the signed current credit-card balance as the bank presents it. This balance includes installment commitments that already occupy your available credit.'
     : 'Enter the current balance from your external record. If it differs from the ledger, a correction entry is posted.'
 
-  function openSettingsEditor() {
-    setSettingsEditOpen(true)
-  }
-
-  async function submitAccountSettings(data: CreateAccountMorphingSubmitData) {
-    if (!account) return
-    const nextAccountType = data.accountType
-    const updatePayload: AccountSettingsUpdatePayload = {
-      name: data.name,
-      ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
-      ...(data.currencyCode !== account.currency_code ? { currency_code: data.currencyCode } : {}),
-      include_net_worth: data.includeNetWorth,
-      liquidity_class: data.liquidityClass,
-      debt_class: data.debtClass,
-      notes: data.notes,
-      card_network: data.cardNetwork,
-      card_last4: data.cardLast4 ?? null,
-      credit_card:
-        nextAccountType === 'credit_card'
-          ? {
-              ...(account.credit_card?.issuer ? { issuer: account.credit_card.issuer } : {}),
-              ...data.creditCard,
-            }
-          : null,
-    }
-    try {
-      await updateAccount.mutateAsync({
-        accountId: account.id,
-        data: updatePayload,
-      })
-      await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Card settings updated.', { icon: toastIcons.edit })
-      setSettingsEditOpen(false)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update card settings.')
-    }
-  }
-
-  async function submitAccountDeletion() {
-    if (!account || deleteAccount.isPending) return
-    setDeleteError(null)
-    try {
-      await deleteAccount.mutateAsync({ accountId: account.id })
-      await queryClient.invalidateQueries({
-        queryKey: getListAccountsAccountsGetQueryKey(),
-      })
-      await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Account deleted.', { icon: toastIcons.delete, description: account.name })
-      setDeleteOpen(false)
-      navigate('/accounts', { replace: true })
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        setDeleteError(
-          'This account has financial history or active dependencies and cannot be deleted.'
-        )
-        return
-      }
-      setDeleteError(error instanceof Error ? error.message : 'Failed to delete account.')
-    }
-  }
-
-  async function submitAccountArchive() {
-    if (!account || archiveBusy) return
-    setArchiveBusy(true)
-    try {
-      await customFetch(`/accounts/${account.id}/archive`, { method: 'POST' })
-      await queryClient.invalidateQueries({
-        queryKey: getListAccountsAccountsGetQueryKey(),
-      })
-      await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Account archived.', { icon: toastIcons.archive, description: account.name })
-      navigate('/accounts', { replace: true })
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to archive account.')
-    } finally {
-      setArchiveBusy(false)
-    }
-  }
-
   async function submitReconcile(expectedBalance?: string) {
     if (!account) return
     setReconcileFlash(null)
@@ -981,18 +791,25 @@ export function AccountDetailPage() {
       return
     }
     setReconcileBusy(true)
+    const payload = {
+      target_balance: targetWire,
+      currency: account.currency_code,
+      expected_current_balance: expectedWire,
+      date: reconcileDate,
+      notes: reconcileNotes.trim() || null,
+    }
+    const identity = JSON.stringify({ account_id: account.id, ...payload })
+    if (reconcileRequestRef.current?.payload !== identity) {
+      reconcileRequestRef.current = { payload: identity, key: crypto.randomUUID() }
+    }
     try {
       await customFetch<TargetBalanceReconcileResponse>(
         `/accounts/${account.id}/reconciliations/target-balance`,
         {
           method: 'POST',
           body: {
-            target_balance: targetWire,
-            currency: account.currency_code,
-            expected_current_balance: expectedWire,
-            idempotency_key: crypto.randomUUID(),
-            date: reconcileDate,
-            notes: reconcileNotes.trim() ? reconcileNotes.trim() : null,
+            ...payload,
+            idempotency_key: reconcileRequestRef.current.key,
           },
         }
       )
@@ -1000,22 +817,23 @@ export function AccountDetailPage() {
         queryKey: getListAccountsAccountsGetQueryKey(),
       })
       await invalidateLedgerDerivedQueries(queryClient)
-      await queryClient.invalidateQueries({
-        queryKey: ['accounts', account.id, 'reconciliations'],
-      })
       setReconcileFlash('Balance reconciled.')
       setBalanceEditOpen(false)
       setReconcileNotes('')
     } catch (e) {
+      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await invalidateLedgerDerivedQueries(queryClient)
       if (e instanceof ApiError && e.status === 409) {
         const body = e.body as {
           detail?: { error?: string; current_balance?: number }
         }
         const cur = body?.detail?.current_balance
-        await queryClient.invalidateQueries({
-          queryKey: getListAccountsAccountsGetQueryKey(),
-        })
-        await invalidateLedgerDerivedQueries(queryClient)
+        if (typeof cur === 'number') {
+          expectedBalanceSnapshotStrRef.current = formatCurrencyAmountForWire(
+            cur,
+            account.currency_code
+          )
+        }
         setReconcileError(
           typeof cur === 'number'
             ? `Balance changed underneath you (now ${moneyDisplayString(
@@ -1034,6 +852,7 @@ export function AccountDetailPage() {
   }
 
   function openPayDialog(statement: CreditCardStatement) {
+    if (!paymentStatementId || statement.id !== paymentStatementId) return
     setStatementToPay(statement)
     setPayError(null)
     payIdempotencyKeyRef.current = crypto.randomUUID()
@@ -1042,7 +861,7 @@ export function AccountDetailPage() {
   async function submitStatementPayment(
     draft: CreditCardRepaymentDraft
   ): Promise<CreditCardRepaymentResult | null> {
-    if (!account || !statementToPay?.id) return null
+    if (!account || !paymentStatementId || statementToPay?.id !== paymentStatementId) return null
     const paymentIdempotencyKey = payIdempotencyKeyRef.current ?? crypto.randomUUID()
     payIdempotencyKeyRef.current = paymentIdempotencyKey
     setPayBusy(true)
@@ -1146,798 +965,656 @@ export function AccountDetailPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background font-sans text-foreground">
       <AccountsWorkspaceHeader
-        breadcrumbs={[{ label: 'Accounts', to: '/accounts' }, { label: account.name }]}
+        breadcrumbs={[
+          { label: 'Accounts', to: '/accounts' },
+          {
+            label: account.name,
+            iconNode: <AccountCardThumbnail account={account} width={24} />,
+            trailing: <AccountFavoriteButton accountId={account.id} size="sm" />,
+          },
+        ]}
       />
 
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-      <main className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1600px] flex-col p-4 select-none [&_input]:select-text [&_textarea]:select-text">
-        <div className="flex min-w-0 items-center gap-6 pb-5 pt-4">
-          <div className="w-16 shrink-0 sm:w-20">
-            <AccountCardInteractive account={account} expanded={headerCardExpanded} onExpandedChange={setHeaderCardExpanded} artworkOnly faceClassName="rounded-lg !p-0" />
-          </div>
+      {/* One page scroll owner; collapsing statements retains its valid scroll range. */}
+      <div
+        ref={scrollRef}
+        onScroll={releaseUnusedScrollRange}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none]"
+      >
+        <main
+          style={{ minHeight }}
+          className="vestry-page-container mx-auto min-h-full w-full max-w-[1600px] p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+        >
+          <AccountCardDetailHeader key={account.id} account={account} />
+          <Tabs
+            value={detailView}
+            onValueChange={(value) => setDetailView(value as 'overview' | 'history')}
+            className="border-b border-border-soft"
+          >
+            <TabsList
+              aria-label="Account detail view"
+              className="h-auto justify-start gap-6 rounded-none bg-transparent p-0"
+            >
+              {[
+                ['overview', 'Overview'],
+                ['history', 'Historical Data'],
+              ].map(([value, label]) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="rounded-none border-b-2 border-transparent px-0 py-4 data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+                >
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
           <div className="min-w-0">
-            <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">{account.name}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {isCreditCard ? 'Credit card' : account.type === 'liability' ? 'Liability' : 'Asset'}
-              <span className="mx-2" aria-hidden="true">·</span>
-              {account.currency_code}
-            </p>
-          </div>
-        </div>
-        <Tabs value={detailView} onValueChange={(value) => setDetailView(value as 'overview' | 'history')} className="border-b border-border-soft">
-          <TabsList aria-label="Account detail view" className="h-auto justify-start gap-6 rounded-none bg-transparent p-0">
-            {[['overview', 'Overview'], ['history', 'Historical Data']].map(([value, label]) => (
-              <TabsTrigger key={value} value={value} className="rounded-none border-b-2 border-transparent px-0 py-4 data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none">
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <div className="grid min-w-0 grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,8fr)_minmax(300px,3fr)]">
-        <div className="min-w-0">
-        <AccountBalanceHero
-          view={detailView}
-          onRangeChange={setHistoryRange}
-          key={account.id}
-          accountId={account.id}
-          currency={account.currency_code}
-        />
-
-        {detailView === 'overview' && (
-          <AccountSpendingForecast
-            account={account}
-            transactions={accountTransactions}
-            statements={statements}
-            loading={transactionsLoading || (isCreditCard && statementsLoading)}
-          />
-        )}
-        <div className="flex min-h-[480px] shrink-0 flex-col">
-          {isSystemAccount && account.type === 'asset' ? (
-            <div className="mb-4 max-w-sm">
-              <AccountLiquidityField
-                value={account.liquidity_class ?? 'unclassified'}
-                disabled={updateAccount.isPending}
-                onChange={async (liquidityClass) => {
-                  try {
-                    await updateAccount.mutateAsync({
-                      accountId: account.id,
-                      data: { liquidity_class: liquidityClass },
-                    })
-                    await invalidateLedgerDerivedQueries(queryClient)
-                  } catch (error) {
-                    toast.error(
-                      error instanceof Error ? error.message : 'Failed to update liquidity.'
-                    )
-                  }
-                }}
+            <div className="min-w-0">
+              <AccountBalanceHero
+                view={detailView}
+                onRangeChange={setHistoryRange}
+                key={account.id}
+                accountId={account.id}
+                currency={account.currency_code}
               />
-            </div>
-          ) : null}
-          <div className="flex shrink-0 flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <div className="flex flex-col">
-              <h2 className="text-sm font-medium tracking-[-0.02em] text-foreground">
-                {detailView === 'history' ? 'Transaction history' : isCreditCard ? 'Statement activity' : 'Recent transactions'}
-              </h2>
-            </div>
 
-            <div className="flex shrink-0 items-center gap-2 max-sm:mt-2">
-              {reconcileFlash ? (
-                <div className="text-xs font-normal text-emerald-ink">{reconcileFlash}</div>
-              ) : null}
-              {isSystemAccount ? (
-                isGoalFundingAccount && account.managed_by_goal_id ? (
-                  <Link
-                    to={`/goals/${account.managed_by_goal_id}`}
-                    className="text-xs text-muted-foreground underline-offset-4 hover:text-strong hover:underline"
-                  >
-                    Managed from its Goal
-                  </Link>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Managed by Vestry</p>
-                )
-              ) : (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
-                    onClick={openSettingsEditor}
-                  >
-                    <HugeiconsIcon icon={CreditCardIcon} size={14} strokeWidth={1.7} aria-hidden />
-                    Card setup
-                  </Button>
-                  <Popover open={accountActionsOpen} onOpenChange={setAccountActionsOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label="Account actions"
-                        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-background p-0 text-muted-foreground shadow-none hover:bg-surface-soft hover:text-strong"
-                      >
-                        <HugeiconsIcon
-                          icon={MoreHorizontalIcon}
-                          size={14}
-                          strokeWidth={1.7}
-                          aria-hidden
-                        />
-                      </Button>
-                    </PopoverTrigger>
-                    <VestrySelectionMenuContent align="end" sideOffset={6} className="pt-1 pb-1">
-                      <VestrySelectionMenuOption
-                        icon={
-                          <HugeiconsIcon
-                            icon={Archive03Icon}
-                            size={14}
-                            strokeWidth={1.7}
-                            aria-hidden
-                          />
-                        }
-                        label={archiveBusy ? 'Archiving…' : 'Archive account'}
-                        selected={false}
-                        disabled={archiveBusy}
-                        onSelect={() => {
-                          setAccountActionsOpen(false)
-                          void submitAccountArchive()
-                        }}
-                      />
-                      <VestrySelectionMenuOption
-                        icon={
-                          <HugeiconsIcon
-                            icon={Delete02Icon}
-                            size={14}
-                            strokeWidth={1.7}
-                            aria-hidden
-                          />
-                        }
-                        label="Delete account"
-                        selected={false}
-                        className="text-red-ink hover:text-red-ink"
-                        onSelect={() => {
-                          setAccountActionsOpen(false)
-                          setDeleteError(null)
-                          setDeleteOpen(true)
-                        }}
-                      />
-                    </VestrySelectionMenuContent>
-                  </Popover>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
-                    onClick={() => {
-                      const snap = formatCurrencyAmountForWire(
-                        account.current_balance,
-                        account.currency_code
-                      )
-                      expectedBalanceSnapshotStrRef.current = snap
-                      setReconcileAmountValue(snap)
-                      setReconcileDate(getLocalDateKey(new Date(), timezone))
-                      setBalanceEditOpen(true)
-                      setReconcileError(null)
-                      setReconcileFlash(null)
-                    }}
-                  >
-                    <HugeiconsIcon icon={MinusPlus02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                    {reconcileButtonLabel}
-                  </Button>
-                </>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={detailSidebarOpen}
-                aria-label={
-                  detailSidebarOpen ? 'Hide transaction details' : 'Show transaction details'
-                }
-                title={detailSidebarOpen ? 'Hide transaction details' : 'Show transaction details'}
-                onClick={() => {
-                  if (detailSidebarOpen) {
-                    setActiveTransaction(null)
-                    setDetailSidebarOpen(false)
-                    return
-                  }
-                  setDetailSidebarOpen(true)
-                }}
-                className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-background p-0 text-muted-foreground shadow-none hover:bg-surface-soft hover:text-strong"
-              >
-                <HugeiconsIcon
-                  icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
-                  size={16}
-                  strokeWidth={1.6}
-                  aria-hidden
+              {detailView === 'overview' && (
+                <AccountSpendingForecast
+                  account={account}
+                  transactions={accountTransactions}
+                  statements={statements}
+                  loading={transactionsLoading || (isCreditCard && statementsLoading)}
                 />
-              </Button>
-            </div>
-          </div>
-
-          {/* Match CSV review: one empty state when the queue is empty (no sidebar twin). */}
-          {(!isCreditCard || detailView === 'history') && visibleTransactions.length === 0 && !activeTransaction ? (
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
-                {transactionsLoading ? (
-                  <p className="text-sm text-muted-foreground">Loading transactions…</p>
-                ) : (
-                  <div>
-                    <HugeiconsIcon
-                      icon={CheckmarkCircle02Icon}
-                      size={22}
-                      strokeWidth={1.5}
-                      className="mx-auto text-subtle"
-                      aria-hidden
-                    />
-                    <p className="mt-3 text-sm font-medium text-strong">
-                      No transactions found for this account.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col xl:flex-row">
-              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-                {isCreditCard && detailView === 'overview' ? (
-                  <div className="min-h-0 flex-1 overflow-y-auto scrollbar-hide pt-2">
-                    {statementsLoading || transactionsLoading ? (
-                      <div className="rounded-xl border border-border/60 bg-background p-8 text-center text-sm text-muted-foreground">
-                        Loading statement activity...
-                      </div>
-                    ) : statementGroups.length === 0 ? (
-                      <div className="rounded-xl border border-border/60 bg-background p-8 text-center text-sm text-muted-foreground">
-                        No statement cycles found for this card.
-                      </div>
-                    ) : (
-                      <div
-                        className="relative"
-                        style={
-                          {
-                            '--timeline-x': '12px',
-                            '--timeline-node-y': '18px',
-                          } as React.CSSProperties
+              )}
+              <div className="flex flex-col">
+                {isSystemAccount && account.type === 'asset' ? (
+                  <div className="mb-4 max-w-sm">
+                    <AccountLiquidityField
+                      value={account.liquidity_class ?? 'unclassified'}
+                      disabled={updateAccount.isPending}
+                      onChange={async (liquidityClass) => {
+                        try {
+                          await updateAccount.mutateAsync({
+                            accountId: account.id,
+                            data: { liquidity_class: liquidityClass },
+                          })
+                          await invalidateLedgerDerivedQueries(queryClient)
+                        } catch (error) {
+                          toast.error(
+                            error instanceof Error ? error.message : 'Failed to update liquidity.'
+                          )
                         }
-                      >
-                        {statementGroups.map((group, index) => {
-                          const { statement, credits, charges, corrections } = group
-                          const statementDisplayStatus = resolveStatementDisplayStatus(statement)
-                          const isLastStatement = index >= statementGroups.length - 1
-                          const segmentClassName = isLastStatement
-                            ? null
-                            : timelineSegmentClassName(statement.timeline_segment_state)
-                          const statementKey = statementKeyFor(statement)
-                          const statementTitle = formatStatementTitle(statement)
-                          const isStatementCollapsed = collapsedStatementKeys.has(statementKey)
-                          const showStatementDateRange = hoveredStatementKey === statementKey
-                          const segmentStyle = {
-                            bottom: 'calc(-1 * var(--timeline-node-y))',
-                          } as React.CSSProperties
-                          return (
-                            <section
-                              key={statementKey}
-                              className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 bg-transparent"
-                            >
-                              <div className="relative">
-                                {segmentClassName ? (
-                                  <span
-                                    aria-hidden
-                                    className={cn(
-                                      'absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2',
-                                      segmentClassName
-                                    )}
-                                    style={segmentStyle}
-                                  />
-                                ) : null}
-                                <div
-                                  className="relative h-9 w-full"
-                                  onMouseEnter={() => setHoveredStatementKey(statementKey)}
-                                  onMouseLeave={() =>
-                                    setHoveredStatementKey((current) =>
-                                      current === statementKey ? null : current
-                                    )
-                                  }
-                                  onFocus={() => setHoveredStatementKey(statementKey)}
-                                  onBlur={() =>
-                                    setHoveredStatementKey((current) =>
-                                      current === statementKey ? null : current
-                                    )
-                                  }
-                                >
-                                  <span
-                                    className={cn(
-                                      'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background',
-                                      timelineNodeClassName(statement.timeline_node_state)
-                                    )}
-                                    aria-label={formatStatementDateRange(statement)}
-                                  />
-                                </div>
-                              </div>
+                      }}
+                    />
+                  </div>
+                ) : null}
+                <div className="flex shrink-0 flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <div className="flex flex-col">
+                    <h2 className="text-sm font-medium tracking-[-0.02em] text-foreground">
+                      {detailView === 'history'
+                        ? 'Transaction history'
+                        : isCreditCard
+                          ? 'Statement activity'
+                          : 'Recent transactions'}
+                    </h2>
+                  </div>
 
-                              <div className="min-w-0 pb-5">
-                                {showStatementDateRange ? (
-                                  <div className="flex h-9 items-center text-[13px] font-normal text-muted-foreground tabular-nums">
-                                    {formatStatementDateRange(statement)}
-                                  </div>
-                                ) : (
-                                  <div className="flex h-9 items-center justify-between gap-3 overflow-visible px-0">
-                                    <div className="min-w-0">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <StatementStatusIcon
-                                          progressPercent={statement.payment_progress_paid_percent}
-                                          status={statementDisplayStatus}
+                  <div className="flex shrink-0 items-center gap-2 max-sm:mt-2">
+                    {reconcileFlash ? (
+                      <div className="text-xs font-normal text-emerald-ink">{reconcileFlash}</div>
+                    ) : null}
+                    {isSystemAccount ? (
+                      isGoalFundingAccount && account.managed_by_goal_id ? (
+                        <Link
+                          to={`/goals/${account.managed_by_goal_id}`}
+                          className="text-xs text-muted-foreground underline-offset-4 hover:text-strong hover:underline"
+                        >
+                          Managed from its Goal
+                        </Link>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Managed by Vestry</p>
+                      )
+                    ) : (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
+                          onClick={() => {
+                            const snap = formatCurrencyAmountForWire(
+                              account.current_balance,
+                              account.currency_code
+                            )
+                            expectedBalanceSnapshotStrRef.current = snap
+                            reconcileRequestRef.current = null
+                            setReconcileAmountValue(snap)
+                            setReconcileDate(getLocalDateKey(new Date(), timezone))
+                            setBalanceEditOpen(true)
+                            setReconcileError(null)
+                            setReconcileFlash(null)
+                          }}
+                        >
+                          <HugeiconsIcon
+                            icon={MinusPlus02Icon}
+                            size={14}
+                            strokeWidth={1.7}
+                            aria-hidden
+                          />
+                          {reconcileButtonLabel}
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-pressed={detailSidebarOpen}
+                      aria-label={
+                        detailSidebarOpen ? 'Hide transaction details' : 'Show transaction details'
+                      }
+                      title={
+                        detailSidebarOpen ? 'Hide transaction details' : 'Show transaction details'
+                      }
+                      onClick={() => {
+                        if (detailSidebarOpen) {
+                          setActiveTransaction(null)
+                          setDetailSidebarOpen(false)
+                          return
+                        }
+                        setDetailSidebarOpen(true)
+                      }}
+                      className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-background p-0 text-muted-foreground shadow-none hover:bg-surface-soft hover:text-strong"
+                    >
+                      <HugeiconsIcon
+                        icon={detailSidebarOpen ? LayoutAlignRightIcon : LayoutAlignLeftIcon}
+                        size={16}
+                        strokeWidth={1.6}
+                        aria-hidden
+                      />
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Match CSV review: one empty state when the queue is empty (no sidebar twin). */}
+                {detailView !== 'history' &&
+                !isCreditCard &&
+                visibleTransactions.length === 0 &&
+                !activeTransaction ? (
+                  <div className="relative flex min-h-0 flex-1 flex-col">
+                    <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
+                      {transactionsLoading ? (
+                        <p className="text-sm text-muted-foreground">Loading transactions…</p>
+                      ) : (
+                        <div>
+                          <HugeiconsIcon
+                            icon={CheckmarkCircle02Icon}
+                            size={22}
+                            strokeWidth={1.5}
+                            className="mx-auto text-subtle"
+                            aria-hidden
+                          />
+                          <p className="mt-3 text-sm font-medium text-strong">
+                            No transactions found for this account.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="relative flex min-h-0 flex-1 flex-col xl:flex-row">
+                    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                      {isCreditCard && detailView === 'overview' ? (
+                        <div className="min-w-0 pt-2">
+                          {statementsLoading || transactionsLoading ? (
+                            <div className="rounded-xl border border-border/60 bg-background p-8 text-center text-sm text-muted-foreground">
+                              Loading statement activity...
+                            </div>
+                          ) : statementGroups.length === 0 ? (
+                            <div className="rounded-xl border border-border/60 bg-background p-8 text-center text-sm text-muted-foreground">
+                              No statement cycles found for this card.
+                            </div>
+                          ) : (
+                            <div
+                              className="relative"
+                              style={
+                                {
+                                  '--timeline-x': '12px',
+                                  '--timeline-node-y': '18px',
+                                } as React.CSSProperties
+                              }
+                            >
+                              {statementGroups.map((group, index) => {
+                                const { statement, credits, charges, corrections } = group
+                                const statementDisplayStatus =
+                                  resolveStatementDisplayStatus(statement)
+                                const isLastStatement = index >= statementGroups.length - 1
+                                const segmentClassName = isLastStatement
+                                  ? null
+                                  : timelineSegmentClassName(statement.timeline_segment_state)
+                                const statementKey = statementKeyFor(statement)
+                                const statementTitle = formatStatementTitle(statement)
+                                const isStatementCollapsed =
+                                  collapsedStatementKeys.has(statementKey)
+                                const showStatementDateRange = hoveredStatementKey === statementKey
+                                const segmentStyle = {
+                                  bottom: 'calc(-1 * var(--timeline-node-y))',
+                                } as React.CSSProperties
+                                return (
+                                  <section
+                                    key={statementKey}
+                                    className="grid grid-cols-[24px_minmax(0,1fr)] gap-2 bg-transparent"
+                                  >
+                                    <div className="relative">
+                                      {segmentClassName ? (
+                                        <span
+                                          aria-hidden
+                                          className={cn(
+                                            'absolute left-[var(--timeline-x)] top-[var(--timeline-node-y)] w-px -translate-x-1/2',
+                                            segmentClassName
+                                          )}
+                                          style={segmentStyle}
                                         />
-                                        <h3 className="text-[14px] font-normal tracking-tight text-foreground">
-                                          {statementTitle}
-                                        </h3>
-                                        <span className="whitespace-nowrap text-[13px] text-muted-foreground tabular-nums">
-                                          {formatStatementDueDate(statement)}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          className="inline-flex size-5 shrink-0 items-center justify-center text-subtle outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
-                                          aria-label={
-                                            isStatementCollapsed
-                                              ? `Expand ${statementTitle}`
-                                              : `Collapse ${statementTitle}`
-                                          }
-                                          aria-expanded={!isStatementCollapsed}
-                                          onClick={() => toggleStatementCollapsed(statementKey)}
-                                        >
-                                          <HugeiconsIcon
-                                            icon={ArrowRight01Icon}
-                                            size={14}
-                                            strokeWidth={1.8}
-                                            className={cn(
-                                              'transition-transform duration-150',
-                                              !isStatementCollapsed && 'rotate-90'
-                                            )}
-                                            aria-hidden
-                                          />
-                                        </button>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center justify-end gap-4 text-[13px] sm:min-w-[560px]">
-                                      <StatementStatusPill status={statementDisplayStatus} />
-                                      <span className="flex items-center gap-1.5 whitespace-nowrap text-secondary-text">
-                                        <PaymentProgressRing
-                                          kind={statement.payment_progress_kind}
-                                          paidPercent={statement.payment_progress_paid_percent}
-                                          overpaidPercent={
-                                            statement.payment_progress_overpaid_percent
-                                          }
-                                          state={statement.timeline_node_state}
-                                        />
-                                        <span className="tabular-nums">
-                                          {statement.payment_progress_label}
-                                        </span>
-                                      </span>
-                                      <span className="whitespace-nowrap tabular-nums text-strong">
-                                        <MoneyParts
-                                          amount={statement.paid_amount}
-                                          currency={account.currency_code}
-                                          options={currencyMoneyOptions(account.currency_code)}
-                                        />{' '}
-                                        paid
-                                      </span>
-                                      <button
-                                        type="button"
-                                        className="whitespace-nowrap text-sm text-foreground tabular-nums outline-none"
-                                        aria-label={`Statement due details for ${statementTitle}`}
-                                        onClick={() => setBreakdownStatement(statement)}
+                                      ) : null}
+                                      <div
+                                        className="relative h-9 w-full"
+                                        onMouseEnter={() => setHoveredStatementKey(statementKey)}
+                                        onMouseLeave={() =>
+                                          setHoveredStatementKey((current) =>
+                                            current === statementKey ? null : current
+                                          )
+                                        }
+                                        onFocus={() => setHoveredStatementKey(statementKey)}
+                                        onBlur={() =>
+                                          setHoveredStatementKey((current) =>
+                                            current === statementKey ? null : current
+                                          )
+                                        }
                                       >
                                         <span
                                           className={cn(
-                                            'inline rounded-sm font-medium underline underline-offset-2 transition-colors',
-                                            dueAmountUnderlineClassName(
-                                              statement.timeline_node_state
-                                            )
+                                            'absolute left-[var(--timeline-x)] top-1/2 z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-background',
+                                            timelineNodeClassName(statement.timeline_node_state)
                                           )}
-                                        >
-                                          <MoneyParts
-                                            amount={statement.remaining_due}
-                                            currency={account.currency_code}
-                                            options={currencyMoneyOptions(account.currency_code)}
-                                          />
-                                        </span>{' '}
-                                        <span className="font-normal">
-                                          {statement.is_open ? 'forecast' : 'due'}
-                                        </span>
-                                      </button>
-                                      {statement.id ? (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          className="size-7 p-0 text-muted-foreground shadow-none hover:text-foreground"
-                                          onClick={() => openPayDialog(statement)}
-                                          aria-label="Record statement payment"
-                                          title="Record statement payment"
-                                        >
-                                          <HugeiconsIcon
-                                            icon={CreditCardIcon}
-                                            size={14}
-                                            strokeWidth={1.8}
-                                            aria-hidden
-                                          />
-                                        </Button>
+                                          aria-label={formatStatementDateRange(statement)}
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="min-w-0 pb-5">
+                                      {showStatementDateRange ? (
+                                        <div className="flex h-9 items-center text-[13px] font-normal text-muted-foreground tabular-nums">
+                                          {formatStatementDateRange(statement)}
+                                        </div>
+                                      ) : (
+                                        <div className="flex h-9 items-center justify-between gap-3 overflow-visible px-0">
+                                          <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <StatementStatusIcon
+                                                progressPercent={
+                                                  statement.payment_progress_paid_percent
+                                                }
+                                                status={statementDisplayStatus}
+                                              />
+                                              <h3 className="text-[14px] font-normal tracking-tight text-foreground">
+                                                {statementTitle}
+                                              </h3>
+                                              <span className="whitespace-nowrap text-[13px] text-muted-foreground tabular-nums">
+                                                {formatStatementDueDate(statement)}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                className="inline-flex size-5 shrink-0 items-center justify-center text-subtle outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
+                                                aria-label={
+                                                  isStatementCollapsed
+                                                    ? `Expand ${statementTitle}`
+                                                    : `Collapse ${statementTitle}`
+                                                }
+                                                aria-expanded={!isStatementCollapsed}
+                                                onClick={() =>
+                                                  toggleStatementCollapsed(statementKey)
+                                                }
+                                              >
+                                                <HugeiconsIcon
+                                                  icon={ArrowRight01Icon}
+                                                  size={14}
+                                                  strokeWidth={1.8}
+                                                  className={cn(
+                                                    'transition-transform duration-150',
+                                                    !isStatementCollapsed && 'rotate-90'
+                                                  )}
+                                                  aria-hidden
+                                                />
+                                              </button>
+                                            </div>
+                                          </div>
+                                          <div className="flex shrink-0 items-center justify-end gap-4 text-[13px]">
+                                            <button
+                                              type="button"
+                                              className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                              aria-label={`Statement due details for ${statementTitle}`}
+                                              onClick={() => setBreakdownStatement(statement)}
+                                            >
+                                              <StatementStatusPill
+                                                status={statementDisplayStatus}
+                                              />
+                                            </button>
+                                            {paymentStatementId &&
+                                            statement.id === paymentStatementId &&
+                                            !(
+                                              statement.timeline_node_state === 'active' &&
+                                              statement.spending_progress
+                                            ) ? (
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="size-7 p-0 text-muted-foreground shadow-none hover:text-foreground"
+                                                onClick={() => openPayDialog(statement)}
+                                                aria-label="Record statement payment"
+                                                title="Record statement payment"
+                                              >
+                                                <HugeiconsIcon
+                                                  icon={CreditCardIcon}
+                                                  size={14}
+                                                  strokeWidth={1.8}
+                                                  aria-hidden
+                                                />
+                                              </Button>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                      )}
+                                      {!isStatementCollapsed && (
+                                        <StatementCycleProgress
+                                          statement={statement}
+                                          currency={account.currency_code}
+                                          onMakePayment={
+                                            paymentStatementId && statement.id === paymentStatementId
+                                              ? () => openPayDialog(statement)
+                                              : undefined
+                                          }
+                                        />
+                                      )}
+                                      {!isStatementCollapsed ? (
+                                        credits.length === 0 &&
+                                        charges.length === 0 &&
+                                        corrections.length === 0 ? (
+                                          <div className="px-5 py-8 text-center text-[13px] text-subtle">
+                                            No activity in this cycle.
+                                          </div>
+                                        ) : (
+                                          <div className="flex flex-col">
+                                            <StatementActivityGroup
+                                              label="Payments & credits"
+                                              onBeforeCollapse={preserveScrollRange}
+                                              subtotal={statement.credit_activity_total}
+                                              amounts={statement.activity_amounts}
+                                              transactions={credits}
+                                              currencyCode={account.currency_code}
+                                              onEdit={activateTransaction}
+                                            />
+                                            <StatementActivityGroup
+                                              label="Charges"
+                                              onBeforeCollapse={preserveScrollRange}
+                                              subtotal={statement.new_charges_display}
+                                              amounts={statement.activity_amounts}
+                                              transactions={charges}
+                                              currencyCode={account.currency_code}
+                                              onEdit={activateTransaction}
+                                            />
+                                            <StatementActivityGroup
+                                              label="Balance corrections"
+                                              onBeforeCollapse={preserveScrollRange}
+                                              subtotal={statement.correction_activity_total}
+                                              amounts={statement.activity_amounts}
+                                              transactions={corrections}
+                                              currencyCode={account.currency_code}
+                                              onEdit={activateTransaction}
+                                            />
+                                          </div>
+                                        )
                                       ) : null}
                                     </div>
-                                  </div>
-                                )}
-                                {!isStatementCollapsed ? (
-                                  credits.length === 0 &&
-                                  charges.length === 0 &&
-                                  corrections.length === 0 ? (
-                                    <div className="px-5 py-8 text-center text-[13px] text-subtle">
-                                      No activity in this cycle.
-                                    </div>
-                                  ) : (
-                                    <div className="flex flex-col">
-                                      <StatementActivityGroup
-                                        label="Payments & credits"
-                                        subtotal={statement.credit_activity_total}
-                                        amounts={statement.activity_amounts}
-                                        transactions={credits}
-                                        currencyCode={account.currency_code}
-                                        onEdit={activateTransaction}
-                                      />
-                                      <StatementActivityGroup
-                                        label="Charges"
-                                        subtotal={statement.new_charges_display}
-                                        amounts={statement.activity_amounts}
-                                        transactions={charges}
-                                        currencyCode={account.currency_code}
-                                        onEdit={activateTransaction}
-                                      />
-                                      <StatementActivityGroup
-                                        label="Balance corrections"
-                                        subtotal={statement.correction_activity_total}
-                                        amounts={statement.activity_amounts}
-                                        transactions={corrections}
-                                        currencyCode={account.currency_code}
-                                        onEdit={activateTransaction}
-                                      />
-                                    </div>
-                                  )
-                                ) : null}
-                              </div>
-                            </section>
-                          )
-                        })}
+                                  </section>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        // Same bleed pattern as Categories, tighter gutters for account detail density.
+                        <div
+                          className={cn(
+                            'min-w-0 pb-28 pt-1',
+                            detailView !== 'history' && '-mx-10 w-[calc(100%+5rem)] px-10'
+                          )}
+                        >
+                          <TransactionActivityTable
+                            density="compact"
+                            appearance={detailView === 'history' ? 'data-table' : 'activity'}
+                            showBalance={detailView === 'history'}
+                            emptyMessage="No transactions found for this account."
+                            className={
+                              detailView === 'history'
+                                ? undefined
+                                : '[&_tr]:border-0 [&_th]:border-0 [&_td]:border-0'
+                            }
+                            transactions={paginatedTransactions}
+                            categories={categoriesQuery.data?.items}
+                            activeTransactionId={
+                              detailSidebarOpen ? (activeTransaction?.id ?? null) : null
+                            }
+                            selectedIds={checkedTransactionIds}
+                            accounts={accounts.map((item) => ({
+                              id: item.id,
+                              name: item.name,
+                              card_last4: item.card_last4,
+                              card_network: item.card_network,
+                              currency_code: item.currency_code,
+                              current_balance: item.current_balance,
+                            }))}
+                            loading={transactionsLoading}
+                            onActivate={isSystemAccount ? undefined : activateTransaction}
+                            onToggleSelect={toggleCheckedTransaction}
+                            onToggleSelectAll={toggleCheckedAllVisible}
+                            buttonRefs={queueButtonRefs}
+                            edgeBleed={detailView !== 'history'}
+                          />
+                        </div>
+                      )}
+
+                      {(!isCreditCard || detailView === 'history') &&
+                      visibleTransactions.length > 0 ? (
+                        <div
+                          className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl"
+                          data-account-pagination-pill
+                        >
+                          <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-strong">
+                            <span>
+                              Page {page} of {totalPages}
+                            </span>
+                            <span className="text-subtle">
+                              {visibleTransactions.length.toLocaleString()}{' '}
+                              {visibleTransactions.length === 1 ? 'transaction' : 'transactions'}
+                            </span>
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={page <= 1}
+                            onClick={() => setPage((current) => Math.max(1, current - 1))}
+                            className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={page >= totalPages}
+                            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                            className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <aside
+                      aria-label="Selected transaction"
+                      aria-hidden={!detailSidebarOpen}
+                      inert={!detailSidebarOpen ? true : undefined}
+                      className={cn(
+                        'relative flex min-h-0 flex-col overflow-hidden border-t border-border-soft xl:shrink-0 xl:border-t-0',
+                        reduceMotion
+                          ? 'transition-none'
+                          : 'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out',
+                        detailSidebarOpen
+                          ? 'min-h-[240px] flex-[1.1_1_0%] xl:w-[clamp(420px,35%,520px)] xl:min-h-0 xl:flex-none'
+                          : 'pointer-events-none min-h-0 max-h-0 flex-none border-transparent xl:max-h-none xl:w-0'
+                      )}
+                    >
+                      <div className="flex min-h-0 min-w-[min(100%,clamp(420px,35%,520px))] flex-1 flex-col xl:min-w-[clamp(420px,35%,520px)]">
+                        {activeTransaction ? (
+                          <AccountTransactionDetailSidebar
+                            transaction={activeTransaction}
+                            categoryOptions={categoriesQuery.data?.items ?? []}
+                            reduceMotion={reduceMotion}
+                          />
+                        ) : (
+                          <TransactionReviewDetailEmpty
+                            title="No transaction selected"
+                            description="Select a row to review details."
+                          />
+                        )}
                       </div>
-                    )}
-                  </div>
-                ) : (
-                  // Same bleed pattern as Categories, tighter gutters for account detail density.
-                  <div className="-mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1 scrollbar-hide">
-                    <TransactionActivityTable
-                      density="compact"
-                      className="[&_tr]:border-0 [&_th]:border-0 [&_td]:border-0"
-                      transactions={paginatedTransactions}
-                      categories={categoriesQuery.data?.items}
-                      activeTransactionId={
-                        detailSidebarOpen ? (activeTransaction?.id ?? null) : null
-                      }
-                      selectedIds={checkedTransactionIds}
-                      accounts={accounts.map((item) => ({
-                        id: item.id,
-                        name: item.name,
-                        card_last4: item.card_last4,
-                        card_network: item.card_network,
-                        currency_code: item.currency_code,
-                        current_balance: item.current_balance,
-                      }))}
-                      loading={transactionsLoading}
-                      onActivate={isSystemAccount ? undefined : activateTransaction}
-                      onToggleSelect={toggleCheckedTransaction}
-                      onToggleSelectAll={toggleCheckedAllVisible}
-                      buttonRefs={queueButtonRefs}
-                      edgeBleed
-                    />
+                    </aside>
                   </div>
                 )}
 
-                {(!isCreditCard || detailView === 'history') && visibleTransactions.length > 0 ? (
-                  <div
-                    className="absolute bottom-6 left-0 z-40 flex items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl"
-                    data-account-pagination-pill
-                  >
-                    <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-strong">
-                      <span>
-                        Page {page} of {totalPages}
-                      </span>
-                      <span className="text-subtle">
-                        {visibleTransactions.length.toLocaleString()}{' '}
-                        {visibleTransactions.length === 1 ? 'transaction' : 'transactions'}
-                      </span>
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1}
-                      onClick={() => setPage((current) => Math.max(1, current - 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-background px-2.5 text-[12px] text-strong shadow-none"
-                    >
-                      Next
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-
-              <aside
-                aria-label="Selected transaction"
-                aria-hidden={!detailSidebarOpen}
-                inert={!detailSidebarOpen ? true : undefined}
-                className={cn(
-                  'relative flex min-h-0 flex-col overflow-hidden border-t border-border-soft xl:shrink-0 xl:border-t-0',
-                  reduceMotion
-                    ? 'transition-none'
-                    : 'transition-[width,min-height,max-height,flex-grow,flex-basis,border-color] duration-300 ease-in-out',
-                  detailSidebarOpen
-                    ? 'min-h-[240px] flex-[1.1_1_0%] xl:w-[clamp(420px,35%,520px)] xl:min-h-0 xl:flex-none'
-                    : 'pointer-events-none min-h-0 max-h-0 flex-none border-transparent xl:max-h-none xl:w-0'
-                )}
-              >
-                <div className="flex min-h-0 min-w-[min(100%,clamp(420px,35%,520px))] flex-1 flex-col xl:min-w-[clamp(420px,35%,520px)]">
-                  {activeTransaction ? (
-                    <AccountTransactionDetailSidebar
-                      transaction={activeTransaction}
-                      categoryOptions={categoriesQuery.data?.items ?? []}
-                      reduceMotion={reduceMotion}
-                    />
-                  ) : (
-                    <TransactionReviewDetailEmpty
-                      title="No transaction selected"
-                      description="Select a row to review details."
-                    />
-                  )}
-                </div>
-              </aside>
-            </div>
-          )}
-
-          {statementToPay ? (
-            <CreditCardRepaymentDialog
-              open
-              cardAccount={account}
-              fundingAccounts={fundingAccounts}
-              defaultFundingAccountId={creditCard?.default_funding_account_id}
-              cycleStartDate={statementToPay.cycle_start_date}
-              closingDate={statementToPay.closing_date}
-              dueDate={statementToPay.due_date}
-              paymentDate={localIsoDate(new Date(), timezone)}
-              minimumAmount={statementToPay.minimum_remaining_due}
-              minimumAvailable={statementToPay.minimum_payment_available}
-              remainingAmount={statementToPay.remaining_due}
-              remainingAvailable={statementToPay.full_payment_available}
-              onPreview={(draft) =>
-                customFetch<CreditCardRepaymentPreview>(
-                  `/accounts/${account.id}/statements/${statementToPay.id}/payment-preview`,
-                  {
-                    method: 'POST',
-                    body: {
-                      mode: draft.mode === 'remaining' ? 'full' : draft.mode,
-                      custom_amount: draft.mode === 'custom' ? draft.paymentAmount : null,
-                      funding_account_id: draft.fundingAccountId,
-                      funding_amount: draft.fundingAmount,
-                    },
-                  }
-                )
-              }
-              busy={payBusy}
-              error={payError}
-              onOpenChange={(next) => {
-                if (!next && payBusy) return
-                if (!next) {
-                  setStatementToPay(null)
-                  setPayError(null)
-                  payIdempotencyKeyRef.current = null
-                }
-              }}
-              onSubmit={submitStatementPayment}
-            />
-          ) : null}
-
-          <StatementBreakdownDialog
-            open={breakdownStatement !== null}
-            statement={
-              breakdownStatement?.id
-                ? (statements.find((item) => item.id === breakdownStatement.id) ??
-                  breakdownStatement)
-                : breakdownStatement
-            }
-            currencyCode={account.currency_code}
-            title={
-              breakdownStatement ? formatStatementTitle(breakdownStatement) : 'Statement details'
-            }
-            dateRangeLabel={breakdownStatement ? formatStatementDateRange(breakdownStatement) : ''}
-            carryForwardBusy={
-              Boolean(breakdownStatement?.id) &&
-              carryForwardBusyStatementId === breakdownStatement?.id
-            }
-            onToggleCarryForward={(statement, disabled) => {
-              void updateStatementCarryForward(statement, disabled)
-            }}
-            manualCloseBusy={
-              Boolean(breakdownStatement?.id) &&
-              manualCloseBusyStatementId === breakdownStatement?.id
-            }
-            manualCloseError={
-              breakdownStatement?.id && manualCloseError?.statementId === breakdownStatement.id
-                ? manualCloseError.message
-                : null
-            }
-            onOpenChange={(next) => {
-              if (!next) setBreakdownStatement(null)
-            }}
-            onCloseStatement={(statement) => {
-              void updateStatementManualClose(statement, true)
-            }}
-            onReopenStatement={(statement) => {
-              void updateStatementManualClose(statement, false)
-            }}
-            formatManualCloseDate={formatTimelineDateLabel}
-          />
-
-          <Dialog open={settingsEditOpen} onOpenChange={setSettingsEditOpen}>
-            <DialogContent
-              showClose={false}
-              className="flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[384px] flex-col gap-0 overflow-hidden rounded-3xl border bg-card p-0 shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_12px_36px_-16px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))]"
-              overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
-            >
-              <DialogTitle className="sr-only">Card setup</DialogTitle>
-              <DialogDescription className="sr-only">
-                Update this account using the same steps as creating a card.
-              </DialogDescription>
-              <CreateAccountMorphingForm
-                key={account.id}
-                existingAccountId={account.id}
-                accounts={accounts}
-                initialData={{
-                  name: account.name,
-                  accountType:
-                    account.type === 'credit_card'
-                      ? 'credit_card'
-                      : account.type === 'liability'
-                        ? 'liability'
-                        : 'asset',
-                  currencyCode: account.currency_code,
-                  openingBalance:
-                    account.type === 'credit_card'
-                      ? (account.credit_card?.total_exposure_amount ?? 0)
-                      : account.current_balance,
-                  includeNetWorth: account.include_net_worth,
-                  liquidityClass: account.liquidity_class,
-                  debtClass: account.debt_class,
-                  notes: account.notes ?? undefined,
-                  cardNetwork: isCardNetworkOption(account.card_network)
-                    ? account.card_network
-                    : 'generic',
-                  cardLast4: account.card_last4,
-                  creditCard:
-                    account.type === 'credit_card' && account.credit_card
-                      ? {
-                          issuer: account.credit_card.issuer ?? undefined,
-                          credit_limit: account.credit_card.credit_limit ?? undefined,
-                          statement_day: account.credit_card.statement_day ?? undefined,
-                          payment_due_day: account.credit_card.payment_due_day ?? undefined,
-                          default_funding_account_id:
-                            creditCard?.default_funding_account_id ?? undefined,
+                {statementToPay &&
+                paymentStatementId &&
+                statementToPay.id === paymentStatementId ? (
+                  <CreditCardRepaymentDialog
+                    open
+                    cardAccount={account}
+                    fundingAccounts={fundingAccounts}
+                    defaultFundingAccountId={creditCard?.default_funding_account_id}
+                    cycleStartDate={statementToPay.cycle_start_date}
+                    closingDate={statementToPay.closing_date}
+                    dueDate={statementToPay.due_date}
+                    paymentDate={localIsoDate(new Date(), timezone)}
+                    minimumAmount={statementToPay.minimum_remaining_due}
+                    minimumAvailable={statementToPay.minimum_payment_available}
+                    remainingAmount={statementToPay.remaining_due}
+                    remainingAvailable={statementToPay.full_payment_available}
+                    onPreview={(draft) =>
+                      customFetch<CreditCardRepaymentPreview>(
+                        `/accounts/${account.id}/statements/${statementToPay.id}/payment-preview`,
+                        {
+                          method: 'POST',
+                          body: {
+                            mode: draft.mode === 'remaining' ? 'full' : draft.mode,
+                            custom_amount: draft.mode === 'custom' ? draft.paymentAmount : null,
+                            funding_account_id: draft.fundingAccountId,
+                            funding_amount: draft.fundingAmount,
+                          },
                         }
-                      : undefined,
-                }}
-                onCancel={() => setSettingsEditOpen(false)}
-                onSubmit={submitAccountSettings}
-              />
-            </DialogContent>
-          </Dialog>
-
-          <AlertDialog
-            open={deleteOpen}
-            onOpenChange={(next) => {
-              if (deleteAccount.isPending) return
-              setDeleteOpen(next)
-              if (!next) setDeleteError(null)
-            }}
-          >
-            <AlertDialogContent
-              className="w-[min(92vw,440px)] max-w-none gap-0 rounded-[18px] p-0"
-              overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
-            >
-              <AlertDialogHeader className="space-y-1.5 px-5 pb-3 pt-5 text-left">
-                <AlertDialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-foreground">
-                  Delete account?
-                </AlertDialogTitle>
-                <AlertDialogDescription className="text-[13px] leading-5 text-muted-foreground">
-                  <span className="font-medium text-strong">{account.name}</span> will be
-                  permanently removed. Accounts with financial history or active dependencies cannot
-                  be deleted.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-
-              <div className="px-5 pb-4">
-                <div className="rounded-xl border border-red-edge bg-red-soft/70 px-3 py-2.5 text-[12px] leading-5 text-red-ink">
-                  This action cannot be undone.
-                </div>
-                {deleteError ? (
-                  <p role="alert" className="mt-3 text-[12px] leading-5 text-red-ink">
-                    {deleteError}
-                  </p>
-                ) : null}
-              </div>
-
-              <AlertDialogFooter className="flex-row items-center justify-end gap-2 border-t border-border-soft px-5 py-3 sm:space-x-0">
-                <AlertDialogCancel asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={deleteAccount.isPending}
-                  >
-                    Keep account
-                  </Button>
-                </AlertDialogCancel>
-                <AlertDialogAction asChild>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    disabled={deleteAccount.isPending}
-                    aria-busy={deleteAccount.isPending}
-                    onClick={(event) => {
-                      event.preventDefault()
-                      void submitAccountDeletion()
+                      )
+                    }
+                    busy={payBusy}
+                    error={payError}
+                    onOpenChange={(next) => {
+                      if (!next && payBusy) return
+                      if (!next) {
+                        setStatementToPay(null)
+                        setPayError(null)
+                        payIdempotencyKeyRef.current = null
+                      }
                     }}
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                    Delete permanently
-                  </Button>
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                    onSubmit={submitStatementPayment}
+                  />
+                ) : null}
 
-          <BalanceReconciliationDialog
-            open={balanceEditOpen}
-            account={account}
-            title={reconcileTitle}
-            description={reconcileDescription}
-            currentBalance={account.current_balance}
-            targetBalanceValue={reconcileAmountValue}
-            currency={account.currency_code}
-            inputStep={accountInputStep}
-            date={reconcileDate}
-            note={reconcileNotes}
-            inputRef={targetAmountInputRef}
-            busy={reconcileBusy}
-            error={reconcileError}
-            onOpenChange={(next) => {
-              if (!next && reconcileBusy) return
-              setBalanceEditOpen(next)
-              if (!next) setReconcileError(null)
-            }}
-            onTargetBalanceChange={setReconcileAmountValue}
-            onDateChange={setReconcileDate}
-            onNoteChange={setReconcileNotes}
-            onSubmit={submitReconcile}
-          />
-        </div>
-        </div>
-        <AccountDetailsSidebar account={account} />
-        </div>
-      </main>
+                <StatementBreakdownDialog
+                  open={breakdownStatement !== null}
+                  statement={
+                    breakdownStatement?.id
+                      ? (statements.find((item) => item.id === breakdownStatement.id) ??
+                        breakdownStatement)
+                      : breakdownStatement
+                  }
+                  currencyCode={account.currency_code}
+                  title={
+                    breakdownStatement
+                      ? formatStatementTitle(breakdownStatement)
+                      : 'Statement details'
+                  }
+                  dateRangeLabel={
+                    breakdownStatement ? formatStatementDateRange(breakdownStatement) : ''
+                  }
+                  carryForwardBusy={
+                    Boolean(breakdownStatement?.id) &&
+                    carryForwardBusyStatementId === breakdownStatement?.id
+                  }
+                  onToggleCarryForward={(statement, disabled) => {
+                    void updateStatementCarryForward(statement, disabled)
+                  }}
+                  manualCloseBusy={
+                    Boolean(breakdownStatement?.id) &&
+                    manualCloseBusyStatementId === breakdownStatement?.id
+                  }
+                  manualCloseError={
+                    breakdownStatement?.id &&
+                    manualCloseError?.statementId === breakdownStatement.id
+                      ? manualCloseError.message
+                      : null
+                  }
+                  onOpenChange={(next) => {
+                    if (!next) setBreakdownStatement(null)
+                  }}
+                  onCloseStatement={(statement) => {
+                    void updateStatementManualClose(statement, true)
+                  }}
+                  onReopenStatement={(statement) => {
+                    void updateStatementManualClose(statement, false)
+                  }}
+                  formatManualCloseDate={formatTimelineDateLabel}
+                />
+
+
+                <BalanceReconciliationDialog
+                  open={balanceEditOpen}
+                  account={account}
+                  title={reconcileTitle}
+                  description={reconcileDescription}
+                  currentBalance={account.current_balance}
+                  targetBalanceValue={reconcileAmountValue}
+                  currency={account.currency_code}
+                  inputStep={accountInputStep}
+                  date={reconcileDate}
+                  note={reconcileNotes}
+                  inputRef={targetAmountInputRef}
+                  busy={reconcileBusy}
+                  error={reconcileError}
+                  onOpenChange={(next) => {
+                    if (!next && reconcileBusy) return
+                    setBalanceEditOpen(next)
+                    if (!next) setReconcileError(null)
+                  }}
+                  onTargetBalanceChange={setReconcileAmountValue}
+                  onDateChange={setReconcileDate}
+                  onNoteChange={setReconcileNotes}
+                  onSubmit={submitReconcile}
+                />
+              </div>
+            </div>
+          </div>
+        </main>
       </div>
     </div>
   )

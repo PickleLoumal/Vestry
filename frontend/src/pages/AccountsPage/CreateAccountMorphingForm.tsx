@@ -1,3 +1,4 @@
+import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import {
   AccountCardArtPicker,
   AccountCardDesignControl,
@@ -112,8 +113,8 @@ export interface CreateAccountMorphingDraft {
   cardLast4: string
   cardArtId: string | null
   creditLimit: string
-  statementDay: string
-  paymentDueDay: string
+  closingDate: string
+  dueDate: string
   defaultFundingAccountId: string
   step: number
   maxStep: number
@@ -141,12 +142,6 @@ export interface CreateAccountMorphingFormSurfaceProps extends CreateAccountMorp
 
 const MORPH_INPUT = cn(workspaceAccountFormControlClassName, 'w-full')
 const MORPH_SELECT_TRIGGER = cn(workspaceAccountFormSelectTriggerClassName, 'w-full')
-
-function parseOptionalNumber(value: string): number | undefined {
-  if (!value.trim()) return undefined
-  const parsed = Number.parseFloat(value)
-  return Number.isFinite(parsed) ? parsed : undefined
-}
 
 function parseMoney(value: string, currency: string): number | undefined {
   if (!value.trim()) return undefined
@@ -205,14 +200,14 @@ export function validateCreateAccountDraft(
       )
     }
     if (draft.accountType === 'credit_card') {
-      for (const [field, label, value] of [
-        ['statementDay', 'Statement day', draft.statementDay],
-        ['paymentDueDay', 'Payment due day', draft.paymentDueDay],
+      for (const [field, value] of [
+        ['closingDate', draft.closingDate],
+        ['dueDate', draft.dueDate],
       ]) {
-        const day = Number(value)
-        if (!value.trim() || !Number.isInteger(day) || day < 1 || day > 31) {
-          errors[field] = `${label} is required and must be a whole day from 1 to 31.`
-        }
+        if (!value) errors[field] = 'Choose a date.'
+      }
+      if (draft.closingDate && draft.dueDate && draft.dueDate <= draft.closingDate) {
+        errors.dueDate = 'Payment due date must follow closing date.'
       }
       if (
         draft.creditLimit.trim() &&
@@ -250,8 +245,8 @@ export function createAccountFromDraft(
       draft.accountType === 'credit_card'
         ? {
             credit_limit: parseMoney(draft.creditLimit, draft.currencyCode),
-            statement_day: parseOptionalNumber(draft.statementDay),
-            payment_due_day: parseOptionalNumber(draft.paymentDueDay),
+            closing_date: draft.closingDate,
+            due_date: draft.dueDate,
             default_funding_account_id:
               draft.defaultFundingAccountId === 'none' ? undefined : draft.defaultFundingAccountId,
           }
@@ -399,19 +394,11 @@ export function CreateAccountMorphingFormSurface({
         ? ''
         : formatInitialCurrencyAmount(initialData.creditCard.credit_limit, currencyCode)
   )
-  const [statementDay, setStatementDay] = useState(
-    initialDraft
-      ? initialDraft.statementDay
-      : initialData?.creditCard?.statement_day == null
-        ? ''
-        : String(initialData.creditCard.statement_day)
+  const [closingDate, setClosingDate] = useState(
+    initialDraft?.closingDate ?? initialData?.creditCard?.closing_date ?? ''
   )
-  const [paymentDueDay, setPaymentDueDay] = useState(
-    initialDraft
-      ? initialDraft.paymentDueDay
-      : initialData?.creditCard?.payment_due_day == null
-        ? ''
-        : String(initialData.creditCard.payment_due_day)
+  const [dueDate, setDueDate] = useState(
+    initialDraft?.dueDate ?? initialData?.creditCard?.due_date ?? ''
   )
   const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
     initialDraft?.defaultFundingAccountId ??
@@ -448,8 +435,8 @@ export function CreateAccountMorphingFormSurface({
       cardLast4,
       cardArtId,
       creditLimit,
-      statementDay,
-      paymentDueDay,
+      closingDate,
+      dueDate,
       defaultFundingAccountId,
       step,
       maxStep,
@@ -467,8 +454,8 @@ export function CreateAccountMorphingFormSurface({
       cardLast4,
       cardArtId,
       creditLimit,
-      statementDay,
-      paymentDueDay,
+      closingDate,
+      dueDate,
       defaultFundingAccountId,
       step,
       maxStep,
@@ -915,38 +902,24 @@ export function CreateAccountMorphingFormSurface({
                     aria-invalid={errors.creditLimit ? 'true' : undefined}
                   />
                 </StepField>
-                <StepField label="Statement day" error={errors.statementDay}>
-                  <input
-                    aria-label="Statement day"
-                    className={cn(MORPH_INPUT, 'tabular-nums')}
-                    type="number"
-                    min={1}
-                    max={31}
-                    required
-                    value={statementDay}
-                    onChange={(event) => {
-                      setStatementDay(event.target.value)
-                      clearError('statementDay')
+                <StepField label="Statement date" error={errors.closingDate}>
+                  <VestryDatePicker
+                    ariaLabel="Statement date"
+                    value={closingDate}
+                    onChange={(value) => {
+                      setClosingDate(value)
+                      clearError('closingDate')
                     }}
-                    aria-invalid={errors.statementDay ? 'true' : undefined}
-                    placeholder="1–31"
                   />
                 </StepField>
-                <StepField label="Payment due day" error={errors.paymentDueDay}>
-                  <input
-                    aria-label="Payment due day"
-                    className={cn(MORPH_INPUT, 'tabular-nums')}
-                    type="number"
-                    min={1}
-                    max={31}
-                    required
-                    value={paymentDueDay}
-                    onChange={(event) => {
-                      setPaymentDueDay(event.target.value)
-                      clearError('paymentDueDay')
+                <StepField label="Payment due date" error={errors.dueDate}>
+                  <VestryDatePicker
+                    ariaLabel="Payment due date"
+                    value={dueDate}
+                    onChange={(value) => {
+                      setDueDate(value)
+                      clearError('dueDate')
                     }}
-                    aria-invalid={errors.paymentDueDay ? 'true' : undefined}
-                    placeholder="1–31"
                   />
                 </StepField>
                 {navigationVariant !== 'onboarding' ? (
@@ -1035,8 +1008,8 @@ export function CreateAccountMorphingFormSurface({
               opening_balance: openingBalance || '0',
               credit_card: isCreditCard
                 ? {
-                    statement_day: parseOptionalNumber(statementDay),
-                    payment_due_day: parseOptionalNumber(paymentDueDay),
+                    closing_date: closingDate,
+                    due_date: dueDate,
                   }
                 : undefined,
             }}
