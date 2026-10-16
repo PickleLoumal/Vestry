@@ -48,6 +48,15 @@ export function currencyAmountInputToWire(raw: string, currency: string): string
   return normalized
 }
 
+/** Group only the integer part, preserving incomplete drafts and decimal precision. */
+export function groupCurrencyAmountInput(raw: string): string {
+  const ungrouped = raw.replace(/,/g, '')
+  if (!/^-?\d*(?:\.\d*)?$/.test(ungrouped)) return raw
+  const [integer, fraction] = ungrouped.split('.')
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`
+}
+
 export function formatCurrencyAmountForWire(amount: number, currency: string): string {
   if (!Number.isFinite(amount)) throw new Error('Amount must be finite')
   return amount.toFixed(currencyMinorUnits(currency))

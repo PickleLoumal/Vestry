@@ -3,6 +3,7 @@ import { type VariantProps, cva } from 'class-variance-authority'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import * as React from 'react'
 import './button-surface.css'
+import './press-feedback.css'
 
 import { cn } from '@/lib/utils'
 
@@ -53,25 +54,40 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean
+  /** Keep controls still when movement would distract from precision input. */
+  static?: boolean
   tone?: 'primary' | 'dark' | 'light' | 'green' | 'cream' | 'red' | 'steel' | 'gold' | 'silver'
 }
 
+const plainTextLabel = (children: React.ReactNode): string | null =>
+  typeof children === 'string' || typeof children === 'number' ? String(children) : null
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
-    { className, variant = 'default', size, tone = 'primary', asChild = false, children, ...props },
+    {
+      className,
+      variant = 'default',
+      size,
+      tone = 'primary',
+      asChild = false,
+      static: isStatic = false,
+      children,
+      ...props
+    },
     ref
   ) => {
     const reduceMotion = useReducedMotion()
     const action = variant === 'default'
     const Comp = asChild ? Slot : 'button'
-    const label =
-      action && !asChild && (typeof children === 'string' || typeof children === 'number')
-        ? String(children)
-        : null
+    const label = action && !asChild ? plainTextLabel(children) : null
     return (
       <Comp
         {...props}
-        className={cn(buttonVariants({ variant, size }), className)}
+        className={cn(
+          buttonVariants({ variant, size }),
+          !isStatic && !asChild && variant !== 'link' && 'vestry-press-feedback',
+          className
+        )}
         data-action-tone={action ? tone : undefined}
         aria-label={props['aria-label'] ?? label ?? undefined}
         ref={ref}

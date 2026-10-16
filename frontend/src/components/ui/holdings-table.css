@@ -122,7 +122,7 @@
 .vestry-holdings-row > * {
   position: relative;
 }
-.vestry-holdings-row > *::after {
+.vestry-holdings-row:not(:last-child) > *::after {
   content: "";
   position: absolute;
   bottom: 0;

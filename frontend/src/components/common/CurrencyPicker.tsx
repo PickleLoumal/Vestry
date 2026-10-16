@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
-import { useMemo, useRef, useState } from 'react'
+import { type ReactNode, useMemo, useRef, useState } from 'react'
 
 import { CurrencyFlag } from './CurrencyFlag'
 
@@ -44,6 +44,8 @@ export interface CurrencyPickerProps {
   ariaLabel?: string
   /** Overrides the trigger chrome (e.g. denser form rows next to other selects). */
   triggerClassName?: string
+  /** Custom field content; selection, search and keyboard behavior stay shared. */
+  trigger?: ReactNode
   /** Overrides the popover surface for constrained dialogs. */
   contentClassName?: string
   /** Overrides the scroll viewport height for constrained dialogs. */
@@ -113,6 +115,7 @@ export function CurrencyPicker({
   dashed = false,
   ariaLabel,
   triggerClassName,
+  trigger,
   contentClassName,
   menuClassName,
   contentAlign,
@@ -140,7 +143,18 @@ export function CurrencyPicker({
       }}
     >
       <PopoverTrigger asChild>
-        {variant === 'standalone' ? (
+        {trigger ? (
+          <button
+            id={id}
+            type="button"
+            aria-label={ariaLabel ?? 'Currency'}
+            aria-expanded={open}
+            disabled={disabled || readOnly}
+            className={triggerClassName}
+          >
+            {trigger}
+          </button>
+        ) : variant === 'standalone' ? (
           <Button
             id={id}
             type="button"

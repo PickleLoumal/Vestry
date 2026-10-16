@@ -219,6 +219,7 @@ type VestrySelectionTriggerProps = Omit<
   disabled?: boolean
   ariaLabel?: string
   label?: string
+  icon?: ReactNode
   placeholder: string
   triggerClassName?: string
 }
@@ -232,6 +233,7 @@ const VestrySelectionTrigger = forwardRef<HTMLButtonElement, VestrySelectionTrig
       disabled,
       ariaLabel,
       label,
+      icon,
       placeholder,
       triggerClassName,
       ...buttonProps
@@ -254,8 +256,15 @@ const VestrySelectionTrigger = forwardRef<HTMLButtonElement, VestrySelectionTrig
         triggerClassName
       )}
     >
-      <span className={cn('min-w-0 truncate whitespace-nowrap', !label && 'text-subtle')}>
-        {label ?? placeholder}
+      <span className="flex min-w-0 items-center gap-2">
+        {icon != null ? (
+          <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+            {icon}
+          </span>
+        ) : null}
+        <span className={cn('min-w-0 truncate whitespace-nowrap', !label && 'text-subtle')}>
+          {label ?? placeholder}
+        </span>
       </span>
       <HugeiconsIcon
         icon={ArrowDown01Icon}
@@ -328,6 +337,7 @@ export function VestrySelection({
           disabled={disabled}
           ariaLabel={ariaLabel}
           label={selectedOption?.label}
+          icon={selectedOption?.icon}
           placeholder={placeholder}
           triggerClassName={triggerClassName}
         />
@@ -353,6 +363,7 @@ export function VestrySelection({
             <VestrySelectionMenuOption
               key={option.value}
               label={option.label}
+              icon={option.icon}
               selected={option.value === value}
               disabled={option.disabled}
               onSelect={() => {

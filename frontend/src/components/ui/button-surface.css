@@ -31,6 +31,31 @@
   --action-ink: #fff;
 }
 
+.vestry-action-button.vestry-payment-action[data-action-tone="dark"] {
+  --action-fill: #242424;
+  --action-ink: #f5f5f5;
+  --payment-hover-fill: #323232;
+  --payment-pressed-fill: #1c1c1c;
+  background-image: none;
+  box-shadow: none;
+}
+
+.dark .vestry-action-button.vestry-payment-action[data-action-tone="dark"] {
+  --action-fill: #e5e5e5;
+  --action-ink: #242424;
+  --payment-hover-fill: #efefef;
+  --payment-pressed-fill: #d6d6d6;
+}
+
+.vestry-action-button.vestry-payment-action[data-action-tone="dark"]:not(:disabled):hover {
+  --action-fill: var(--payment-hover-fill);
+  opacity: 1;
+}
+
+.vestry-action-button.vestry-payment-action[data-action-tone="dark"]:not(:disabled):active {
+  --action-fill: var(--payment-pressed-fill);
+}
+
 .vestry-action-button[data-action-tone="light"] {
   --action-fill: rgba(255, 255, 255, 0.5);
   --action-ink: #1a1a1a;

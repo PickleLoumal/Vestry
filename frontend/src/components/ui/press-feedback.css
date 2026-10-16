@@ -1,0 +1,18 @@
+/* Keep press feedback interruptible and independent of layout / transform positioning. */
+.vestry-press-feedback {
+  transition-property: background-color, border-color, color, box-shadow, opacity, scale;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vestry-press-feedback:active:not(:disabled):not([aria-disabled="true"]) {
+    scale: 0.96;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-press-feedback {
+    transition: none;
+  }
+}
