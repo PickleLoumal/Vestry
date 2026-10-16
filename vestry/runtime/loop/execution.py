@@ -24,8 +24,6 @@ from vestry.attribution.contracts import (
 )
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
-    TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
-    TOOL_RESULT_PROOF_RETRY_DELAYS,
     ToolResultProofPersistenceResult,
     ToolResultProofRef,
     ToolResultSnapshot,
@@ -253,12 +251,6 @@ CompactionActivityPublisher = Callable[
 ]
 
 _FINANCIAL_MISSION_MODE = "financial_mission"
-_PROOF_STATUS_DRAIN_TIMEOUT_SECONDS = (
-    (len(TOOL_RESULT_PROOF_RETRY_DELAYS) + 1)
-    * TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS
-    + sum(TOOL_RESULT_PROOF_RETRY_DELAYS)
-    + 0.25
-)
 
 
 def _normalized_financial_mission_objective(value: object) -> str | None:
@@ -1563,35 +1555,10 @@ class _RuntimeEventCollector:
         if not self._proof_status_publishers:
             return
         publishers = tuple(self._proof_status_publishers.items())
-        try:
-            async with asyncio.timeout(_PROOF_STATUS_DRAIN_TIMEOUT_SECONDS):
-                results = await asyncio.gather(
-                    *(task for _, task in publishers),
-                    return_exceptions=True,
-                )
-        except TimeoutError:
-            timed_out = tuple(
-                call_id
-                for call_id, task in publishers
-                if task.cancelled() or not task.done()
-            )
-            for _, task in publishers:
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(
-                *(task for _, task in publishers),
-                return_exceptions=True,
-            )
-            for call_id in timed_out:
-                if self._context.emitter.closed:
-                    break
-                self._publish_evidence_frontier(
-                    cause_call_id=call_id,
-                    added=(),
-                    proof_status="missing",
-                    proof_error_type="ProofStatusDrainTimeout",
-                )
-            return
+        results = await asyncio.gather(
+            *(task for _, task in publishers),
+            return_exceptions=True,
+        )
         for (call_id, _), result in zip(publishers, results, strict=True):
             if not isinstance(result, BaseException):
                 continue

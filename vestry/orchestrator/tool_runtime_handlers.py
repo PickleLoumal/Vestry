@@ -125,43 +125,6 @@ def _observe_proof_completion(
         task.exception()
 
 
-async def _persist_source_snapshot_in_background(
-    *,
-    snapshot: ToolResultSnapshot,
-    sink: ToolResultSnapshotSink,
-) -> ToolResultProofPersistenceResult:
-    """Run one bounded proof write without failing the live tool-result path."""
-
-    try:
-        result = await sink(snapshot)
-        if not isinstance(result, ToolResultProofPersistenceResult):
-            raise TypeError("tool result snapshot sink returned an invalid result")
-        if result.status == "missing":
-            logger.warning(
-                "tool_result_proof_missing",
-                run_id=snapshot.run_id,
-                call_id=snapshot.call_id,
-                tool_name=snapshot.tool_name,
-                attempts=result.attempts,
-                error_type=result.last_error_type,
-            )
-        return result
-    except Exception as exc:
-        logger.warning(
-            "tool_result_snapshot_persistence_state",
-            proof_status="missing",
-            run_id=snapshot.run_id,
-            call_id=snapshot.call_id,
-            tool_name=snapshot.tool_name,
-            error_type=type(exc).__name__,
-        )
-        return ToolResultProofPersistenceResult(
-            status="missing",
-            attempts=1,
-            last_error_type=type(exc).__name__,
-        )
-
-
 def _schedule_source_snapshot_persistence(
     *,
     snapshot: ToolResultSnapshot,
@@ -172,7 +135,7 @@ def _schedule_source_snapshot_persistence(
     if existing is not None:
         return existing
     task = asyncio.create_task(
-        _persist_source_snapshot_in_background(snapshot=snapshot, sink=sink),
+        sink(snapshot),
         name=f"vestry-tool-proof:{snapshot.run_id}:{snapshot.call_id}",
     )
     task.add_done_callback(_observe_proof_completion)
