@@ -288,7 +288,8 @@ notarization_events="$(
     }
   ' <<<"$publishing_log"
 )"
-if [[ "$accepted_recovery" == "true" ]]; then
+if [[ "$accepted_recovery" == "true" ]] ||
+   grep -F 'Reused accepted and stapled application:' <<<"$notarization_events" >/dev/null; then
   reused_submission_id="$(
     awk '
       /Reused accepted and stapled application:/ {
@@ -304,6 +305,35 @@ if [[ "$accepted_recovery" == "true" ]]; then
     echo "Accepted recovery log does not confirm reuse of an accepted and stapled application" >&2
     exit 1
   }
+  if [[ "$accepted_recovery" != "true" ]]; then
+    # A normal retry of the same source also restores an Accepted archive, but
+    # intentionally does not run the explicit cross-head recovery gates.
+    [[ "$run_head" == "$source_sha" ]] || {
+      echo "Implicit Accepted retry must use the original source SHA" >&2
+      exit 1
+    }
+    restore_step="$(
+      gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \
+        --jq '.steps[] | select(.name == "Restore interrupted signed application") | [.conclusion, .started_at, .completed_at] | @tsv'
+    )"
+    IFS=$'\t' read -r restore_conclusion restore_started restore_completed <<<"$restore_step"
+    [[ "$restore_conclusion" == "success" ]] || {
+      echo "Accepted retry did not successfully verify and restore its signed archive" >&2
+      exit 1
+    }
+    awk -F '\t' \
+      -v start="${restore_started%Z}" -v end="${restore_completed%Z}" \
+      -v submission="$reused_submission_id" '
+      substr($3, 1, 19) >= start && substr($3, 1, 19) <= end &&
+      index($0, "Restored persisted signed application: submission=" submission " archive=") {
+        found = 1
+      }
+      END { exit(found ? 0 : 1) }
+    ' <<<"$publishing_log" || {
+      echo "Restored archive and reused Accepted submission IDs do not match" >&2
+      exit 1
+    }
+  fi
   echo "notarization submission: $reused_submission_id (reused Accepted receipt)"
   printf '%s\n' "$notarization_events"
   unset publishing_log notarization_events
