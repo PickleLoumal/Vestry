@@ -43,6 +43,7 @@ from vestry.presentation.schemas.accounts import (
     AccountResponse,
     AccountUpdateRequest,
     AccountUpdateResponse,
+    CreditCardCycleUpdateRequest,
     CreditCardStatementCarryForwardRequest,
     CreditCardStatementManualCloseRequest,
     CreditCardStatementPaymentPreviewRequest,
@@ -183,7 +184,7 @@ async def list_account_reconciliations(
     svc: AccountReconciliationServiceDep,
     account_id: str = Path(..., description="Ledger account ID"),
 ) -> list[ReconciliationRecordResponse]:
-    if not await repo.get_account_by_id(account_id):
+    if not await repo.get_account_by_id(account_id, archived=None):
         raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
     rows = await svc.list_reconciliations(account_id=account_id)
     return [ReconciliationRecordResponse.model_validate(r) for r in rows]
@@ -471,6 +472,30 @@ async def update_credit_card_statement_manual_close(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.patch(
+    "/{account_id}/current-cycle", response_model=list[CreditCardStatementResponse]
+)
+async def update_credit_card_current_cycle(
+    request: CreditCardCycleUpdateRequest,
+    statement_repo: CreditCardStatementRepositoryDep,
+    account_id: str = Path(..., description="Ledger account ID"),
+) -> list[CreditCardStatementResponse]:
+    try:
+        rows = await statement_repo.update_current_cycle(
+            account_id,
+            closing_date=request.closing_date,
+            due_date=request.due_date,
+            expected_closing_date=request.expected_closing_date,
+            expected_due_date=request.expected_due_date,
+        )
+        return [CreditCardStatementResponse.model_validate(row) for row in rows]
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409 if "Refresh and try again" in str(exc) else 400,
+            detail=str(exc),
+        ) from exc
+
+
 @router.get("/{account_id}", response_model=AccountResponse)
 async def get_account(
     repo: AccountRepositoryDep,
@@ -486,7 +511,7 @@ async def get_account(
         Account data.
     """
     try:
-        account_data = await repo.get_account_by_id(account_id)
+        account_data = await repo.get_account_by_id(account_id, archived=None)
 
         if not account_data:
             raise HTTPException(

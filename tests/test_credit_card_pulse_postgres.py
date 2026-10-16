@@ -479,7 +479,7 @@ async def test_bank_confirmation_keeps_issuer_amount_and_discloses_ledger_gap(
     assert D("98") - (D("190") - D("183.80")) - (D("120") - D("116")) == D("87.80")
 
 
-async def test_csv_calendar_correction_reuses_ids_and_reclassifies_paid_by_date(
+async def test_legacy_csv_calendar_correction_stays_internal_and_preserves_money(
     pulse_case,
 ):
     repo, accounts, card, http = pulse_case
@@ -490,7 +490,16 @@ async def test_csv_calendar_correction_reuses_ids_and_reclassifies_paid_by_date(
         f"/accounts/{card}",
         json={"credit_card": {"statement_day": 6, "payment_due_day": 2}},
     )
-    assert response.status_code == 200, response.text
+    # Public edits now require concrete dates and must not rewrite prior cycles.
+    # Legacy import reconciliation still uses the internal repository contract.
+    assert response.status_code == 422, response.text
+    assert {error["loc"][-1] for error in response.json()["detail"]} == {
+        "statement_day",
+        "payment_due_day",
+    }
+    await accounts.update_account(
+        card, credit_card={"statement_day": 6, "payment_due_day": 2}
+    )
     rows = await repo.list_statements(card, as_of=TODAY)
     september = next(r for r in rows if r["id"] == september_id)
     october = next(r for r in rows if r["id"] == october_id)

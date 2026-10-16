@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select, union_all
+from sqlalchemy import and_, func, or_, select, true, union_all
 from sqlalchemy.orm import aliased, selectinload
 
 from vestry.ledger.account_classification import account_classifications
@@ -52,6 +52,7 @@ from vestry.ledger.services.account_balance_view import (
     compute_account_balance_views,
 )
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
+from vestry.ledger.services.credit_card_statements import current_statement
 from vestry.market.tools import MarketDataProvider
 
 _CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "amex", "unionpay", "jcb"})
@@ -166,6 +167,25 @@ def _normalize_credit_card_payload(
         "apr": payload.get("apr"),
         "planned_monthly_payment": payload.get("planned_monthly_payment"),
     }
+    dates = {}
+    for field in ("closing_date", "due_date"):
+        value = payload.get(field)
+        dates[field] = date.fromisoformat(value) if isinstance(value, str) else value
+    if any(value is not None for value in dates.values()):
+        if not all(isinstance(value, date) for value in dates.values()):
+            raise ValueError("Provide closing_date and due_date together")
+        if not dates["closing_date"] < dates["due_date"]:
+            raise ValueError("Payment due date must follow the statement date")
+        normalized.update(dates)
+        # Internal accrual start; never a third user-editable date.
+        closing = dates["closing_date"]
+        normalized["cycle_start_date"] = payload.get(
+            "cycle_start_date"
+        ) or _day_in_month(
+            *_month_with_delta(closing.year, closing.month, -1), closing.day
+        )
+        normalized["statement_day"] = dates["closing_date"].day
+        normalized["payment_due_day"] = dates["due_date"].day
     if normalized["credit_limit"] is not None and normalized["credit_limit"] != "":
         limit = LedgerAccountRepository._validated_exact_money(
             normalized["credit_limit"],
@@ -223,11 +243,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
     def _account_visibility_predicate(
         *,
         include_goal_virtual: bool,
-        archived: bool = False,
+        archived: bool | None = False,
     ):
-        """Hide implementation accounts except active virtual savings Goals."""
+        """Filter lists by archive state; None keeps historical detail readable."""
         archive_predicate = (
-            AccountModel.archived_at.is_not(None)
+            true()
+            if archived is None
+            else AccountModel.archived_at.is_not(None)
             if archived
             else AccountModel.archived_at.is_(None)
         )
@@ -606,7 +628,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         self,
         account_id: str,
         *,
-        archived: bool = False,
+        archived: bool | None = False,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             stmt = (
@@ -691,7 +713,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 select(AccountModel).where(
                     AccountModel.id == self._coerce_uuid(account_id),
                     self._account_visibility_predicate(
-                        include_goal_virtual=True, archived=False
+                        include_goal_virtual=True, archived=None
                     ),
                 )
             )
@@ -748,7 +770,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 .options(selectinload(AccountModel.credit_card_profile))
                 .where(
                     AccountModel.id == account_uuid,
-                    self._account_visibility_predicate(include_goal_virtual=True),
+                    self._account_visibility_predicate(
+                        include_goal_virtual=True, archived=None
+                    ),
                 )
             )
             stmt = self._scope_to_owner(stmt)
@@ -842,6 +866,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         card_network: str | None = None,
         card_last4: str | None | object = _UNSET,
         credit_card: dict[str, Any] | None | object = _UNSET,
+        expected_credit_card_cycle: tuple[date, date] | None | object = _UNSET,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             stmt = (
@@ -948,6 +973,11 @@ class LedgerAccountRepository(LedgerRepositoryBase):
 
             profile = account.credit_card_profile
             merged_credit_card = credit_card
+            cycle_fields = ("cycle_start_date", "closing_date", "due_date")
+            requested_cycle = isinstance(credit_card, dict) and any(
+                credit_card.get(field) is not None
+                for field in ("closing_date", "due_date")
+            )
             if (
                 credit_card is not _UNSET
                 and credit_card is not None
@@ -967,6 +997,40 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 if credit_card is not _UNSET
                 else _UNSET
             )
+            if requested_cycle and profile is not None:
+                statement_repo = CreditCardStatementRepository(
+                    owner_user_id=self._owner_user_id
+                )
+                if expected_credit_card_cycle is not _UNSET:
+                    drafts = await statement_repo.project_statements(
+                        session, account, ledger_business_date()
+                    )
+                    current = current_statement(drafts, ledger_business_date())
+                    actual_cycle = (
+                        (current.cycle.closing_date, current.cycle.due_date)
+                        if current is not None
+                        else None
+                    )
+                    if (
+                        expected_credit_card_cycle is None
+                        or actual_cycle != expected_credit_card_cycle
+                    ):
+                        raise ValueError(
+                            "The cycle has changed. Refresh and try again."
+                        )
+                await statement_repo.set_cycle_in_session(
+                    session,
+                    account,
+                    closing_date=normalized_credit_card["closing_date"],
+                    due_date=normalized_credit_card["due_date"],
+                )
+                # An unchanged, month-end-clamped projection must not replace
+                # the original recurrence anchor (for example January 31).
+                normalized_credit_card.update(
+                    {field: getattr(profile, field) for field in cycle_fields}
+                )
+                normalized_credit_card["statement_day"] = profile.statement_day
+                normalized_credit_card["payment_due_day"] = profile.payment_due_day
             has_credit_card_payload = (
                 normalized_credit_card is not _UNSET
                 and normalized_credit_card is not None
@@ -1456,12 +1520,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             CreditCardStatementRepository,
         )
         from vestry.ledger.services.credit_card_statements import (
+            current_statement,
             remaining_statement_due,
         )
 
         repository = CreditCardStatementRepository(owner_user_id=self._owner_user_id)
         for account in credit_accounts:
             drafts = await repository.project_statements(session, account, today)
+            selected = current_statement(drafts, today)
             draft = next((row for row in drafts if row.is_open), None)
             if draft is not None:
                 summaries[account.id] = {
@@ -1485,6 +1551,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     ),
                     "next_statement_cycle_start": draft.cycle.cycle_start.isoformat(),
                     "next_statement_cycle_end": draft.cycle.closing_date.isoformat(),
+                    "next_statement_due_date": draft.cycle.due_date.isoformat(),
+                    "current_statement_date": selected.cycle.closing_date.isoformat()
+                    if selected
+                    else None,
+                    "current_payment_due_date": selected.cycle.due_date.isoformat()
+                    if selected
+                    else None,
                 }
         return summaries
 
@@ -1584,6 +1657,12 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "credit_limit": credit_limit,
             "statement_day": profile.statement_day if profile else None,
             "payment_due_day": profile.payment_due_day if profile else None,
+            **{
+                field: getattr(profile, field, None).isoformat()
+                if profile and getattr(profile, field, None) is not None
+                else None
+                for field in ("cycle_start_date", "closing_date", "due_date")
+            },
             "default_funding_account_id": (
                 self._uuid_str(profile.default_funding_account_id)
                 if profile and profile.default_funding_account_id is not None
@@ -1621,6 +1700,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     "next_statement_paid_amount",
                     "next_statement_excluded_carry_amount",
                     "next_statement_balance_correction_amount",
+                    "next_statement_due_date",
+                    "current_statement_date",
+                    "current_payment_due_date",
                 )
             },
             "next_statement_cycle_start": (

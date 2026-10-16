@@ -157,10 +157,10 @@ def test_account_tool_schema_binds_fields_to_action(arguments, valid):
 @pytest.mark.parametrize(
     "profile,missing",
     [
-        (None, ["statement_day", "payment_due_day"]),
-        ({}, ["statement_day", "payment_due_day"]),
-        ({"statement_day": 14}, ["payment_due_day"]),
-        ({"payment_due_day": 8}, ["statement_day"]),
+        (None, ["closing_date", "due_date"]),
+        ({}, ["closing_date", "due_date"]),
+        ({"closing_date": "2026-10-14"}, ["due_date"]),
+        ({"due_date": "2026-11-08"}, ["closing_date"]),
     ],
 )
 async def test_missing_card_dates_are_repairable_at_the_runtime_boundary(
@@ -352,3 +352,79 @@ async def test_account_chat_repository_roundtrip_postgres():
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize("stale", [False, True])
+async def test_cycle_proposal_freezes_original_dates_until_approval(monkeypatch, stale):
+    class Store(InMemoryProposalStore):
+        @asynccontextmanager
+        async def approval_unit_of_work(self, group_id, *, actor):
+            async with super().approval_unit_of_work(group_id, actor=actor) as unit:
+                unit.session = object()
+                yield unit
+
+    store = Store()
+    writes = []
+    original = (date(2026, 10, 14), date(2026, 11, 8))
+
+    class Repository:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def get_account_by_id(self, account_id):
+            return {
+                "id": account_id,
+                "name": "Card",
+                "credit_card": {
+                    "current_statement_date": original[0].isoformat(),
+                    "current_payment_due_date": original[1].isoformat(),
+                },
+            }
+
+        async def update_account(self, **fields):
+            assert fields["expected_credit_card_cycle"] == original
+            if stale:
+                raise ValueError("The cycle has changed. Refresh and try again.")
+            writes.append(fields)
+            return {"id": "card", "name": "Card"}
+
+    monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
+    monkeypatch.setattr(ledger_tools, "InMemoryProposalStore", lambda: store)
+    monkeypatch.setattr(ledger_tools, "LedgerAccountRepository", Repository)
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    _, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    result = await handlers["propose_account_change"](
+        {
+            "action": "update",
+            "account_id": "card",
+            "fields": {
+                "credit_card": {"closing_date": "2026-10-15", "due_date": "2026-11-09"},
+            },
+        },
+        actor="actor-1",
+        session_id="session-1",
+    )
+    group = result["proposal_group"]
+    assert writes == []
+    assert group["items"][0]["current_revision"]["payload"][
+        "expected_credit_card_cycle"
+    ] == {
+        "closing_date": "2026-10-14",
+        "due_date": "2026-11-08",
+    }
+    if stale:
+        with pytest.raises(ValueError, match="cycle has changed"):
+            await service.approve_all(
+                group["group_id"], actor="actor-1", expected_version=group["version"]
+            )
+        assert writes == []
+    else:
+        approved = await service.approve_all(
+            group["group_id"], actor="actor-1", expected_version=group["version"]
+        )
+        assert approved.status == "approved"
+        assert len(writes) == 1

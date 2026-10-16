@@ -1802,6 +1802,7 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
     rows = [
         {
             "id": "handled",
+            "closing_date": "2026-09-18",
             "manually_closed": True,
             "cycle_state": "naturally_closed",
             "remaining_due": Decimal("507.85"),
@@ -1809,6 +1810,7 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
         },
         {
             "id": "excluded-forecast",
+            "closing_date": "2026-11-18",
             "manually_closed": False,
             "cycle_state": "open",
             "remaining_due": Decimal("507.85"),
@@ -1816,6 +1818,7 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
         },
         {
             "id": "active",
+            "closing_date": "2026-10-08",
             "manually_closed": False,
             "cycle_state": "naturally_closed",
             "remaining_due": Decimal("120.88"),
@@ -1823,6 +1826,7 @@ async def test_assistant_statement_scope_omits_user_handled_and_excluded_forecas
         },
         {
             "id": "new-forecast",
+            "closing_date": "2026-10-18",
             "manually_closed": False,
             "cycle_state": "open",
             "remaining_due": Decimal("12"),

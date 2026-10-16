@@ -35,15 +35,15 @@ describe('Account change proposal', () => {
       card_network: 'visa',
       card_last4: '1234',
       opening_balance: '-9007199254740993.01',
-      credit_card: { statement_day: 31, payment_due_day: 15 },
+      credit_card: { closing_date: '2026-10-31', due_date: '2026-11-15' },
     })
     proposal.status = 'approved'
     render(<AccountChangeProposal item={proposal} />)
     expect(screen.getByRole('button', { name: 'Show back of HSBC Visa' })).toBeInTheDocument()
     expect(screen.getByText('Credit card')).toBeInTheDocument()
     expect(screen.getByText('9007199254740993.01 HKD')).toBeInTheDocument()
-    expect(screen.getByText('Statement day')).toBeInTheDocument()
-    expect(screen.getByText('Payment due day')).toBeInTheDocument()
+    expect(screen.getByText('Statement date')).toBeInTheDocument()
+    expect(screen.getByText('Payment due date')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Account change details' })).toContainElement(
       screen.getByLabelText('Approved')
     )

@@ -56,21 +56,25 @@ def normalize_card_last4(value: str | None) -> str | None:
 
 
 class CreditCardProfileInput(BaseModel):
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, extra="forbid")
 
     issuer: str | None = Field(None, max_length=255)
     credit_limit: Decimal | None = Field(None, ge=0, allow_inf_nan=False, strict=False)
-    statement_day: int | None = Field(
+    closing_date: date | None = Field(
         None,
-        ge=1,
-        le=31,
-        description="Statement closing day; required when creating a credit card.",
+        strict=False,
+        description=(
+            "Statement closing date for the selected cycle; "
+            "future cycles repeat monthly from this date."
+        ),
     )
-    payment_due_day: int | None = Field(
+    due_date: date | None = Field(
         None,
-        ge=1,
-        le=31,
-        description="Payment due day; required when creating a credit card.",
+        strict=False,
+        description=(
+            "Payment due date for the selected cycle; "
+            "future cycles preserve its calendar-month offset."
+        ),
     )
     default_funding_account_id: str | None = Field(None)
     repayment_behavior: Literal["full", "minimum", "custom"] | None = None
@@ -79,8 +83,45 @@ class CreditCardProfileInput(BaseModel):
         None, gt=0, allow_inf_nan=False, strict=False
     )
 
+    @model_validator(mode="after")
+    def validate_cycle_dates(self):
+        dates = (self.closing_date, self.due_date)
+        if any(d is not None for d in dates):
+            if not all(d is not None for d in dates):
+                missing = [
+                    {"type": "missing", "loc": (field,), "input": None}
+                    for field in ("closing_date", "due_date")
+                    if getattr(self, field) is None
+                ]
+                raise ValidationError.from_exception_data(type(self).__name__, missing)
+            if not self.closing_date < self.due_date:
+                raise ValueError("Payment due date must follow the statement date")
+        return self
+
+
+class CreditCardCycleUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    closing_date: date
+    due_date: date
+    expected_closing_date: date
+    expected_due_date: date
+
 
 class CreditCardProfileResponse(CreditCardProfileInput):
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+    # Read-only legacy import metadata; editing uses concrete statement dates.
+    statement_day: int | None = Field(
+        None, ge=1, le=31, json_schema_extra={"readOnly": True}
+    )
+    payment_due_day: int | None = Field(
+        None, ge=1, le=31, json_schema_extra={"readOnly": True}
+    )
+    cycle_start_date: date | None = Field(None, strict=False)
+    current_statement_date: str | None = None
+    current_payment_due_date: str | None = None
+    next_statement_due_date: str | None = None
     credit_limit: float | None = Field(None, ge=0, allow_inf_nan=False)
     planned_monthly_payment: float | None = Field(None, gt=0, allow_inf_nan=False)
     installment_outstanding_amount: float | None = Field(
@@ -159,6 +200,31 @@ class CreditCardSeedStatementInput(BaseModel):
         return self
 
 
+class CreditCardCycleSpendingProgress(BaseModel):
+    """Cycle charges and current-rate projection, separate from payment obligations."""
+
+    as_of_date: str
+    period_day_count: int
+    observed_day_count: int
+    credit_limit: float | None
+    daily_spend: list[float] | None
+    cumulative_spend: list[float] | None
+    daily_payments: list[float] | None
+    cumulative_payments: list[float] | None
+    daily_statement_balances: list[float | None] | None = Field(
+        description=(
+            "Canonical end-of-day statement balances through closing or today; "
+            "null before ledger coverage."
+        ),
+    )
+    projected_cumulative_spend: list[float]
+    projected_due_date_amount: float | None
+    closing_day: int
+    daily_average_amount: float | None
+    exhaustion_day: float | None
+    exhaustion_date: str | None
+
+
 class CreditCardStatementResponse(BaseModel):
     model_config = ConfigDict(strict=False)
 
@@ -185,6 +251,7 @@ class CreditCardStatementResponse(BaseModel):
     previous_balance_display: float
     closing_balance_display: float
     closing_balance_kind: Literal["owing", "overpaid", "settled"]
+    spending_progress: CreditCardCycleSpendingProgress | None = None
     activity_amounts: dict[str, float]
     credit_activity_total: float
     correction_activity_total: float
@@ -398,8 +465,8 @@ class AccountCreateRequest(BaseModel):
     credit_card: CreditCardProfileInput | None = Field(
         default=None,
         description=(
-            "Required for credit_card accounts; provide statement_day "
-            "and payment_due_day (1-31)."
+            "Required for credit_card accounts; provide closing_date "
+            "and due_date as concrete dates."
         ),
     )
     seed_statement: CreditCardSeedStatementInput | None = Field(
@@ -456,10 +523,12 @@ class AccountCreateRequest(BaseModel):
             self.credit_card is not None or self.seed_statement is not None
         ) and self.account_type != "credit_card":
             raise ValueError("credit_card metadata requires account_type='credit_card'")
-        if self.account_type == "credit_card":
+        if self.account_type == "credit_card" and not (
+            self.credit_card is not None and self.credit_card.closing_date is not None
+        ):
             missing = [
                 {"type": "missing", "loc": ("credit_card", field), "input": None}
-                for field in ("statement_day", "payment_due_day")
+                for field in ("closing_date", "due_date")
                 if self.credit_card is None or getattr(self.credit_card, field) is None
             ]
             if missing:

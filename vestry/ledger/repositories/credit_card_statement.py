@@ -9,8 +9,9 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
+from vestry.ledger.budget_plan_progress import budget_plan_progress
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     quantize_currency_amount,
@@ -39,6 +40,7 @@ from vestry.ledger.services.credit_card_statements import (
     _month_with_delta,
     build_statement_drafts,
     compute_due_date,
+    current_statement,
     enumerate_closed_cycles,
     first_statement_cycle_start,
     payment_progress,
@@ -68,6 +70,117 @@ def statement_control_snapshot(row: dict[str, Any], control: str) -> dict[str, A
 
 class CreditCardStatementRepository(LedgerRepositoryBase):
     """Persist cycle identities and project amounts from ledger and bank facts."""
+
+    async def update_current_cycle(
+        self,
+        account_id: str,
+        *,
+        closing_date: date,
+        due_date: date,
+        expected_closing_date: date,
+        expected_due_date: date,
+    ) -> list[dict[str, Any]]:
+        async with session_scope() as session:
+            account = await self._load_credit_card_account(session, account_id)
+            if account is None:
+                raise ValueError("Credit card account not found")
+            await self.set_cycle_in_session(
+                session,
+                account,
+                closing_date=closing_date,
+                due_date=due_date,
+                expected=(expected_closing_date, expected_due_date),
+            )
+            return await self._list_in_session(session, account, ledger_business_date())
+
+    async def set_cycle_in_session(
+        self,
+        session: AsyncSession,
+        account: AccountModel,
+        *,
+        closing_date: date,
+        due_date: date,
+        expected: tuple[date, date] | None = None,
+    ) -> None:
+        if due_date <= closing_date:
+            raise ValueError("Payment due date must follow the statement date")
+        today = ledger_business_date()
+        drafts = await self.project_statements(session, account, today)
+        current = current_statement(drafts, today)
+        if expected is not None:
+            current = next(
+                (
+                    d
+                    for d in drafts
+                    if (d.cycle.closing_date, d.cycle.due_date) == expected
+                ),
+                None,
+            )
+            if current is None:
+                raise ValueError("The cycle has changed. Refresh and try again.")
+        if current is None:
+            raise ValueError("No statement schedule is configured")
+        if (current.cycle.closing_date, current.cycle.due_date) == (
+            closing_date,
+            due_date,
+        ):
+            return
+        previous = [
+            d for d in drafts if d.cycle.closing_date < current.cycle.closing_date
+        ]
+        # Only the two statement dates are user input. Accrual boundaries are
+        # derived from the preceding statement and must remain strictly ordered.
+        start = current.cycle.cycle_start
+        if closing_date <= start:
+            raise ValueError("Statement date must follow the preceding statement date")
+        later_rows = list(
+            (
+                await session.scalars(
+                    select(CreditCardStatementModel).where(
+                        CreditCardStatementModel.account_id == account.id,
+                        CreditCardStatementModel.closing_date
+                        > current.cycle.closing_date,
+                    )
+                )
+            ).all()
+        )
+        paid_ids = set(
+            (
+                await session.scalars(
+                    select(CreditCardStatementPaymentModel.statement_id).where(
+                        CreditCardStatementPaymentModel.statement_id.in_(
+                            [r.id for r in later_rows]
+                        )
+                    )
+                )
+            ).all()
+        )
+        for later in later_rows:
+            if later.closing_date <= today or self._has_recorded_history(
+                later, has_payments=later.id in paid_ids
+            ):
+                if closing_date >= later.closing_date:
+                    raise ValueError(
+                        "Statement date must precede the next recorded statement date"
+                    )
+            elif later.closing_date <= closing_date:
+                # Remove only a superseded generated boundary that would
+                # collide with this edit. Other identities survive projection.
+                await session.delete(later)
+        await session.flush()
+        for draft in previous:
+            await self._ensure_statement_record(session, account, draft)
+        row = await self._ensure_statement_record(session, account, current)
+        row.closing_date = closing_date
+        row.due_date = due_date
+        profile = account.credit_card_profile
+        profile.cycle_start_date = start
+        profile.closing_date = closing_date
+        profile.due_date = due_date
+        # Compatibility columns only; all anchored projections use exact dates.
+        profile.statement_day = closing_date.day
+        profile.payment_due_day = due_date.day
+        await session.flush()
 
     async def materialize_closed_statements(
         self,
@@ -154,6 +267,11 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 timeline_segment_state=timeline_segment_states[index],
                 as_of=today,
                 currency=account.currency,
+                credit_limit=(
+                    account.credit_card_profile.credit_limit
+                    if account.credit_card_profile
+                    else None
+                ),
             )
             for index, row in enumerate(kept)
         ]
@@ -480,6 +598,12 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         ledger balances and flows determine every derived monetary field.
         """
         profile = account.credit_card_profile
+        schedule_anchor = (
+            CardCycle(profile.cycle_start_date, profile.closing_date, profile.due_date)
+            if profile is not None
+            and getattr(profile, "cycle_start_date", None) is not None
+            else None
+        )
         rows = list(
             (
                 await session.scalars(
@@ -506,6 +630,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             cycle = CardCycle(row.cycle_start_date, row.closing_date, row.due_date)
             if (
                 scheduled
+                and schedule_anchor is None
                 and row.confirmed_balance is None
                 and (row.closing_date.year, row.closing_date.month)
                 not in confirmed_months
@@ -562,7 +687,16 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             start_date=date.min,
             end_date=as_of,
         )
-        if scheduled:
+        if schedule_anchor is not None:
+            starts = [
+                schedule_anchor.cycle_start,
+                *(
+                    c.cycle_start
+                    for c in preserved
+                    if c.closing_date <= schedule_anchor.cycle_start
+                ),
+            ]
+        elif scheduled:
             baseline_date = account.opening_balance_as_of
             history_start = baseline_date or min(
                 (flow["date"] for flow in flows),
@@ -575,7 +709,12 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         preserved = [
             cycle for cycle in preserved if cycle.closing_date > first_cycle_start
         ]
-        if preserved and first_cycle_start < preserved[0].cycle_start and scheduled:
+        if (
+            preserved
+            and first_cycle_start < preserved[0].cycle_start
+            and scheduled
+            and schedule_anchor is None
+        ):
             preserved = (
                 enumerate_closed_cycles(
                     statement_day=profile.statement_day,
@@ -586,19 +725,48 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 + preserved
             )
         flows = [flow for flow in flows if flow["date"] >= first_cycle_start]
+        payment_closings = {
+            str(row.id): row_cycles[row.id].closing_date for row in rows
+        }
+        flows = [
+            {
+                **flow,
+                "payment_closing_date": payment_closings.get(
+                    flow.get("payment_statement_id")
+                ),
+            }
+            for flow in flows
+        ]
         cycles = statement_cycles(
             statement_day=profile.statement_day if scheduled else None,
             payment_due_day=profile.payment_due_day if scheduled else None,
             first_cycle_start=first_cycle_start,
             as_of=as_of,
             preserved_cycles=preserved,
+            schedule_anchor=schedule_anchor,
         )
         opening_date = first_cycle_start - timedelta(days=1)
+        issued_cycles = [cycle for cycle in cycles if cycle.closing_date <= as_of]
+        latest_issued = issued_cycles[-1] if issued_cycles else None
+        # The timeline can advance from a settled issued statement to the open
+        # cycle. Fetch both candidates in the same canonical posting-basis read.
+        chart_dates = [
+            cycle.cycle_start + timedelta(days=i)
+            for cycle in cycles
+            if latest_issued is None or cycle.closing_date >= latest_issued.closing_date
+            for i in range(
+                max(0, (min(cycle.closing_date, as_of) - cycle.cycle_start).days + 1)
+            )
+        ]
         balances = await compute_account_balance_series(
             session=session,
             ledger_id=account.ledger_id,
             accounts=[account],
-            as_of_dates=[opening_date, *(min(c.closing_date, as_of) for c in cycles)],
+            as_of_dates=[
+                opening_date,
+                *(min(c.closing_date, as_of) for c in cycles),
+                *chart_dates,
+            ],
         )
         ledger_balances = {
             day: values.get(account.id) for day, values in balances.items()
@@ -627,6 +795,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 if row.confirmed_minimum_payment_due is not None
             },
             preserved_cycles=preserved,
+            schedule_anchor=schedule_anchor,
             currency=account.currency,
         )
 
@@ -648,6 +817,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         start_date: date,
         end_date: date,
     ) -> list[dict[str, Any]]:
+        payment_statement = aliased(CreditCardStatementModel)
         stmt = (
             select(
                 CurrentTransactionModel.id.label("transaction_id"),
@@ -656,6 +826,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 CurrentTransactionModel.source_type,
                 TransactionSourceIdentityModel.record_kind,
                 CreditCardStatementModel.closing_date.label("settlement_closing_date"),
+                payment_statement.id.label("payment_statement_id"),
                 PostingModel.amount_signed,
                 PostingModel.currency,
             )
@@ -697,6 +868,17 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 & (CreditCardStatementModel.account_id == account.id)
                 & (CreditCardStatementModel.ledger_id == account.ledger_id),
             )
+            .outerjoin(
+                CreditCardStatementPaymentModel,
+                CreditCardStatementPaymentModel.transaction_id
+                == CurrentTransactionModel.id,
+            )
+            .outerjoin(
+                payment_statement,
+                (payment_statement.id == CreditCardStatementPaymentModel.statement_id)
+                & (payment_statement.account_id == account.id)
+                & (payment_statement.ledger_id == account.ledger_id),
+            )
             .where(
                 CurrentTransactionModel.ledger_id == account.ledger_id,
                 CurrentTransactionModel.date >= start_date,
@@ -715,6 +897,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 "source_type": row.source_type,
                 "record_kind": row.record_kind,
                 "settlement_closing_date": row.settlement_closing_date,
+                "payment_statement_id": self._uuid_str(row.payment_statement_id),
             }
             for row in rows
         ]
@@ -923,6 +1106,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         timeline_segment_state: str | None = None,
         as_of: date | None = None,
         currency: str,
+        credit_limit: Decimal | None = None,
     ) -> dict[str, Any]:
         today = as_of or ledger_business_date()
         previous_balance = (
@@ -958,6 +1142,73 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             minimum_paid_amount=cash_paid,
             currency=currency,
         )
+        cycle_progress = None
+        if activity.daily_charges is not None:
+            observed = len(activity.daily_charges)
+            days = (activity.cycle.due_date - activity.cycle.cycle_start).days + 1
+            completed = max(0, observed - 1) if is_open else observed
+            rate = (
+                sum(activity.daily_charges[:completed], Decimal(0)) / completed
+                if completed > 0
+                else None
+            )
+            projected = (
+                self._money(
+                    activity.new_charges + rate * (days - observed), currency=currency
+                )
+                if today <= activity.cycle.due_date and rate is not None
+                else None
+            )
+            payment_total = Decimal(0)
+            cumulative_payments = []
+            for amount in activity.daily_payments or ():
+                payment_total += amount
+                cumulative_payments.append(
+                    float(self._money(payment_total, currency=currency))
+                )
+            cycle_progress = {
+                "daily_statement_balances": [
+                    float(amount) if amount is not None else None
+                    for amount in activity.daily_statement_balances
+                ]
+                if activity.daily_statement_balances is not None
+                else None,
+                "daily_payments": [float(amount) for amount in activity.daily_payments]
+                if activity.daily_payments is not None
+                else None,
+                "cumulative_payments": cumulative_payments
+                if activity.daily_payments is not None
+                else None,
+                **budget_plan_progress(
+                    period_start=activity.cycle.cycle_start,
+                    period_end=activity.cycle.due_date,
+                    as_of_date=min(today, activity.cycle.closing_date),
+                    budget=credit_limit or Decimal(0),
+                    spent=activity.new_charges,
+                    daily_spend=activity.daily_charges,
+                    projected_amount=float(projected)
+                    if projected is not None
+                    else None,
+                    currency=currency,
+                ),
+                "as_of_date": today.isoformat(),
+                "period_day_count": days,
+                "closing_day": (
+                    activity.cycle.closing_date - activity.cycle.cycle_start
+                ).days
+                + 1,
+                "credit_limit": float(credit_limit)
+                if credit_limit is not None
+                else None,
+                "projected_due_date_amount": float(projected)
+                if projected is not None
+                else None,
+                "daily_average_amount": float(
+                    self._money(activity.new_charges / observed, currency=currency)
+                )
+                if observed
+                else None,
+            }
         excluded = activity.excluded_carry_amount
         return {
             "id": self._uuid_str(row.id),
@@ -984,8 +1235,15 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             else "overpaid"
             if activity.statement_balance < 0
             else "settled",
+            "spending_progress": cycle_progress,
             "activity_amounts": activity.activity_amounts,
-            "credit_activity_total": activity.payments_credits,
+            "credit_activity_total": sum(
+                (
+                    activity.activity_amounts[tx_id]
+                    for tx_id in activity.credit_transaction_ids
+                ),
+                Decimal(0),
+            ),
             "correction_activity_total": activity.correction_activity_total,
             "charge_transaction_ids": list(activity.charge_transaction_ids),
             "credit_transaction_ids": list(activity.credit_transaction_ids),

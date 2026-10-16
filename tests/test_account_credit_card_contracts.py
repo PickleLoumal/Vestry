@@ -282,8 +282,8 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
         credit_card={
             "issuer": "HSBC",
             "credit_limit": 50000,
-            "statement_day": 12,
-            "payment_due_day": 28,
+            "closing_date": "2026-10-12",
+            "due_date": "2026-10-28",
             "default_funding_account_id": str(uuid.uuid4()),
         },
     )
@@ -292,7 +292,7 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
     assert request.card_last4 == "1234"
     assert request.credit_card is not None
     assert request.credit_card.credit_limit == 50000
-    assert request.credit_card.statement_day == 12
+    assert request.credit_card.closing_date == date(2026, 10, 12)
     assert request.credit_card.default_funding_account_id is not None
 
 
@@ -302,7 +302,7 @@ def test_account_create_request_accepts_unionpay_card_network() -> None:
         currency_code="USD",
         account_type="credit_card",
         card_network="unionpay",
-        credit_card={"statement_day": 12, "payment_due_day": 28},
+        credit_card={"closing_date": "2026-10-12", "due_date": "2026-10-28"},
     )
 
     assert request.card_network == "unionpay"
@@ -313,7 +313,7 @@ def test_account_create_rejects_card_profile_for_non_card_type():
         AccountCreateRequest(
             name="Everyday Cash",
             account_type="asset",
-            credit_card={"statement_day": 12},
+            credit_card={"closing_date": "2026-10-12", "due_date": "2026-10-28"},
         )
 
 
@@ -358,8 +358,8 @@ def test_account_create_request_accepts_credit_card_seed_statement() -> None:
         account_type="credit_card",
         opening_balance=-2000,
         credit_card={
-            "statement_day": 16,
-            "payment_due_day": 8,
+            "closing_date": "2026-06-16",
+            "due_date": "2026-07-08",
         },
         seed_statement={
             "statement_balance": 2000,
@@ -861,3 +861,30 @@ def test_credit_card_statement_window_advances_on_exact_closing_date() -> None:
         date(2026, 5, 16),
         date(2026, 6, 16),
     )
+
+
+def test_account_edit_contract_rejects_legacy_days_and_cycle_start():
+    from vestry.presentation.schemas.accounts import (
+        CreditCardCycleUpdateRequest,
+        CreditCardProfileInput,
+    )
+
+    for extra in (
+        {"statement_day": 14},
+        {"payment_due_day": 8},
+        {"cycle_start_date": "2026-09-14"},
+    ):
+        with pytest.raises(ValidationError):
+            CreditCardProfileInput.model_validate(
+                {"closing_date": "2026-10-14", "due_date": "2026-11-08", **extra}
+            )
+    with pytest.raises(ValidationError):
+        CreditCardCycleUpdateRequest.model_validate(
+            {
+                "closing_date": "2026-10-14",
+                "due_date": "2026-11-08",
+                "expected_closing_date": "2026-10-14",
+                "expected_due_date": "2026-11-08",
+                "cycle_start_date": "2026-09-14",
+            }
+        )

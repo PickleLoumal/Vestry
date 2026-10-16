@@ -27,8 +27,60 @@ def flow(id, amount, *, kind="transfer", target=None, correction=None):
         "card_currency": "HKD",
         "entry_kind": kind,
         "payment_closing_date": target,
-        "correction_closing_date": correction,
+        "settlement_closing_date": correction,
     }
+
+
+@pytest.mark.parametrize(
+    "payment_date",
+    [date(2026, 9, 10), date(2026, 9, 28), date(2026, 10, 17), date(2026, 11, 10)],
+)
+def test_payment_binding_owns_display_once_without_moving_posted_money(payment_date):
+    def build(target):
+        return build_statement_drafts(
+            statement_day=14,
+            payment_due_day=8,
+            opening_owed=D("10000"),
+            as_of=date(2026, 11, 20),
+            first_cycle_start=date(2026, 8, 14),
+            currency="HKD",
+            flows=[
+                {**flow("payment", "1000", target=target), "date": payment_date},
+                # A refund with target metadata must still follow its posting date.
+                {
+                    **flow("refund", "40", kind="income", target=target),
+                    "date": payment_date,
+                },
+            ],
+        )
+
+    dated = build(None)
+    bound = build(date(2026, 10, 14))
+    owner = next(d for d in bound if "payment" in d.credit_transaction_ids)
+    assert owner.cycle.closing_date == date(2026, 10, 14)
+    assert owner.activity_amounts["payment"] == D("1000")
+    assert sum("payment" in d.credit_transaction_ids for d in bound) == 1
+    assert [d.cycle for d in bound if "refund" in d.credit_transaction_ids] == [
+        d.cycle for d in dated if "refund" in d.credit_transaction_ids
+    ]
+    for before, after in zip(dated, bound, strict=True):
+        for field in (
+            "statement_balance",
+            "previous_balance",
+            "paid_amount",
+            "cash_payments",
+            "settlement_cash_payments",
+            "payments_credits",
+            "daily_payments",
+            "daily_statement_balances",
+        ):
+            assert getattr(before, field) == getattr(after, field), field
+
+
+def test_unknown_payment_binding_falls_back_to_posting_cycle():
+    drafts = project([flow("payment", "1000", target=date(2030, 1, 14))])
+    owner = next(d for d in drafts if "payment" in d.credit_transaction_ids)
+    assert owner.cycle.closing_date == date(2026, 10, 14)
 
 
 @pytest.mark.parametrize("payment,correction", [("800", "200"), ("1200", "-200")])
@@ -41,7 +93,9 @@ def test_closed_reconciliation_and_delete_use_one_projection(payment, correction
     ]
     september, october, november = project(activities)
     assert september.statement_balance == september.paid_amount == 1000
-    assert october.credit_transaction_ids == ("payment",)
+    assert september.credit_transaction_ids == ("payment",)
+    assert not october.credit_transaction_ids
+    assert october.cash_payments == D(payment)
     assert not september.correction_transaction_ids
     assert october.previous_balance == 1000
     assert october.statement_balance == november.previous_balance == 300

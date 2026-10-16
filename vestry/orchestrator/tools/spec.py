@@ -750,6 +750,14 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "User-handled (manually closed) statements and fully excluded open-cycle plans are omitted before evidence generation. Includes cash_paid_amount, settlement paid_amount, "
             "remaining_due, cycle boundaries, reminder state and per-statement carry_forward_disabled. "
             "All amounts come from the canonical statement projection. An open cycle is a forecast. "
+            "is_current identifies the latest issued statement; payment_eligible is true only for "
+            "that current issued, unpaid, assistant-visible bill. Older bills and the next open "
+            "cycle remain readable, but are not payment entries. Passing a due date alone does "
+            "not advance the current statement. spending_progress contains canonical daily "
+            "charges, cash payments by posting date, statement balances and a current-rate "
+            "projection. Daily balances can be null before ledger coverage; projected spending "
+            "is not a finalized bill or amount due. Payment window spans closing to due date. "
+            "The saved result retains full daily series; the model view summarizes them. "
             "is_confirmed=false means ledger-derived, not a bank-confirmed bill. "
             "Closing-day activity belongs to the cycle ending that day; the following cycle "
             "starts after that boundary. Do not sum overlapping carried balances. "
@@ -773,8 +781,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         description=(
             "Select a recorded statement and asset funding account for "
             "propose_credit_card_payment. Omit account_id for all cards. "
-            "These are payment choices, not additive cash obligations: both old "
-            "naturally closed bills and the open cycle may contain carried balances. User-handled statements and fully excluded forecasts are omitted. "
+            "These are payment choices, not additive cash obligations. Only the current issued "
+            "statement with positive remaining due is payable. Historical bills and the next "
+            "open cycle are read-only here. User-handled and paid current bills are omitted; "
+            "never fall back to an older bill. The due date passing alone does not select a new bill. "
             "remaining_due deducts applied payments but does not remove carry "
             "overlap between statements. For payment-window totals, use "
             "ledger_upcoming_payments_read, which removes that overlap. "
@@ -1803,11 +1813,11 @@ def _ledger_read_tool_def(
                 if name == "ledger_transactions_query"
                 else "7"
                 if name == "ledger_upcoming_payments_read"
-                else "6"
+                else "7"
                 if name == "ledger_credit_card_payment_options_read"
                 else "5"
                 if name == "ledger_installments_read"
-                else "7"
+                else "8"
                 if name == "ledger_card_statement_read"
                 else "5"
                 if name == "ledger_accounts_read"
@@ -1911,9 +1921,9 @@ def _proposal_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version={
-                "propose_account_change": "3",
+                "propose_account_change": "4",
                 "propose_category_change": "4",
-                "propose_credit_card_payment": "5",
+                "propose_credit_card_payment": "6",
                 "propose_credit_card_statement_control": "3",
                 "propose_goal_definition_change": "3",
                 "propose_goal_lifecycle_transition": "3",

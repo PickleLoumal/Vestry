@@ -1891,6 +1891,36 @@ def extract_card_statement_read_evidence(
                     group="card_statement",
                     metadata=metadata,
                 )
+            progress = statement.get("spending_progress")
+            if isinstance(progress, dict):
+                for field, measure in (
+                    ("credit_limit", "credit_limit"),
+                    ("projected_due_date_amount", "projected_cycle_spending"),
+                    ("daily_average_amount", "cycle_daily_average_spending"),
+                ):
+                    if progress.get(field) is None:
+                        continue
+                    _add_currency_evidence(
+                        rows,
+                        label=(
+                            f"{card['account_name']} "
+                            f"{statement['closing_date']} {field}"
+                        ),
+                        value=progress[field],
+                        currency=card["currency"],
+                        locator=f"cards.{card_index}.statements.{index}.spending_progress.{field}",
+                        api_endpoint="tool:ledger_card_statement_read",
+                        calculation_method=(
+                            "Canonical cycle spending progress; "
+                            "projections are estimates, not amounts due"
+                        ),
+                        group="card_statement",
+                        metadata=metadata,
+                        entity_scope=statement["id"],
+                        temporal_scope=progress["as_of_date"],
+                        measure=measure,
+                        per_unit="day" if field == "daily_average_amount" else None,
+                    )
             _complete_record_evidence(
                 rows,
                 start=start,
@@ -1910,6 +1940,9 @@ def extract_card_statement_read_evidence(
                     "carry_forward_disabled": "boolean",
                     "payment_attribution_basis": "string",
                     "payment_eligible": "boolean",
+                    "is_current": "boolean",
+                    "spending_progress.as_of_date": "date",
+                    "spending_progress.exhaustion_date": "date",
                     "recommendation_allowed": "boolean",
                 },
                 api_endpoint="tool:ledger_card_statement_read",

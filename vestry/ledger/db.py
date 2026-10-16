@@ -223,8 +223,17 @@ async def session_scope() -> AsyncGenerator[AsyncSession, None]:
 
 
 @asynccontextmanager
-async def ledger_read_snapshot_scope() -> AsyncGenerator[AsyncSession, None]:
-    """Own one read-only repeatable-read transaction for coordinated reads."""
+async def ledger_read_snapshot_scope(
+    *, reuse_existing: bool = False
+) -> AsyncGenerator[AsyncSession, None]:
+    """Own a read snapshot, or explicitly participate in a caller's unit of work.
+
+    A reused transaction retains the caller's isolation level and ownership.
+    """
+    existing = _unit_of_work_session.get()
+    if reuse_existing and existing is not None:
+        yield existing
+        return
 
     await initialize_ledger_engine()
     session_factory = get_async_session_factory()
