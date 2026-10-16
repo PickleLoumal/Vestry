@@ -1,4 +1,4 @@
-import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
+import { AnchoredPreview } from '@/components/ui/AnchoredPreview'
 import { useReducedMotion } from 'framer-motion'
 import {
   type PointerEvent,
@@ -12,11 +12,10 @@ import {
   useRef,
   useState,
 } from 'react'
-import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { ChatMessage } from './types'
 import type { ChatTranscriptViewport } from './ChatTranscriptViewport'
+import type { ChatMessage } from './types'
 import './chat-navigation-rail.css'
 
 // Codex 26.1007.30912: one anchored preview and persistent marker groups.
@@ -565,23 +564,10 @@ function NavigationTooltip({
   anchor: HTMLButtonElement
   item: NavigationItem
 }) {
-  const { refs, floatingStyles } = useFloating({
-    elements: { reference: anchor },
-    placement: 'right',
-    middleware: [offset(0), flip({ padding: 8 }), shift({ padding: 8 })],
-    whileElementsMounted: autoUpdate,
-  })
-  return createPortal(
-    <div
-      ref={refs.setFloating}
-      id={id}
-      role="tooltip"
-      className="chat-navigation-preview"
-      style={floatingStyles}
-    >
+  return (
+    <AnchoredPreview id={id} anchor={anchor} className="chat-navigation-preview">
       <NavigationPreview label={item.label} response={item.response} />
-    </div>,
-    document.body
+    </AnchoredPreview>
   )
 }
 

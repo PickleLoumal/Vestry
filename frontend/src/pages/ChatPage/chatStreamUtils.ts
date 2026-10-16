@@ -15,7 +15,6 @@ import {
   parseProposalGroupFromToolOutput,
   parseProposalGroupPayload,
 } from '@/shared/api/streaming'
-import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import {
   type AnswerDocument,
   type AttributionGraphSnapshot,
@@ -30,7 +29,6 @@ import type {
   ToolActivityDetails,
   ToolPermissionState,
 } from './types'
-import { getTimeCode } from './utils'
 
 /** Maximum thinking steps to retain (prevents memory issues in long conversations) */
 export const MAX_THINKING_STEPS = 200
@@ -589,15 +587,6 @@ export function createBatchedThrottle<T>(
 
   return { add, flush: flushBatch }
 }
-
-const formatSessionTimestamp = (createdAt: string): string =>
-  new Date(createdAt).toLocaleTimeString('en-US', {
-    timeZone: getActiveProfileTimezone(),
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
 
 const failedHistoryContent = (item: SessionHistoryItem): string => {
   const markdown = isNonEmptyString(item.markdown) ? item.markdown.trim() : null
@@ -1179,7 +1168,7 @@ export const buildUserMessage = (
   mentions: mentions && mentions.length > 0 ? mentions : undefined,
   images: images && images.length > 0 ? images : undefined,
   files: files && files.length > 0 ? files : undefined,
-  timestamp: getTimeCode(),
+  timestamp: new Date().toISOString(),
 })
 
 /** Strategist placeholder that streams thinking/answer until the turn commits. */
@@ -1187,7 +1176,7 @@ export const buildLoadingMessage = (messageId: number, thinkingStartTime: number
   id: messageId,
   role: 'strategist',
   content: '',
-  timestamp: getTimeCode(),
+  timestamp: new Date(thinkingStartTime).toISOString(),
   isLoading: true,
   streamComplete: false,
   thinkingSteps: [],
@@ -1211,7 +1200,7 @@ export const buildChatHistoryFromHistory = (
   let msgId = startingMessageId
 
   for (const item of history) {
-    const timestamp = formatSessionTimestamp(item.created_at)
+    const timestamp = item.created_at
     const succeeded = item.success !== false
     const thinkingSteps = normalizeThinkingTimeline(item.thinking_steps)
     const hasThinkingSteps = thinkingSteps.length > 0

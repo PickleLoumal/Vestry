@@ -1,0 +1,20 @@
+/* MIT (c) 2026 Caho1. AttachmentCard.tsx and cds-theme.css, revision 2834bc1. */
+.composer-attachment {
+  animation: file-thumbnail-grow-in 250ms cubic-bezier(.165, .84, .44, 1);
+  transition: all 200ms;
+}
+@keyframes file-thumbnail-grow-in {
+  0% { opacity: 0; transform: scale(0.85); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-attachment { animation: none; transition: none; }
+}
+
+/* ContainerResponsiveBar.tsx: source 480px and 384px rules, bound to existing slots. */
+@container toolbar (max-width: 480px) {
+  .source-composer-model-pill > span:nth-child(2) { display: none; }
+}
+@container toolbar (max-width: 384px) {
+  .source-composer-model-pill > span:first-child { max-width: 72px; }
+}

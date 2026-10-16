@@ -24,6 +24,7 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
+import { MessageTimestamp } from './MessageTimestamp'
 import { ChatSourceAttachment } from './ChatCsvPreview'
 import { copyTextToClipboard } from './clipboard'
 import { ChatMentionPill } from './mentions/ChatMentionPill'
@@ -304,7 +305,7 @@ export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble
     mentions: item.mentions,
     images: item.images,
     files: item.files,
-    timestamp: '',
+    timestamp: item.timestamp ?? '',
   }
 
   const bubble = item.content ? (
@@ -321,7 +322,7 @@ export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble
 
   return (
     <div
-      className="group flex w-full flex-col items-end justify-end gap-1"
+      className="group group/user-message flex w-full flex-col items-end justify-end gap-1"
       data-steering-user-message
       data-steering-status={item.status}
     >
@@ -330,10 +331,14 @@ export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble
         <UserMessageFiles msg={msg} />
         {bubble}
       </div>
-      <div className="flex flex-row-reverse items-center gap-1">
+      <div className="flex items-center gap-1">
         <div className="me-1 ms-1 flex items-center gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
           {copyAction}
         </div>
+        <MessageTimestamp
+          timestamp={msg.timestamp}
+          className="ml-2 group-hover/user-message:opacity-100"
+        />
       </div>
     </div>
   )
@@ -349,7 +354,7 @@ export const TranscriptRow = memo(function TranscriptRow({
   if (isUser) {
     return (
       <div className="flex w-full min-w-0 justify-end py-1">
-        <div className="group flex w-full min-w-0 flex-col items-end justify-end gap-1">
+        <div className="group group/user-message flex w-full min-w-0 flex-col items-end justify-end gap-1">
           <div className="flex w-full min-w-0 flex-col items-end gap-2" data-user-message-content>
             <UserMessageImages msg={msg} />
             <UserMessageFiles msg={msg} />
@@ -387,6 +392,10 @@ export const TranscriptRow = memo(function TranscriptRow({
                 </button>
               ) : null}
               <UserMessageCopyButton content={msg.content} />
+              <MessageTimestamp
+                timestamp={msg.timestamp}
+                className="ml-2 group-hover/user-message:opacity-100"
+              />
             </div>
           </div>
         </div>
@@ -395,11 +404,17 @@ export const TranscriptRow = memo(function TranscriptRow({
   }
 
   return (
-    <div className="py-1">
+    <div className="group/system-message py-1">
       <div className="max-w-5xl rounded-2xl border border-border bg-surface-soft px-4 py-3 text-[14px] leading-7 text-strong">
         <CollapsibleMessageBody key={msg.content}>
           <div className="whitespace-pre-wrap">{msg.content}</div>
         </CollapsibleMessageBody>
+      </div>
+      <div className="mt-1 flex max-w-5xl justify-end">
+        <MessageTimestamp
+          timestamp={msg.timestamp}
+          className="group-hover/system-message:opacity-100"
+        />
       </div>
     </div>
   )

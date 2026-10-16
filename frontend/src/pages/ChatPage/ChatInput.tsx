@@ -1,4 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
+import { AnimatePresence, motion } from 'motion/react'
+import './composer-interactions.css'
 import { createPortal } from 'react-dom'
 import { UploadCardIllustration } from '@/components/ui/UploadCardIllustration'
 import {
@@ -7,7 +10,6 @@ import {
   SchoolTieIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowUp02Icon } from '@/components/common/sharpArrowIcons'
 import { ChatAttachmentIcon, CsvPreviewButton, useWorkspaceUploads } from './ChatCsvPreview'
 import { type ReactNode, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -33,6 +35,7 @@ import type { ChatModelProvider } from './chatModelSelection'
 import { ContextWindowIndicator } from './ContextWindowIndicator'
 import { FinancialMissionPlanChip } from './FinancialMissionPlanChip'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
+import { TurnSubmitButton } from './TurnSubmitButton'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
 import type { ContextWindowUsage } from './types'
@@ -107,78 +110,6 @@ async function resolveStagedChatAttachments(
   }
   if (failure) throw failure.reason
   return isActiveSession ? successful : []
-}
-
-interface TurnSubmitButtonProps {
-  isProcessing: boolean
-  canSend: boolean
-  interruptPending: boolean
-  queueingPreference: ChatQueueingPreference
-  onSend: () => void
-  onStop?: () => void
-}
-
-function TurnSubmitButton({
-  isProcessing,
-  canSend,
-  interruptPending,
-  queueingPreference,
-  onSend,
-  onStop,
-}: TurnSubmitButtonProps) {
-  if (isProcessing && onStop) {
-    if (canSend) {
-      return (
-        <button
-          type="button"
-          onClick={onSend}
-          className="group flex size-7 items-center justify-center rounded-full bg-inverse text-inverse-foreground transition-colors duration-150 hover:bg-inverse/90"
-          aria-label={queueingPreference === 'queue' ? 'Queue message' : 'Steer active turn'}
-        >
-          <HugeiconsIcon
-            icon={ArrowUp02Icon}
-            size={20}
-            strokeWidth={1.6}
-            className="opacity-90 transition-opacity group-hover:opacity-100"
-          />
-        </button>
-      )
-    }
-    return (
-      <button
-        type="button"
-        onClick={onStop}
-        disabled={interruptPending}
-        className="group flex size-7 items-center justify-center rounded-full bg-inverse text-inverse-foreground transition-colors duration-150 hover:bg-inverse/90 disabled:cursor-wait"
-        aria-label="Stop generation"
-      >
-        <span className="block size-2.5 shrink-0 rounded-[2px] bg-background" aria-hidden />
-      </button>
-    )
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={onSend}
-      disabled={!canSend}
-      className={cn(
-        'group flex size-7 items-center justify-center rounded-full text-inverse-foreground transition-colors duration-150',
-        canSend ? 'bg-inverse hover:bg-inverse/90' : 'cursor-not-allowed bg-zinc-400 dark:bg-disabled'
-      )}
-      aria-label="Send message"
-    >
-      <HugeiconsIcon
-        icon={ArrowUp02Icon}
-        size={20}
-        strokeWidth={1.6}
-        className={cn(
-          'transition-opacity',
-          canSend ? 'opacity-90 group-hover:opacity-100' : 'opacity-100'
-        )}
-      />
-    </button>
-  )
 }
 
 function MissionModeIndicator({ onClear }: { onClear: () => void }) {
@@ -291,6 +222,7 @@ export const ChatInput = memo(function ChatInput({
   const [mentions, setComposerMentions] = useState(externalMentions)
   const [images, setImages] = useState<ChatImageAttachment[]>([])
   const [previewImageId, setPreviewImageId] = useState<string | null>(null)
+  const reduceMotion = usePrefersReducedMotion()
   const [isDragActive, setIsDragActive] = useState(false)
   const [files, setFiles] = useState<ChatFileAttachment[]>([])
   const [pendingUploads, setPendingUploads] = useState(0)
@@ -570,29 +502,42 @@ export const ChatInput = memo(function ChatInput({
           data-chat-input-mode="default"
           className="vestry-chat-composer-surface relative flex flex-col rounded-[20px] border transition-[border-color,box-shadow] duration-200 ease-out"
         >
-          {isDragActive ? createPortal(
-            <output
-              className="pointer-events-none absolute inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden rounded-[inherit] bg-background/70 text-muted-foreground"
-              data-composer-file-drop-overlay
-            >
-              <span aria-hidden className="absolute inset-0 rounded-[inherit] bg-gradient-to-b from-[#587DBA]/[0.02] dark:from-foreground/[0.02] to-transparent" />
-              <span
-                aria-hidden
-                className="absolute inset-0 rounded-[inherit] p-px dark:[--drop-edge:rgb(255_255_255_/_0.25)]"
-                style={{
-                  background: 'linear-gradient(to bottom, var(--drop-edge, rgb(88 125 186 / 0.25)), transparent)',
-                  mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                  maskComposite: 'exclude',
-                }}
-              />
-              <UploadCardIllustration variant="file" expanded animateOnMount />
-              <span className="mt-6 text-sm font-medium text-strong">Drop to attach</span>
-              <span className="mt-3 text-center text-[13px] leading-5 text-subtle">
-                Release to add files to this chat
-              </span>
-            </output>,
-            dropOverlayContainer ?? document.body
-          ) : null}
+            {createPortal(
+              <AnimatePresence initial={false}>
+                {isDragActive ? (
+                  <motion.output
+                    key="composer-drop-target"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: reduceMotion ? 0 : 0.12 }}
+                    className="pointer-events-none absolute inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden rounded-[inherit] bg-background/70 text-muted-foreground"
+                    data-composer-file-drop-overlay
+                  >
+                    <span
+                      aria-hidden
+                      className="absolute inset-0 rounded-[inherit] bg-gradient-to-b from-[#587DBA]/[0.02] dark:from-foreground/[0.02] to-transparent"
+                    />
+                    <span
+                      aria-hidden
+                      className="absolute inset-0 rounded-[inherit] p-px dark:[--drop-edge:rgb(255_255_255_/_0.25)]"
+                      style={{
+                        background:
+                          'linear-gradient(to bottom, var(--drop-edge, rgb(88 125 186 / 0.25)), transparent)',
+                        mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                        maskComposite: 'exclude',
+                      }}
+                    />
+                    <UploadCardIllustration variant="file" expanded animateOnMount />
+                    <span className="mt-6 text-sm font-medium text-strong">Drop to attach</span>
+                    <span className="mt-3 text-center text-[13px] leading-5 text-subtle">
+                      Release to add files to this chat
+                    </span>
+                  </motion.output>
+                ) : null}
+              </AnimatePresence>,
+              dropOverlayContainer ?? document.body
+            )}
           <div className="min-w-0">
             {(images.length > 0 || files.length > 0) ? (
               <div className="p-2 pb-1.5" data-composer-attachments data-visible-attachments>
@@ -605,7 +550,7 @@ export const ChatInput = memo(function ChatInput({
                     {images.map((image) => (
                       <div
                         key={image.id}
-                        className="group/attachment relative inline-flex size-20 shrink-0 cursor-default overflow-visible rounded-[10px] border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                        className="composer-attachment group/attachment relative inline-flex size-20 shrink-0 cursor-default overflow-visible rounded-[10px] border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                       >
                         <ImagePreviewDialog
                           src={image.previewUrl ?? image.contentHref}
@@ -653,7 +598,7 @@ export const ChatInput = memo(function ChatInput({
                     {files.map((file) => (
                       <div
                         key={file.id}
-                        className="group/attachment relative flex h-20 w-80 shrink-0 items-center gap-3 rounded-[16px] border border-border bg-background px-3 pr-8"
+                        className="composer-attachment group/attachment relative flex h-20 w-80 shrink-0 items-center gap-3 rounded-[16px] border border-border bg-background px-3 pr-8"
                       >
                         <ChatAttachmentIcon file={file} />
                         <span className="min-w-0">
@@ -719,7 +664,7 @@ export const ChatInput = memo(function ChatInput({
                 placeholderText={composerPlaceholder}
                 disabled={isUploading}
                 canSend={
-                  !sendDisabled && !isUploading && (input.trim().length > 0 || images.length > 0 || files.length > 0)
+                  !sendDisabled && !isUploading && (Boolean(input.trim()) || images.length > 0 || files.length > 0)
                 }
                 focusKey={focusKey}
                 mentionMenuOpenKey={mentionMenuOpenKey}
@@ -733,7 +678,7 @@ export const ChatInput = memo(function ChatInput({
             </div>
           </div>
 
-          <div className="@container/composer-footer flex items-center justify-between px-1.5 pb-1.5 pt-0">
+          <div className="@container/toolbar flex items-center justify-between px-1.5 pb-1.5 pt-0">
             {/* Left: Mention picker */}
             <div className="flex items-center gap-[5px]">
               <Tooltip triggerPopupOpen={mentionMenuOpen}>
@@ -783,6 +728,7 @@ export const ChatInput = memo(function ChatInput({
                   dropUp={dropUp}
                   pillSize="compact"
                   enableShortcut
+                  className="source-composer-model-pill"
                 />
               </div>
 
@@ -790,6 +736,8 @@ export const ChatInput = memo(function ChatInput({
               <div className="ml-1 flex items-center gap-1">
                 <TurnSubmitButton
                   isProcessing={isProcessing}
+                  uploading={isUploading}
+                  hasDraft={Boolean(input.trim()) || isUploading || images.length > 0 || files.length > 0}
                   canSend={
                     !sendDisabled && !isUploading && (Boolean(input.trim()) || images.length > 0 || files.length > 0)
                   }

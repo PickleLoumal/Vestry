@@ -712,6 +712,7 @@ describe('history reconstruction', () => {
       role: 'user',
       content: 'How is my runway?',
       interactionId: 'hist-1',
+      timestamp: '2026-03-28T02:00:00Z',
     })
     expect(messages[1]).toMatchObject({
       id: 101,
@@ -720,6 +721,7 @@ describe('history reconstruction', () => {
       answerRevealOrigin: 'immediate',
       content: 'Runway is 11 months.',
       interactionId: 'hist-1',
+      timestamp: '2026-03-28T02:00:00Z',
       document: answer.document,
       attribution: answer.attribution,
       feedback: 'up',

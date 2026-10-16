@@ -64,7 +64,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 3
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 4
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -717,6 +717,7 @@ export class ChatTranscriptStore {
         mentions: input.mentions,
         images: input.images,
         files: input.files,
+        timestamp: new Date().toISOString(),
         status: 'pending',
       })
     )
@@ -803,6 +804,7 @@ export class ChatTranscriptStore {
   ): boolean {
     if (message.item.type !== 'userMessage') return false
     const item = message.item
+    const timestamp = new Date(message.startedAtMs).toISOString()
     if (runtime.seenThreadItemIds.has(item.id)) return false
     runtime.seenThreadItemIds.add(item.id)
 
@@ -885,6 +887,7 @@ export class ChatTranscriptStore {
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
           files: files.length > 0 ? files : undefined,
+          timestamp,
           status: 'accepted',
         })
       )
@@ -905,6 +908,7 @@ export class ChatTranscriptStore {
           images: images.length > 0 ? images : undefined,
           files: files.length > 0 ? files : undefined,
           interactionId: message.turnId,
+          timestamp,
         }
       }
       if (activeRun?.requestId === item.clientId) {
@@ -935,6 +939,7 @@ export class ChatTranscriptStore {
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
           files: files.length > 0 ? files : undefined,
+          timestamp,
           status: 'accepted',
         })
       )
@@ -952,6 +957,7 @@ export class ChatTranscriptStore {
         files
       ),
       interactionId: message.turnId,
+      timestamp,
     }
     let insertAt = -1
     for (let index = current.messages.length - 1; index >= 0; index -= 1) {
@@ -1655,6 +1661,18 @@ export class ChatTranscriptStore {
     const thinkingStartTime =
       typeof startedAt === 'number' && Number.isFinite(startedAt) ? startedAt * 1000 : null
     if (thinkingStartTime !== null) run.thinkingStartTime = thinkingStartTime
+    const message = this.getSnapshot(sessionId).messages.find(
+      (candidate) => candidate.id === run.loadingMessageId
+    )
+    if (thinkingStartTime !== null && !message?.answerItemId) {
+      this.dispatchSilent(
+        sessionId,
+        chatPageActions.setMessageTimestamp(
+          run.loadingMessageId,
+          new Date(thinkingStartTime).toISOString()
+        )
+      )
+    }
     this.dispatchSilent(
       sessionId,
       chatPageActions.setMessageTurnTiming(run.loadingMessageId, {
@@ -1738,6 +1756,8 @@ export class ChatTranscriptStore {
           source: item.source,
           durationMs: item.durationMs,
         })
+        // Compaction is a lifecycle boundary, not a coalesced text delta.
+        run.timelineThrottle.flush()
         return
       case 'agentMessage': {
         const isEmptyStart = completedAtMs === null && item.text.length === 0
@@ -1762,6 +1782,15 @@ export class ChatTranscriptStore {
             chatPageActions.retractCanonicalAssistantItem(run.loadingMessageId, item.id)
           )
           return
+        }
+        if (completedAtMs !== null) {
+          this.dispatchSilent(
+            sessionId,
+            chatPageActions.setMessageTimestamp(
+              run.loadingMessageId,
+              new Date(completedAtMs).toISOString()
+            )
+          )
         }
         const action = chatPageActions.setCanonicalAssistantItem(
           run.loadingMessageId,

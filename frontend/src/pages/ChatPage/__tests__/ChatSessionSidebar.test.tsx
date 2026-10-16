@@ -930,6 +930,75 @@ describe('ChatSessionSidebar', () => {
     expect(onSessionSelect).not.toHaveBeenCalled()
   })
 
+  it('shows loading only on the affected chat controls and keeps navigation usable', async () => {
+    let complete!: (value: unknown) => void
+    const onSessionSelect = vi.fn()
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') return Promise.resolve([
+        sessionSummary({ id: 'pending-pin', title: 'Pin pending' }),
+        sessionSummary({ id: 'other-pin', title: 'Other chat' }),
+      ])
+      return new Promise((resolve) => { complete = resolve })
+    })
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={onSessionSelect} onNewSession={vi.fn()} />)
+    const destination = await screen.findByRole('button', { name: 'Pin pending' })
+    const row = destination.closest('.sidebar-row') as HTMLElement
+    const pin = within(row).getByRole('button', { name: 'Pin session' })
+    fireEvent.click(pin)
+    expect(pin).toBeDisabled()
+    expect(pin).toHaveAttribute('aria-busy', 'true')
+    expect(within(row).getByLabelText('Updating pinned chat')).toBeInTheDocument()
+    fireEvent.click(pin)
+    expect(apiMocks.customFetch.mock.calls.filter(([url]) => String(url).endsWith('/organization'))).toHaveLength(1)
+    const other = screen.getByRole('button', { name: 'Other chat' }).closest('.sidebar-row') as HTMLElement
+    expect(within(other).getByRole('button', { name: 'Pin session' })).toBeEnabled()
+    fireEvent.click(destination)
+    expect(onSessionSelect).toHaveBeenCalledWith('pending-pin')
+    await act(async () => complete({ session_id: 'pending-pin', is_pinned: true, is_archived: false, archived_at: null }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unpin session' })).toBeEnabled())
+    await waitFor(() => expect(screen.queryByLabelText('Updating pinned chat')).not.toBeInTheDocument())
+  })
+
+  it('reports a pin failure through the existing toast and allows retry without moving the row', async () => {
+    let rejectPin!: (error: Error) => void
+    let organizationCalls = 0
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') return Promise.resolve([sessionSummary({ id: 'failed-pin', title: 'Keep this chat' })])
+      if (++organizationCalls === 1) return new Promise((_resolve, reject) => { rejectPin = reject })
+      return Promise.resolve({ session_id: 'failed-pin', is_pinned: true, is_archived: false, archived_at: null })
+    })
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Keep this chat' })
+    fireEvent.click(screen.getByRole('button', { name: 'Pin session' }))
+    await act(async () => rejectPin(new Error('Offline')))
+    expect(toastMocks.error).toHaveBeenCalledWith('Could not update pinned chat', { description: 'Offline' })
+    expect(screen.getByRole('button', { name: 'Keep this chat' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Unpin session' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pin session' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Pin session' }))
+    await screen.findByRole('button', { name: 'Unpin session' })
+    expect(organizationCalls).toBe(2)
+    errors.mockRestore()
+  })
+
+  it('completes native-menu pinning through the existing organization request', async () => {
+    let complete!: (value: unknown) => void
+    Object.defineProperty(window, 'vestryDesktop', { configurable: true, value: {
+      showSessionContextMenu: vi.fn().mockResolvedValue('pin'),
+    } })
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/sessions?limit=2000') return Promise.resolve([sessionSummary({ id: 'native-pending', title: 'Native pending' })])
+      return new Promise((resolve) => { complete = resolve })
+    })
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    fireEvent.contextMenu(await screen.findByRole('button', { name: 'Native pending' }))
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledWith('/agents/sessions/native-pending/organization', { method: 'PUT', body: { is_pinned: true } }))
+    expect(screen.getByRole('button', { name: 'Native pending' })).toBeEnabled()
+    await act(async () => complete({ session_id: 'native-pending', is_pinned: true, is_archived: false, archived_at: null }))
+    await screen.findByRole('button', { name: 'Unpin session' })
+  })
+
   it('dismisses hover-only session UI while the context menu is open', async () => {
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({
@@ -1098,7 +1167,7 @@ describe('ChatSessionSidebar', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 
-  it.each(['unloaded', 'resident'] as const)('bounds requests and React commits across 50 %s rows after opening a preview', async (source) => {
+  it.each(['unloaded', 'resident'] as const)('follows 50 %s rows without remounting or fetching unsettled history', async (source) => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     if (source === 'resident') {
       const store = new ChatTranscriptStore()
@@ -1125,11 +1194,19 @@ describe('ChatSessionSidebar', () => {
     fireEvent.pointerEnter(first, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(200))
     expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    const popup = screen.getByRole('tooltip')
+    const body = popup.querySelector('.codex-session-hover-body')
     commits.mockClear()
     apiMocks.customFetch.mockClear()
     fireEvent.pointerLeave(first)
     for (const row of rows) {
       fireEvent.pointerEnter(row, { pointerType: 'mouse' })
+      expect(screen.getByRole('tooltip')).toBe(popup)
+      expect(popup.querySelector('.codex-session-hover-body')).toBe(body)
+      expect(popup).toHaveTextContent(row.textContent ?? '')
+      const beforeMoves = commits.mock.calls.length
+      for (let move = 0; move < 10; move++) fireEvent.pointerMove(row, { pointerType: 'mouse' })
+      expect(commits.mock.calls.length).toBe(beforeMoves)
       act(() => vi.advanceTimersByTime(10))
       fireEvent.pointerLeave(row)
     }
@@ -1138,11 +1215,33 @@ describe('ChatSessionSidebar', () => {
       reactCommits: commits.mock.calls.length,
     }
     expect(measurements.historyRequests).toBe(0)
-    expect(measurements.reactCommits).toBeLessThanOrEqual(2)
     const last = rows[rows.length - 1]
     fireEvent.pointerEnter(last, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(200))
     expect(apiMocks.customFetch.mock.calls.filter(([url]) => String(url).includes('/history'))).toHaveLength(source === 'resident' ? 0 : 1)
+  })
+
+  it('clears the previous answer immediately when following an uncached session', async () => {
+    apiMocks.customFetch.mockImplementation((url: string) => url.includes('/history')
+      ? Promise.resolve([{ id: 'answer', preview_text: 'First session answer.' }])
+      : Promise.resolve([
+        sessionSummary({ id: 'first', title: 'First chat' }),
+        sessionSummary({ id: 'second', title: 'Second chat' }),
+      ]))
+    render(<ChatSessionSidebar variant="embedded" currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />)
+    const first = (await screen.findByRole('button', { name: 'First chat' })).closest('.sidebar-row') as HTMLElement
+    const second = screen.getByRole('button', { name: 'Second chat' }).closest('.sidebar-row') as HTMLElement
+    fireEvent.pointerEnter(first)
+    await screen.findByText('First session answer.')
+    const popup = screen.getByRole('tooltip')
+    apiMocks.customFetch.mockClear()
+    fireEvent.pointerLeave(first)
+    fireEvent.pointerEnter(second)
+    expect(screen.getByRole('tooltip')).toBe(popup)
+    expect(popup).toHaveTextContent('Second chat')
+    expect(popup).not.toHaveTextContent('First session answer.')
+    expect(apiMocks.customFetch).not.toHaveBeenCalled()
+    fireEvent.pointerLeave(second)
   })
 
   it('owns one hover surface across row switches, pointer handoff, and Escape', async () => {
@@ -1157,6 +1256,7 @@ describe('ChatSessionSidebar', () => {
     fireEvent.pointerEnter(first, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(200))
     const popup = screen.getByRole('tooltip')
+    const body = popup.querySelector('.codex-session-hover-body')
     expect(popup).toHaveClass('codex-session-hover')
     expect(popup).not.toHaveClass('border', 'animate-in', 'zoom-in-95')
     expect(first.querySelector('button[title]')).toBeNull()
@@ -1166,8 +1266,10 @@ describe('ChatSessionSidebar', () => {
     expect(screen.getAllByRole('tooltip')).toHaveLength(1)
     fireEvent.pointerLeave(popup)
     fireEvent.pointerEnter(second, { pointerType: 'mouse' })
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(screen.getByRole('tooltip')).toBe(popup)
     act(() => vi.advanceTimersByTime(200))
+    expect(screen.getByRole('tooltip')).toBe(popup)
+    expect(popup.querySelector('.codex-session-hover-body')).toBe(body)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Second chat')
     fireEvent.keyDown(second, { key: 'Escape' })
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
@@ -1190,7 +1292,7 @@ describe('ChatSessionSidebar', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 
-  it('requires intent for every preview, including after another was open', async () => {
+  it('delays the first preview but follows subsequent rows immediately', async () => {
     vi.useFakeTimers({
       toFake: ['Date', 'setTimeout', 'clearTimeout'],
       shouldAdvanceTime: true,
@@ -1224,9 +1326,11 @@ describe('ChatSessionSidebar', () => {
 
     fireEvent.pointerLeave(firstRow as HTMLElement)
     fireEvent.pointerEnter(secondRow as HTMLElement)
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    const popup = screen.getByRole('tooltip')
+    expect(popup).toHaveTextContent('Second hover target')
     act(() => vi.advanceTimersByTime(199))
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(screen.getByRole('tooltip')).toBe(popup)
+    expect(popup).toHaveTextContent('Second hover target')
     act(() => vi.advanceTimersByTime(1))
     expect(within(screen.getByRole('tooltip')).getByText('Second hover target')).toBeInTheDocument()
   })

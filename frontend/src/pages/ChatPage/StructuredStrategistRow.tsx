@@ -24,8 +24,6 @@ import {
   Copy01Icon,
   Refresh01Icon,
   SecurityCheckIcon,
-  ThumbsDownIcon,
-  ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
@@ -52,6 +50,9 @@ import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './Think
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { ChatSourceAttachment } from './ChatCsvPreview'
+import { MessageTimestamp } from './MessageTimestamp'
+import { GoodResponseIcon } from './GoodResponseIcon'
+import { BadResponseIcon } from './BadResponseIcon'
 import { proposalSource } from './chatWorkspaceFiles'
 import { SteeringUserMessageBubble } from './TranscriptRow'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
@@ -113,7 +114,12 @@ export interface StructuredStrategistRowProps {
     permission: NonNullable<ChatMessage['toolPermissions']>[number],
     answers: Record<string, string>
   ) => Promise<void> | void
-  onFeedback?: (messageId: number, feedback: MessageFeedback | null) => Promise<void> | void
+  onFeedback?: (
+    messageId: number,
+    feedback: MessageFeedback | null,
+    /** Resolves true after the effect finishes, false if cancelled or unmounted. */
+    animationComplete?: Promise<boolean>
+  ) => Promise<void> | void
   onRegenerate?: (messageId: number) => Promise<void> | void
   showLogo?: boolean
 }
@@ -300,16 +306,6 @@ const workActivityAction = (item: WorkActivityItem): string => {
     }
   }
   return WORK_ACTIVITY_COPY[item.activityKey].completed
-}
-
-const contextCompactionAction = (
-  item: Extract<RunTimelineItem, { kind: 'context_compaction' }>
-): string => {
-  if (item.status === 'failed') return 'Could not optimize the conversation'
-  if (item.source === 'manual') {
-    return item.status === 'started' ? 'Compacting context' : 'Context compacted'
-  }
-  return item.status === 'started' ? 'Optimizing the conversation' : 'Optimized the conversation'
 }
 
 const ThinkingSection = memo(function ThinkingSection({
@@ -525,7 +521,7 @@ const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
   }
 
   return (
-    <div className="vestry-type-small ml-1 inline-flex items-center gap-1.5">
+    <div className="vestry-type-small inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-1 transition-colors hover:bg-muted focus-within:bg-muted">
       <div className="flex items-center -space-x-1.5">
         {sourceUrls.slice(0, 3).map((url, index) => {
           const domain = getDomain(url)
@@ -774,10 +770,32 @@ const MessageFooterToolbar = ({
   }, [msg.content, msg.document, msg.attribution])
 
   const [copyIconState, setCopyIconState] = useState<'a' | 'b'>('a')
+  const [positiveFeedbackBurst, setPositiveFeedbackBurst] = useState(0)
+  const [negativeFeedbackGloom, setNegativeFeedbackGloom] = useState(0)
+  const negativeFeedbackCompletionRef = useRef<((completed: boolean) => void) | null>(null)
   const copyRevertTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const finishNegativeFeedbackAnimation = useCallback(() => {
+    negativeFeedbackCompletionRef.current?.(true)
+    negativeFeedbackCompletionRef.current = null
+    setNegativeFeedbackGloom(0)
+  }, [])
+
+  useEffect(() => {
+    if (!negativeFeedbackGloom) return
+    const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    const finishIfReduced = () => {
+      if (preference?.matches) finishNegativeFeedbackAnimation()
+    }
+    preference?.addEventListener('change', finishIfReduced)
+    finishIfReduced()
+    return () => preference?.removeEventListener('change', finishIfReduced)
+  }, [negativeFeedbackGloom, finishNegativeFeedbackAnimation])
 
   useEffect(() => {
     return () => {
+      negativeFeedbackCompletionRef.current?.(false)
+      negativeFeedbackCompletionRef.current = null
       if (copyRevertTimeoutRef.current !== null) {
         clearTimeout(copyRevertTimeoutRef.current)
       }
@@ -860,15 +878,24 @@ const MessageFooterToolbar = ({
                 className={iconButtonClass(feedback === 'up')}
                 onClick={() => {
                   const nextFeedback = feedback === 'up' ? null : 'up'
+                  negativeFeedbackCompletionRef.current?.(false)
+                  negativeFeedbackCompletionRef.current = null
+                  setNegativeFeedbackGloom(0)
+                  if (
+                    nextFeedback === 'up' &&
+                    !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                  ) {
+                    setPositiveFeedbackBurst((current) => current + 1)
+                  } else {
+                    setPositiveFeedbackBurst(0)
+                  }
                   void onFeedback?.(msg.id, nextFeedback)
                 }}
               >
-                <HugeiconsIcon
-                  icon={ThumbsUpIcon}
-                  size={15}
-                  strokeWidth={1.6}
-                  fill={feedback === 'up' ? 'currentColor' : 'none'}
-                  aria-hidden
+                <GoodResponseIcon
+                  active={feedback === 'up'}
+                  burst={positiveFeedbackBurst}
+                  onBurstComplete={() => setPositiveFeedbackBurst(0)}
                 />
               </button>
             </MessageFooterIconTooltip>
@@ -880,15 +907,28 @@ const MessageFooterToolbar = ({
                 className={iconButtonClass(feedback === 'down')}
                 onClick={() => {
                   const nextFeedback = feedback === 'down' ? null : 'down'
-                  void onFeedback?.(msg.id, nextFeedback)
+                  setPositiveFeedbackBurst(0)
+                  negativeFeedbackCompletionRef.current?.(false)
+                  negativeFeedbackCompletionRef.current = null
+                  if (
+                    nextFeedback === 'down' &&
+                    !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                  ) {
+                    const animationComplete = new Promise<boolean>((resolve) => {
+                      negativeFeedbackCompletionRef.current = resolve
+                    })
+                    setNegativeFeedbackGloom((current) => current + 1)
+                    void onFeedback?.(msg.id, nextFeedback, animationComplete)
+                  } else {
+                    setNegativeFeedbackGloom(0)
+                    void onFeedback?.(msg.id, nextFeedback)
+                  }
                 }}
               >
-                <HugeiconsIcon
-                  icon={ThumbsDownIcon}
-                  size={15}
-                  strokeWidth={1.6}
-                  fill={feedback === 'down' ? 'currentColor' : 'none'}
-                  aria-hidden
+                <BadResponseIcon
+                  active={feedback === 'down'}
+                  gloom={negativeFeedbackGloom}
+                  onGloomComplete={finishNegativeFeedbackAnimation}
                 />
               </button>
             </MessageFooterIconTooltip>
@@ -919,6 +959,10 @@ const MessageFooterToolbar = ({
         />
 
         <SourcesGroup entries={sourceEntries} />
+        <MessageTimestamp
+          timestamp={msg.timestamp}
+          className="px-1 group-hover/assistant-message:opacity-100"
+        />
       </div>
     </TooltipProvider>
   )
@@ -1179,7 +1223,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
               step={{
                 type: 'log',
                 agent: 'orchestrator',
-                action: contextCompactionAction(item),
+                action: WORK_ACTIVITY_COPY.context_compaction[item.status],
                 metadata: {
                   status: item.status,
                   source: item.source,
@@ -1418,7 +1462,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   ), [msg.id, displayedProposalGroups, canActOnProposalGroups, onEditProposalGroupItem])
 
   return (
-    <div className="relative py-1">
+    <div className="group/assistant-message relative py-1">
       {showLogo ? (
         <StrategistRowLogo active={msg.isLoading || msg.streamComplete === false} />
       ) : null}

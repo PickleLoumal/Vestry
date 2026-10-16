@@ -170,6 +170,25 @@ afterEach(() => {
 })
 
 describe('ChatTranscriptStore canonical projection', () => {
+  it('keeps server message instants when the same conversation is replayed later', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-16T01:00:00Z'))
+    ingestFlow(store)
+    const timestamps = store.getSnapshot('thread-1').messages.map((message) => message.timestamp)
+    expect(timestamps).toEqual([
+      new Date(1).toISOString(),
+      new Date(4).toISOString(),
+    ])
+
+    vi.setSystemTime(new Date('2026-10-20T01:00:00Z'))
+    const replay = new ChatTranscriptStore()
+    replay.beginReplay('thread-1')
+    ingestFlow(replay)
+    replay.completeReplay('thread-1', flow().length)
+    expect(replay.getSnapshot('thread-1').messages.map((message) => message.timestamp)).toEqual(timestamps)
+    replay.clearAll()
+  })
+
   it('coalesces 1000 final-answer deltas while publishing first text immediately', () => {
     vi.useFakeTimers()
     ingestFlow(store, flow().slice(0, 6))
@@ -373,6 +392,8 @@ describe('ChatTranscriptStore canonical projection', () => {
   )
 
   it('stages steer immediately and reconciles or removes the exact client item', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-16T01:00:00Z'))
     store.startLocalTurn('thread-1', {
       requestId: 'start-client',
       query: 'Question',
@@ -395,6 +416,7 @@ describe('ChatTranscriptStore canonical projection', () => {
       clientUserMessageId: 'steer-client',
       content: 'Change direction',
       mentions: undefined,
+      timestamp: '2026-10-16T01:00:00.000Z',
       status: 'pending',
     })
 
@@ -423,6 +445,7 @@ describe('ChatTranscriptStore canonical projection', () => {
       serverUserMessageId: 'steer-user-item',
       content: 'Change direction',
       mentions: undefined,
+      timestamp: new Date(2).toISOString(),
       status: 'accepted',
     })
 
@@ -491,6 +514,7 @@ describe('ChatTranscriptStore canonical projection', () => {
       serverUserMessageId: 'steer-user-item',
       content: 'Change direction',
       mentions: undefined,
+      timestamp: new Date(2).toISOString(),
       status: 'accepted',
     })
   })
@@ -529,6 +553,7 @@ describe('ChatTranscriptStore canonical projection', () => {
       serverUserMessageId: 'server-steer-without-client-id',
       content: 'Use Chinese',
       mentions: undefined,
+      timestamp: new Date(2).toISOString(),
       status: 'accepted',
     })
   })
@@ -968,6 +993,10 @@ describe('ChatTranscriptStore canonical projection', () => {
   it('projects compaction as one independent canonical Working item', () => {
     vi.useFakeTimers()
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    store.ingestCanonical('thread-1', {
+      type: 'item/started', threadId: 'thread-1', turnId: 'turn-1', startedAtMs: 1,
+      item: { type: 'reasoning', id: 'reason-before-compaction', summary: [], content: ['Recent work'] },
+    }, 2)
     const itemId = 'context-compaction:turn-1:cw_1'
 
     store.ingestCanonical(
@@ -985,8 +1014,12 @@ describe('ChatTranscriptStore canonical projection', () => {
           durationMs: null,
         },
       },
-      2
+      3
     )
+    expect(store.getSnapshot('thread-1').messages[0]?.runTimeline).toContainEqual({
+      kind: 'context_compaction', itemId, source: 'automatic',
+      status: 'started', durationMs: null,
+    })
     store.ingestCanonical(
       'thread-1',
       {
@@ -1002,9 +1035,8 @@ describe('ChatTranscriptStore canonical projection', () => {
           durationMs: 42,
         },
       },
-      3
+      4
     )
-    vi.runAllTimers()
 
     expect(store.getSnapshot('thread-1').messages[0]?.runTimeline).toContainEqual({
       kind: 'context_compaction',
@@ -1013,6 +1045,10 @@ describe('ChatTranscriptStore canonical projection', () => {
       status: 'completed',
       durationMs: 42,
     })
+    expect(store.getSnapshot('thread-1').messages[0]?.runTimeline?.filter(
+      item => item.kind === 'context_compaction'
+    )).toHaveLength(1)
+    vi.runAllTimers()
   })
 
   it('projects Mission Board updates identically from live and replay sidecars', () => {
