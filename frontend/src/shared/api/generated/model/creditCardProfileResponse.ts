@@ -10,14 +10,20 @@ import type { CreditCardProfileResponseRepaymentBehavior } from './creditCardPro
 export interface CreditCardProfileResponse {
   issuer?: string | null
   credit_limit?: number | null
-  /** Statement closing day; required when creating a credit card. */
-  statement_day?: number | null
-  /** Payment due day; required when creating a credit card. */
-  payment_due_day?: number | null
+  /** Statement closing date for the selected cycle; future cycles repeat monthly from this date. */
+  closing_date?: string | null
+  /** Payment due date for the selected cycle; future cycles preserve its calendar-month offset. */
+  due_date?: string | null
   default_funding_account_id?: string | null
   repayment_behavior?: CreditCardProfileResponseRepaymentBehavior
   apr?: number | null
   planned_monthly_payment?: number | null
+  readonly statement_day?: number | null
+  readonly payment_due_day?: number | null
+  cycle_start_date?: string | null
+  current_statement_date?: string | null
+  current_payment_due_date?: string | null
+  next_statement_due_date?: string | null
   /** Remaining installment commitments not yet posted into the ledger balance */
   installment_outstanding_amount?: number | null
   /** Combined card exposure = current owed + unposted installment commitments */

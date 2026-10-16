@@ -53,6 +53,10 @@ export interface TransactionResponse {
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
+  /** Posted ledger balance after this entry for the requested account; null when history is unavailable. Same-day entries follow transaction creation order. */
+  account_balance_after?: number | null
+  /** Native currency of the requested account balance. */
+  account_balance_currency?: string | null
   /** Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates) */
   amount_base: number
   /** Ledger reporting currency used for amount_base. */

@@ -7,5 +7,6 @@
  */
 
 export interface NotificationReadResult {
-  success?: boolean;
+  success?: boolean
+  unread_count: number
 }

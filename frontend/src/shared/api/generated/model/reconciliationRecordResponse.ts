@@ -10,10 +10,10 @@ export interface ReconciliationRecordResponse {
   id: string
   account_id: string
   currency: string
-  balance_before: number
-  target_balance: number
-  difference_amount: number
-  balance_after: number
+  balance_before: string
+  target_balance: string
+  difference_amount: string
+  balance_after: string
   correction_transaction_id?: string | null
   status: string
   notes?: string | null

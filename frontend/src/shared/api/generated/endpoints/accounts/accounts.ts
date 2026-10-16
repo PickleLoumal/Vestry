@@ -32,6 +32,7 @@ import type {
   AccountResponse,
   AccountUpdateRequest,
   AccountUpdateResponse,
+  CreditCardCycleUpdateRequest,
   CreditCardStatementCarryForwardRequest,
   CreditCardStatementManualCloseRequest,
   CreditCardStatementPaymentPreviewRequest,
@@ -2980,6 +2981,103 @@ export const useRestoreAccountAccountsAccountIdRestorePost = <
 > => {
   return useMutation(
     getRestoreAccountAccountsAccountIdRestorePostMutationOptions(options),
+    queryClient
+  )
+}
+
+export const getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchUrl = (
+  accountId: string
+) => {
+  return `/accounts/${accountId}/current-cycle`
+}
+
+/**
+ * @summary Update Credit Card Current Cycle
+ */
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch = async (
+  accountId: string,
+  creditCardCycleUpdateRequest: CreditCardCycleUpdateRequest,
+  options?: RequestInit
+): Promise<CreditCardStatementResponse[]> => {
+  return customFetch<CreditCardStatementResponse[]>(
+    getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchUrl(accountId),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(creditCardCycleUpdateRequest),
+    }
+  )
+}
+
+export const getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+    TError,
+    { accountId: string; data: CreditCardCycleUpdateRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+  TError,
+  { accountId: string; data: CreditCardCycleUpdateRequest },
+  TContext
+> => {
+  const mutationKey = ['updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+    { accountId: string; data: CreditCardCycleUpdateRequest }
+  > = (props) => {
+    const { accountId, data } = props ?? {}
+
+    return updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch(accountId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>
+  >
+export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationBody =
+  CreditCardCycleUpdateRequest
+export type UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Update Credit Card Current Cycle
+ */
+export const useUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+      TError,
+      { accountId: string; data: CreditCardCycleUpdateRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch>>,
+  TError,
+  { accountId: string; data: CreditCardCycleUpdateRequest },
+  TContext
+> => {
+  return useMutation(
+    getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationOptions(options),
     queryClient
   )
 }

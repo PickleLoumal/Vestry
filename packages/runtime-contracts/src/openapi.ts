@@ -4068,6 +4068,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/current-cycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Credit Card Current Cycle */
+        patch: operations["update_credit_card_current_cycle_accounts__account_id__current_cycle_patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4355,7 +4372,7 @@ export interface components {
              * @description Safe display-only last four digits of the payment card
              */
             card_last4?: string | null;
-            /** @description Required for credit_card accounts; provide statement_day and payment_due_day (1-31). */
+            /** @description Required for credit_card accounts; provide closing_date and due_date as concrete dates. */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
             /** @description Optional confirmed previous statement to seed a new credit card */
             seed_statement?: components["schemas"]["CreditCardSeedStatementInput"] | null;
@@ -5920,6 +5937,8 @@ export interface components {
             leaf_allocations?: components["schemas"]["BudgetPlanLeafAllocation"][];
             /** Tags */
             tags: components["schemas"]["BudgetPlanTagItem"][];
+            /** @default null */
+            progress: components["schemas"]["BudgetPlanProgress"] | null;
         };
         /**
          * BudgetPlanCategoryAllocation
@@ -5955,6 +5974,10 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
+            forecast?: components["schemas"]["BudgetCategoryForecast"] | null;
+            allocation_stats?: components["schemas"]["BudgetAllocationStatistics"] | null;
+            /** Subcategories */
+            subcategories?: components["schemas"]["BudgetPlanSubcategorySpend"][];
         };
         /** BudgetPlanLeafAllocation */
         BudgetPlanLeafAllocation: {
@@ -6122,6 +6145,7 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
+            allocation_stats?: components["schemas"]["BudgetAllocationStatistics"] | null;
         };
         /**
          * BudgetPlanUnavailable
@@ -6862,15 +6886,15 @@ export interface components {
             /** Credit Limit */
             credit_limit?: number | string | null;
             /**
-             * Statement Day
-             * @description Statement closing day; required when creating a credit card.
+             * Closing Date
+             * @description Statement closing date for the selected cycle; future cycles repeat monthly from this date.
              */
-            statement_day?: number | null;
+            closing_date?: string | null;
             /**
-             * Payment Due Day
-             * @description Payment due day; required when creating a credit card.
+             * Due Date
+             * @description Payment due date for the selected cycle; future cycles preserve its calendar-month offset.
              */
-            payment_due_day?: number | null;
+            due_date?: string | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */
@@ -6887,15 +6911,15 @@ export interface components {
             /** Credit Limit */
             credit_limit?: number | null;
             /**
-             * Statement Day
-             * @description Statement closing day; required when creating a credit card.
+             * Closing Date
+             * @description Statement closing date for the selected cycle; future cycles repeat monthly from this date.
              */
-            statement_day?: number | null;
+            closing_date?: string | null;
             /**
-             * Payment Due Day
-             * @description Payment due day; required when creating a credit card.
+             * Due Date
+             * @description Payment due date for the selected cycle; future cycles preserve its calendar-month offset.
              */
-            payment_due_day?: number | null;
+            due_date?: string | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */
@@ -6904,6 +6928,18 @@ export interface components {
             apr?: number | null;
             /** Planned Monthly Payment */
             planned_monthly_payment?: number | null;
+            /** Statement Day */
+            readonly statement_day?: number | null;
+            /** Payment Due Day */
+            readonly payment_due_day?: number | null;
+            /** Cycle Start Date */
+            cycle_start_date?: string | null;
+            /** Current Statement Date */
+            current_statement_date?: string | null;
+            /** Current Payment Due Date */
+            current_payment_due_date?: string | null;
+            /** Next Statement Due Date */
+            next_statement_due_date?: string | null;
             /**
              * Installment Outstanding Amount
              * @description Remaining installment commitments not yet posted into the ledger balance
@@ -7052,6 +7088,45 @@ export interface components {
             transaction: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * CreditCardCycleSpendingProgress
+         * @description Cycle charges and current-rate projection, separate from payment obligations.
+         */
+        CreditCardCycleSpendingProgress: {
+            /** As Of Date */
+            as_of_date: string;
+            /** Period Day Count */
+            period_day_count: number;
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Credit Limit */
+            credit_limit: number | null;
+            /** Daily Spend */
+            daily_spend: number[] | null;
+            /** Cumulative Spend */
+            cumulative_spend: number[] | null;
+            /** Daily Payments */
+            daily_payments: number[] | null;
+            /** Cumulative Payments */
+            cumulative_payments: number[] | null;
+            /**
+             * Daily Statement Balances
+             * @description Canonical end-of-day statement balances through closing or today; null before ledger coverage.
+             */
+            daily_statement_balances: (number | null)[] | null;
+            /** Projected Cumulative Spend */
+            projected_cumulative_spend: number[];
+            /** Projected Due Date Amount */
+            projected_due_date_amount: number | null;
+            /** Closing Day */
+            closing_day: number;
+            /** Daily Average Amount */
+            daily_average_amount: number | null;
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
         };
         /** CreditCardStatementResponse */
         CreditCardStatementResponse: {
@@ -13550,13 +13625,13 @@ export interface components {
             /** Currency */
             currency: string;
             /** Balance Before */
-            balance_before: number;
+            balance_before: string;
             /** Target Balance */
-            target_balance: number;
+            target_balance: string;
             /** Difference Amount */
-            difference_amount: number;
+            difference_amount: string;
             /** Balance After */
-            balance_after: number;
+            balance_after: string;
             /** Correction Transaction Id */
             correction_transaction_id?: string | null;
             /** Status */
@@ -15237,6 +15312,16 @@ export interface components {
              */
             exclude_from_ei: boolean;
             /**
+             * Account Balance After
+             * @description Posted ledger balance after this entry for the requested account; null when history is unavailable. Same-day entries follow transaction creation order.
+             */
+            account_balance_after?: number | null;
+            /**
+             * Account Balance Currency
+             * @description Native currency of the requested account balance.
+             */
+            account_balance_currency?: string | null;
+            /**
              * Amount Base
              * @description Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)
              */
@@ -15787,6 +15872,8 @@ export interface components {
              * @default true
              */
             success: boolean;
+            /** Unread Count */
+            unread_count: number;
         };
         /** NotificationReadUpdate */
         NotificationReadUpdate: {
@@ -15844,7 +15931,6 @@ export interface components {
         };
         /** MemoryTopicRevision */
         MemoryTopicRevision: {
-            changes?: string[];
             /** Additions */
             additions: number;
             /** Deletions */
@@ -15857,6 +15943,8 @@ export interface components {
             author: string;
             /** Message */
             message: string;
+            /** Changes */
+            changes?: string[];
         };
         /** MemoryTopicHistory */
         MemoryTopicHistory: {
@@ -15866,6 +15954,162 @@ export interface components {
             items: components["schemas"]["MemoryTopicRevision"][];
             /** Next Offset */
             next_offset: number | null;
+        };
+        /**
+         * BudgetAllocationStatistics
+         * @description Complete-month spending distribution in the plan reporting currency.
+         */
+        BudgetAllocationStatistics: {
+            /** Months */
+            months: string[];
+            /** Mean Amount */
+            mean_amount: number;
+            /** Three Month Average Amount */
+            three_month_average_amount: number;
+            /** Standard Deviation Amount */
+            standard_deviation_amount: number;
+            /** Coefficient Of Variation */
+            coefficient_of_variation: number | null;
+            /** P75 Amount */
+            p75_amount: number;
+            /** P90 Amount */
+            p90_amount: number;
+            /** P95 Amount */
+            p95_amount: number;
+            /** Active Months */
+            active_months: number;
+            /** Zero Months */
+            zero_months: number;
+            /**
+             * P50 Amount
+             * @default null
+             */
+            p50_amount: number | null;
+        };
+        /** BudgetCategoryForecast */
+        BudgetCategoryForecast: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "completed_day_average" | "fixed_adjusted_current_rate";
+            /** Pending Amount */
+            pending_amount?: number | null;
+            /** Committed Amount */
+            committed_amount?: number | null;
+            /**
+             * Commitments Available
+             * @default false
+             */
+            commitments_available: boolean;
+            /** Fixed Spent Amount */
+            fixed_spent_amount?: number | null;
+            /** Commitments */
+            commitments?: components["schemas"]["BudgetCategoryCommitment"][];
+            /**
+             * Period State
+             * @enum {string}
+             */
+            period_state: "current" | "past" | "future";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "no_budget" | "not_started" | "period_complete" | "within_budget" | "budget_reached" | "runs_out";
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Rate Sample Day Count */
+            rate_sample_day_count: number;
+            /** Daily Spend */
+            daily_spend: number[] | null;
+            /** Cumulative Spend */
+            cumulative_spend: number[] | null;
+            /** Projected Cumulative Spend */
+            projected_cumulative_spend: number[];
+            /** Daily Rate */
+            daily_rate: number | null;
+            /** Even Daily Amount */
+            even_daily_amount: number | null;
+            /** Remaining Daily Amount */
+            remaining_daily_amount: number | null;
+            /** Projected Month End Amount */
+            projected_month_end_amount: number | null;
+            /** Utilization Pct */
+            utilization_pct: number | null;
+            /** Projected Utilization Pct */
+            projected_utilization_pct: number | null;
+            /** Pace Ratio */
+            pace_ratio: number | null;
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
+        };
+        /** BudgetCategoryCommitment */
+        BudgetCategoryCommitment: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /** Due Date */
+            due_date: string;
+            /** Amount */
+            amount: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "subscription" | "installment";
+        };
+        /** CreditCardCycleUpdateRequest */
+        CreditCardCycleUpdateRequest: {
+            /**
+             * Closing Date
+             * Format: date
+             */
+            closing_date: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /**
+             * Expected Closing Date
+             * Format: date
+             */
+            expected_closing_date: string;
+            /**
+             * Expected Due Date
+             * Format: date
+             */
+            expected_due_date: string;
+        };
+        /** BudgetPlanSubcategorySpend */
+        BudgetPlanSubcategorySpend: {
+            /** Category Id */
+            category_id: string;
+            /** Category Name */
+            category_name: string;
+            /** Spent */
+            spent: number;
+            /** Share Pct */
+            share_pct: number | null;
+        };
+        /**
+         * BudgetPlanProgress
+         * @description Total-plan actuals and a straight path to the canonical pace estimate.
+         */
+        BudgetPlanProgress: {
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Daily Spend */
+            daily_spend: number[] | null;
+            /** Cumulative Spend */
+            cumulative_spend: number[] | null;
+            /** Projected Cumulative Spend */
+            projected_cumulative_spend: number[];
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
         };
     };
     responses: never;
@@ -25033,6 +25277,46 @@ export interface operations {
                 };
                 content: {
                     "image/png": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_credit_card_current_cycle_accounts__account_id__current_cycle_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardCycleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementResponse"][];
                 };
             };
             /** @description Validation Error */
