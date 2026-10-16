@@ -1,6 +1,7 @@
 ---
 title: Billing schedules and auto-post
 description: Understand due occurrences, matched payments, automatic posting, and the controls that prevent duplicate charges.
+lastUpdated: 2026-10-15
 ---
 
 Every active subscription has a canonical billing schedule. Vestry uses that schedule to distinguish an expected occurrence from the transaction that records the real charge.
@@ -93,3 +94,9 @@ Use [Troubleshoot subscriptions](/docs/ledger/subscriptions/troubleshooting) whe
 ## Deleting a posted charge
 
 Deletion voids the financial row but retains the processed occurrence identity. It does not reopen that slot or cause auto-post to recreate the charge. Check the provider record and remaining ledger activity before recording any replacement.
+
+## Approval mode and recurring posting
+
+Automatic posting is a standing setting on the subscription. It is separate from Chat's Ask for approval, Approve for me, and Unlimited controls. Switching Chat to manual review does not disable an already enabled subscription posting schedule.
+
+To prevent future automatic local charges, save Automatic posting off or pause the definition as appropriate, then inspect its next due date and posted history. A completed occurrence remains in history; changing the toggle does not reverse its saved ledger entries.

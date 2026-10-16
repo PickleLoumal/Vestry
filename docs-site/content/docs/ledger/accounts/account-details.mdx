@@ -1,6 +1,7 @@
 ---
 title: Account details
 description: Read one account's identity, balance, movement, activity, and available actions.
+lastUpdated: 2026-10-15
 ---
 
 Open **Accounts**, then select an account. The detail page adapts to the account type while preserving one account identity and history.
@@ -31,7 +32,7 @@ A large current balance does not necessarily mean there was a large recent inflo
 - currency conversion in a consolidated view;
 - installment exposure on a credit card.
 
-This account page has no period selector for its activity summary. It reads posted activity through the business date; monthly change uses the prior month-end baseline. Use Transactions or Overview for a selected start/end range.
+Use **Overview** for the balance chart and spending estimate, or **Historical Data** for transactions in the selected date range. The period control supports presets and custom dates. The balance headline is the last available balance in the displayed period; it need not equal today's position when you select an earlier period.
 
 ## Review activity
 
@@ -116,6 +117,22 @@ Correct the record that owns the error. Do not reconcile a classification mistak
 
 ## Read the activity trend with its period
 
-The account's current position and its all-history-through-today activity summary are different quantities. Its monthly change uses the balance before the current month as a baseline. For custom-range comparisons, open Transactions or Overview, select the dates, and inspect the underlying rows.
+In **Overview**, choose a period below the balance chart or select custom dates. The displayed change is the difference between the first and last available balances in that period. A percentage is unavailable when the starting balance is zero. In **Historical Data**, the selected dates filter transaction history; switch back to Overview to read the chart.
+
+History begins at the account's known coverage date. Missing earlier history is not a zero balance. Wider ranges can sample observations rather than displaying every posting; use the transaction list to inspect individual movements. Credit-card history can also depend on dated installment exposure.
 
 Account visibility in historical analysis follows financial business dates. Newly created Goal funding accounts should not invent earlier positions.
+
+## Projected monthly spending
+
+**Overview → Projected monthly spending** compares the previous five calendar months, the current month, and the next five months in the account's native currency. The reference estimate is the average of earlier months with sufficient coverage in that window.
+
+- Completed months show recorded spending for that month.
+- The current month combines actual spending with an estimated remainder. Its projected total is never lower than spending already recorded.
+- Future months repeat the available historical monthly estimate; they are reference projections, not scheduled payments.
+
+For non-card accounts, spending uses outgoing expense transactions and excludes reconciliation entries. Transfers are not ordinary spending. Foreign-currency activity needs an amount in the account currency or a recorded settlement amount.
+
+Credit-card spending uses the charges and amounts associated with the relevant statements. Missing statement coverage or missing charge records makes the month unavailable. It does not turn the missing amount into zero.
+
+**Not enough spending history to estimate** means Vestry lacks usable inputs. This chart is a historical estimate, not a full simulation of future income, bills, interest, or liquidity. Confirm known commitments on Subscriptions, Installments, and credit-card statements before deciding how much to spend.

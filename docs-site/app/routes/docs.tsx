@@ -10,6 +10,7 @@ import {
 import { DocsFooter } from "@/components/docs-footer";
 import { DocsMobileHeader } from "@/components/docs-mobile-header";
 import { DocsPageActions } from "@/components/docs-page-actions";
+import { DocsSearchHighlight } from "@/components/docs-search-highlight";
 import { DocsSidebarResizer } from "@/components/docs-sidebar-resizer";
 import { docsSidebarComponents } from "@/components/docs-sidebar-tree";
 import {
@@ -21,8 +22,8 @@ import { getMDXComponents } from "@/components/mdx";
 import { baseOptions } from "@/lib/layout.shared";
 import { getPageImagePath } from "@/lib/shared";
 import { getPageMarkdownUrl, source } from "@/lib/source";
-import type { Route } from "./+types/docs";
 import { WebGLHero } from "../../../frontend/src/components/welcome/LeviathanHero";
+import type { Route } from "./+types/docs";
 
 export async function loader({ params }: Route.LoaderArgs) {
   const slugs = params["*"].split("/").filter((v) => v.length > 0);
@@ -109,6 +110,7 @@ const clientLoader = browserCollections.docs.createClientLoader({
           <Mdx components={getMDXComponents()} />
         </DocsBody>
         <DocsFooter lastModified={lastModified} />
+        <DocsSearchHighlight />
       </DocsPage>
     );
   },

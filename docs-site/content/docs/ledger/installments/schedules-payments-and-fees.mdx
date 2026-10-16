@@ -1,6 +1,7 @@
 ---
 title: Schedules, payments, and fees
 description: Understand canonical due dates, payment allocation, final-period rounding, auto-post, and progress.
+lastUpdated: 2026-10-15
 ---
 
 An installment definition and an installment payment are separate records. The definition owns the contract and schedule; generated transactions record periods that have actually been posted.
@@ -120,3 +121,9 @@ After a due date passes, confirm:
 - status after the final period.
 
 Use [Troubleshoot installments](/docs/ledger/installments/troubleshooting) when a due period remains open or an amount does not match the provider contract.
+
+## Posting authority and a missed period
+
+Automatic posting belongs to the saved installment plan. It does not wait for a new Chat approval each time, and changing the Chat approval mode does not turn it off. Disable the plan's Automatic posting setting when that is the behavior you want to stop.
+
+For a missed period, inspect the canonical next due date, periods paid, saved posting setting, and any error before creating a manual transaction. A standalone expense does not necessarily advance the contract's paid counter. Keep the local runtime available for the recurring pass, and compare the resulting principal and fee entries with the provider record.

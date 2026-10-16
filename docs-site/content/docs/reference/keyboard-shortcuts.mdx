@@ -1,0 +1,44 @@
+---
+title: Keyboard shortcuts
+description: Use the current app's navigation, Chat, picker, and documentation keyboard controls.
+lastUpdated: 2026-10-15
+---
+
+These shortcuts apply when the relevant Vestry surface is mounted and can receive the key event. Native app menus, browser-reserved shortcuts, focused editors, and operating-system input methods can affect delivery.
+
+## App navigation
+
+| Action | macOS | Other supported environments |
+| --- | --- | --- |
+| Toggle global search | ⌘K | Ctrl+K |
+| Open a new transaction form | ⌘T | Ctrl+T |
+| Start a new Chat | ⌘N | Ctrl+N |
+| Open Settings at Profile | ⌘, | Ctrl+, |
+
+Opening a form does not save a transaction. In a browser, shortcuts such as ⌘T can be reserved for a native tab; use the visible app control if the event does not reach Vestry.
+
+When a sidebar destination has focus, **↑/↓** moves focus between available destinations and **Home/End** moves to the first/last one. Activate the destination normally after focusing it. These keys do not steal navigation from an unrelated editor or row action.
+
+## Chat and model selection
+
+| Key | Behavior |
+| --- | --- |
+| Enter | Sends when the composer is ready; an open mention/picker can handle selection first |
+| Shift+Enter | Inserts a line break |
+| Ctrl+Shift+M | Opens the Chat model/effort picker where its shortcut is enabled; this uses Control on macOS too |
+| @ | Opens account/capability mentions when entered in the supported composer context |
+| ↑/↓ in a mention menu | Moves the current selection |
+| Enter in a mention menu | Accepts the selected mention |
+| Escape | Closes the active mention menu or supported popup |
+
+Enter during an active input-method composition confirms the input rather than sending Chat. A shortcut does not supply credentials, select an approval mode, or execute a financial proposal by itself.
+
+See [Chat](/docs/vestry-intelligence/overview), [Queue and Steer](/docs/vestry-intelligence/chat-history-and-sessions#queue-editing-and-delivery-choices), and [Approval modes](/docs/vestry-intelligence/approval-modes) for the resulting action.
+
+## Reading the documentation
+
+The Docs sidebar divider supports **←/→**, **Shift** for larger steps, and **Home/End** for its bounds. Double-click restores the default width. Use Tab to reach search, page actions, contents entries, and links. Page actions support Copy for LLM and View as Markdown; copying does not start an AI request.
+
+Docs search and app global search are different indexes. Use [Navigation reference](/docs/reference/navigation) to find a page or setting when a shortcut is intercepted.
+
+[Search Vestry](/docs/reference/search) explains which records the command menu can return and how its limited result groups differ from a full roster.

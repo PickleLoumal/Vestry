@@ -1,0 +1,65 @@
+---
+title: Review a completed month
+description: Reconcile records, review obligations and plans, retain the analysis, and prepare the next review.
+lastUpdated: 2026-10-15
+---
+
+Use this sequence after your [first financial review](/docs/getting-started/first-review). It connects existing workspaces into a repeatable month-end review. A review does not close accounting periods, reconcile a bank automatically, or create financial changes on its own.
+
+## 1. Establish one review scope
+
+Choose the completed calendar month and confirm your reporting currency and saved timezone under **Settings → General**. Write down the accounts included, records still missing, and any excluded activity. Keep partial current-month activity separate from the completed month.
+
+For example:
+
+> Review my completed September in the account timezone and reporting currency. Use posted ledger activity, identify missing account or statement coverage, and separate transfers from income and expenses. Analyze only; do not change records.
+
+Check the selected [approval mode](/docs/vestry-intelligence/approval-modes) before a task that may lead to changes. Writing “review” is not a substitute for understanding the run's execution authority.
+
+## 2. Confirm the underlying records
+
+Open **Transactions**, set the same date range, and inspect the accounts, categories, amounts, currency, and business dates behind important totals. Look for missing exports, duplicate imports, and ordinary transfers represented as income or expenses.
+
+If you import a new file, finish the [CSV review workflow](/docs/ledger/csv-imports) and verify its posting receipt before rerunning the month summary. A parsed file, confirmed account structure, or prepared proposal does not mean its transactions have posted.
+
+Use [Accounts](/docs/ledger/accounts) to compare saved balances with the external records you actually have. Inspect opening dates and dated history before adding a correction. Reconciliation is for an established discrepancy; it should not hide a missing transfer or an incorrectly classified payment.
+
+## 3. Check cards and recurring obligations
+
+For credit cards, inspect the relevant [statements](/docs/ledger/accounts/credit-card-statements), attributed payments, due dates, and remaining balance. A carried statement, a manually closed statement, and a payment are different events. Avoid recording the original purchase again when entering repayment.
+
+Review [Subscriptions](/docs/ledger/subscriptions) and [Installments](/docs/ledger/installments) for overdue or upcoming charges and posted occurrences. A scheduled date does not establish payment, and local auto-posting does not instruct your bank or cancel a provider's billing.
+
+Check whether a retry already created an occurrence before recording it manually. Use the owning recurring workflow for a protected posted transaction rather than deleting or recreating it from an unrelated surface.
+
+## 4. Explain results before changing plans
+
+Read **Overview** for the completed month's activity and position changes. Its current-month budget block has a separate scope. In **Budgeting**, select the reviewed month and inspect its applicable saved plan, global total, categories, and business tags.
+
+Category allocations and tag allocations are parallel views; adding them together can double-count the same spending. Separate overspending caused by genuine activity from a scope mismatch, uncategorized records, or an obsolete plan.
+
+In **Goals**, distinguish factor health, partial or unavailable observations, and actual funding. A changed threshold can alter health without moving any money. Use [Compare financial metrics](/docs/reference/financial-metric-scopes) before comparing these displays.
+
+## 5. Prepare only the changes you intend
+
+Ask for an explanation of the discrepancy, then a specific correction or next-month plan when needed. Check the account, currency, business date, category path, effective month, and side effects.
+
+In **Ask for approval**, review and approve the intended proposal items. In **Approve for me**, review the automatically processed result and any failed items. In **Unlimited**, changes can execute directly; inspect the saved result before repeating anything after a stop or error.
+
+Changing a budget for **Only this month** and **From this month onward** has different historical effects. Editing a Goal definition and transferring money to its funding account also have different effects. Verify the owning workspace after each action.
+
+## 6. Keep the review and its assumptions
+
+Ask for a summary and, if useful, a downloadable analysis file. Include the review period, included accounts, confirmed facts, assumptions, unavailable inputs, unresolved questions, and actions actually completed.
+
+[Published analysis files](/docs/vestry-intelligence/analysis-files) stay with their conversation after temporary workspace cleanup. Preserve the original session if you need those files; deleting the session removes its owned artifacts. A historical answer or report is not a continuously refreshed dashboard.
+
+Store reusable preferences in [Memory](/docs/vestry-intelligence/memory) only when they should shape later work. A one-off assumption, an unsettled figure, and an actual ledger balance should not be merged into an undated permanent fact.
+
+## 7. Prepare the next review
+
+If the procedure is useful, create an [Automation](/docs/automations) that runs after the needed records are normally available. State its period, expected output, missing-data behavior, and access. Test **Run now** before relying on the schedule.
+
+Read the saved Run and its Attempt, then check any independently saved Automation memory. Notifications help you discover activity, but their read state is not proof that every financial operation succeeded. A local runtime that is quit or unavailable cannot promise continuous unattended execution.
+
+Finish with a short unresolved list. Carry forward missing statements, uncertain classifications, failed reads, and unfinished proposals explicitly rather than reporting a complete review while those items remain unknown.

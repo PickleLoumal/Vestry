@@ -2,8 +2,11 @@
   "title": "Vestry Intelligence",
   "pages": [
     "overview",
+    "approval-modes",
     "suggested-prompts",
     "images",
+    "analysis-files",
+    "web-research",
     "financial-missions",
     "plugins",
     "evidence",

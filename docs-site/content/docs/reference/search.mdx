@@ -1,0 +1,65 @@
+---
+title: Search Vestry and the documentation
+description: Find saved records, understand limited search results, and choose the right search surface.
+lastUpdated: 2026-10-15
+---
+
+Use **Search Vestry** in the app sidebar, or **⌘K** on macOS / **Ctrl+K** on supported platforms. Search opens a command menu for the signed-in workspace. It does not send a new Chat request or change a financial record merely because you type a query.
+
+## Choose the right search
+
+| Surface | What it finds | Use it when |
+| --- | --- | --- |
+| Search Vestry | Supported saved financial records, Chats, current Memory topics, and Settings pages | You know part of a name, description, or topic |
+| Search inside Settings | Settings pages and individual fields | You need a specific preference or control |
+| A ledger page's filters | Records within that workspace and its selected scope | You need a date range, status, account, or a fuller roster |
+| Docs search | Published operating guides | You need instructions or an explanation of a result |
+| Chat | An analysis using the sources and capabilities available to the run | You need a comparison, calculation, or explanation |
+
+Docs search does not inspect your private ledger. The app's command menu does not search this documentation or the public web. Learn lessons remain a separate collection from Docs search.
+
+## Search a saved record
+
+1. Open Search Vestry and enter a distinctive part of the record's name or description.
+2. Wait for the current results; changing the query replaces the previous search.
+3. Check the result group and identifying details before selecting it.
+4. Inspect the opened record or roster before making a change.
+
+The menu shows a small ranked selection, currently up to three results per supported entity group. It is a navigation aid, not an exhaustive financial report. Matching names can refer to different records, and not seeing an item in that selection does not establish that it is absent.
+
+Account names, notes, currency, type, and card last four digits can help identify accounts. Transaction descriptions, tags, external references, account names, and category names can contribute to transaction matching. Chat search can match saved titles and recorded conversation text. Memory searches current topic names, aliases, summaries, and content; it is not a search of every historical topic revision.
+
+## What selecting a result opens
+
+| Result | Destination |
+| --- | --- |
+| Chat | The selected saved session |
+| Account | That account's detail page |
+| Transaction | The transaction editor after its record loads |
+| Subscription | That subscription's detail page |
+| Goal | The Goals roster |
+| Installment | The Installments roster |
+| Memory | The selected current topic |
+| Setting | Its Settings page |
+
+Goal and installment results open their roster rather than promising a separate result-specific detail window. When a transaction editor opens, managed-row restrictions still apply. Search does not grant permission to edit a protected transaction.
+
+With an empty query, the command menu also offers **New transaction** and **New chat**. These are creation shortcuts, not search results proving an existing record.
+
+## Archived and paused records
+
+Archived Chats are excluded from the active Chat lookup. Use [Archived chats](/docs/vestry-intelligence/archived-chats) to restore or delete them. Archived and system accounts are excluded from account search; use **Accounts → Archived accounts** for archived accounts.
+
+Subscription search follows currently effective schedules and excludes subscriptions paused for the current date. Open [Subscriptions](/docs/ledger/subscriptions) and inspect the appropriate roster state when a paused service is missing. Other workspaces can have their own lifecycle filters; do not recreate a record solely because the command menu did not find it.
+
+## Empty results and lookup failures
+
+**Searching…** means the current lookup has not settled. **No results found** describes that query's returned matches. **Search is unavailable** describes a failed lookup and is not evidence that the records were deleted.
+
+The financial and conversation/Memory lookups can have different outcomes. **Memory search is unavailable** can appear while financial results remain usable. Open the owning page directly, confirm the signed-in workspace, and retry after the local service is available. If a transaction cannot open, its record or required category data may have failed to load; use Transactions and inspect the error there.
+
+## Find an instruction in Docs
+
+Open the documentation search control and search by feature, action label, or error phrase. Select the result to open its guide and, where supplied, its section. Matching phrases can be highlighted on the page when the browser supports text highlights. Browser storage restrictions do not need to prevent opening the guide.
+
+Use the contents list or your browser's find action if a highlight is unavailable. **Copy for LLM** and **View as Markdown** export that guide; see [Navigation reference](/docs/reference/navigation#move-through-the-docs) for the site controls.

@@ -7,7 +7,7 @@ import {
   DocsTitle,
 } from "fumadocs-ui/layouts/docs/page";
 import { ArrowUpRight } from "lucide-react";
-import { Navigate, useParams } from "react-router";
+import { useParams } from "react-router";
 import { DocsMobileHeader } from "@/components/docs-mobile-header";
 import { DocsSidebarResizer } from "@/components/docs-sidebar-resizer";
 import { docsSidebarComponents } from "@/components/docs-sidebar-tree";
@@ -18,6 +18,7 @@ import {
   learnLessons,
   learnPageTree,
 } from "@/lib/learn";
+import type { Route } from "./+types/learn";
 
 export function meta() {
   return [
@@ -30,15 +31,19 @@ export function meta() {
   ];
 }
 
+export function loader({ params }: Route.LoaderArgs) {
+  const slug = params["*"];
+  if (slug && !findLearnLesson(slug)) {
+    throw new Response("Not found", { status: 404 });
+  }
+  return null;
+}
+
 export default function LearnPage() {
   const layoutOptions = baseOptions();
   const params = useParams();
   const slug = params["*"];
   const lesson = findLearnLesson(slug);
-
-  if (slug && !lesson) {
-    return <Navigate to="/learn" replace />;
-  }
 
   return (
     <>
@@ -108,8 +113,9 @@ function LearnOverview() {
         </p>
         <p>
           The first chapter builds that mental model. The second follows one
-          twelve-month plan from an initial idea through scenarios, approval,
-          and an ongoing review.
+          twelve-month plan from an initial idea through scenarios and
+          execution. The third applies it to account insights, saved analysis,
+          interrupted work, and a completed-month review.
         </p>
         <p>Let’s get started.</p>
 

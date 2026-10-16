@@ -1,6 +1,7 @@
 ---
 title: Create and manage installments
 description: Create a manual or source-linked contract, preview exact amounts, revise future terms, and review deletion.
+lastUpdated: 2026-10-15
 ---
 
 Select **Create installment** in Installments. Distinguish a manual contract from conversion of an existing purchase or statement. A source-linked conversion preserves the original spending instead of counting principal again.
@@ -15,20 +16,20 @@ Use one **Amount** and its **Amount means** selection:
 
 | Meaning | Input |
 | --- | --- |
-| Repayment total | All contractual repayment, including fees |
-| Repayment per period | Quoted periodic repayment, including fees |
-| Principal total | Principal before fees |
+| Total repayment | All contractual repayment, including fees |
+| Payment per period | Quoted periodic repayment, including fees |
+| Total principal | Principal before fees |
 | Principal per period | Periodic principal before fees |
 
-Choose **Fee basis** as no fee, total fee, or fee per period. For example, a 12,000 repayment total with 1,200 total fees contains 10,800 principal; a 12,000 principal total with the same fees produces 13,200 repayment. Do not add a fee twice to an inclusive repayment amount.
+Use **Fee means** to choose No fee, Total fee, or Fee per period. For example, a 12,000 repayment total with 1,200 total fees contains 10,800 principal; a 12,000 principal total with the same fees produces 13,200 repayment. Do not add a fee twice to an inclusive repayment amount.
 
 The normalized preview derives contract total, principal, regular repayment, and fee allocation. Currency rounding is absorbed by the final period so the schedule closes exactly. Compare that result with the actual provider contract.
 
 ## Set the schedule and first payment
 
-Choose supported weekly, monthly, or yearly cadence and tenor. **First due date** anchors the schedule. **Record payment 1 on** is optional: leave it empty to create the contract without recording the first payment, or enter the real payment date to post that period during confirmation. There is no separate Settle date control in this form.
+Choose Weekly, Monthly, or Yearly cadence and a supported tenor of **3, 6, 12, or 24 periods**. A period follows that cadence; 12 weekly periods does not mean 12 months. **First due date** anchors the schedule. **Record payment 1 on** is optional: leave it empty to create the contract without recording the first payment, or enter the real payment date to post that period during confirmation. There is no separate Settle date control in this form.
 
-Choose an optional expense category or **No category**. Both parent and child categories are supported. Add notes and enable **Automatic posting** only when the due schedule should create eligible payments.
+Choose an optional expense category or **No category**. The picker offers expense categories with no children; a root with children is not available. Enter optional comma-separated Tags and notes. Enable **Automatic posting** only when the due schedule should create eligible payments; it starts off for a new manual plan.
 
 ## Link conversion evidence
 
@@ -55,3 +56,9 @@ Completed plans retain metadata-only editing. UI term revision does not imply Ch
 Use **Delete installment** and review its preview. The default keeps posted transactions; an alternative can void this plan's generated adjustment/payment/fee entries. The original source purchase is retained. Check the resulting balances and reviewed identities before confirmation; conflicts require a fresh preview.
 
 Deleting a Vestry plan does not prove the provider cancelled the contract or accepted early payoff. See [Schedules, payments, and fees](/docs/ledger/installments/schedules-payments-and-fees) for deterministic posting and [source treatment](/docs/ledger/installments/statements-and-card-exposure).
+
+## Account currency and a precise retry
+
+Selecting the liability or credit-card account sets the form's contract currency to that account's currency. Review the amount again after changing the account. Once paid periods exist, account choices and term revisions have additional currency and revision protection.
+
+The confirmation panel preserves one submission identity for a safe retry. A new preview or a newly opened form can create a different submission. If the response was lost, inspect the existing plan, recorded periods, and generated entries before confirming another contract.

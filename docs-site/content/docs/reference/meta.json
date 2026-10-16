@@ -1,4 +1,12 @@
 {
   "title": "Reference",
-  "pages": ["navigation", "troubleshooting", "changelog"]
+  "pages": [
+    "navigation",
+    "search",
+    "keyboard-shortcuts",
+    "financial-metric-scopes",
+    "data-and-history",
+    "troubleshooting",
+    "changelog"
+  ]
 }

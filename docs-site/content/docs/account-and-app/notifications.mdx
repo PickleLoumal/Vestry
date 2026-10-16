@@ -1,0 +1,60 @@
+---
+title: Notifications
+description: Review activity, filter the inbox, manage read status and snooze, and inspect the source of each notification.
+lastUpdated: 2026-10-15
+---
+
+Open **Notifications** from the app navigation. The inbox brings together supported subscription, installment, budget, AI usage, Memory, and Automation activity. Notifications describe events and results; receiving or reading one does not approve a financial proposal.
+
+## Find the activity you need
+
+Select a row to open its detail panel. Opening an unread row marks it read when the update succeeds. On a narrow view, use **Back** to return to the list.
+
+- Use **Unread only** to focus on unread entries.
+- Use **Filter notifications** to select one or more types.
+- Select **Favorites** to show saved entries.
+- Enable **Show snoozed** to include notifications hidden until later.
+- Use **All types** to clear the type selection and **Load more** to fetch another page.
+
+Filters combine. **No unreads** means the current view has no matching unread entries; clear filters or select **Show all notifications** before concluding there is no history. A refresh error is a failed read, not an empty inbox.
+
+## Read the detail
+
+| Type | What to inspect |
+| --- | --- |
+| Subscriptions | Service, renewal date, recorded amount and native currency, and linked charge information |
+| Installments | The stated payment or schedule event; confirm the current plan and posted records on Installments |
+| Budget | The reported period and threshold; inspect current allocations and spending in Budgeting |
+| AI usage | The reported threshold and cycle; check current usage and configured allowance in Plan & usage |
+| Memory | Published topic changes and before-and-after differences |
+| Automations | Run title, summary, trigger, timing, saved answer or error, and its linked Attempt |
+
+An earlier notification preserves the meaning of its event. Later edits to a source do not turn that notification into a live financial total. A failed or missing detail read does not prove the source operation failed; retry the read and inspect the owning page.
+
+## Manage a notification
+
+Open a row's context menu, usually with a right-click:
+
+| Action | Effect |
+| --- | --- |
+| Mark as read / Mark as unread | Changes the selected notification's read status |
+| Mark displayed as read | Marks unread notifications currently loaded in the active list; it does not acknowledge unseen pages or future arrivals |
+| Favorite / Remove favorite | Changes whether the entry appears under Favorites |
+| Snooze | Hides the entry until the selected time; Show snoozed can reveal it earlier |
+| Delete notification | Removes the notification; it does not delete its transaction, subscription, Memory topic, or Automation |
+| Copy link, title, or notification | Copies the selected reference or text |
+| Open in new tab / Open in new window | Opens the notification's linked source |
+
+Read, favorite, snooze, and deletion state are saved with the signed-in account. Wait for success and retry a reported failure before assuming the state changed.
+
+## Snooze until a useful time
+
+Choose a preset, enter a supported expression such as “in 2 days,” or select **Custom…** and set a future date and time. The custom form shows the profile timezone. **Next cycle** appears for eligible subscription or installment notifications when a next cycle is available. Use **Cancel snooze** to bring a snoozed item back early.
+
+Snooze changes inbox visibility. It does not reschedule a subscription charge, postpone a bill, pause an Automation, or prevent future AI requests. Keep the local app available for background activity; this inbox does not promise operating-system push delivery while Vestry is closed.
+
+## Memory and Automation history
+
+A Memory detail can show the revisions published for that event. Read current topics in [Memory](/docs/vestry-intelligence/memory); a historical diff is not an undo control.
+
+An Automation detail can show its saved summary and answer, as well as a failure. Follow the source into [Runs and memory](/docs/automations/runs-and-memory) to inspect the frozen Run, Attempt, approvals, and separate memory outcome. Marking its notification read is not the same action as approving work in Chat.

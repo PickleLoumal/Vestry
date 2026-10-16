@@ -1,0 +1,57 @@
+---
+title: Feedback and support
+description: Report a problem, review diagnostic consent, and distinguish sent feedback from an offline queue.
+lastUpdated: 2026-10-15
+---
+
+Open the account menu's **Help → Contact us**, or the feedback entry in **Settings → Data controls**. The form sends feedback to Vestry's support collection through Sentry. Opening the form does not send it.
+
+## Write a useful report
+
+Choose **Bug**, **Product idea**, **Question**, **AI response**, or **Other**. Describe what you tried, what you expected, and what happened. Include the affected page, approximate time and timezone, the displayed error, and the smallest sequence that reproduces the problem.
+
+For a financial mismatch, identify the kind of record, selected period, currency, and whether the number was unavailable or merely unexpected. For a task that failed after a possible write, say what the owning ledger page currently shows. Avoid repeating a financial action just to reproduce the error.
+
+For example:
+
+> On the Accounts page, the selected account has no spending estimate for October. Historical Data contains transactions, but I do not know whether earlier months have balance coverage. I expected an estimate or an explanation of the missing coverage. No new transactions were created while checking.
+
+Keep account numbers, API keys, backup passphrases, and unnecessary personal or financial details out of the message. The current form is a text report with optional diagnostics; it does not provide a general attachment uploader.
+
+## Report an AI answer
+
+Use the answer's negative-feedback action when the problem belongs to a particular response. It opens **AI response** feedback, with reasons such as **Incorrect**, **Unclear**, **Missing context**, and **Data or tool problem**. Explain which claim, source, calculation, or operation was wrong.
+
+That action and the answer's local rating are separate from editing a transaction, reversing a proposal, or changing Memory. Sending a correction to support does not apply it to your ledger or cause the old answer to be regenerated.
+
+## Choose diagnostics for this submission
+
+Review **Include diagnostics** before sending. When enabled, **Preview diagnostics** shows the diagnostic snapshot available at that point. It can contain the app version and architecture, locale, local-backend state, recent structured events, and an associated error-event identifier.
+
+Feedback opened from a specific AI response can also carry session, interaction, message, or tool identifiers when diagnostics are included. Disabling diagnostics omits that automatic context and snapshot from the feedback payload. It does not remove information you type into the message yourself.
+
+The **Data controls** preference preselects diagnostics for future reports. Product analytics, crash-report consent, and this per-submission choice serve different purposes. Changing a default does not edit a report already sent or a payload already queued. See [Privacy and backups](/docs/account-and-app/privacy-and-backups) and the [Privacy policy](/docs/privacy/privacy-policy) for their scopes.
+
+## Send and read the result
+
+Select **Send feedback** and wait for the result:
+
+| Result | Meaning | Next step |
+| --- | --- | --- |
+| Feedback sent, with a reference | The delivery request was accepted | Keep the reference if you need to identify the report |
+| Feedback queued | A retryable delivery failure was saved in the local outbox | Keep the app and original account available for later delivery |
+| Could not save feedback | Sending failed and no successful queue receipt was returned | Retain your text, inspect the error, and retry when possible |
+
+A receipt is a delivery result. It does not promise a response time, a completed investigation, or a product fix.
+
+## Understand the offline outbox
+
+Retryable failures can be queued locally. The current outbox holds up to 20 unexpired reports and expires each queued report after seven days. Delivery retries use increasing delays and can wake on reconnection, app startup, or new queued work. Reconnecting does not guarantee immediate delivery if the next retry is not due.
+
+Queued feedback retains its original account, message, consent, and context. Delivery occurs for the matching signed-in account; signing into another account does not send the first account's reports as that user. Supported app upgrades retain the existing outbox. Clearing local application storage can remove it.
+
+Open **Data controls** to inspect pending and failed counts, then select **Refresh status** for a new read. Refreshing the count is not a force-send or manual retry control. A non-retryable failed report is not automatically retried indefinitely. An outbox that is full, unavailable, or unable to save should not be treated as successful delivery.
+
+## Continue safely while waiting
+
+Use [Troubleshooting](/docs/reference/troubleshooting) to identify the owning record and preserve the task's result. Keep a backup before a supported destructive recovery. A support report does not reverse existing writes, stop an Automation, revoke a provider key, or restore deleted files; use the owning control for that action.

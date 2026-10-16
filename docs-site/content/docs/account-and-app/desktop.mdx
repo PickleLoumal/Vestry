@@ -1,6 +1,7 @@
 ---
 title: Desktop settings
 description: Manage the macOS menu bar, check desktop updates, and read recent release notes.
+lastUpdated: 2026-10-15
 ---
 
 Open **Settings → General** in the Vestry desktop app. The former Desktop app settings link redirects to General.
@@ -43,3 +44,9 @@ Closing the last macOS window leaves the app and its local services running. Rem
 Open **Help → What’s new** for the three most recent releases from the official changelog. Select a release to read it, or choose **Full changelog** to open the [complete release history](https://vestry-changelog.vercel.app/changelog).
 
 Vestry refreshes this list online and retains the last successful content locally. Temporary failures and offline use keep saved entries visible; bundled release entries provide an initial fallback when no saved feed exists. The list refreshes again after connectivity returns. A cached entry can be older than the website, and viewing release notes does not install an update.
+
+## Recover after an interruption
+
+The desktop can restore a renderer after a crash and refresh dependent reads when its backend becomes available again. This does not make an unsaved draft durable or undo a financial operation that already committed.
+
+Reopen the same Chat and the affected ledger page, inspect the saved result, and continue only unfinished work. [Backup status](/docs/account-and-app/privacy-and-backups#follow-backup-progress-after-a-refresh) can reconnect after a renderer refresh; [published analysis files](/docs/vestry-intelligence/analysis-files) remain session-owned. If a session deletion reports pending file cleanup, repeat that deletion rather than recreating the financial task.

@@ -1,6 +1,7 @@
 ---
 title: Credit-card statements
 description: Understand billing cycles, finalized obligations, payment attribution, carry-forward, manual close, and the complete repayment workflow.
+lastUpdated: 2026-10-15
 ---
 
 A credit-card statement is a dated view of one billing cycle. In Vestry it does two jobs:
@@ -310,3 +311,17 @@ Choose **Payment date** as the actual movement date, no later than the supplied 
 If statement/payment information is unavailable because the card schedule is missing, add the statement and due-day settings or a coherent real issuer statement. A known current balance does not establish an unknown minimum or due date.
 
 **Payment recorded** with a refresh warning means the transfer succeeded but one of the dependent reads failed. Reload and verify that transfer; do not submit another payment just because the old balance is still visible. For an uncertain submission outcome, inspect history before retrying the same request.
+
+## Choose the action that matches the event
+
+| Situation | Appropriate Vestry workflow | What it does not establish |
+| --- | --- | --- |
+| You actually paid the issuer | Record the payment from the funding account, with both settlement amounts for FX | That the original purchase should be counted as another expense |
+| You want to stop treating a statement as actionable in Chat | Close the statement as handled, preserving its audit history | A synthetic payment, forgiveness, or changed bank balance |
+| You want an older amount excluded from later payment planning | Disable carry forward for that statement | Removal of the underlying accounting debt |
+| The saved native position is wrong | Inspect source activity, then reconcile a defensible remaining difference | That the difference was cash paid to the issuer |
+| An old control or payment proposal conflicts | Refresh the exact statement and prepare a new proposal | That the earlier request was safe to replay against new figures |
+
+Account-page Record payment is a direct confirmed action. Chat's proposal procedures follow the selected [approval mode](/docs/vestry-intelligence/approval-modes); Unlimited can execute directly without the ordinary cards. After any path, confirm the posted transfer, actual funding-account debit, card receipt, statement settlement, and current exposure separately.
+
+Closing or changing a planning control in Vestry does not communicate with the issuer. Keep external due dates and the issuer's own records in view even when a local statement is marked handled.

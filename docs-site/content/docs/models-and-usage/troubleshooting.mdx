@@ -1,0 +1,56 @@
+---
+title: Troubleshoot AI features
+description: Trace a failed AI task to credentials, model settings, permissions, usage, or its saved result.
+lastUpdated: 2026-10-15
+---
+
+Start with the feature that produced the request. Chat, Quick suggestions, CSV assistance, Suggested prompts, Memory organization, and Automations do not all use the current composer's model or settings.
+
+## Identify what failed
+
+Record the feature, selected model, time, displayed error, and whether the failure happened before execution, during a tool, while awaiting approval, or while publishing the answer. A failed final answer can follow a successful financial write. Inspect the record before retrying an action.
+
+| Symptom | First checks | Owning guide |
+| --- | --- | --- |
+| A model is missing from the Chat picker | Enabled model list, loaded credential status, supported catalog | [AI settings](/docs/models-and-usage/ai-settings) |
+| A key cannot save | Field-specific verification error and provider state | [API keys](/docs/models-and-usage/provider-keys) |
+| Chat works but a supporting task does not | That feature's enable switch, saved model, and credentials | [AI settings](/docs/models-and-usage/ai-settings#change-a-supporting-feature) |
+| Suggested prompts remain old | Its own schedule, sources, last result, and failure state | [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) |
+| An Automation fails | The saved definition, permitted capabilities, Run and Attempt | [Automation recovery](/docs/automations/manage-and-troubleshoot) |
+| A tool waits for permission | The requested capability and the pending operation | [Chat history](/docs/vestry-intelligence/chat-history-and-sessions#continue-after-a-permission-request) |
+| A financial proposal waits for approval | Proposal state and selected execution mode | [Approval modes](/docs/vestry-intelligence/approval-modes) |
+| A final answer cannot publish | Its verification or execution error, plus any already saved result | [Evidence](/docs/vestry-intelligence/evidence#verification-before-publication) |
+
+## Credential and provider failures
+
+**Invalid key** and **invalid key format** require checking the credential itself. Avoid spaces or line breaks inside the key. **Access denied** can involve permissions, endpoint access, or IP restrictions. **Insufficient credit**, **expired plan**, and **quota exhausted** require checking the provider account; changing a local Vestry spend preference does not replenish it.
+
+**Rate limiting**, **provider unavailable**, **verification timeout**, and **network error** can be temporary. Confirm connectivity and the provider account before retrying. Do not repeatedly replace a key that already verified merely to work around a service interruption.
+
+Verification occurs before a replacement is saved. When several fields are submitted, an earlier successful field remains saved if a later one fails. Reopen API Keys to inspect each configured status. Replacing a key does not guarantee that an already running request stopped using the credential it had loaded.
+
+## A setting saved but the next request looks unchanged
+
+Find which setting owns the request:
+
+- New-chat defaults and picker visibility are local account preferences for Chat.
+- Supporting-task rows have their own **Save changes** action.
+- Suggested prompts owns its model, instructions, sources, and schedule.
+- Each Automation owns its saved model and access.
+- Memory organization uses its current internal configuration rather than every visible model preference.
+
+An existing Chat can retain its selected model. Hiding a model from the picker does not remove it from a saved Automation. Changing settings does not rewrite historical usage or earlier answers. Start a small new read-only request on the intended surface and inspect its recorded result in [Analytics](/docs/models-and-usage/ai-usage).
+
+## Usage and availability are different
+
+Tokens, provider cost, service-configured allowance, and Beta plan previews are separate values. A missing cost is not a free request, and a missing token record is not zero usage. Session usage is read from recorded activity after a run, not a promise of a live token counter.
+
+Use matching date ranges, account timezone, and currency when comparing usage screens. Provider billing can have a different scope or timing. Plan preview prices and local **Spend Limit** preferences do not prove an enforced provider cap. See [Plan and usage](/docs/models-and-usage/plan-usage).
+
+## A task stopped after doing some work
+
+Do not infer rollback from an error. Check proposals, transactions, the target account, published files, Memory topic revisions, or Automation memory as appropriate. Some jobs publish independent successful results before later work fails.
+
+For a proposal conflict, inspect the current group and its item outcomes. For Unlimited, inspect direct execution output and the owning ledger page. For an interrupted Memory job, inspect published topics and the next organization outcome rather than deleting valid knowledge to force a restart.
+
+When reporting a persistent failure, use [Feedback and support](/docs/account-and-app/feedback-and-support). Include the operation and error, and choose diagnostic consent deliberately. Keep the provider credential itself out of the report.

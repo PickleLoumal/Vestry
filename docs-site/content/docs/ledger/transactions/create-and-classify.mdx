@@ -1,6 +1,7 @@
 ---
 title: Create and classify transactions
 description: Record an expense or income with the correct account, category, date, and reporting context.
+lastUpdated: 2026-10-15
 ---
 
 Create an ordinary transaction when the event is not already managed by a subscription, installment, Goal, credit-card statement, or reconciliation.
@@ -17,7 +18,7 @@ For an expense or income, enter:
 - the transaction date;
 - a description;
 - a category;
-- a required ledger tag for manual Expense/Income.
+- a required ledger tag for an Expense; an Income can use No tag.
 
 Vestry derives the accounting direction from the transaction type and account type. Do not enter a negative amount to reverse that direction.
 
@@ -97,3 +98,9 @@ Original and settled money have distinct meanings, but this ordinary creation fo
 See [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity) for settlement, reference rates, and fees.
 
 For supported saves, inspect the five-second **View/Undo** notification; [correction guidance](/docs/ledger/transactions/correct-and-protect#short-lived-undo) explains its revision limits.
+
+## Check one record before adding many
+
+After your first save, reopen the row and compare its date, amount, currency, account, category, and tag with the source. Confirm the account movement and period total. A saved row and the returned success state establish posting; a filled form or suggestion does not.
+
+A transaction dated Tomorrow is still a saved record with that business date. It is separate from a recurring schedule and can fall outside a view ending today. Check the view's period before trying to recreate it.

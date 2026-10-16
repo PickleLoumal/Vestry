@@ -1,6 +1,7 @@
 ---
 title: Chat history and sessions
 description: Continue, queue, steer, restore, organize, branch, archive, and delete work while understanding what is durable and what remains local.
+lastUpdated: 2026-10-15
 ---
 
 A session keeps one continuing line of work with Vestry together. It preserves the conversation, completed answers, Evidence, tool activity, permissions, and proposals needed to understand how that work developed.
@@ -316,3 +317,9 @@ If permanent deletion reports **analysis cleanup pending**, the conversation may
 On a sufficiently wide Chat view with at least four user messages, a navigation rail provides markers for earlier questions. Hover or keyboard-focus a marker to preview the question and its answer, then select it to jump to that turn. You can also drag across the rail to move through the conversation. The highlighted markers follow the turns visible in the transcript.
 
 The preview uses answer text rather than hidden reasoning or tool output. It helps locate a response; open the full turn to inspect its Sources, Evidence, and proposals. The rail can be hidden in narrow layouts and does not replace saved history or start a new request.
+
+## Published files and session usage
+
+Published [analysis artifacts](/docs/vestry-intelligence/analysis-files) remain associated with their session after temporary execution files are cleaned up. Reopen the same conversation to browse or download them. Permanent session deletion removes the associated analysis data; keep separate copies of important files.
+
+The session's token indicator reports recorded AI activity for that session. It is separate from the current context-window size, account monthly allowance, financial ledger, and any provider invoice. If the read is unavailable, retry before interpreting a missing count as zero. See [Plan & usage](/docs/models-and-usage/plan-usage) for the account-level cycle.

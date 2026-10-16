@@ -1,12 +1,9 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router";
+import { redirect } from "react-router";
+
+export function loader() {
+  return redirect("/docs");
+}
 
 export default function WelcomeRedirect() {
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    navigate("/docs", { replace: true });
-  }, [navigate]);
-
   return null;
 }

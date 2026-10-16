@@ -113,7 +113,7 @@ export const learnChapters: LearnChapter[] = [
             title: "Why the combination matters",
             paragraphs: [
               "A model could divide a target by twelve and call the result a plan. The harness can also check whether the contribution fits your cash flow, whether your reserve remains intact, and which obligations compete for the same money.",
-              "The model still does the reasoning. The harness gives it reliable ways to observe, calculate, and prepare work.",
+              "The model still does the reasoning. The harness supplies typed observations, calculation results, and the execution authority selected for the task. Deterministic verification checks attribution integrity; it does not guarantee every semantic judgment or future outcome.",
             ],
             takeaway:
               "The Financial Harness turns model capability into controlled financial work.",
@@ -234,7 +234,7 @@ export const learnChapters: LearnChapter[] = [
               "Current balances should come from ledger records.",
               "Calculated values should point to the financial result that produced them.",
               "Your intentions and assumptions should remain identified as user input.",
-              "External prices or guidance should retain their publisher and date.",
+              "External prices or guidance should retain their publisher and a confirmed publication date when available; fetch time has a different meaning.",
               "Recommendations should show the facts and assumptions they combine.",
             ],
             paragraphs: [
@@ -480,10 +480,10 @@ export const learnChapters: LearnChapter[] = [
         number: "11",
         title: "Move from advice to action",
         description:
-          "Keep the answer, the prepared change, and your approval separate.",
+          "Choose an execution mode and confirm what changed in the saved record.",
         slug: "move-from-advice-to-action",
-        docsHref: "/docs/getting-started/concepts",
-        docsTitle: "Proposals and approvals",
+        docsHref: "/docs/vestry-intelligence/approval-modes",
+        docsTitle: "Approval modes",
         introduction: [
           "After comparing the scenarios, you might decide to create a goal or adjust a budget.",
           "That decision moves the work from analysis toward action. Vestry keeps the boundary visible.",
@@ -494,7 +494,7 @@ export const learnChapters: LearnChapter[] = [
             bullets: [
               "An answer explains the current state and recommendation.",
               "A proposal prepares a specific financial change for review.",
-              "An applied change updates the financial record after approval.",
+              "An applied change updates the financial record under the selected execution authority.",
             ],
             paragraphs: [
               "A recommendation does not become true in the ledger just because it appeared in chat.",
@@ -504,17 +504,17 @@ export const learnChapters: LearnChapter[] = [
             title: "Permission is not approval",
             paragraphs: [
               "Tool permission allows Vestry to use a capability within a defined scope. Proposal approval decides whether one specific change should happen.",
-              "Keeping these decisions separate prevents a useful analysis from silently becoming a financial mutation.",
+              "Ask for approval keeps proposal decisions with you. Approve for me automatically processes new proposals while retaining their preview. Unlimited Beta authorizes direct database changes without proposal cards. Tool permission and the resulting saved record remain separate things to inspect.",
             ],
           },
           {
             title: "Check the resulting record",
             paragraphs: [
-              "Before approval, confirm the amount, dates, accounts, categories, guardrails, and side effects.",
-              "After approval, check the ledger or planning workspace that owns the result. The applied record, not the earlier conversation, confirms what changed.",
+              "Before authorizing a change, confirm its amount, dates, accounts, categories, guardrails, and side effects. Choose the execution mode before the task when you want to retain proposal review.",
+              "After execution, check the ledger or planning workspace that owns the result. In Unlimited, a failed or stopped task can leave earlier committed changes in place. Read those records before retrying.",
             ],
             takeaway:
-              "Evidence supports the recommendation. Your approval authorizes the change.",
+              "Evidence supports the recommendation. Your selected authority governs execution; the saved record confirms its outcome.",
           },
         ],
       },
@@ -534,7 +534,7 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "Automate a job you understand",
             paragraphs: [
-              "Run the review manually first. This shows which records are required, which calculations matter, what the output should contain, and where approval must remain with you.",
+              "Run the review manually first. This shows which records are required, which calculations matter, what the output should contain, and which capabilities the saved Automation should receive. Its access is configured separately from the Chat approval selector.",
               "For example: review progress after each completed month, recalculate reserve coverage and cash-flow headroom, and report material deviations without changing any records.",
             ],
           },
@@ -555,9 +555,169 @@ export const learnChapters: LearnChapter[] = [
             title: "Keep judgment with the user",
             paragraphs: [
               "Automation memory can carry concise continuity between runs. It should not replace the ledger or grow into a second transcript.",
-              "If a run needs approval, fails repeatedly, or starts producing unstable output, pause it and fix the definition.",
+              "Inspect the Run, its Attempt, and its separate memory outcome. If required access is missing, work fails repeatedly, or output becomes unstable, pause future runs and revise the definition. Pausing a schedule does not reverse an earlier write.",
             ],
             takeaway: "Automate the review, not your judgment.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    number: "03",
+    title: "Working with the current workspace",
+    description:
+      "Read current account insights, preserve useful analysis, recover partial work, and repeat a complete review.",
+    lessons: [
+      {
+        number: "13",
+        title: "Read account history and spending estimates",
+        description:
+          "Separate a dated balance, historical coverage, and a conditional spending estimate.",
+        slug: "read-account-history-and-forecasts",
+        docsHref: "/docs/ledger/accounts/account-details",
+        docsTitle: "Account details",
+        introduction: [
+          "An account can have a correct present balance and incomplete earlier history. Its charts should help you see that difference.",
+          "Start by choosing the period whose question you want to answer.",
+        ],
+        sections: [
+          {
+            title: "Read the period before the headline",
+            paragraphs: [
+              "Account Overview shows the last available balance inside the selected range and its covered change. A past range can therefore show a past balance rather than today’s balance. Historical Data lists the transactions in the selected range.",
+              "Use the same native currency and business dates when comparing that result with an external statement.",
+            ],
+          },
+          {
+            title: "Ask what the forecast estimates",
+            paragraphs: [
+              "The spending panel compares five earlier months, the current month, and five later months. Its estimate uses the average of covered completed historical months; credit cards use their statement-charge context.",
+              "This is an account spending estimate. It does not simulate future balances, new income, or every obligation in the ledger. A Budgeting projection uses a different method and scope.",
+            ],
+          },
+          {
+            title: "Investigate missing coverage",
+            paragraphs: [
+              "An unavailable value is not zero. Check dated opening evidence, covered historical months, and required card-statement records before asking for a repair.",
+              "If the history needs a supported correction, inspect its proposal and verify the saved result. Do not add an arbitrary transaction merely to make a chart appear.",
+            ],
+            takeaway:
+              "Know the date, coverage, currency, and method before interpreting the line.",
+          },
+        ],
+      },
+      {
+        number: "14",
+        title: "Keep the analysis you will need again",
+        description:
+          "Preserve published files, their source context, and the conversation that owns them.",
+        slug: "keep-analysis-files-and-context",
+        docsHref: "/docs/vestry-intelligence/analysis-files",
+        docsTitle: "Analysis files",
+        introduction: [
+          "A useful review may produce a report or spreadsheet that you want to revisit after the task ends.",
+          "Ask for the file and enough context to understand what it represents later.",
+        ],
+        sections: [
+          {
+            title: "Specify a useful saved output",
+            paragraphs: [
+              "Ask for the review period, included accounts, currency, sources, assumptions, missing inputs, and completed actions to accompany the output. A file without that context can be easy to misread later.",
+              "Check the final published artifact and open or download it. An unfinished scratch file or a successful command exit alone does not establish a usable published result.",
+            ],
+          },
+          {
+            title: "Return through the original conversation",
+            paragraphs: [
+              "Published artifacts are retained separately from temporary execution workspaces and remain available with the session after scratch cleanup. Files have a different view from web, Memory, and session sources.",
+              "Reopening an old report does not refresh its contents against today’s ledger. Ask for a new dated analysis when the underlying records change.",
+            ],
+          },
+          {
+            title: "Preserve ownership and copies deliberately",
+            paragraphs: [
+              "Deleting a session removes its owned artifacts. Download important files before permanent deletion and keep your own source exports when needed.",
+              "The supported encrypted backup has a defined scope. It should not be assumed to include every analysis output or every external copy.",
+            ],
+            takeaway:
+              "Retain the conversation and a useful local copy; keep the report’s original scope visible.",
+          },
+        ],
+      },
+      {
+        number: "15",
+        title: "Continue after interrupted work",
+        description:
+          "Find committed results before retrying a failed answer, proposal, or organization job.",
+        slug: "continue-after-interrupted-work",
+        docsHref: "/docs/reference/data-and-history",
+        docsTitle: "Data and history lifecycles",
+        introduction: [
+          "A timeout tells you that a request did not finish normally. It does not tell you that every earlier action was undone.",
+          "Recovery begins with the owner of the result, not with repeating the whole instruction.",
+        ],
+        sections: [
+          {
+            title: "Separate execution from the final answer",
+            paragraphs: [
+              "A financial change can commit before a later tool step or final-answer verification fails. Read the target account, transaction, plan, or proposal group to establish the current state.",
+              "In proposal modes, inspect each item’s outcome. In Unlimited, inspect direct execution results and the saved ledger. Stop does not roll back committed changes.",
+            ],
+          },
+          {
+            title: "Check independently saved work",
+            paragraphs: [
+              "Memory organization can publish a reviewed topic before another topic fails. Compatible checkpoints and cumulative budgets let later organization continue without treating every restart as a fresh allowance.",
+              "Automation memory and its financial task can also have separate outcomes. The Run and Attempt explain execution; a successful memory update alone does not establish that the financial task succeeded.",
+            ],
+          },
+          {
+            title: "Retry the unfinished part",
+            paragraphs: [
+              "Keep the original session, occurrence, or proposal identity when its workflow supports recovery. Avoid creating a second subscription charge or a second import because the first response was lost.",
+              "If you cannot establish what committed, stop the repeated write and inspect the owning workspace or send a support report with the specific error.",
+            ],
+            takeaway:
+              "Read first, identify what remains unfinished, and retry only that work.",
+          },
+        ],
+      },
+      {
+        number: "16",
+        title: "Complete a monthly financial review",
+        description:
+          "Connect record checks, obligations, plans, and retained evidence in one repeatable routine.",
+        slug: "complete-a-monthly-review",
+        docsHref: "/docs/getting-started/month-end-review",
+        docsTitle: "Review a completed month",
+        introduction: [
+          "A recurring review is useful when the same steps keep producing an inspectable result.",
+          "Choose a completed month and one reporting convention before comparing the workspaces.",
+        ],
+        sections: [
+          {
+            title: "Establish facts before conclusions",
+            paragraphs: [
+              "Confirm imported rows have posted, inspect transactions for the chosen dates, and compare account positions with the external records you have. Keep missing coverage explicit.",
+              "Review card statements, recurring charges, installment terms, and attributed payments without counting a transfer as new spending or a repayment as another purchase.",
+            ],
+          },
+          {
+            title: "Review plans under their actual definitions",
+            paragraphs: [
+              "Select the applicable budget month and keep category and tag allocations as parallel views. Review Goal health separately from funding and distinguish current partial observations from complete months.",
+              "If two displays differ, align their period, currency, record coverage, and method before proposing a correction.",
+            ],
+          },
+          {
+            title: "Keep a result that can support the next review",
+            paragraphs: [
+              "Save a dated summary of confirmed results, assumptions, unresolved records, and actions actually completed. Publish a useful file when needed, and preserve its owning conversation.",
+              "Once the procedure works, create an Automation with explicit access and missing-data behavior. Test Run now and inspect the saved outcomes before relying on the schedule.",
+            ],
+            takeaway:
+              "A completed review states both what is established and what remains unresolved.",
           },
         ],
       },

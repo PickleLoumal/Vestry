@@ -1,0 +1,74 @@
+---
+title: Data and history lifecycles
+description: Understand which records are preserved, hidden, changed, or deleted by archive, reset, forgetting, and backup actions.
+lastUpdated: 2026-10-15
+---
+
+Vestry stores financial records, conversations, files, Memory, Automation definitions, notifications, and preferences with different lifecycles. An action on one surface is not a general Undo or erasure command for the entire workspace.
+
+## Financial records and plans
+
+| Action | What changes | What remains separate |
+| --- | --- | --- |
+| Edit an ordinary transaction | The saved event and dependent ledger views | Original exports and older Chat evidence |
+| Delete a duplicate transaction | The eligible financial record | Chat, Memory, independent backups, and provider records |
+| Reconcile an account | A dated balance correction is posted | Earlier transactions and the external source's own records |
+| Archive an account | Its active visibility and eligible pickers | Retained history and dependencies |
+| Change a budget | Targets under the selected month/scope | Actual spending transactions |
+| Pause a Goal | Its user-managed lifecycle | Funding balance and factor definition |
+| Archive a Goal | Retires the Goal under its binding-specific settlement workflow | Existing-account balance; virtual funds follow reviewed returns |
+| Pause/delete a subscription | The local recurring definition and future projection | Posted charges and the external subscription contract |
+| Delete an installment | The reviewed local plan and selected generated-entry disposition | The protected original purchase and the lender's contract |
+
+Managed rows have stricter correction rules. Read [Correct and protect transactions](/docs/ledger/transactions/correct-and-protect) before editing a card payment, Goal movement, installment entry, subscription charge, or reconciliation.
+
+## Chats, drafts, and files
+
+| Action or state | Meaning |
+| --- | --- |
+| Close a workspace tab | Changes navigation; it does not delete the session |
+| Archive a Chat | Hides it from active history while retaining the conversation |
+| Delete a Chat | Removes its conversation, session proofs, continuations, and associated analysis data; completed ledger effects remain |
+| Stop a run | Requests cancellation of ongoing work; committed changes remain committed |
+| Compact context | Reduces the model-facing active context; it does not erase saved conversation history or disk files |
+| Published artifact | Retained with the session separately from temporary execution data |
+| Downloaded file | An independent local copy with its own deletion and backup lifecycle |
+
+Queued follow-ups have local persistence until their user turn commits. An unsaved editor draft, an in-memory preview, a queued message, and a saved transcript are different states. Preserve important input before a full reload. See [Chat history](/docs/vestry-intelligence/chat-history-and-sessions) and [Analysis files](/docs/vestry-intelligence/analysis-files).
+
+## CSV source, review, and posted results
+
+Raw CSV bytes expire after seven days unless removed earlier. **Delete raw data** removes the retained original/source material; it does not roll back normalized review state or posted rows. Deleting the import session also does not reverse its committed transactions.
+
+Account and category confirmation can save structure before row posting. Abandoning a later review does not automatically remove those created entities. Inspect Accounts and Categories before repeating setup. Use [import recovery](/docs/ledger/csv-imports/import-and-recover) for partial posting.
+
+## Memory, Dream, and Automation memory
+
+| Surface | Correct control for a change |
+| --- | --- |
+| Current Memory topics | Edit a topic, explicitly save a correction, or forget the topic |
+| Learning from conversations | Change the learning preference; switching it off does not delete existing topics |
+| Using Memory in answers | Change the independent use preference |
+| Dream profile | Edit or commit a supported profile revision |
+| One Automation's continuity | Reset that Automation's memory |
+| An Automation definition | Edit, pause, or delete that job |
+
+Deleting the source Chat does not automatically remove every published topic or independent edit derived from it. A Memory notification or revision diff is an audit entry, not a restore button. Deleting an Automation does not reverse its earlier financial effects; standard Chat history remains separately managed.
+
+## Read states and notifications
+
+Marking a notification or result read changes attention state. It does not approve a proposal, settle a payment, rerun an analysis, or confirm that an Automation memory append succeeded. Snoozing changes visibility rather than the due date of its underlying bill.
+
+**Mark displayed as read** covers loaded inbox entries. It does not acknowledge future events or every older page. See [Notifications](/docs/account-and-app/notifications).
+
+## Backups, credentials, and external copies
+
+An encrypted backup is a portable snapshot of the configured local database and files. Important analysis output may require a separate download. Restore replaces current local data after its warning and safety-snapshot checks; it is not a merge of two independent workspaces.
+
+Removing a saved API key affects future credential loading. It does not revoke the provider key or erase requests already received externally. Local deletion, optional diagnostics controls, explicit feedback, provider records, and exported backups have separate effects. See the [Privacy policy](/docs/privacy/privacy-policy) and [Data controls](/docs/account-and-app/privacy-and-backups).
+
+**Reset Vestry data** clears the signed-in account's local workspace and returns it to onboarding. It is different from resetting the pseudonymous installation ID, deleting the account identity, or deleting independent provider and backup copies. Read the reset warning and save needed data first.
+
+## Before retrying a write
+
+Reopen the owning record and determine what already committed. A failed final answer, disconnected window, cancelled run, or lost confirmation can occur after an earlier write succeeded. Retry the missing operation from current state; do not treat a display failure as proof of rollback.

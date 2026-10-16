@@ -1,6 +1,7 @@
 ---
 title: API keys
 description: Validate, save, replace, and remove encrypted TypeSafe and DeepSeek credentials.
+lastUpdated: 2026-10-15
 ---
 
 Open **Settings → API Keys**. The current desktop form provides **TypeSafe API key (Jev)** and **DeepSeek API key**. The visible form and each feature's model catalog determine which connections you can configure and use.
@@ -25,3 +26,29 @@ Use **Remove saved key** in its field. Future work that needs the credential can
 ## Protect credentials
 
 Keep keys out of Chat, instructions, tool arguments, and screenshots. Replace or revoke an exposed key with the provider. Provider access and billing are separate from Vestry's feature settings.
+
+## Verify the feature after changing a key
+
+Credential verification, model availability, and task success are separate checks. After replacement, start one small read-only request with the intended model, confirm the task result, and inspect its entry in [Analytics](/docs/models-and-usage/ai-usage). Supporting tasks and Automations can use different models from the current composer.
+
+If multiple fields were submitted and one failed, recheck each provider's stored status. Do not remove the earlier successful key just to retry the failed field. If a request was already in flight, replacing or removing the stored key does not guarantee that request stopped using the credential it had loaded.
+
+## Read a verification error
+
+| Error | Check before retrying |
+| --- | --- |
+| Key not accepted or invalid format | Correct provider field, complete key, no embedded spaces or line breaks |
+| Insufficient credit or expired plan | Provider credit balance or subscription status |
+| Access denied | Key permissions, endpoint access, and IP restrictions |
+| Quota exhausted | The provider's quota and reset conditions |
+| Rate limited | Wait before another verification request |
+| Provider unavailable, timeout, or network error | Connectivity and provider availability |
+| Could not verify or save | The specific field error and its current saved status |
+
+A failed replacement preserves the previous saved credential. An error loading credential status does not establish that every key was removed. Restore connectivity and reload the status before replacing a working key.
+
+## Onboarding and Settings differ
+
+The guided API-key step currently requires both displayed providers before continuing. In Settings, you can replace one provider independently. An empty draft does not remove a saved key; use that field's explicit removal control.
+
+Use [Troubleshoot AI features](/docs/models-and-usage/troubleshooting) when verification succeeded but a particular model, supporting task, or Automation still fails.

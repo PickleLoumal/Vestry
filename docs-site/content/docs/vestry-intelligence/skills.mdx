@@ -1,6 +1,7 @@
 ---
 title: Skills
 description: Understand the specialized operating methods Vestry loads for complex financial, reasoning, and planning work.
+lastUpdated: 2026-10-15
 ---
 
 Skills give Vestry a reliable way to approach specialized work.
@@ -206,3 +207,13 @@ To focus a conversation on a financial capability, use [Goal or Budget mentions 
 ## Companion and assignment boundaries
 
 A companion is read after its main skill has loaded and only within that skill's resource directory. In Automations, the runtime restricts skill loading to the assigned set. Selection requests a method; it does not grant tool access or financial approval.
+
+## Life-cycle consumption planning
+
+The built-in **Life-cycle consumption** method supports forward-looking questions about consumption, income expectations, lifetime resources, and the effect of new information. You can request it by name or describe the decision:
+
+> Use Life-cycle consumption to compare a temporary income interruption with a permanent pay change. Read my current cash flow and obligations, state the assumptions, and show how borrowing limits affect the result. Do not change my budget.
+
+The method can combine current ledger inputs with explicitly supplied income expectations and deterministic calculations. Future income, returns, horizon, and consumption assumptions remain assumptions; they do not become posted ledger records. A theoretical smoothing result is not a guarantee that funds are available when bills fall due.
+
+Request scenario sensitivities and explain constraints before acting. If you want a saved Goal or budget change afterward, that is a separate workflow under the current [approval mode](/docs/vestry-intelligence/approval-modes). Loading this skill alone does not create either record.

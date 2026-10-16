@@ -1,6 +1,7 @@
 ---
 title: Memory
 description: Read, edit, and organize current knowledge with traceable sources and independent learning preferences.
+lastUpdated: 2026-10-15
 ---
 
 Memory retains useful preferences, decisions, and personal context across conversations. Its main view contains current knowledge topics, grouped by subject, with a short summary and supporting sources. Current balances and financial status still come from the ledger.
@@ -57,3 +58,11 @@ Open **Settings → Memory → Organization history** to inspect saved organizat
 A successful run can make no changes. **0 files changed** means no published file difference for that run, not that your Memory is empty. A diff that fails to load is a separate read failure; retry or refresh the history without starting another organization just to view the result.
 
 Selecting **Organize memory** keeps earlier entries in place while the new run updates. Open topics in the main Memory page to inspect the current saved content. History is an audit view, not a one-click restore or undo control.
+
+## Interrupted organization and topic history
+
+Organization retains durable progress so eligible work can recover after an interruption. Request and cost budgets belong to the logical job and survive retries; repeatedly restarting the same work is not a way to reset those limits. Keep Vestry available, inspect the saved job state, and resolve a reported failure before launching duplicate organization work.
+
+Only accepted, published revisions become current knowledge. Failed intermediate edits do not become published topic changes. Topic history reads the corresponding saved version; compare it with the current topic rather than assuming an old revision is today's content.
+
+[Memory notifications](/docs/account-and-app/notifications#memory-and-automation-history) provide another entry into published changes. Dismissing a notification does not forget its topic, and viewing a diff does not restore that revision.

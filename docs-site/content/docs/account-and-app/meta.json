@@ -3,6 +3,8 @@
   "pages": [
     "general",
     "profile",
+    "notifications",
+    "feedback-and-support",
     "privacy-and-backups",
     "desktop",
     "mobile"

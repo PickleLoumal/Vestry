@@ -1,0 +1,57 @@
+---
+title: Your first financial review
+description: Check the saved workspace, establish reliable dates and balances, and complete one evidence-backed review before automating it.
+lastUpdated: 2026-10-15
+---
+
+Use this workflow after [setup](/docs/getting-started/setup) or after bringing in historical records. It checks the financial workspace you actually saved before you rely on forecasts, Goals, or recurring execution.
+
+## 1. Confirm the reporting context
+
+Open **Settings → General** and verify timezone and reporting currency. Then open Accounts and check each real account's type, native currency, net-worth inclusion, and opening balance date. Similar names do not prove two records are the same account.
+
+An opening balance is a dated starting position. Imported rows already included in that position must not be counted again. Read [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation) before applying any correction.
+
+## 2. Establish transaction coverage
+
+In Transactions, choose a known period and clear filters that could hide records. Inspect one income, one expense, and one transfer when those events exist. Compare source dates, amounts, account identities, currency, category, and tags with your original export or statement.
+
+A transfer should move two account positions without creating new income or expense. A credit-card purchase and its later repayment are distinct events; the repayment should not become another purchase.
+
+For a CSV, finish its mapping, structural confirmations, and row review, then read the [import receipt](/docs/ledger/csv-imports/import-and-recover#import-receipt-and-verification). Keep your own source copy.
+
+## 3. Check current position and historical coverage separately
+
+Open an account's Overview and compare its current native position with a reliable external record using the same date and posted/pending convention. Select Historical Data to inspect the movements.
+
+A correct current balance can coexist with missing earlier coverage. A dash, late chart start, or unavailable forecast is not zero spending or zero wealth. [Inspect historical coverage](/docs/ledger/accounts/balances-and-reconciliation#inspect-and-repair-historical-coverage) rather than adding an arbitrary correction.
+
+## 4. Review obligations before interpreting available money
+
+Check Subscriptions and Installments for amount, account, cadence, next due date, progress, and Automatic posting. These saved switches can create local entries independently of Chat approval mode.
+
+For credit cards, compare finalized Remaining due with the open-cycle forecast. Do not add an older carried amount to a newer forecast as though they were independent obligations. Read the [statement lifecycle](/docs/ledger/accounts/credit-card-statements).
+
+Vestry records and analyzes these events. Its local schedules do not initiate a bank transfer or cancel a provider contract.
+
+## 5. Run one read-only Chat review
+
+Configure a usable [provider key](/docs/models-and-usage/provider-keys), choose the intended [approval mode](/docs/vestry-intelligence/approval-modes), and make the scope explicit:
+
+> Review my last complete calendar month. Compare income, spending and cash flow, identify the largest categories, and list missing history or currency conversions. Read current account positions separately. Do not modify records or create proposals.
+
+Inspect the final answer, source dates, and [Evidence](/docs/vestry-intelligence/evidence). Check whether each value is a ledger fact, a supplied assumption, a historical snapshot, or a projection. A completed explanation does not certify the external source.
+
+## 6. Save a plan only when its meaning is clear
+
+If you want a budget, specify the month, global amount, category/tag allocation, and one-month versus forward scope. If you want a Goal, choose whether it measures factors, holds attributed funding, or both. Saving a target does not create income or move money.
+
+Confirm the applied record in [Budgeting](/docs/ledger/budgeting) or [Goals](/docs/ledger/goals), separately from the Chat response. A partial result or lost response requires reading saved state before retrying.
+
+## 7. Preserve and repeat the useful work
+
+Download important [analysis files](/docs/vestry-intelligence/analysis-files). Save durable preferences in Memory, while leaving current amounts in the ledger. Export a supported [encrypted backup](/docs/account-and-app/privacy-and-backups) and keep its scope in mind.
+
+When the review works consistently, turn its instruction into an [Automation](/docs/automations/create). Test Run now, inspect the resulting Chat and separate memory outcome, then rely on its schedule while the local runtime is available.
+
+Continue with [Review a completed month](/docs/getting-started/month-end-review) for a repeatable process that checks source coverage, obligations, plans, applied changes, and retained analysis.

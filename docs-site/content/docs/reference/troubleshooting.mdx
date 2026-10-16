@@ -1,6 +1,7 @@
 ---
 title: Troubleshooting
 description: Diagnose common ledger, chat, approval, import, automation, AI, desktop, and backup problems from the owning layer.
+lastUpdated: 2026-10-15
 ---
 
 ## Start with the owning record
@@ -201,3 +202,39 @@ Proposal approval can synchronize a changed version and automatically retry. Ins
 | What’s new is older while offline | Cached release entries remain visible; reconnect to refresh or open the full changelog |
 
 The current Memory organization entry can show model activity commentary while earlier history stays available. Its completion status and saved changes, rather than a progress animation alone, establish whether an update published.
+
+## Current execution and activity recovery
+
+| Symptom | Check and next step |
+| --- | --- |
+| Financial records changed without preview cards | Inspect the saved [approval mode](/docs/vestry-intelligence/approval-modes); Unlimited allows direct execution |
+| Some records changed before Chat failed | Check the owning ledger page and completed operations; retry only the missing portion |
+| Account chart starts later than the selected range | Inspect [history coverage](/docs/ledger/accounts/balances-and-reconciliation#inspect-and-repair-historical-coverage); unknown history is not zero |
+| Account forecast shows a dash | Check complete months, native-currency settlement, and card statement coverage in [Account details](/docs/ledger/accounts/account-details#projected-monthly-spending) |
+| A generated file is absent or its preview fails | Reopen the session and browse [Artifacts](/docs/vestry-intelligence/analysis-files#recover-an-unavailable-file); download the original when available |
+| Inbox looks empty | Clear type, unread, Favorites, and snooze filters; retry a failed read before treating it as no activity |
+| Mark displayed as read leaves older unread entries | Load more; the action covers loaded entries rather than every unseen page |
+| Memory organization stopped at a budget limit | Inspect retained job state and the reported limit; do not start duplicate work to reset the budget |
+| Backup progress disappeared on refresh | Reopen Data controls and inspect retained operation status before starting another operation |
+| Mobile QR cannot be scanned from the app | The current page still shows Coming soon; follow the [prototype availability boundary](/docs/account-and-app/mobile#bind-a-computer) |
+
+For backend or renderer recovery, preserve drafts before refreshing. Reopen the same Chat or owning record after services return; do not assume an earlier write was rolled back because the interface was interrupted.
+
+## Cross-feature differences worth checking
+
+| Symptom | Current boundary |
+| --- | --- |
+| Income can save without a ledger tag, but Expense cannot | The ordinary form requires a budget tag for Expense only |
+| A parent category is missing from Installments | That form offers expense categories with no children; ordinary transactions can select populated parents |
+| An installment tenor is unavailable | The manual form offers 3, 6, 12, or 24 periods in Weekly, Monthly, or Yearly cadence |
+| Due ≤ 7d includes a very old subscription | The filter includes overdue next occurrences as well as dates up to seven days ahead |
+| Automatic posting continues after selecting manual Chat approval | Recurring posting uses its own saved subscription/installment switch |
+| A deleted source file did not remove posted rows | CSV source, review state, and ledger results have separate lifecycles |
+| A Goal total seems to double net worth | Goal funding tracks money already held by its bound account; it is not an additional asset |
+| A hotkey does nothing | Check focused surface, input-method composition, native/browser interception, and the visible action |
+
+Use the [data-lifecycle reference](/docs/reference/data-and-history) to choose the owning control, then reread saved state before retrying.
+
+## Follow the focused diagnostic guide
+
+Use [Search](/docs/reference/search#empty-results-and-lookup-failures) for missing result groups, [AI troubleshooting](/docs/models-and-usage/troubleshooting) for provider and task ownership, and [Web research](/docs/vestry-intelligence/web-research#recover-an-incomplete-read) for unavailable external pages. For a reproducible report and its delivery state, see [Feedback and support](/docs/account-and-app/feedback-and-support).

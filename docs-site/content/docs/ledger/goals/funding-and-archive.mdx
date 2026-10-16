@@ -1,6 +1,7 @@
 ---
 title: Funding, releases, and archive
 description: Move real money into and out of a Goal, confirm settlement, and archive a funded Goal safely.
+lastUpdated: 2026-10-15
 ---
 
 Goal funding uses canonical ledger transfers. Contributions, releases, account balances, funding progress, and source provenance therefore remain part of the same financial record.
@@ -129,3 +130,9 @@ Use **Archive** when the Goal should be retired. For a virtual funding account, 
 Reaching a funding target or a Healthy factor result does not archive the Goal automatically.
 
 If a funding or archive action fails, continue to [Troubleshoot Goals](/docs/ledger/goals/troubleshooting).
+
+## Confirm an interrupted money movement
+
+If Deposit, Withdraw, a binding settlement, or archive loses its response, reopen the same Goal before submitting again. Check the current binding, funding balance, source-attribution rows, transfer history, and lifecycle. A transfer can already exist even if the interface did not show the success message.
+
+For a virtual Goal, a normal withdrawal proportionally reduces source attribution; archive instead returns the outstanding source legs under its reviewed plan. For an existing-account Goal, archive unlinks the real account without moving its unrelated balance. Those operations should not be substituted for one another.

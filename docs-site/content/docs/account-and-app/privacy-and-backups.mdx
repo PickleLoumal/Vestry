@@ -1,6 +1,7 @@
 ---
 title: Data controls and backups
 description: Review data flows, manage optional diagnostics, report problems, reset installation identity, and export or restore local data.
+lastUpdated: 2026-10-15
 ---
 
 Open **Settings → Data controls**. The former Privacy and diagnostics link redirects here.
@@ -107,3 +108,13 @@ Restore is a data-replacement operation. Export a fresh backup of the current wo
 5. Wait for completion and follow the new onboarding flow. Configure provider keys again before using features that require them.
 
 There is no Undo for reset. A rejected reset while Chat is active has not completed; stop the active work before retrying. Resetting the installation ID above is a different action and does not clear the workspace. A saved backup can be restored through the replacement procedure above, subject to its scope and compatibility checks.
+
+## Follow backup progress after a refresh
+
+Export and restore show operation stages, including file selection, verification, snapshot creation, encryption, restore, and service restart as applicable. The desktop process retains the active operation status while the renderer refreshes. Reopening the interface can therefore reconnect to an operation already in progress.
+
+Wait for the final **Encrypted backup exported**, **Backup restored**, failure, or cancellation state. A renderer refresh is not proof that the operation stopped, and does not justify starting another restore. A failed restore can enter a safety-snapshot recovery stage; inspect its final status before checking the workspace.
+
+Progress measures stages rather than a guaranteed completion time. Retained renderer status does not promise recovery after the whole desktop process or computer exits. Preserve the backup file and report a failure before attempting another replacement.
+
+For per-report diagnostic consent, delivery receipts, offline expiry, and pending or failed feedback, see [Feedback and support](/docs/account-and-app/feedback-and-support).

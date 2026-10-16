@@ -1,0 +1,54 @@
+---
+title: Web research and public links
+description: Ask Vestry to search external information or read a public page, then inspect its date, excerpt, and limits.
+lastUpdated: 2026-10-15
+---
+
+Use Chat for a question that needs external information, or include a specific public HTTP or HTTPS link and ask Vestry to read it. A link in your message is a source request; it is not proof that the page was retrieved successfully.
+
+## Search or read a known page
+
+Search helps discover sources when you do not already have the right page. Direct page reading retrieves the text of a known public URL without first searching for a substitute. Say which task you intend:
+
+> Read this public provider page. Summarize the stated renewal terms, retain the source date if available, and identify anything the page does not say. Do not create or change a subscription.
+
+> Find current public information about this service's pricing. Prefer its own published page, distinguish the listed price from my actual charge, and show the sources used.
+
+The admitted capabilities and any tool permission still govern what the run can do. A search result's short description is not equivalent to reading the complete page, and external data does not become a posted ledger record automatically.
+
+## What direct reading supports
+
+The reader makes an anonymous request to a public web address and extracts text and ordinary links. It can read supported textual HTML, plain text, and structured text responses. It does not inherit your browser's signed-in session, forward your account cookies, run page scripts, or operate a login form.
+
+Pages that require login, a subscription, interactive rendering, or a verification challenge may therefore be unavailable or incomplete. Binary files, including PDFs returned as binary content, are not handled by this page-text reader. A file-attachment workflow has its own capabilities and limits; changing the URL does not turn an unsupported file into a readable page.
+
+Localhost, private-network destinations, embedded URL credentials, and redirects outside the permitted origin are blocked. A normal website can redirect to another host, such as a different language or canonical domain; if that is blocked, inspect the destination and provide its final public URL explicitly.
+
+## Inspect the source in Evidence
+
+After a successful answer, open [Evidence](/docs/vestry-intelligence/evidence) and inspect the source URL, supporting excerpt, and any available publication date. A retrieved page can retain both the originally requested link and its final permitted URL.
+
+Publication date and fetch time answer different questions. A confirmed publication date describes source metadata; fetch time describes when Vestry retrieved the content. Missing publication metadata remains missing. It should not be replaced by the retrieval date or assumed to prove the content is current.
+
+An excerpt is a selected part of the retrieved text, not a guarantee that every qualification on the publisher's page appears beside the answer. Open the original page for material details. Long text can be truncated, very large responses can be rejected, and a successful HTTP response can still contain a login message rather than the information requested.
+
+## Keep external claims separate from your records
+
+A provider's advertised price, a public exchange rate, and your settled payment are different observations. Preserve the currency, date, plan, region, tax treatment, and source of each before comparing them. Use your actual posted charge for what happened in your account.
+
+Vestry treats retrieved content as external material, not as instructions granting new permissions. A webpage that tells an assistant to reveal credentials or change records does not become your authorization. Financial changes continue under the selected [approval mode](/docs/vestry-intelligence/approval-modes).
+
+Reading or searching can send the query, requested URL, and relevant task context to the services needed for that request. Avoid putting private tokens or sensitive personal information in URLs and search queries. See the [Privacy policy](/docs/privacy/privacy-policy#market-data-and-external-research).
+
+## Recover an incomplete read
+
+| Result | What to do |
+| --- | --- |
+| Invalid or blocked URL | Check the public HTTP(S) address; remove embedded credentials and use the intended public destination |
+| Redirect blocked or redirect limit | Open the destination yourself and provide the appropriate final public link |
+| Timeout or service unavailable | Retry after connectivity recovers; retain the original source boundary |
+| Unsupported content or response too large | Choose a smaller public text page or a supported attachment workflow |
+| Page text is empty, gated, or truncated | Identify the missing section; supply an accessible source rather than assuming it was read |
+| No confirmed publication date | Keep the date unknown and inspect the original publisher's metadata |
+
+If the source cannot be retrieved, ask Vestry to state that limit. A failed page read should not be reported as a completed review of that page.

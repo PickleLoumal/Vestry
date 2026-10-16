@@ -1,6 +1,7 @@
 ---
 title: Charges and cost analysis
 description: Compare expected subscription commitments with matched ledger charges, price changes, and upcoming payment dates.
+lastUpdated: 2026-10-15
 ---
 
 Subscription analysis uses two related but different sources:
@@ -127,3 +128,13 @@ Continue to [Subscriptions with Vestry Intelligence](/docs/ledger/subscriptions/
 The history read can display **No recent charges** after a failed request, so that message alone does not prove nothing was paid. Reopen the detail and inspect Transactions before drawing a conclusion.
 
 A comparable paid amount should come from the transaction's original, settled, or transaction money in subscription currency. When none is available, the current calculation can substitute the expected subscription price. Treat that total or drift as unsupported until checked against the actual charge; an expected price is not actual payment evidence.
+
+## Reconcile one renewal end to end
+
+1. Open the subscription's expected occurrence and note its date, amount, billing currency, and charged account.
+2. Find the explicitly linked ledger charge; inspect original and settled money when currencies differ.
+3. Compare it with the external provider's receipt or account statement.
+4. If the local transaction is wrong, use the [managed-record correction rules](/docs/ledger/transactions/correct-and-protect#understand-managed-transactions).
+5. Change the subscription definition only when future price or schedule should change.
+
+An annualized commitment, a paid-history total, a renewal notification, and the provider's actual charge are separate observations. A future definition edit does not correct the historical payment automatically.

@@ -1,6 +1,7 @@
 ---
 title: Funding-backed Goals
 description: Add a funding plan to a Goal, bind the right asset account, and read funding progress from the ledger.
+lastUpdated: 2026-10-15
 ---
 
 A funding-backed Goal connects an objective to real value held in an asset account. Funding progress comes from ledger-backed funding attribution or, for an existing account with **Include account balance** enabled, its full balance. These are two ways of measuring the same underlying money, not additional assets.
@@ -118,3 +119,9 @@ Continue to [Funding, releases, and archive](/docs/ledger/goals/funding-and-arch
 The new-Goal page fixes funding currency to the ledger reporting currency; it has no separate currency picker. Existing-account choices are real assets in that currency. Select **Confirm**, and use **Retry funding** on the already created Goal when binding fails.
 
 The funding panel uses **Deposit**, **Withdraw**, **Change account**, and **Unlink account**. These retain the contribution/release and binding semantics described above.
+
+## Interpret a funding result without double counting
+
+If a real account holds 5,000 and Include account balance is on, that 5,000 can count toward the Goal. It remains the same asset already included in the account and net-worth views. Do not add the Goal progress to the account balance as another 5,000 of wealth.
+
+With Include account balance off, progress follows attributed Goal contributions and releases instead. Changing the switch changes measurement, not the bank balance. A planned monthly contribution remains a plan until an actual Deposit transfer is recorded.
