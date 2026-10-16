@@ -23,6 +23,22 @@ import { DESKTOP_BACKUP_STAGES, type DesktopBackupStage } from '../../packages/r
 
 export const DEFAULT_API_PORT = 8642
 export const DESKTOP_SIDECAR_PROTOCOL = 3
+
+export function readSidecarLog(logFile: string): Buffer | null {
+  let fd: number | null = null
+  try {
+    fd = fs.openSync(logFile, 'r')
+    const size = fs.fstatSync(fd).size
+    const bytes = Math.min(size, 1024 * 1024)
+    const buffer = Buffer.alloc(bytes)
+    const read = fs.readSync(fd, buffer, 0, bytes, size - bytes)
+    return buffer.subarray(0, read)
+  } catch {
+    return null
+  } finally {
+    if (fd !== null) fs.closeSync(fd)
+  }
+}
 const OWNED_PROCESS_GROUP_KILL_WAIT_MS = 2_000
 const MACOS_SESSION_QUERY_TIMEOUT_MS = 1_000
 // Darwin's `ps sess` value is not the POSIX session ID and becomes zero after
@@ -201,13 +217,15 @@ export class SidecarManager {
     if (this.status.state === 'ready') return Promise.resolve(this.getStatus())
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        this.readyResolvers = this.readyResolvers.filter((resolver) => resolver !== finish)
         reject(new Error(`Backend did not become ready within ${timeoutMs / 1000}s`))
       }, timeoutMs)
-      this.readyResolvers.push((status) => {
+      const finish = (status: SidecarStatus) => {
         clearTimeout(timer)
         if (status.state === 'ready') resolve(status)
         else reject(new Error(status.lastError ?? 'Backend failed to start'))
-      })
+      }
+      this.readyResolvers.push(finish)
     })
   }
 
