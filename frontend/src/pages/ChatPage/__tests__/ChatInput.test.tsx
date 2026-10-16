@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
 import { MemoryRouter } from 'react-router'
@@ -161,7 +161,7 @@ describe('ChatInput', () => {
     fireEvent(shell, leave)
     expect(screen.getByRole('status')).toBeInTheDocument()
     fireEvent.drop(document.body, { dataTransfer })
-    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument())
     expect(await screen.findByRole('img', { name: 'receipt.png' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     expect(props.handleSend).toHaveBeenCalledWith(
@@ -176,13 +176,13 @@ describe('ChatInput', () => {
     )
   })
 
-  it('ignores text drags and clears the drop overlay only when leaving the window or cancelling', () => {
+  it('ignores text drags and clears the drop overlay only when leaving the window or cancelling', async () => {
     renderChatInput()
     const shell = screen
       .getByRole('button', { name: 'Add files or mentions' })
       .closest('[data-chat-input-mode]') as HTMLElement
     fireEvent.dragEnter(document.body, { dataTransfer: { types: ['text/plain'], items: [] } })
-    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument())
     fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'], items: [] } })
     expect(screen.getByText('Drop to attach')).toBeInTheDocument()
     const leaveComposer = createEvent.dragLeave(shell)
@@ -190,10 +190,10 @@ describe('ChatInput', () => {
     fireEvent(shell, leaveComposer)
     expect(screen.getByText('Drop to attach')).toBeInTheDocument()
     fireEvent.dragLeave(document.body)
-    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument())
     fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'], items: [] } })
     fireEvent.dragEnd(window)
-    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument())
   })
 
   it('previews an unsent attachment without sending or removing it, and keeps remove separate', async () => {
@@ -313,6 +313,29 @@ describe('ChatInput', () => {
     fireEvent.keyDown(textbox as Element, { key: 'Enter', isComposing: true })
     fireEvent.keyDown(textbox as Element, { key: 'Enter', keyCode: 229 })
     expect(props.handleSend).not.toHaveBeenCalled()
+  })
+
+  it('keeps slash-prefixed input as ordinary text without command UI or interception', async () => {
+    const props = renderChatInput({ input: '/model' })
+    const editor = screen.getByRole('textbox')
+    await waitFor(() => expect(editor).toHaveTextContent('/model'))
+    await act(async () => {
+      editor.focus()
+      const node = editor.querySelector('[data-lexical-text]')?.firstChild
+      if (!node) throw new Error('Expected draft text')
+      const range = document.createRange()
+      range.setStart(node, 6)
+      range.collapse(true)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      fireEvent(document, new Event('selectionchange'))
+    })
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '移除指令' })).not.toBeInTheDocument()
+    fireEvent.keyDown(editor, { key: 'Enter', isComposing: true })
+    expect(props.handleSend).not.toHaveBeenCalled()
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(props.handleSend).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ query: '/model' }))
   })
 
   it('handles account mention keys before the send-on-enter command', () => {

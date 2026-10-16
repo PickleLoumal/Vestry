@@ -44,11 +44,11 @@ PaymentMode = Literal["minimum", "full", "custom"]
 
 
 class CreditCardPaymentActionCommand(BaseModel):
-    """Durable exact command frozen by proposal approval contract v4."""
+    """Durable exact command frozen by proposal approval contract v6."""
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    action_contract_ref: Literal["propose_credit_card_payment@4"]
+    action_contract_ref: Literal["propose_credit_card_payment@6"]
     account_id: str
     statement_id: str
     mode: PaymentMode
@@ -76,17 +76,27 @@ def is_credit_card_statement_assistant_visible(row: dict[str, Any]) -> bool:
     )
 
 
-def is_credit_card_statement_payment_eligible(row: dict[str, Any]) -> bool:
-    """Select positive obligations for agent payment options.
+def current_issued_statement_id(rows: list[dict[str, Any]], as_of: date) -> str | None:
+    """Choose the current issued bill before filtering handled/paid statements.
 
-    Open forecasts may offer a payment amount too. A settled statement is not
-    a payment suggestion; the REST recording path can still accept an explicit
-    custom amount for an actual transfer that the user needs to record.
+    Never fall back to an older bill when the current one is handled or paid.
+    Passing the due date alone does not advance the statement month.
     """
+    issued = [row for row in rows if row["closing_date"] <= as_of.isoformat()]
+    current = max(issued, key=lambda row: row["closing_date"], default=None)
+    return str(current["id"]) if current is not None else None
+
+
+def is_credit_card_statement_payment_eligible(
+    row: dict[str, Any], *, current_statement_id: str | None
+) -> bool:
+    """Only the current issued positive obligation is an agent payment choice."""
 
     return (
-        row.get("cycle_state") in {"open", "naturally_closed"}
-        and row.get("obligation_state") in {"forecast", "unpaid", "partially_paid"}
+        current_statement_id is not None
+        and str(row.get("id")) == current_statement_id
+        and row.get("cycle_state") == "naturally_closed"
+        and row.get("obligation_state") in {"unpaid", "partially_paid"}
         and is_credit_card_statement_assistant_visible(row)
         and row.get("reminder_state") != "suppressed"
         and Decimal(str(row.get("remaining_due") or 0)) > 0
@@ -97,20 +107,29 @@ async def read_credit_card_assistant_state(
     repository: CreditCardStatementRepository, account_id: str, *, as_of: date
 ) -> dict[str, Any]:
     """Canonical statement visibility and payment state for all assistant reads."""
-    rows = [
+    all_rows = await repository.list_statements(account_id, as_of=as_of)
+    current_id = current_issued_statement_id(all_rows, as_of)
+    rows = [row for row in all_rows if is_credit_card_statement_assistant_visible(row)]
+    # Read visibility and obligation status are not payment-entry eligibility.
+    # Retain historical debt and forecast information for analysis/reminders.
+    obligations = [
         row
-        for row in await repository.list_statements(account_id, as_of=as_of)
-        if is_credit_card_statement_assistant_visible(row)
+        for row in rows
+        if Decimal(str(row.get("remaining_due") or 0)) > 0
+        and row.get("reminder_state") != "suppressed"
     ]
-    payable = [row for row in rows if is_credit_card_statement_payment_eligible(row)]
     status = (
         "payment_required"
-        if any(row["cycle_state"] != "open" for row in payable)
+        if any(row["cycle_state"] != "open" for row in obligations)
         else "forecast_only"
-        if payable
+        if obligations
         else "no_payment_required"
     )
-    return {"statements": rows, "statement_payment_status": status}
+    return {
+        "statements": rows,
+        "statement_payment_status": status,
+        "current_statement_id": current_id,
+    }
 
 
 def credit_card_payment_snapshot_fingerprint(
@@ -467,7 +486,12 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             row = next(row for row in rows if row["id"] == statement_id)
             if (
                 expected_options_scope is not None
-                and not is_credit_card_statement_payment_eligible(row)
+                and not is_credit_card_statement_payment_eligible(
+                    row,
+                    current_statement_id=current_issued_statement_id(
+                        rows, business_date
+                    ),
+                )
             ):
                 raise CreditCardPaymentSnapshotConflictError(
                     "Statement is no longer available for a Chat payment; "

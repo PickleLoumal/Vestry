@@ -5,6 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetAllocationStatistics } from './budgetAllocationStatistics'
+import type { BudgetCategoryForecast } from './budgetCategoryForecast'
+import type { BudgetPlanSubcategorySpend } from './budgetPlanSubcategorySpend'
 
 export interface BudgetPlanCategoryItem {
   category_id: string
@@ -18,4 +21,7 @@ export interface BudgetPlanCategoryItem {
   allocation_pct: number
   period_daily_budget_amount: number
   daily_budget_amount: number
+  forecast?: BudgetCategoryForecast | null
+  allocation_stats?: BudgetAllocationStatistics | null
+  subcategories?: BudgetPlanSubcategorySpend[]
 }

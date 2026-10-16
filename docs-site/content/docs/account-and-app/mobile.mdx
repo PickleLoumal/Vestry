@@ -1,6 +1,7 @@
 ---
 title: Mobile companion preview
 description: Understand supported capture, pairing, and sync boundaries in the native iPhone prototype.
+lastUpdated: 2026-10-15
 ---
 
 Vestry's SwiftUI iOS 26 companion is an engineering prototype. This guide does not announce an App Store release or production mobile login.
@@ -15,7 +16,7 @@ Debug samples are not evidence that desktop data synchronized. The phone is not 
 
 Open **Profile → Bind computer** and scan the pairing QR code or choose its image. Pasted connection information is under **Other connection methods**. Review the computer identity, certificate, and reference snapshot before saving the binding. The device credential is stored in Keychain.
 
-QR generation currently follows the engineering/local CLI instructions, not a Desktop Settings generation button. The QR contains a revocable device credential, not a one-use short code; keep it private. Its approximate one-year validity does not prevent earlier revocation. The device has reference-read and specified transaction API access, not unrestricted desktop access.
+The desktop sidebar now has a **Mobile** page labelled **Pair with Mobile app**. Its QR area remains covered by **Coming soon**, so the ordinary UI does not yet provide an open pairing flow. Although the authenticated backend can prepare a QR code, use only the engineering instructions supplied with the prototype when testing a supported build. This is not a Desktop Settings pairing button or a public mobile launch. The QR contains a revocable device credential, not a one-use short code; keep it private. Its approximate one-year validity does not prevent earlier revocation. The device has reference-read and specified transaction API access, not unrestricted desktop access.
 
 The computer must be online and network-reachable. Use the instructions supplied with the build and `ios/VestryMobile/README.md` for requirements.
 

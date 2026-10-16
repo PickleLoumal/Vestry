@@ -1,8 +1,22 @@
 import type { AccountOption, MarketQuote } from '@/shared/api/generated/model'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render as renderView, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SubscriptionsTable } from './SubscriptionsTable'
 import { buildSubscriptionFixture } from './testFixtures'
+
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return renderView(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>{children}</MemoryRouter>
+      </QueryClientProvider>
+    ),
+  })
+}
 
 const FX_RATES: MarketQuote[] = [
   { symbol: 'USDHKD', label: 'USD/HKD', price: 7.8, change_percent: 0, trend: 'flat' },

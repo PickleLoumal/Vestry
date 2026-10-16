@@ -99,10 +99,10 @@ class ReconciliationRecordResponse(BaseModel):
     id: str
     account_id: str
     currency: str
-    balance_before: float
-    target_balance: float
-    difference_amount: float
-    balance_after: float
+    balance_before: str
+    target_balance: str
+    difference_amount: str
+    balance_after: str
     correction_transaction_id: str | None = None
     status: str
     notes: str | None = None

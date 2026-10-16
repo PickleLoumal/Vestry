@@ -1,3 +1,4 @@
+import { useNavigationState } from '@/components/layout/NavigationState'
 import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { ChatModelSettings } from '@/components/settings/ChatModelSettings'
 import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
@@ -22,7 +23,7 @@ import { ChatModelEffortPicker } from '@/pages/ChatPage/ChatModelEffortPicker'
 import { SETTINGS_MODEL_PROVIDERS, getModelById } from '@/pages/ChatPage/chatModelSelection'
 import { customFetch } from '@/shared/api'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { toast } from 'sonner'
 
 type DraftSlot = {
@@ -132,15 +133,20 @@ export function AiModelsPage() {
     queryKey: QUERY_KEY,
     queryFn: fetchModelPreferences,
   })
-  const [draft, setDraft] = useState<DraftSlot[]>([])
-  const [savedKey, setSavedKey] = useState('')
+  const [draft, setDraft] = useNavigationState<DraftSlot[]>('models:draft', () =>
+    query.data ? toDraft(query.data.slots) : []
+  )
+  const [savedKey, setSavedKey] = useNavigationState('models:savedKey', () =>
+    query.data ? draftKey(toDraft(query.data.slots)) : draftKey([])
+  )
 
   useEffect(() => {
-    if (!query.data) return
+    if (!query.data || draftKey(draft) !== savedKey) return
     const next = toDraft(query.data.slots)
+    if (draftKey(next) === savedKey) return
     setDraft(next)
     setSavedKey(draftKey(next))
-  }, [query.data])
+  }, [query.data, draft, savedKey, setDraft, setSavedKey])
 
   const groups = useMemo(() => {
     const order: string[] = []
@@ -199,7 +205,7 @@ export function AiModelsPage() {
   return (
     <SettingsPage title={SETTINGS_PAGES.models.text}>
       <ChatModelSettings />
-      {query.isLoading ? (
+      {query.isLoading && draft.length === 0 ? (
         <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'px-4 py-6 text-sm text-muted-foreground')}>
           Loading model preferences…
         </div>

@@ -151,17 +151,24 @@ vi.mock('../../components/transactions', async () => {
       categoryIds,
       categoryOperator,
       accountId,
+      dateRange,
+      onDateRangeChange,
     }: {
       onEdit: (transaction: { id: string }) => void
       onAddTransaction?: () => void
       activeTags?: string[]
       onTagsChange?: (tags: string[]) => void
       tagOperator?: string
+      dateRange?: { start: string; end: string }
+      onDateRangeChange?: (range: undefined) => void
       accountId?: string | null
       categoryIds?: string[]
       categoryOperator?: string
     }) => (
       <div>
+        <button type="button" onClick={() => onDateRangeChange?.(undefined)}>
+          Clear linked date range
+        </button>
         <button type="button" onClick={onAddTransaction}>
           Add transaction
         </button>
@@ -169,6 +176,8 @@ vi.mock('../../components/transactions', async () => {
           type="button"
           data-active-tags={(activeTags ?? []).join('|')}
           data-account-id={accountId ?? ''}
+          data-start-date={dateRange?.start ?? ''}
+          data-end-date={dateRange?.end ?? ''}
           data-tag-operator={tagOperator ?? ''}
           data-category-ids={(categoryIds ?? []).join('|')}
           data-category-operator={categoryOperator ?? ''}
@@ -272,6 +281,23 @@ describe('TransactionsPage', () => {
     expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-mode', 'edit')
     expect(screen.getByText('Edit transaction')).toHaveClass('sr-only')
     expect(screen.queryByTestId('transaction-editor')).not.toBeInTheDocument()
+  })
+
+  it('opens budget links with category and dates and allows clearing dates independently', () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/transactions?category=cat-ai&start_date=2026-10-01&end_date=2026-10-16']}
+      >
+        <TransactionsPage />
+      </MemoryRouter>
+    )
+    const list = screen.getByRole('button', { name: 'Open editor' })
+    expect(list).toHaveAttribute('data-category-ids', 'cat-ai')
+    expect(list).toHaveAttribute('data-start-date', '2026-10-01')
+    expect(list).toHaveAttribute('data-end-date', '2026-10-16')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear linked date range' }))
+    expect(list).toHaveAttribute('data-start-date', '')
+    expect(list).toHaveAttribute('data-category-ids', 'cat-ai')
   })
 
   it('opens manual entry from the journal toolbar without changing the journal layout', () => {

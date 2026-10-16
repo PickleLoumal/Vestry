@@ -1,6 +1,7 @@
 ---
 title: Create and manage subscriptions
 description: Record a recurring service, maintain its billing definition, and preserve its transaction history.
+lastUpdated: 2026-10-15
 ---
 
 Select **New subscription** from the Subscriptions page.
@@ -124,3 +125,14 @@ Deletion removes the subscription plan but does not remove its historical transa
 Resuming without an explicit schedule change uses the resume business date as the new subscription-date anchor. Earlier unposted occurrences, including overdue dates before the pause, do not automatically catch up under that resumed projection. Existing posted transactions and bindings remain.
 
 To use another anchor, explicitly edit the schedule before submitting and inspect its projected dates. Pausing in Vestry does not cancel provider billing.
+
+## Separate local tracking from provider billing
+
+| Action in Vestry | Financial record effect | External service effect |
+| --- | --- | --- |
+| Save a schedule-only subscription | Stores the expected recurring definition | Does not subscribe or charge your bank |
+| Enable Automatic posting | Allows eligible due occurrences to create local ledger transactions | Does not initiate payment with the provider |
+| Pause or resume | Changes active schedule intervals and future local projection | Does not pause or resume the external contract |
+| Delete the subscription | Removes the local recurring definition while preserving posted history | Does not cancel the service or request a refund |
+
+A local renewal entry means Vestry recorded an expected occurrence. Compare it with the provider and account statement when actual settlement matters. [Notifications](/docs/account-and-app/notifications) can help locate the activity, but their read state is not payment confirmation.

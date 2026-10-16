@@ -804,11 +804,11 @@ input[type="number"] {
   color: var(--strong);
 }
 
-/* Prose tables use the browser's intrinsic column sizing, not equal-width
-   dashboard columns. Clip preserves the rounded shell without creating a
-   scroll container that would intercept sticky positioning. */
+/* Prose tables retain intrinsic column sizing. The bounded shell scrolls
+   wide results instead of clipping columns outside the chat viewport. */
 .vestry-chat-table-shell {
-  overflow: clip;
+  max-width: 100%;
+  overflow-x: auto;
 }
 .vestry-data-table.vestry-answer-table {
   table-layout: auto;
@@ -1467,18 +1467,46 @@ h3.vestry-markdown-heading { font-size: 16px; }
   }
 }
 
+/* Adapted from open-claude-ui's ScrollFadeContainer (MIT, Caho1).
+   License: public/third-party/open-claude-ui.LICENSE */
 .vertical-scroll-fade-mask {
-  -webkit-mask: linear-gradient(
-    to bottom in oklch,
-    oklch(60% 0 0 / 0),
-    oklch(85% 0 0) var(--top-fade) calc(100% - var(--bottom-fade)),
-    oklch(60% 0 0 / 0)
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #0000000d calc(var(--top-fade) * 0.15),
+    #00000026 calc(var(--top-fade) * 0.3),
+    #0000004d calc(var(--top-fade) * 0.45),
+    #00000080 calc(var(--top-fade) * 0.6),
+    #000000b3 calc(var(--top-fade) * 0.75),
+    #000000d9 calc(var(--top-fade) * 0.87),
+    #000 var(--top-fade),
+    #000 calc(100% - var(--bottom-fade)),
+    #000000d9 calc(100% - var(--bottom-fade) * 0.87),
+    #000000b3 calc(100% - var(--bottom-fade) * 0.75),
+    #00000080 calc(100% - var(--bottom-fade) * 0.6),
+    #0000004d calc(100% - var(--bottom-fade) * 0.45),
+    #00000026 calc(100% - var(--bottom-fade) * 0.3),
+    #0000000d calc(100% - var(--bottom-fade) * 0.15),
+    transparent
   );
-  mask: linear-gradient(
-    to bottom in oklch,
-    oklch(60% 0 0 / 0),
-    oklch(85% 0 0) var(--top-fade) calc(100% - var(--bottom-fade)),
-    oklch(60% 0 0 / 0)
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #0000000d calc(var(--top-fade) * 0.15),
+    #00000026 calc(var(--top-fade) * 0.3),
+    #0000004d calc(var(--top-fade) * 0.45),
+    #00000080 calc(var(--top-fade) * 0.6),
+    #000000b3 calc(var(--top-fade) * 0.75),
+    #000000d9 calc(var(--top-fade) * 0.87),
+    #000 var(--top-fade),
+    #000 calc(100% - var(--bottom-fade)),
+    #000000d9 calc(100% - var(--bottom-fade) * 0.87),
+    #000000b3 calc(100% - var(--bottom-fade) * 0.75),
+    #00000080 calc(100% - var(--bottom-fade) * 0.6),
+    #0000004d calc(100% - var(--bottom-fade) * 0.45),
+    #00000026 calc(100% - var(--bottom-fade) * 0.3),
+    #0000000d calc(100% - var(--bottom-fade) * 0.15),
+    transparent
   );
 }
 

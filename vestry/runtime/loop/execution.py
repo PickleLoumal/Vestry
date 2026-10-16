@@ -24,8 +24,6 @@ from vestry.attribution.contracts import (
 )
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
-    TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
-    TOOL_RESULT_PROOF_RETRY_DELAYS,
     ToolResultProofPersistenceResult,
     ToolResultProofRef,
     ToolResultSnapshot,
@@ -253,12 +251,6 @@ CompactionActivityPublisher = Callable[
 ]
 
 _FINANCIAL_MISSION_MODE = "financial_mission"
-_PROOF_STATUS_DRAIN_TIMEOUT_SECONDS = (
-    (len(TOOL_RESULT_PROOF_RETRY_DELAYS) + 1)
-    * TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS
-    + sum(TOOL_RESULT_PROOF_RETRY_DELAYS)
-    + 0.25
-)
 
 
 def _normalized_financial_mission_objective(value: object) -> str | None:
@@ -1563,35 +1555,10 @@ class _RuntimeEventCollector:
         if not self._proof_status_publishers:
             return
         publishers = tuple(self._proof_status_publishers.items())
-        try:
-            async with asyncio.timeout(_PROOF_STATUS_DRAIN_TIMEOUT_SECONDS):
-                results = await asyncio.gather(
-                    *(task for _, task in publishers),
-                    return_exceptions=True,
-                )
-        except TimeoutError:
-            timed_out = tuple(
-                call_id
-                for call_id, task in publishers
-                if task.cancelled() or not task.done()
-            )
-            for _, task in publishers:
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(
-                *(task for _, task in publishers),
-                return_exceptions=True,
-            )
-            for call_id in timed_out:
-                if self._context.emitter.closed:
-                    break
-                self._publish_evidence_frontier(
-                    cause_call_id=call_id,
-                    added=(),
-                    proof_status="missing",
-                    proof_error_type="ProofStatusDrainTimeout",
-                )
-            return
+        results = await asyncio.gather(
+            *(task for _, task in publishers),
+            return_exceptions=True,
+        )
         for (call_id, _), result in zip(publishers, results, strict=True):
             if not isinstance(result, BaseException):
                 continue
@@ -3636,12 +3603,6 @@ class AgentTurnExecutor:
             )
         ]
         loop_state = state.loop_state
-        evidence_snapshot = attribution_run.freeze(validate=True)
-        evidence_ids = set(loop_state.visible_evidence_ids)
-        evidence_catalog = _format_evidence_catalog(
-            evidence_snapshot,
-            evidence_ids=evidence_ids,
-        )
         exact_provider_input = normalize_codex_provider_history(
             [
                 *[dict(item) for item in loop_state.compaction_initial_input],
@@ -3742,6 +3703,18 @@ class AgentTurnExecutor:
         if result.checkpoint is None:
             return None
 
+        replacement_history = list(result.checkpoint.replacement_history)
+        evidence_snapshot = attribution_run.freeze(validate=True)
+        evidence_ids = evidence_ids_referenced_by_provider_input(
+            evidence_snapshot,
+            [
+                item.model_dump(mode="json", exclude_none=True)
+                for item in replacement_history
+            ],
+        )
+        evidence_catalog = _format_evidence_catalog(
+            evidence_snapshot, evidence_ids=evidence_ids
+        )
         canonical_initial_context = _frontier_canonical_initial_context(
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
@@ -3751,7 +3724,6 @@ class AgentTurnExecutor:
             tool_runtime_state=tool_runtime_state,
             registry=self._tool_registry.registry,
         )
-        replacement_history = list(result.checkpoint.replacement_history)
         if context.request.query:
             # Keep the exact active request before its accepted steers, after
             # older user history. It is not part of the initial system context.
@@ -4115,14 +4087,10 @@ class AgentTurnExecutor:
         execution_snapshot = tool_registry or self._tool_registry
         base_prompt = self._system_prompt_builder(
             account_schema=account_schema,
-            skill_runtime_section=(
-                None
-                if execution_snapshot.request.unlimited
-                else _skill_prompt_section(
-                    turn_context=turn_context,
-                    execution_snapshot=execution_snapshot,
-                    recommended_skill_ids=recommended_skill_ids or (),
-                )
+            skill_runtime_section=_skill_prompt_section(
+                turn_context=turn_context,
+                execution_snapshot=execution_snapshot,
+                recommended_skill_ids=recommended_skill_ids or (),
             ),
             permissions=_derive_permission_summary(
                 execution_snapshot,

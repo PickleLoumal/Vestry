@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +20,17 @@ from vestry.analysis_runtime.sandbox import (
 )
 from vestry.analysis_runtime.seatbelt import build_seatbelt_launch
 from vestry.analysis_runtime.service import AnalysisServiceClosedError
+
+
+@pytest.mark.parametrize("shell", ["/bin/bash", "/bin/zsh"])
+def test_generated_pipeline_preserves_upstream_failure(shell, tmp_path):
+    if not Path(shell).exists():
+        pytest.skip("shell is unavailable")
+    command = SandboxCommand(
+        shell=Path(shell), command="(exit 37) | cat", login=False, workdir=tmp_path
+    )
+    completed = subprocess.run(command.argv, cwd=tmp_path, capture_output=True)
+    assert completed.returncode == 37
 
 
 def _layout(tmp_path) -> SandboxLayout:

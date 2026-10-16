@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
@@ -46,10 +46,27 @@ class DraftStatement:
     credit_transaction_ids: tuple[str, ...] = ()
     correction_transaction_ids: tuple[str, ...] = ()
     activity_amounts: dict[str, Decimal] = field(default_factory=dict)
+    daily_charges: tuple[Decimal, ...] | None = None
+    daily_payments: tuple[Decimal, ...] | None = None
+    daily_statement_balances: tuple[Decimal | None, ...] | None = None
     correction_activity_total: Decimal = Decimal("0")
     balance_basis_adjustment: Money = Decimal("0")
     ledger_difference: Money | None = Decimal("0")
     statement_id: str | None = None
+
+
+def current_statement(
+    drafts: list[DraftStatement], as_of: date
+) -> DraftStatement | None:
+    """The latest issued statement, or the first upcoming one before issuance.
+
+    A new accrual window is not a new issued statement. Passing the payment due
+    date must not silently advance the displayed statement to next month.
+    """
+    issued = [d for d in drafts if d.cycle.closing_date <= as_of]
+    if issued:
+        return max(issued, key=lambda d: d.cycle.closing_date)
+    return next((d for d in drafts if d.is_open), None)
 
 
 @dataclass(frozen=True)
@@ -322,7 +339,62 @@ def statement_cycles(
     first_cycle_start: date,
     as_of: date,
     preserved_cycles: list[CardCycle] | None = None,
+    schedule_anchor: CardCycle | None = None,
 ) -> list[CardCycle]:
+    if schedule_anchor is not None:
+        # Stored historical boundaries are immutable. Only this anchor and its
+        # successors use the revised calendar, including the due-month offset.
+        cycles = sorted(
+            [
+                c
+                for c in (preserved_cycles or [])
+                if c.closing_date <= schedule_anchor.cycle_start
+            ],
+            key=lambda c: c.closing_date,
+        )
+        cycle = schedule_anchor
+        baseline = schedule_anchor
+        offset = 0
+
+        def advance(start: date) -> CardCycle:
+            nonlocal offset
+            offset += 1
+            closing = _day_in_month(
+                *_month_with_delta(
+                    baseline.closing_date.year, baseline.closing_date.month, offset
+                ),
+                baseline.closing_date.day,
+            )
+            due = _day_in_month(
+                *_month_with_delta(
+                    baseline.due_date.year, baseline.due_date.month, offset
+                ),
+                baseline.due_date.day,
+            )
+            return CardCycle(start, closing, max(due, closing + timedelta(days=1)))
+
+        for recorded in sorted(preserved_cycles or [], key=lambda c: c.closing_date):
+            if recorded.closing_date <= schedule_anchor.cycle_start:
+                continue
+            while cycle.closing_date <= recorded.cycle_start:
+                cycles.append(cycle)
+                cycle = advance(cycle.closing_date)
+            # Explicit bank dates remain authoritative even after an anchor was
+            # configured. Never discard confirmed rows or their payment links.
+            effective = CardCycle(
+                cycle.cycle_start, recorded.closing_date, recorded.due_date
+            )
+            cycles.append(effective)
+            if effective != cycle:
+                baseline, offset = effective, 0
+            cycle = advance(effective.closing_date)
+        if cycles and cycles[-1].closing_date > as_of:
+            return cycles
+        while True:
+            cycles.append(cycle)
+            if cycle.closing_date > as_of:
+                return cycles
+            cycle = advance(cycle.closing_date)
     cycles = []
     start = first_cycle_start
     for recorded in sorted(preserved_cycles or [], key=lambda c: c.closing_date):
@@ -357,6 +429,7 @@ def build_statement_drafts(
     confirmed_balances_by_closing_date: dict[date, Decimal] | None = None,
     confirmed_minimums_by_closing_date: dict[date, Decimal] | None = None,
     preserved_cycles: list[CardCycle] | None = None,
+    schedule_anchor: CardCycle | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
     ledger_balances_by_date: dict[date, Decimal | None],
     currency: str,
@@ -373,11 +446,16 @@ def build_statement_drafts(
         first_cycle_start=first_cycle_start,
         as_of=as_of,
         preserved_cycles=preserved_cycles,
+        schedule_anchor=schedule_anchor,
     )
 
     confirmed = confirmed_balances_by_closing_date or {}
     minimums = confirmed_minimums_by_closing_date or {}
     activities: list[list[dict[str, Any]]] = [[] for _ in cycles]
+    # Display ownership follows an explicit payment binding. Accounting activity
+    # and settlement retain the real posting date, independently of this list.
+    display_credits: list[list[dict[str, Any]]] = [[] for _ in cycles]
+    cycle_index_by_closing = {cycle.closing_date: i for i, cycle in enumerate(cycles)}
     cash_flows: list[tuple[date, Decimal]] = []
     correction_flows: list[tuple[date, Decimal, date]] = []
     credit_flows: list[tuple[date, Decimal]] = []
@@ -425,15 +503,29 @@ def build_statement_drafts(
         )
         if index is not None:
             activities[index].append(item)
+        if amount > 0 and not item["correction"]:
+            display_index = (
+                cycle_index_by_closing.get(flow.get("payment_closing_date"), index)
+                if cash
+                else index
+            )
+            if display_index is not None:
+                display_credits[display_index].append(item)
 
     def settlement_after(closing: date, *, cash_only: bool = False) -> Decimal:
         # A later debit creates new debt; only a void/revision of the original
         # payment can undo settlement. Do not net later debit corrections here.
-        candidates = cash_flows if cash_only else cash_flows + credit_flows + [
-            (day, amount)
-            for day, amount, target in correction_flows
-            if target == closing
-        ]
+        candidates = (
+            cash_flows
+            if cash_only
+            else cash_flows
+            + credit_flows
+            + [
+                (day, amount)
+                for day, amount, target in correction_flows
+                if target == closing
+            ]
+        )
         return sum(
             (amount for day, amount in candidates if day > closing and amount > 0),
             Decimal(0),
@@ -443,11 +535,28 @@ def build_statement_drafts(
     carried = _money(opening_owed, currency=currency)
     closing_balances: dict[date, Decimal] = {}
     issuer_difference = Decimal(0)
-    for cycle, items in zip(cycles, activities, strict=True):
+    for cycle, items, visible_credits in zip(
+        cycles, activities, display_credits, strict=True
+    ):
         charges = -sum(
             (f["amount"] for f in items if f["amount"] < 0 and not f["correction"]),
             Decimal(0),
         )
+        daily_charges = [Decimal(0)] * max(
+            0, (min(cycle.closing_date, as_of) - cycle.cycle_start).days + 1
+        )
+        for item in items:
+            if item["amount"] < 0 and not item["correction"]:
+                daily_charges[(item["date"] - cycle.cycle_start).days] -= item["amount"]
+        # Chart cash receipts by posting date across the billing and grace window.
+        # This does not change statement settlement allocation or activity ownership.
+        payment_end = min(cycle.due_date, as_of)
+        daily_payments = [Decimal(0)] * max(
+            0, (payment_end - cycle.cycle_start).days + 1
+        )
+        for day, amount in cash_flows:
+            if cycle.cycle_start <= day <= payment_end:
+                daily_payments[(day - cycle.cycle_start).days] += amount
         cash = sum((f["amount"] for f in items if f["cash"]), Decimal(0))
         credits = sum(
             (
@@ -468,6 +577,25 @@ def build_statement_drafts(
         )
         balance_basis_adjustment = balance - authoritative_balance
         balance = authoritative_balance
+        # Read the same canonical posting basis as the closing snapshot. Do not
+        # reconstruct debt from gross charges: opening snapshots, corrections,
+        # refunds and prior issuer confirmations also affect the balance.
+        balance_dates = [
+            cycle.cycle_start + timedelta(days=i) for i in range(len(daily_charges))
+        ]
+        daily_statement_balances = (
+            [
+                _money(
+                    -ledger_balances_by_date[day] + issuer_difference, currency=currency
+                )
+                if ledger_balances_by_date[day] is not None
+                else None
+                for day in balance_dates
+            ]
+            if balance_dates
+            and all(day in ledger_balances_by_date for day in balance_dates)
+            else None
+        )
         if cycle.closing_date in confirmed:
             balance = _money(confirmed[cycle.closing_date], currency=currency)
             # A bank statement before ledger coverage cannot be compared with zero.
@@ -475,6 +603,8 @@ def build_statement_drafts(
             issuer_difference = (
                 balance - ledger_owed if ledger_balance is not None else Decimal(0)
             )
+            if daily_statement_balances and cycle.closing_date <= as_of:
+                daily_statement_balances[-1] = balance
         closing_balances[cycle.closing_date] = balance
         excluded = Decimal(0)
         if carry_forward_disabled_closing_dates:
@@ -538,10 +668,8 @@ def build_statement_drafts(
                 ),
                 credit_transaction_ids=tuple(
                     str(f["transaction_id"])
-                    for f in items
+                    for f in visible_credits
                     if f.get("transaction_id")
-                    and f["amount"] > 0
-                    and not f["correction"]
                 ),
                 correction_transaction_ids=tuple(
                     str(f["transaction_id"])
@@ -550,9 +678,19 @@ def build_statement_drafts(
                 ),
                 activity_amounts={
                     str(f["transaction_id"]): f["amount"]
-                    for f in items
+                    for f in [
+                        *(f for f in items if f["amount"] <= 0 or f["correction"]),
+                        *visible_credits,
+                    ]
                     if f.get("transaction_id")
                 },
+                daily_charges=tuple(daily_charges),
+                daily_payments=tuple(daily_payments),
+                daily_statement_balances=(
+                    tuple(daily_statement_balances)
+                    if daily_statement_balances is not None
+                    else None
+                ),
                 correction_activity_total=_money(corrections, currency=currency),
                 balance_basis_adjustment=_money(
                     balance_basis_adjustment, currency=currency

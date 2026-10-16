@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SET_MONTHLY_BUDGET_CHAT_PREFILL } from '@/components/budgeting/MonthlyPaceCard'
+import { budgetPeriodTransactionsQuery } from '@/components/budgeting/budgetPeriodTransactionsQuery'
+import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 
 const budgetPlanMocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
@@ -62,6 +64,10 @@ vi.mock('recharts', () => ({
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
+}))
+
+vi.mock('@/features/categories/hooks', () => ({
+  useCategories: () => ({ data: { items: [] } }),
 }))
 
 vi.mock('@/hooks/useReportingCurrency', () => ({
@@ -229,6 +235,13 @@ function buildQueryClient() {
 async function renderBudgetingPage() {
   const { BudgetingPage } = await import('./index')
   const queryClient = buildQueryClient()
+  for (const category of PLAN_PAYLOAD.categories) {
+    queryClient.setQueryData(
+      budgetPeriodTransactionsQuery(PLAN_PAYLOAD as BudgetPlanResponse, category.category_id)
+        .queryKey,
+      { pages: [{ transactions: [], total: 0, page: 1, limit: 5 }], pageParams: [1] }
+    )
+  }
 
   render(
     <MemoryRouter>
@@ -294,39 +307,106 @@ describe('BudgetingPage', () => {
     })
   })
 
-  it('renders the global category plan and keeps business tag allocations configurable', async () => {
+  it('omits the category allocation table and keeps forecast editing and business tags', async () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('Global monthly budget')).toBeInTheDocument()
     expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveValue('20,000.00')
     expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveClass('text-left')
-    const spentStat = screen.getAllByText('Spent').find((element) => element.tagName === 'P')
-      ?.parentElement
+    const spentStat = screen
+      .getAllByText('Spent')
+      .find((element) => element.tagName === 'P')?.parentElement
     expect(spentStat).not.toBeNull()
     expect(within(spentStat as HTMLElement).queryByText(/^budget$/i)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Monthly allocation for Food')).toHaveClass(
+    expect(screen.getByLabelText('Monthly allocation for Fixed')).toHaveClass(
       'h-6',
       'w-32',
       'bg-transparent',
-      'hover:bg-white',
-      'focus:bg-white'
+      'hover:bg-background',
+      'focus:bg-background'
     )
     expect(screen.getByText('Budget month').closest('.rounded-\\[18px\\]')).toHaveClass(
-      'border-black/[0.06]',
-      'divide-black/[0.06]'
+      'border-foreground/[0.06]',
+      'divide-foreground/[0.06]'
     )
-    expect(screen.getByText('Category allocations')).toBeInTheDocument()
-    expect(screen.getByText('Food')).toBeInTheDocument()
-    const categoryTable = screen.getByText('Food').closest('table')
-    expect(categoryTable?.querySelector('thead tr')).not.toHaveClass('border-b')
-    expect(categoryTable?.querySelector('tbody')).not.toHaveClass('divide-y')
-    expect(screen.getByText('Transport')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Category allocations' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Category mix')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Monthly allocation for Food')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit budget for Food' })).toBeInTheDocument()
     expect(screen.getByText('Business tag allocations')).toBeInTheDocument()
     expect(screen.getByText('Fixed')).toBeInTheDocument()
     expect(screen.getByText('Daily')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Budget stats for Food' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Budget stats for Fixed' }))
     expect(screen.queryByText('Details')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { label: 'Fixed', collection: 'tags' as const, target: 3200 },
+  ])(
+    'shows full history for $label and recomputes buffer need when editing',
+    async ({ label, collection, target }) => {
+      const statistics = {
+        months: ['2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03'],
+        mean_amount: 4100,
+        three_month_average_amount: 4200,
+        standard_deviation_amount: 820,
+        coefficient_of_variation: 0.2,
+        p75_amount: 5500,
+        p90_amount: 6000,
+        p95_amount: 6500,
+        active_months: 5,
+        zero_months: 1,
+      }
+      budgetPlanMocks.useBudgetPlan.mockReturnValue({
+        data: {
+          ...PLAN_PAYLOAD,
+          [collection]: PLAN_PAYLOAD[collection].map((row, index) => ({
+            ...row,
+            allocation_stats: index === 0 ? statistics : null,
+          })),
+        },
+        isLoading: false,
+        isError: false,
+      })
+      await renderBudgetingPage()
+      fireEvent.click(screen.getByRole('button', { name: `Budget stats for ${label}` }))
+      const panel = screen.getByRole('dialog')
+      const value = (name: string) =>
+        within(panel).getByText(name).closest('div')?.querySelector('dd')
+      expect(value('Window')).toHaveTextContent('6 mo')
+      expect(value('Active')).toHaveTextContent('5 mo')
+      expect(value('Zero')).toHaveTextContent('1 mo')
+      expect(value('Mean')).toHaveTextContent('4,100HKD')
+      expect(value('3 mo avg')).toHaveTextContent('4,200HKD')
+      expect(value('SD')).toHaveTextContent('820HKD')
+      expect(value('CV')).toHaveTextContent('Variable · 20%')
+      expect(value('P75 target')).toHaveTextContent('5,500HKD')
+      expect(value('P90 reserve')).toHaveTextContent('6,000HKD')
+      expect(value('P95 tail')).toHaveTextContent('6,500HKD')
+      expect(value('Reserve hint')).toHaveTextContent('500HKD')
+      expect(value('Buffer need')).toHaveTextContent((6000 - target).toLocaleString())
+      expect(value('Current target')).toHaveTextContent(target.toLocaleString())
+      expect(value('Spent')).not.toBeNull()
+      expect(value('Remaining / day')).not.toBeNull()
+
+      fireEvent.change(screen.getByLabelText(`Monthly allocation for ${label}`), {
+        target: { value: '6200' },
+      })
+      expect(value('Buffer need')).toHaveTextContent('0HKD')
+      expect(value('Current target')).toHaveTextContent('6,200HKD')
+      expect(value('P95 tail')).toHaveTextContent('6,500HKD')
+      expect(value('Mean')).toHaveTextContent('4,100HKD')
+    }
+  )
+
+  it('does not invent statistics when the response has none', async () => {
+    await renderBudgetingPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Budget stats for Fixed' }))
+    const panel = screen.getByRole('dialog')
+    expect(within(panel).queryByText('P95 tail')).not.toBeInTheDocument()
+    expect(within(panel).queryByText('Mean')).not.toBeInTheDocument()
+    expect(within(panel).getByText('Spent')).toBeInTheDocument()
   })
 
   it('does not render a redundant no-plan banner above budget history', async () => {
@@ -374,7 +454,7 @@ describe('BudgetingPage', () => {
       })
     ).toBeInTheDocument()
     expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
-    expect(screen.getByText('Projected')).toBeInTheDocument()
+    expect(screen.getByText('Projected', { selector: 'span' })).toBeInTheDocument()
     expect(screen.getByLabelText('22,000.00 HKD')).toBeInTheDocument()
     expect(screen.queryByText('by month end')).not.toBeInTheDocument()
     expect(screen.getByText('Deficit')).toBeInTheDocument()
@@ -490,11 +570,11 @@ describe('BudgetingPage', () => {
     savePlanMutateAsync.mockResolvedValue(PLAN_PAYLOAD)
     await renderBudgetingPage()
 
-    fireEvent.change(screen.getByLabelText('Monthly allocation for Food'), {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit budget for Food' }))
+    fireEvent.change(screen.getByLabelText('Budget for Food'), {
       target: { value: '6000' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
-    expect(screen.getByRole('heading', { name: 'Apply changes to' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Edit Food budget' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'This month onward' })).toBeInTheDocument()
     expect(screen.queryByText(/one-month exception/i)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'This month' }))
@@ -516,7 +596,55 @@ describe('BudgetingPage', () => {
         ],
       })
     })
-    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.', { icon: toastIcons.save })
+    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.', {
+      icon: toastIcons.save,
+    })
+  })
+
+  it('edits the selected category from the forecast amount row and preserves other allocations', async () => {
+    savePlanMutateAsync.mockResolvedValue(PLAN_PAYLOAD)
+    await renderBudgetingPage()
+    fireEvent.click(screen.getByRole('button', { name: /Transport.*used/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit budget for Transport' }))
+    expect(screen.getByLabelText('Budget for Transport')).toHaveValue('4000')
+    fireEvent.change(screen.getByLabelText('Budget for Transport'), { target: { value: '4500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'This month onward' }))
+    await waitFor(() => {
+      expect(savePlanMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: 'from_month',
+          month: '2026-04',
+          allocations: [
+            { category_id: 'cat-food', amount: 5000 },
+            { category_id: 'cat-transport', amount: 4500 },
+          ],
+          tag_allocations: PLAN_PAYLOAD.tags.map((tag) => ({
+            tag: tag.tag,
+            amount: tag.allocated_amount,
+          })),
+        })
+      )
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('validates category edits and discards them on cancel', async () => {
+    await renderBudgetingPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit budget for Food' }))
+    const input = screen.getByLabelText('Budget for Food')
+    fireEvent.change(input, { target: { value: '-1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'This month' }))
+    expect(toastMocks.error).toHaveBeenCalledWith('Enter a valid non-negative allocation for Food.')
+    fireEvent.change(input, { target: { value: '20000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'This month' }))
+    expect(toastMocks.error).toHaveBeenCalledWith(
+      'Category allocations cannot exceed the global monthly budget.'
+    )
+    expect(savePlanMutateAsync).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit budget for Food' }))
+    expect(screen.getByLabelText('Budget for Food')).toHaveValue('5000')
   })
 
   it('saves edited tag allocations through the global plan', async () => {
@@ -548,6 +676,8 @@ describe('BudgetingPage', () => {
     })
     expect(upsertMutateAsync).not.toHaveBeenCalled()
     expect(deleteMutateAsync).not.toHaveBeenCalled()
-    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.', { icon: toastIcons.save })
+    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.', {
+      icon: toastIcons.save,
+    })
   })
 })

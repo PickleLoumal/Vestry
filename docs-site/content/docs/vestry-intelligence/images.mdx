@@ -1,6 +1,7 @@
 ---
 title: Images in Chat
 description: Add receipts, screenshots, and other images to a conversation and preserve their context in follow-ups.
+lastUpdated: 2026-10-15
 ---
 
 Use images when the information you want Vestry to interpret is in a receipt, screenshot, or photographed document.
@@ -13,9 +14,9 @@ Use images when the information you want Vestry to interpret is in a receipt, sc
 4. Describe the task, including the date, account, currency, or part of the image that matters.
 5. Check the selected model and send.
 
-The current composer accepts PNG, JPEG, GIF, and WebP, with up to four images per message and a 20 MB limit per image. It also accepts an image-only message, although a written instruction makes the intended outcome clearer.
+The composer recognizes PNG, JPEG, GIF, and WebP as image attachments. It also accepts an image-only message, although a written instruction makes the intended outcome clearer. Chat uploads have their own file and workspace limits. Limits shown on another upload screen do not automatically apply here. Read any upload error and check the model's request limits; a successful upload does not guarantee that the provider can process the complete request.
 
-Adding an image switches the composer to the DeepSeek Flash Vision profile and carries over a supported reasoning effort. A usable provider credential is still required. If the request cannot start, check [API keys](/docs/models-and-usage/provider-keys) and the model picker.
+Choose an image-capable model in the current picker before sending. Adding an attachment does not automatically choose a different model. A usable provider credential is still required. If the request cannot start, check [API keys](/docs/models-and-usage/provider-keys) and the model picker.
 
 ## Keep the source boundary clear
 
@@ -37,14 +38,14 @@ Images can also accompany a [Financial Mission](/docs/vestry-intelligence/financ
 
 **Add files** also accepts ordinary files, including PDF, CSV, and text, into the Chat workspace. Send them with your instruction, open the file preview, and use **Download original** to retrieve the original file. Supported previews include images, PDF, CSV tables, and text.
 
-A CSV attached to Chat is task context. To map and post its transactions, use [CSV imports](/docs/ledger/csv-imports) and its separate account, category, and row-review gates.
+A CSV attached to Chat is task context. For explicit mapping and row-by-row posting review, use [CSV imports](/docs/ledger/csv-imports) and its separate confirmation gates. Chat can also analyze an attachment and prepare supported proposals; Unlimited permits direct execution with the broader [approval-mode boundary](/docs/vestry-intelligence/approval-modes#unlimited). Avoid importing the same rows through both routes without checking the ledger.
 
 ## Troubleshoot
 
 | Problem | Next step |
 | --- | --- |
 | File is rejected | Check its actual image format and size; convert unsupported documents to a supported image only when visual analysis is the intended task |
-| Too many attachments | Keep at most four images in the message |
+| Upload or request is too large | Read the workspace or provider error, reduce the file size or split the request, and retry only the unsuccessful work |
 | Vision request fails | Check the selected vision profile, provider credential, and the error in the current Chat |
 | Amount is unclear | Supply a sharper image or state the exact amount and currency explicitly |
 | Transaction is absent | Inspect the proposal status and then the owning account; image analysis alone is not posting |

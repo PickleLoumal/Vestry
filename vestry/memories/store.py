@@ -36,6 +36,12 @@ class Claim:
 class MemoryBudgetExceeded(RuntimeError):
     """A logical memory job must stop issuing provider requests."""
 
+    def __init__(self, dimension: str, used: int, limit: int):
+        self.dimension, self.used, self.limit = dimension, used, limit
+        super().__init__(
+            f"Memory job background budget exhausted: {dimension} {used}/{limit}"
+        )
+
 
 class MemoryStore:
     def __init__(self, path: Path, *, clock: Callable[[], float] = time.time) -> None:
@@ -49,6 +55,7 @@ class MemoryStore:
                     "0002_consolidation_progress.sql",
                     "0003_organization_history.sql",
                     "0004_job_recovery.sql",
+                    "0005_exhausted_jobs.sql",
                 ),
                 1,
             ):
@@ -107,6 +114,10 @@ class MemoryStore:
                 job and job[0] is not None and job[0] >= source_updated_at
             ):
                 return Claim("skipped_up_to_date")
+            if job and job["status"] == "budget_exhausted":
+                if not user_requested:
+                    return Claim("skipped_budget_exhausted")
+                self._renew_budget(db, STAGE1, thread_id)
             db.execute(
                 "UPDATE jobs SET request_count=0, token_count=0, cost_usd_ticks=0 "
                 "WHERE kind=? AND job_key=? AND status='done'",
@@ -232,7 +243,8 @@ class MemoryStore:
             ).rowcount
             if not changed:
                 owner = db.execute(
-                    "SELECT status, ownership_token, lease_until FROM jobs "
+                    "SELECT status, ownership_token, lease_until, request_count, "
+                    "token_count, cost_usd_ticks FROM jobs "
                     "WHERE kind=? AND job_key=?",
                     (kind, job_key),
                 ).fetchone()
@@ -243,7 +255,13 @@ class MemoryStore:
                     or (owner[2] or 0) <= self.clock()
                 ):
                     raise RuntimeError("Memory lease lost before provider request")
-                raise MemoryBudgetExceeded("Memory job background budget exhausted")
+                for dimension, used, limit in (
+                    ("requests", owner[3], max_requests),
+                    ("tokens", owner[4], max_tokens),
+                    ("cost_usd_ticks", owner[5], max_cost),
+                ):
+                    if used >= limit:
+                        raise MemoryBudgetExceeded(dimension, used, limit)
 
     def account_response(
         self,
@@ -342,6 +360,10 @@ class MemoryStore:
                     ),
                 )
                 return Claim("claimed", token, 0)
+            if job["status"] == "budget_exhausted":
+                if not user_requested:
+                    return Claim("skipped_budget_exhausted")
+                self._renew_budget(db, PHASE2, "global")
             if not user_requested and job["retry_remaining"] <= 0:
                 return Claim("skipped_retry_exhausted")
             if (
@@ -455,6 +477,23 @@ class MemoryStore:
                         token,
                     ),
                 ).rowcount
+            )
+
+    @staticmethod
+    def _renew_budget(db, kind: str, key: str) -> None:
+        db.execute(
+            "UPDATE jobs SET request_count=0, token_count=0, cost_usd_ticks=0, "
+            "retry_remaining=?, retry_at=NULL WHERE kind=? AND job_key=?",
+            (DEFAULT_RETRY_REMAINING, kind, key),
+        )
+
+    def exhaust_job(self, kind: str, key: str, token: str, reason: str) -> None:
+        with self.transaction() as db:
+            db.execute(
+                "UPDATE jobs SET status='budget_exhausted', finished_at=?, "
+                "lease_until=NULL, retry_at=NULL, last_error=? "
+                "WHERE kind=? AND job_key=? AND status='running' AND ownership_token=?",
+                (int(self.clock()), reason, kind, key, token),
             )
 
     def phase2_inputs(

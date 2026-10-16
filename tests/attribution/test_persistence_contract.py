@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -13,8 +13,8 @@ from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
-from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.infrastructure.runtime_store.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 
 
 def _attributed_answer():
@@ -31,7 +31,7 @@ def _interaction_kwargs() -> dict[str, object]:
         "session_id": "session-persist",
         "query": "How is cash flow?",
         "response_summary": "caller supplied text must not become answer truth",
-        "created_at": datetime.now(timezone.utc),
+        "created_at": datetime.now(UTC),
     }
 
 
@@ -121,8 +121,6 @@ def test_history_projection_exposes_only_the_typed_answer_contract() -> None:
     assert "stream_version" not in row
 
 
-
-
 def _tool_result_snapshot() -> ToolResultSnapshot:
     return ToolResultSnapshot.capture(
         interaction_id="run-proof",
@@ -135,6 +133,25 @@ def _tool_result_snapshot() -> ToolResultSnapshot:
         payload={"balance": {"amount": "100.00", "currency": "HKD"}},
         ledger_id="ledger-proof",
     )
+
+
+def test_snapshot_hashes_once_on_capture_and_checks_persisted_payload(monkeypatch):
+    from vestry.attribution import source_snapshot
+
+    original = source_snapshot.tool_result_payload_hash
+    calls = []
+
+    def counted(**kwargs):
+        calls.append(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(source_snapshot, "tool_result_payload_hash", counted)
+    snapshot = _tool_result_snapshot()
+    assert len(calls) == 1
+    damaged = snapshot.model_dump()
+    damaged["canonical_payload"]["balance"]["amount"] = "0.00"
+    with pytest.raises(ValidationError, match="payload_hash mismatch"):
+        ToolResultSnapshot.model_validate(damaged)
 
 
 def test_tool_result_snapshot_rejects_cross_ledger_query_scope() -> None:
@@ -168,7 +185,7 @@ async def test_tool_result_proof_retries_transient_failures_to_available() -> No
         nonlocal attempts
         attempts += 1
         if attempts < 3:
-            raise RuntimeError("temporary storage outage")
+            raise ConnectionError("temporary storage outage")
         return value
 
     async def no_wait(delay: float) -> None:
@@ -196,7 +213,7 @@ async def test_tool_result_proof_stops_after_bounded_retry_exhaustion() -> None:
     async def save(_value: ToolResultSnapshot) -> ToolResultSnapshot:
         nonlocal attempts
         attempts += 1
-        raise RuntimeError("storage remains unavailable")
+        raise ConnectionError("storage remains unavailable")
 
     async def no_wait(delay: float) -> None:
         delays.append(delay)
@@ -210,7 +227,7 @@ async def test_tool_result_proof_stops_after_bounded_retry_exhaustion() -> None:
 
     assert result.status == "missing"
     assert result.attempts == attempts == 3
-    assert result.last_error_type == "RuntimeError"
+    assert result.last_error_type == "ConnectionError"
     assert delays == [0.01, 0.02]
 
 
@@ -244,3 +261,22 @@ async def test_tool_result_proof_times_out_hung_attempts() -> None:
     assert result.attempts == attempts == 2
     assert result.last_error_type == "TimeoutError"
     assert cancellations == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [ValueError("bad value"), RuntimeError("bad identity")]
+)
+async def test_deterministic_proof_failures_are_not_retried(failure):
+    attempts = 0
+
+    async def save(_snapshot):
+        nonlocal attempts
+        attempts += 1
+        raise failure
+
+    result = await persist_tool_result_snapshot_with_retry(
+        _tool_result_snapshot(),
+        save_snapshot=save,
+    )
+    assert result.status == "missing" and attempts == 1

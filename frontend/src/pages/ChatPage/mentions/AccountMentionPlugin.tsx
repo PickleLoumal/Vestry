@@ -25,6 +25,7 @@ import {
   $isRangeSelection,
   $isTextNode,
   COMMAND_PRIORITY_CRITICAL,
+  type EditorState,
   KEY_DOWN_COMMAND,
   type NodeKey,
 } from 'lexical'
@@ -120,7 +121,13 @@ export function handleMentionMenuKeyDown({
     })
     return true
   }
-  if (event.key !== 'Enter' || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+  if (
+    !['Enter', 'Tab'].includes(event.key) ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey
+  )
     return false
 
   event.preventDefault()
@@ -148,7 +155,8 @@ function $readTypedMentionTrigger(): TypedTriggerState | null {
   const node = selection.anchor.getNode()
   if (!$isTextNode(node)) return null
   const endOffset = selection.anchor.offset
-  const match = findMentionTrigger(node.getTextContent().slice(0, endOffset))
+  const before = node.getTextContent().slice(0, endOffset)
+  const match = findMentionTrigger(before)
   return match ? { kind: 'typed', nodeKey: node.getKey(), endOffset, ...match } : null
 }
 
@@ -225,7 +233,7 @@ export function ChatMentionPlugin({
   const dismissedTrigger = useRef<string | null>(null)
   const dismissMenu = useCallback(() => {
     const current = triggerRef.current
-    dismissedTrigger.current = current?.kind === 'typed' ? JSON.stringify(current) : null
+    dismissedTrigger.current = current && current.kind !== 'manual' ? JSON.stringify(current) : null
     setTrigger(null)
   }, [])
   const handledRequest = useRef(0)
@@ -279,14 +287,14 @@ export function ChatMentionPlugin({
             : 1
         return rank(a) - rank(b) || a.name.localeCompare(b.name)
       })
-  }, [accounts, trigger?.query])
+  }, [accounts, trigger?.kind, trigger?.query])
 
   const pluginCandidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''
     return VESTRY_PLUGINS.filter((plugin) =>
       `${plugin.name} ${plugin.description}`.toLowerCase().includes(needle)
     )
-  }, [trigger?.query])
+  }, [trigger?.kind, trigger?.query])
 
   const candidates = useMemo<MentionCandidate[]>(
     () => [
@@ -299,7 +307,7 @@ export function ChatMentionPlugin({
       ...pluginCandidates.map((plugin) => ({ kind: 'plugin' as const, plugin })),
       ...accountCandidates.map((account) => ({ kind: 'account' as const, account })),
     ],
-    [accountCandidates, onEnableMission, pluginCandidates, trigger?.kind]
+    [accountCandidates, onEnableMission, pluginCandidates, trigger]
   )
 
   const manualCandidateCount = trigger?.kind === 'manual' ? 1 + Number(Boolean(onEnableMission)) : 0
@@ -429,7 +437,7 @@ export function ChatMentionPlugin({
   }, [editor, disabled, dropUp, trigger])
 
   useEffect(() => {
-    return editor.registerUpdateListener(({ editorState }) => {
+    const readTrigger = (editorState: EditorState) => {
       if (disabled) {
         setTrigger(null)
         return
@@ -445,10 +453,14 @@ export function ChatMentionPlugin({
         if (JSON.stringify(previous) === identity || dismissedTrigger.current === identity) return
         dismissedTrigger.current = null
         setTrigger(next)
-        if (previous?.kind !== 'typed' || previous.startOffset !== next.startOffset) setActiveIndex(0)
+        if (previous?.kind !== next.kind || previous.startOffset !== next.startOffset)
+          setActiveIndex(0)
         setNavigationOrigin('keyboard')
       })
-    })
+    }
+    const unregister = editor.registerUpdateListener(({ editorState }) => readTrigger(editorState))
+    readTrigger(editor.getEditorState())
+    return unregister
   }, [disabled, editor])
 
   const insertAccount = useCallback(

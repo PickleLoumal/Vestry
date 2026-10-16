@@ -21239,6 +21239,96 @@
           }
         }
       }
+    },
+    "/accounts/{account_id}/current-cycle": {
+      "patch": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Update Credit Card Current Cycle",
+        "operationId": "update_credit_card_current_cycle_accounts__account_id__current_cycle_patch",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Ledger account ID",
+              "title": "Account Id"
+            },
+            "description": "Ledger account ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditCardCycleUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CreditCardStatementResponse"
+                  },
+                  "title": "Response Update Credit Card Current Cycle Accounts  Account Id  Current Cycle Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -21897,7 +21987,7 @@
                 "type": "null"
               }
             ],
-            "description": "Required for credit_card accounts; provide statement_day and payment_due_day (1-31)."
+            "description": "Required for credit_card accounts; provide closing_date and due_date as concrete dates."
           },
           "seed_statement": {
             "anyOf": [
@@ -26073,6 +26163,17 @@
             },
             "type": "array",
             "title": "Tags"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetPlanProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "additionalProperties": false,
@@ -26183,6 +26284,33 @@
           "daily_budget_amount": {
             "type": "number",
             "title": "Daily Budget Amount"
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetCategoryForecast"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allocation_stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetAllocationStatistics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subcategories": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetPlanSubcategorySpend"
+            },
+            "title": "Subcategories",
+            "type": "array"
           }
         },
         "additionalProperties": false,
@@ -26680,6 +26808,16 @@
           "daily_budget_amount": {
             "type": "number",
             "title": "Daily Budget Amount"
+          },
+          "allocation_stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetAllocationStatistics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -28486,33 +28624,31 @@
             ],
             "title": "Credit Limit"
           },
-          "statement_day": {
+          "closing_date": {
             "anyOf": [
               {
-                "type": "integer",
-                "maximum": 31.0,
-                "minimum": 1.0
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Statement Day",
-            "description": "Statement closing day; required when creating a credit card."
+            "title": "Closing Date",
+            "description": "Statement closing date for the selected cycle; future cycles repeat monthly from this date."
           },
-          "payment_due_day": {
+          "due_date": {
             "anyOf": [
               {
-                "type": "integer",
-                "maximum": 31.0,
-                "minimum": 1.0
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Payment Due Day",
-            "description": "Payment due day; required when creating a credit card."
+            "title": "Due Date",
+            "description": "Payment due date for the selected cycle; future cycles preserve its calendar-month offset."
           },
           "default_funding_account_id": {
             "anyOf": [
@@ -28571,6 +28707,7 @@
             "title": "Planned Monthly Payment"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "CreditCardProfileInput"
       },
@@ -28600,33 +28737,31 @@
             ],
             "title": "Credit Limit"
           },
-          "statement_day": {
+          "closing_date": {
             "anyOf": [
               {
-                "type": "integer",
-                "maximum": 31.0,
-                "minimum": 1.0
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Statement Day",
-            "description": "Statement closing day; required when creating a credit card."
+            "title": "Closing Date",
+            "description": "Statement closing date for the selected cycle; future cycles repeat monthly from this date."
           },
-          "payment_due_day": {
+          "due_date": {
             "anyOf": [
               {
-                "type": "integer",
-                "maximum": 31.0,
-                "minimum": 1.0
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Payment Due Day",
-            "description": "Payment due day; required when creating a credit card."
+            "title": "Due Date",
+            "description": "Payment due date for the selected cycle; future cycles preserve its calendar-month offset."
           },
           "default_funding_account_id": {
             "anyOf": [
@@ -28679,6 +28814,79 @@
               }
             ],
             "title": "Planned Monthly Payment"
+          },
+          "statement_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Day",
+            "readOnly": true
+          },
+          "payment_due_day": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Due Day",
+            "readOnly": true
+          },
+          "cycle_start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle Start Date"
+          },
+          "current_statement_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Statement Date"
+          },
+          "current_payment_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Payment Due Date"
+          },
+          "next_statement_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Due Date"
           },
           "installment_outstanding_amount": {
             "anyOf": [
@@ -29601,6 +29809,17 @@
               }
             ],
             "title": "Notes"
+          },
+          "spending_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreditCardCycleSpendingProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "type": "object",
@@ -48004,19 +48223,19 @@
             "title": "Currency"
           },
           "balance_before": {
-            "type": "number",
+            "type": "string",
             "title": "Balance Before"
           },
           "target_balance": {
-            "type": "number",
+            "type": "string",
             "title": "Target Balance"
           },
           "difference_amount": {
-            "type": "number",
+            "type": "string",
             "title": "Difference Amount"
           },
           "balance_after": {
-            "type": "number",
+            "type": "string",
             "title": "Balance After"
           },
           "correction_transaction_id": {
@@ -52618,6 +52837,30 @@
             "title": "Exclude From Ei",
             "default": false
           },
+          "account_balance_after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Balance After",
+            "description": "Posted ledger balance after this entry for the requested account; null when history is unavailable. Same-day entries follow transaction creation order."
+          },
+          "account_balance_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Balance Currency",
+            "description": "Native currency of the requested account balance."
+          },
           "amount_base": {
             "type": "number",
             "title": "Amount Base",
@@ -54182,9 +54425,16 @@
             "type": "boolean",
             "title": "Success",
             "default": true
+          },
+          "unread_count": {
+            "type": "integer",
+            "title": "Unread Count"
           }
         },
         "type": "object",
+        "required": [
+          "unread_count"
+        ],
         "title": "NotificationReadResult"
       },
       "NotificationReadUpdate": {
@@ -54420,6 +54670,693 @@
           "next_offset"
         ],
         "title": "MemoryTopicHistory"
+      },
+      "BudgetAllocationStatistics": {
+        "properties": {
+          "months": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Months"
+          },
+          "mean_amount": {
+            "type": "number",
+            "title": "Mean Amount"
+          },
+          "three_month_average_amount": {
+            "type": "number",
+            "title": "Three Month Average Amount"
+          },
+          "standard_deviation_amount": {
+            "type": "number",
+            "title": "Standard Deviation Amount"
+          },
+          "coefficient_of_variation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coefficient Of Variation"
+          },
+          "p75_amount": {
+            "type": "number",
+            "title": "P75 Amount"
+          },
+          "p90_amount": {
+            "type": "number",
+            "title": "P90 Amount"
+          },
+          "p95_amount": {
+            "type": "number",
+            "title": "P95 Amount"
+          },
+          "active_months": {
+            "type": "integer",
+            "title": "Active Months"
+          },
+          "zero_months": {
+            "type": "integer",
+            "title": "Zero Months"
+          },
+          "p50_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "P50 Amount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "months",
+          "mean_amount",
+          "three_month_average_amount",
+          "standard_deviation_amount",
+          "coefficient_of_variation",
+          "p75_amount",
+          "p90_amount",
+          "p95_amount",
+          "active_months",
+          "zero_months"
+        ],
+        "title": "BudgetAllocationStatistics",
+        "description": "Complete-month spending distribution in the plan reporting currency."
+      },
+      "BudgetCategoryForecast": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "completed_day_average",
+              "fixed_adjusted_current_rate"
+            ],
+            "title": "Method"
+          },
+          "pending_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Amount"
+          },
+          "committed_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed Amount"
+          },
+          "commitments_available": {
+            "type": "boolean",
+            "title": "Commitments Available",
+            "default": false
+          },
+          "fixed_spent_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Spent Amount"
+          },
+          "commitments": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetCategoryCommitment"
+            },
+            "type": "array",
+            "title": "Commitments"
+          },
+          "period_state": {
+            "type": "string",
+            "enum": [
+              "current",
+              "past",
+              "future"
+            ],
+            "title": "Period State"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "no_budget",
+              "not_started",
+              "period_complete",
+              "within_budget",
+              "budget_reached",
+              "runs_out"
+            ],
+            "title": "Status"
+          },
+          "observed_day_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Observed Day Count"
+          },
+          "rate_sample_day_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Rate Sample Day Count"
+          },
+          "daily_spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Spend"
+          },
+          "cumulative_spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cumulative Spend"
+          },
+          "projected_cumulative_spend": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Projected Cumulative Spend"
+          },
+          "daily_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Rate"
+          },
+          "even_daily_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Even Daily Amount"
+          },
+          "remaining_daily_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Daily Amount"
+          },
+          "projected_month_end_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Month End Amount"
+          },
+          "utilization_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization Pct"
+          },
+          "projected_utilization_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Utilization Pct"
+          },
+          "pace_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace Ratio"
+          },
+          "exhaustion_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Day"
+          },
+          "exhaustion_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "period_state",
+          "status",
+          "observed_day_count",
+          "rate_sample_day_count",
+          "daily_spend",
+          "cumulative_spend",
+          "projected_cumulative_spend",
+          "daily_rate",
+          "even_daily_amount",
+          "remaining_daily_amount",
+          "projected_month_end_amount",
+          "utilization_pct",
+          "projected_utilization_pct",
+          "pace_ratio",
+          "exhaustion_day",
+          "exhaustion_date"
+        ],
+        "title": "BudgetCategoryForecast"
+      },
+      "BudgetCategoryCommitment": {
+        "properties": {
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "subscription",
+              "installment"
+            ],
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "occurrence_key",
+          "due_date",
+          "amount",
+          "source"
+        ],
+        "title": "BudgetCategoryCommitment"
+      },
+      "CreditCardCycleUpdateRequest": {
+        "properties": {
+          "closing_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Closing Date"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "expected_closing_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expected Closing Date"
+          },
+          "expected_due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expected Due Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "closing_date",
+          "due_date",
+          "expected_closing_date",
+          "expected_due_date"
+        ],
+        "title": "CreditCardCycleUpdateRequest"
+      },
+      "BudgetPlanSubcategorySpend": {
+        "additionalProperties": false,
+        "properties": {
+          "category_id": {
+            "title": "Category Id",
+            "type": "string"
+          },
+          "category_name": {
+            "title": "Category Name",
+            "type": "string"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "number"
+          },
+          "share_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Pct"
+          }
+        },
+        "required": [
+          "category_id",
+          "category_name",
+          "spent",
+          "share_pct"
+        ],
+        "title": "BudgetPlanSubcategorySpend",
+        "type": "object"
+      },
+      "BudgetPlanProgress": {
+        "additionalProperties": false,
+        "description": "Total-plan actuals and a straight path to the canonical pace estimate.",
+        "properties": {
+          "observed_day_count": {
+            "minimum": 0,
+            "title": "Observed Day Count",
+            "type": "integer"
+          },
+          "daily_spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Spend"
+          },
+          "cumulative_spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cumulative Spend"
+          },
+          "projected_cumulative_spend": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Projected Cumulative Spend",
+            "type": "array"
+          },
+          "exhaustion_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Day"
+          },
+          "exhaustion_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Date"
+          }
+        },
+        "required": [
+          "observed_day_count",
+          "daily_spend",
+          "cumulative_spend",
+          "projected_cumulative_spend",
+          "exhaustion_day",
+          "exhaustion_date"
+        ],
+        "title": "BudgetPlanProgress",
+        "type": "object"
+      },
+      "CreditCardCycleSpendingProgress": {
+        "description": "Cycle charges and current-rate projection, separate from payment obligations.",
+        "properties": {
+          "as_of_date": {
+            "title": "As Of Date",
+            "type": "string"
+          },
+          "period_day_count": {
+            "title": "Period Day Count",
+            "type": "integer"
+          },
+          "observed_day_count": {
+            "title": "Observed Day Count",
+            "type": "integer"
+          },
+          "credit_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Limit"
+          },
+          "daily_spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Spend"
+          },
+          "cumulative_spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cumulative Spend"
+          },
+          "daily_payments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Payments"
+          },
+          "cumulative_payments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cumulative Payments"
+          },
+          "daily_statement_balances": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Canonical end-of-day statement balances through closing or today; null before ledger coverage.",
+            "title": "Daily Statement Balances"
+          },
+          "projected_cumulative_spend": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Projected Cumulative Spend",
+            "type": "array"
+          },
+          "projected_due_date_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Due Date Amount"
+          },
+          "closing_day": {
+            "title": "Closing Day",
+            "type": "integer"
+          },
+          "daily_average_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Average Amount"
+          },
+          "exhaustion_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Day"
+          },
+          "exhaustion_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhaustion Date"
+          }
+        },
+        "required": [
+          "as_of_date",
+          "period_day_count",
+          "observed_day_count",
+          "credit_limit",
+          "daily_spend",
+          "cumulative_spend",
+          "daily_payments",
+          "cumulative_payments",
+          "daily_statement_balances",
+          "projected_cumulative_spend",
+          "projected_due_date_amount",
+          "closing_day",
+          "daily_average_amount",
+          "exhaustion_day",
+          "exhaustion_date"
+        ],
+        "title": "CreditCardCycleSpendingProgress",
+        "type": "object"
       }
     }
   }

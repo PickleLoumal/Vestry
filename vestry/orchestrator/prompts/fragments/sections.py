@@ -13,9 +13,7 @@ def date_fragment(i: SystemPromptInputs) -> str | None:
     )
 
 
-def identity_fragment(i: SystemPromptInputs) -> str | None:
-    if i.permissions is not None and i.permissions.unlimited:
-        return get_prompt("strategist/unlimited-system-v1")
+def identity_fragment(_i: SystemPromptInputs) -> str | None:
     return _UNIFIED
 
 
@@ -36,10 +34,6 @@ def genui_fragment(_i: SystemPromptInputs) -> str | None:
 
 
 def skill_fragment(i: SystemPromptInputs) -> str | None:
-    if i.permissions is not None and i.permissions.unlimited:
-        from vestry.runtime.skills.catalog_formatter import skill_runtime_section
-
-        return skill_runtime_section(catalog_markdown="", skill_tool_available=False)
     return i.skill_runtime_section or None
 
 

@@ -1,3 +1,4 @@
+import { useNavigationState, useNavigationScroll } from '@/components/layout/NavigationState'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
@@ -19,13 +20,14 @@ const OVERVIEW_TYPOGRAPHY_STYLE = {
 } as CSSProperties
 
 export function QuantPage() {
+  const scrollRef = useNavigationScroll<HTMLDivElement>('overview')
   const queryClient = useQueryClient()
   const timezone = useProfileTimezone()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
-  const [period, setPeriod] = useState<Period>('mtd')
-  const [customStartDate, setCustomStartDate] = useState('')
-  const [customEndDate, setCustomEndDate] = useState('')
+  const [period, setPeriod] = useNavigationState<Period>('overview:period', 'mtd')
+  const [customStartDate, setCustomStartDate] = useNavigationState('overview:customStartDate', '')
+  const [customEndDate, setCustomEndDate] = useNavigationState('overview:customEndDate', '')
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
   const periodDates = useMemo(() => getPeriodDates(period, timezone), [period, timezone])
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
@@ -90,7 +92,7 @@ export function QuantPage() {
         }
       />
 
-      <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
         <main
           className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1280px] flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none md:px-8 min-[1600px]:max-w-[1400px] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"

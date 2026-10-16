@@ -17,6 +17,14 @@ export function metaPillClassName(filled: boolean, className?: string) {
   return cn(META_PILL_BASE, filled ? META_PILL_FILLED : META_PILL_EMPTY, className)
 }
 
+export function metaPillInputClassName(filled: boolean, className?: string) {
+  return cn(
+    'h-6 rounded-full bg-background px-2.5 text-[12px] text-strong outline-none focus-visible:ring-2 focus-visible:ring-border',
+    filled ? 'border-[0.5px] border-black/[0.08]' : 'border border-dashed border-border-strong',
+    className
+  )
+}
+
 export function AddValuePill({
   label,
   disabled,

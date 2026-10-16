@@ -3,13 +3,8 @@ import { TransactionAccountPill, TransactionCategoryPill } from './TransactionMe
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { CategorySelectionCheckbox } from '@/features/categories/CategorySelectionCheckbox'
 import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
@@ -204,6 +199,8 @@ function ActivityTableHeader({
   showAccount,
   showCategory,
   headerSurface,
+  dataTable,
+  showBalance,
   density,
   onToggleSelectAll,
 }: {
@@ -214,6 +211,8 @@ function ActivityTableHeader({
   showAccount: boolean
   showCategory: boolean
   headerSurface: boolean
+  dataTable: boolean
+  showBalance: boolean
   density: TransactionActivityDensity
   onToggleSelectAll?: (ids: string[]) => void
 }) {
@@ -225,8 +224,17 @@ function ActivityTableHeader({
   return (
     <TableHeader className="bg-background [&_tr]:border-b-0">
       <TableRow className="hover:bg-transparent">
+        {dataTable && selectionEnabled ? (
+          <TableHead scope="col" className={headerCellClassName}>
+            <CategorySelectionCheckbox
+              checked={allSelected ? true : someSelected ? 'indeterminate' : false}
+              onCheckedChange={() => onToggleSelectAll?.(visibleIds)}
+              label="Select all visible transactions"
+            />
+          </TableHead>
+        ) : null}
         <TableHead scope="col" className={cn(headerCellClassName, 'group/header pl-0')}>
-          {selectionEnabled ? (
+          {selectionEnabled && !dataTable ? (
             <CategorySelectionCheckbox
               checked={allSelected ? true : someSelected ? 'indeterminate' : false}
               onCheckedChange={() => onToggleSelectAll?.(visibleIds)}
@@ -255,16 +263,25 @@ function ActivityTableHeader({
         <TableHead scope="col" className={cn(headerCellClassName, 'pr-0 text-right')}>
           Amount
         </TableHead>
+        {showBalance ? (
+          <TableHead scope="col" className={cn(headerCellClassName, 'text-right')}>
+            Balance after
+          </TableHead>
+        ) : null}
       </TableRow>
     </TableHeader>
   )
 }
 
 function ActivityLoadingRows({
+  selectionColumn = false,
+  showBalance = false,
   showAccount,
   showCategory,
   density,
 }: {
+  selectionColumn?: boolean
+  showBalance?: boolean
   showAccount: boolean
   showCategory: boolean
   density: TransactionActivityDensity
@@ -279,6 +296,7 @@ function ActivityLoadingRows({
             density === 'compact' ? 'h-9' : 'h-11'
           )}
         >
+          {selectionColumn ? <TableCell /> : null}
           <TableCell className="px-2 pl-0">
             <Skeleton className="h-3 w-10 rounded-sm bg-muted" />
           </TableCell>
@@ -298,6 +316,11 @@ function ActivityLoadingRows({
           <TableCell className="px-2 pr-0">
             <Skeleton className="ml-auto h-3 w-20 rounded-sm bg-muted" />
           </TableCell>
+          {showBalance ? (
+            <TableCell>
+              <Skeleton className="ml-auto h-3 w-20 rounded-sm bg-muted" />
+            </TableCell>
+          ) : null}
         </TableRow>
       ))}
     </TableBody>
@@ -321,6 +344,9 @@ export function TransactionActivityTable({
   showCategory = true,
   headerSurface = false,
   density = 'default',
+  appearance = 'activity',
+  showBalance = false,
+  emptyMessage = 'No transactions found.',
   className,
 }: {
   transactions: TransactionResponse[]
@@ -340,6 +366,9 @@ export function TransactionActivityTable({
   showCategory?: boolean
   headerSurface?: boolean
   density?: TransactionActivityDensity
+  appearance?: 'activity' | 'data-table'
+  showBalance?: boolean
+  emptyMessage?: string
   className?: string
 }) {
   const categoryColors = useMemo(
@@ -373,19 +402,35 @@ export function TransactionActivityTable({
     return adjacency
   }, [selectedIds, visibleIds])
 
+  const dataTable = appearance === 'data-table'
+  const TableComponent = dataTable ? VestryDataTable : 'table'
+
   return (
-    <table
+    <TableComponent
       aria-label="Transaction activity"
       className={cn(
         'w-full table-fixed border-separate border-spacing-0 bg-background text-[13px]',
         showAccount || showCategory ? 'min-w-[760px]' : null,
+        appearance === 'data-table' &&
+          'vestry-answer-table min-w-[1100px] [&_th]:relative [&_th]:border-0 [&_th]:bg-transparent [&_th]:px-4 [&_th]:py-2.5 [&_td]:px-4 [&_td]:py-2.5',
+        dataTable && '[&_td:first-child]:whitespace-nowrap [&_th]:whitespace-nowrap',
         className
       )}
       data-transaction-activity-table
     >
-      {showAccount || showCategory ? (
+      {dataTable ? (
         <colgroup>
-          <col className="w-[72px]" />
+          {selectionEnabled ? <col className="w-10" /> : null}
+          <col className="w-[100px]" />
+          <col />
+          {showAccount ? <col className="w-[200px]" /> : null}
+          {showCategory ? <col className="w-[150px]" /> : null}
+          <col className="w-[160px]" />
+          {showBalance ? <col className="w-[180px]" /> : null}
+        </colgroup>
+      ) : showAccount || showCategory ? (
+        <colgroup>
+          <col className={appearance === 'data-table' ? 'w-[112px]' : 'w-[72px]'} />
           <col className="w-[30%]" />
           {showAccount ? <col className="w-[24%]" /> : null}
           {showCategory ? <col className="w-[22%]" /> : null}
@@ -406,17 +451,37 @@ export function TransactionActivityTable({
         showAccount={showAccount}
         showCategory={showCategory}
         headerSurface={headerSurface}
+        dataTable={dataTable}
+        showBalance={showBalance}
         density={density}
         onToggleSelectAll={onToggleSelectAll}
       />
       {loading ? (
         <ActivityLoadingRows
+          selectionColumn={dataTable && selectionEnabled}
+          showBalance={showBalance}
           showAccount={showAccount}
           showCategory={showCategory}
           density={density}
         />
       ) : (
         <TableBody>
+          {transactions.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={
+                  3 +
+                  Number(showAccount) +
+                  Number(showCategory) +
+                  Number(showBalance) +
+                  Number(dataTable && selectionEnabled)
+                }
+                className="h-28 text-center text-muted-foreground"
+              >
+                {emptyMessage}
+              </TableCell>
+            </TableRow>
+          ) : null}
           {transactions.map((transaction) => {
             const readOnly = isBalanceReconciliationTransaction(transaction)
             const canActivate = Boolean(onActivate)
@@ -482,10 +547,26 @@ export function TransactionActivityTable({
                       : '[&>td:first-child]:rounded-bl-[10px] [&>td:last-child]:rounded-br-[10px]')
                 )}
               >
+                {dataTable && selectionEnabled ? (
+                  <TableCell>
+                    <CategorySelectionCheckbox
+                      checked={selected}
+                      onCheckedChange={() => onToggleSelect?.(transaction.id)}
+                      label={`Select transaction: ${title}`}
+                      className={cn(
+                        'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                        selected && 'opacity-100'
+                      )}
+                    />
+                  </TableCell>
+                ) : null}
                 <TableCell
-                  className={cn('relative px-2 pl-0 tabular-nums text-secondary-text', cellPadClass)}
+                  className={cn(
+                    'relative whitespace-nowrap px-2 pl-0 tabular-nums text-secondary-text',
+                    cellPadClass
+                  )}
                 >
-                  {selectionEnabled ? (
+                  {selectionEnabled && !dataTable ? (
                     <CategorySelectionCheckbox
                       checked={selected}
                       onCheckedChange={() => onToggleSelect?.(transaction.id)}
@@ -523,7 +604,10 @@ export function TransactionActivityTable({
                     </button>
                   ) : (
                     <span
-                      className={cn('block truncate', readOnly ? 'text-muted-foreground' : 'text-foreground')}
+                      className={cn(
+                        'block truncate',
+                        readOnly ? 'text-muted-foreground' : 'text-foreground'
+                      )}
                     >
                       {title}
                     </span>
@@ -551,15 +635,32 @@ export function TransactionActivityTable({
                   </TableCell>
                 ) : null}
                 <TableCell
-                  className={cn('min-w-0 px-2 pr-0 text-right tabular-nums', cellPadClass)}
+                  className={cn(
+                    'min-w-0 whitespace-nowrap px-2 pr-0 text-right tabular-nums',
+                    cellPadClass
+                  )}
                 >
                   <ActivityAmountCell transaction={transaction} amountBasis={amountBasis} />
                 </TableCell>
+                {showBalance ? (
+                  <TableCell className="whitespace-nowrap text-right tabular-nums">
+                    {transaction.account_balance_after != null &&
+                    transaction.account_balance_currency ? (
+                      <MoneyParts
+                        amount={transaction.account_balance_after}
+                        currency={transaction.account_balance_currency}
+                        options={currencyMoneyOptions(transaction.account_balance_currency)}
+                      />
+                    ) : (
+                      <span className="text-muted-foreground">–</span>
+                    )}
+                  </TableCell>
+                ) : null}
               </TableRow>
             )
           })}
         </TableBody>
       )}
-    </table>
+    </TableComponent>
   )
 }

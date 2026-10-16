@@ -29,17 +29,32 @@ describe('ChatModelEffortPicker', () => {
     render(
       <MemoryRouter>
         <input aria-label="Draft" />
-        <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} enableShortcut />
-        <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} ariaLabel="Settings model" />
+        <ChatModelEffortPicker
+          model="deepseek-flash-effort-high"
+          onModelChange={onModelChange}
+          enableShortcut
+        />
+        <ChatModelEffortPicker
+          model="deepseek-flash-effort-high"
+          onModelChange={onModelChange}
+          ariaLabel="Settings model"
+        />
       </MemoryRouter>
     )
     const trigger = screen.getByRole('button', { name: 'Select model' })
     await user.hover(trigger)
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('⌃⇧M')
+    const tooltip = await screen.findByRole('tooltip')
+    expect(tooltip).toHaveTextContent('⌃⇧M')
+    expect(tooltip).toHaveTextContent('Select model and effort')
+    expect(tooltip).not.toHaveTextContent('DeepSeek')
+    expect(tooltip).not.toHaveTextContent('High')
     await user.click(screen.getByRole('textbox', { name: 'Draft' }))
     await user.keyboard('{Control>}{Shift>}M{/Shift}{/Control}')
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('button', { name: 'Settings model' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Settings model' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     expect(onModelChange).not.toHaveBeenCalled()
     await user.keyboard('{Escape}')
@@ -54,11 +69,18 @@ describe('ChatModelEffortPicker', () => {
   ])('ignores the shortcut when unavailable or composing: %j', ({ isComposing, ...props }) => {
     render(
       <MemoryRouter>
-        <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={vi.fn()} {...props} />
+        <ChatModelEffortPicker
+          model="deepseek-flash-effort-high"
+          onModelChange={vi.fn()}
+          {...props}
+        />
       </MemoryRouter>
     )
     fireEvent.keyDown(window, { key: 'M', ctrlKey: true, shiftKey: true, isComposing })
-    expect(screen.getByRole('button', { name: 'Select model' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Select model' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
   })
 
   it('keeps a hidden active model labeled correctly while excluding it from future choices', async () => {
@@ -72,7 +94,9 @@ describe('ChatModelEffortPicker', () => {
         />
       </MemoryRouter>
     )
-    expect(screen.getByRole('button', { name: 'Select model' })).toHaveTextContent('DeepSeek V4 Pro')
+    expect(screen.getByRole('button', { name: 'Select model' })).toHaveTextContent(
+      'DeepSeek V4 Pro'
+    )
     await user.click(screen.getByRole('button', { name: 'Select model' }))
     await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4 Pro' }))
     expect(screen.queryByRole('button', { name: 'DeepSeek V4 Pro' })).not.toBeInTheDocument()
@@ -102,4 +126,20 @@ describe('ChatModelEffortPicker', () => {
     await user.click(unavailableModel)
     expect(onModelChange).not.toHaveBeenCalled()
   })
+})
+
+it('keeps the model menu open after selection and dismisses only on Escape or outside interaction', async () => {
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={vi.fn()} />
+    </MemoryRouter>
+  )
+  const trigger = screen.getByRole('button', { name: 'Select model' })
+  await user.click(trigger)
+  await user.click(screen.getByRole('button', { name: 'EffortHigh' }))
+  await user.click(screen.getByRole('button', { name: 'Max' }))
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  await user.keyboard('{Escape}')
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
 })

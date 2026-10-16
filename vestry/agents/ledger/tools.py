@@ -3028,6 +3028,19 @@ def create_default_proposal_service(
         if action == "create":
             account = await repo.create_account(**fields)
         elif action == "update":
+            profile = fields.get("credit_card")
+            if isinstance(profile, dict) and any(
+                profile.get(key) is not None for key in ("closing_date", "due_date")
+            ):
+                frozen = payload.get("expected_credit_card_cycle")
+                fields["expected_credit_card_cycle"] = (
+                    (
+                        date.fromisoformat(frozen["closing_date"]),
+                        date.fromisoformat(frozen["due_date"]),
+                    )
+                    if isinstance(frozen, dict)
+                    else None
+                )
             account = await repo.update_account(account_id=account_id, **fields)
             if account is None:
                 raise ValueError("Account not found")
@@ -3674,11 +3687,12 @@ def create_ledger_proposal_tools(
                 "Prepare one credit-card statement payment for explicit approval. "
                 "Always call ledger_credit_card_payment_options_read first and use its "
                 "exact payable statement_id, card account_id, and asset funding_account_id. "
-                "Finalized statements and the accruing open cycle are both payable; an "
-                "open-cycle payment is a mid-cycle prepayment against the live forecast. "
+                "Only the current issued statement is payable; historical bills and the next "
+                "open cycle are not payment targets. Never infer payment eligibility from debt "
+                "or a forecast alone. "
                 "The approved amount and statement "
-                "snapshot are immutable; approval fails if the statement changes (an "
-                "open cycle keeps accruing, so approve promptly or refresh options). "
+                "snapshot are immutable; approval fails if the statement changes or another "
+                "statement becomes current. Refresh options and obtain a new approval. "
                 "Custom mode requires custom_amount. "
                 "For cross-currency funding, funding_amount is the exact amount debited in "
                 "the funding account currency and must come from the user, not an estimate. "
@@ -3748,7 +3762,14 @@ def create_ledger_proposal_tools(
                 "through the existing user-approved ledger proposal. Read ledger_accounts_read "
                 "before update/delete and use its exact account ID. For update send only fields "
                 "the user wants changed, including nested credit-card fields. Never infer monetary "
-                "amounts: send exact decimal strings. The account API's history and system-account "
+                "amounts or statement dates. Credit-card creation requires concrete closing_date "
+                "and due_date (YYYY-MM-DD), with due_date after closing_date; recurring cycles "
+                "preserve the calendar-month offset. To edit the current cycle, send both dates "
+                "together. The server freezes the original cycle and rechecks it under the account "
+                "write lock at approval; if it changes, refresh and prepare a new proposal. "
+                "This changes the schedule, never records a payment or rewrites earlier bills. "
+                "For name or credit_limit edits omit cycle dates. Send monetary amounts as "
+                "exact decimal strings. The account API's history and system-account "
                 "rules apply; deletion cannot erase financial history. Do not treat opening_balance "
                 "as current balance: use propose_account_reconciliation for a current balance adjustment. "
                 "No write occurs before approval. Put the returned answer_token exactly once "
@@ -4657,7 +4678,7 @@ def create_ledger_proposal_tools(
             funding_currency=funding_currency,
         )
         payload = {
-            "action_contract_ref": "propose_credit_card_payment@4",
+            "action_contract_ref": "propose_credit_card_payment@6",
             "account_id": account_id,
             "statement_id": statement_id,
             "mode": mode,
@@ -4889,6 +4910,28 @@ def create_ledger_proposal_tools(
                 ) from exc
         name = str(fields.get("name") or (current or {}).get("name") or account_id)
         summary = f"{action.capitalize()} account {name}"
+        payload = {"action": action, "account_id": account_id, "fields": fields}
+        profile_update = fields.get("credit_card")
+        if (
+            action == "update"
+            and isinstance(profile_update, dict)
+            and any(
+                profile_update.get(key) is not None
+                for key in ("closing_date", "due_date")
+            )
+        ):
+            original_profile = (current or {}).get("credit_card")
+            if isinstance(original_profile, dict):
+                closing = original_profile.get("current_statement_date")
+                due = original_profile.get("current_payment_due_date")
+                if not closing or not due:
+                    raise ValueError(
+                        "Current cycle is unavailable; refresh the account before editing dates"
+                    )
+                payload["expected_credit_card_cycle"] = {
+                    "closing_date": closing,
+                    "due_date": due,
+                }
         return await _grouped_single_item_result(
             context=context,
             action_type="account_change",
@@ -4897,7 +4940,7 @@ def create_ledger_proposal_tools(
             group_summary=summary,
             item_summary=summary,
             tool_summary="Prepared account change for approval",
-            payload={"action": action, "account_id": account_id, "fields": fields},
+            payload=payload,
             details={
                 "action": action,
                 "account_name": name,

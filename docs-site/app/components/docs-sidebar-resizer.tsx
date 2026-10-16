@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { readBrowserState, writeBrowserState } from "@/lib/browser-state";
 
 const DEFAULT_SIDEBAR_WIDTH = 248;
 const MIN_SIDEBAR_WIDTH = 216;
@@ -49,7 +50,7 @@ export function DocsSidebarResizer() {
     applySidebarWidth(clampedWidth);
 
     if (persist) {
-      window.localStorage.setItem(STORAGE_KEY, String(clampedWidth));
+      writeBrowserState(STORAGE_KEY, String(clampedWidth));
     }
   }, []);
 
@@ -60,7 +61,7 @@ export function DocsSidebarResizer() {
 
   useEffect(() => {
     const storedWidth = Number.parseInt(
-      window.localStorage.getItem(STORAGE_KEY) ?? "",
+      readBrowserState(STORAGE_KEY) ?? "",
       10,
     );
     updateWidth(
@@ -113,7 +114,7 @@ export function DocsSidebarResizer() {
     draggingRef.current = false;
     setDragging(false);
     restoreBodyInteraction();
-    window.localStorage.setItem(STORAGE_KEY, String(widthRef.current));
+    writeBrowserState(STORAGE_KEY, String(widthRef.current));
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLHRElement>) => {

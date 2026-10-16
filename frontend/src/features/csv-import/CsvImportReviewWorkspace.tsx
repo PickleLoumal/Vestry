@@ -24,6 +24,7 @@ import {
   TransactionReviewDetailEmpty,
   TransactionReviewDetailShell,
   metaPillClassName,
+  metaPillInputClassName,
 } from '@/components/transactions/review-detail'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
@@ -1311,10 +1312,7 @@ function RecurringMoneyPill({
               cancel()
             }
           }}
-          className={cn(
-            'h-6 w-24 rounded-full bg-background px-2.5 text-[12px] tabular-nums text-strong outline-none focus-visible:ring-2 focus-visible:ring-border',
-            draft ? 'border-[0.5px] border-black/[0.08]' : 'border border-dashed border-border-strong'
-          )}
+          className={metaPillInputClassName(Boolean(draft), 'w-24 tabular-nums')}
         />
         <CurrencyPicker
           id={`csv-recurring-${fieldLabel.toLowerCase().replaceAll(' ', '-')}-currency`}
@@ -2233,12 +2231,7 @@ function RowDetail({
                         }}
                         aria-label={`Received amount for row ${row.row_number}`}
                         placeholder="Amount"
-                        className={cn(
-                          'h-6 w-24 rounded-full bg-background px-2.5 text-[12px] text-strong outline-none focus-visible:ring-2 focus-visible:ring-border',
-                          settlementAmount
-                            ? 'border-[0.5px] border-black/[0.08]'
-                            : 'border border-dashed border-border-strong'
-                        )}
+                        className={metaPillInputClassName(Boolean(settlementAmount), 'w-24')}
                       />
                       <CurrencyPicker
                         id={`csv-row-${row.id}-settled-currency`}

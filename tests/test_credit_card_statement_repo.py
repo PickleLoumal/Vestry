@@ -223,13 +223,14 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
             return [
                 SimpleNamespace(
                     transaction_id="test-transaction",
-                    correction_closing_date=None,
+                    record_kind=None,
+                    settlement_closing_date=None,
+                    payment_statement_id=None,
                     date=date(2026, 4, 20),
                     amount_signed=Decimal("384.25"),
                     currency="HKD",
                     entry_kind="transfer",
                     source_type="installment",
-                    payment_closing_date=None,
                 )
             ]
 
@@ -248,6 +249,9 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
     assert flows == [
         {
             "transaction_id": "test-transaction",
+            "record_kind": None,
+            "settlement_closing_date": None,
+            "payment_statement_id": None,
             "date": date(2026, 4, 20),
             "card_amount_signed": Decimal("384.25"),
             "card_currency": "HKD",
@@ -550,3 +554,68 @@ def test_is_stale_derived_keeps_confirmed_snapshot_even_when_orphaned() -> None:
     row.confirmed_balance = Decimal("100")
     current = {date(2026, 5, 16)}
     assert repo._is_stale_derived(row, current) is False
+
+
+@pytest.mark.parametrize("is_open", [True, False])
+def test_cycle_progress_extends_charges_to_due_date_without_changing_statement_debt(
+    is_open,
+):
+    row = _record()
+    as_of = date(2026, 5, 2) if is_open else date(2026, 5, 16)
+    daily = (Decimal(10),) * 16 + (Decimal(100),)
+    if not is_open:
+        daily += (Decimal(0),) * 14
+    draft = _draft(
+        row,
+        new_charges=Decimal(260),
+        daily_charges=daily,
+        daily_payments=(Decimal(0), Decimal("100.25"), Decimal("200.50")),
+        daily_statement_balances=(None, Decimal("1200.25"), Decimal("1500")),
+        is_open=is_open,
+    )
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row,
+        activity=draft,
+        is_open=is_open,
+        as_of=as_of,
+        currency="HKD",
+        credit_limit=Decimal(350),
+    )
+    progress = payload["spending_progress"]
+    assert progress["cumulative_spend"][-1] == 260
+    assert progress["period_day_count"] == 54
+    assert progress["credit_limit"] == 350
+    assert progress["daily_payments"] == [0, 100.25, 200.5]
+    assert progress["cumulative_payments"] == [0, 100.25, 300.75]
+    assert progress["daily_statement_balances"] == [None, 1200.25, 1500]
+    # Repayment, prior debt, and issuer confirmations do not become cycle charges.
+    assert payload["statement_balance"] == 1500
+    if is_open:
+        assert progress["projected_due_date_amount"] == 630
+        assert progress["projected_cumulative_spend"][-1] == 630
+        assert progress["exhaustion_date"] == "2026-05-11"
+        assert progress["daily_average_amount"] == 15.29
+    else:
+        assert progress["closing_day"] == 31
+        assert progress["projected_due_date_amount"] == 452.9
+        assert len(progress["projected_cumulative_spend"]) == 23
+        assert progress["projected_cumulative_spend"][-1] == 452.9
+
+
+def test_first_cycle_day_has_actuals_but_no_guessed_projection_or_limit():
+    row = _record()
+    draft = _draft(
+        row, new_charges=Decimal(20), daily_charges=(Decimal(20),), is_open=True
+    )
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row,
+        activity=draft,
+        is_open=True,
+        as_of=row.cycle_start_date,
+        currency="HKD",
+    )
+    progress = payload["spending_progress"]
+    assert progress["daily_spend"] == [20]
+    assert progress["projected_due_date_amount"] is None
+    assert progress["credit_limit"] is None
+    assert progress["exhaustion_day"] is None

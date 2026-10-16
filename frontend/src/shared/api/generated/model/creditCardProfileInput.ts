@@ -10,10 +10,10 @@ import type { CreditCardProfileInputRepaymentBehavior } from './creditCardProfil
 export interface CreditCardProfileInput {
   issuer?: string | null
   credit_limit?: number | string | null
-  /** Statement closing day; required when creating a credit card. */
-  statement_day?: number | null
-  /** Payment due day; required when creating a credit card. */
-  payment_due_day?: number | null
+  /** Statement closing date for the selected cycle; future cycles repeat monthly from this date. */
+  closing_date?: string | null
+  /** Payment due date for the selected cycle; future cycles preserve its calendar-month offset. */
+  due_date?: string | null
   default_funding_account_id?: string | null
   repayment_behavior?: CreditCardProfileInputRepaymentBehavior
   apr?: number | null

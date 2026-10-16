@@ -59,6 +59,77 @@ class BudgetPlanQueryScope(BaseModel):
         return self
 
 
+class BudgetAllocationStatistics(BaseModel):
+    """Complete-month spending distribution in the plan reporting currency."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    months: list[str]
+    mean_amount: float
+    three_month_average_amount: float
+    standard_deviation_amount: float
+    coefficient_of_variation: float | None
+    p50_amount: float | None = None
+    p75_amount: float
+    p90_amount: float
+    p95_amount: float
+    active_months: int
+    zero_months: int
+
+
+class BudgetCategoryCommitment(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    occurrence_key: str
+    due_date: str
+    amount: float
+    source: Literal["subscription", "installment"]
+
+
+class BudgetCategoryForecast(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    method: Literal["completed_day_average", "fixed_adjusted_current_rate"]
+    pending_amount: float | None = None
+    committed_amount: float | None = None
+    commitments_available: bool = False
+    fixed_spent_amount: float | None = None
+    commitments: list[BudgetCategoryCommitment] = Field(default_factory=list)
+    period_state: Literal["current", "past", "future"]
+    status: Literal[
+        "pending",
+        "no_budget",
+        "not_started",
+        "period_complete",
+        "within_budget",
+        "budget_reached",
+        "runs_out",
+    ]
+    observed_day_count: int = Field(ge=0)
+    rate_sample_day_count: int = Field(ge=0)
+    daily_spend: list[float] | None
+    cumulative_spend: list[float] | None
+    projected_cumulative_spend: list[float]
+    daily_rate: float | None
+    even_daily_amount: float | None
+    remaining_daily_amount: float | None
+    projected_month_end_amount: float | None
+    utilization_pct: float | None
+    projected_utilization_pct: float | None
+    pace_ratio: float | None
+    exhaustion_day: float | None
+    exhaustion_date: str | None
+
+
+class BudgetPlanSubcategorySpend(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    category_id: str
+    category_name: str
+    spent: float
+    share_pct: float | None
+
+
 class BudgetPlanCategoryItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
@@ -73,6 +144,10 @@ class BudgetPlanCategoryItem(BaseModel):
     allocation_pct: float
     period_daily_budget_amount: float
     daily_budget_amount: float
+    forecast: BudgetCategoryForecast | None = None
+
+    allocation_stats: BudgetAllocationStatistics | None = None
+    subcategories: list[BudgetPlanSubcategorySpend] = Field(default_factory=list)
 
 
 class BudgetPlanLeafAllocation(BaseModel):
@@ -97,6 +172,8 @@ class BudgetPlanTagItem(BaseModel):
     allocation_pct: float
     period_daily_budget_amount: float
     daily_budget_amount: float
+
+    allocation_stats: BudgetAllocationStatistics | None = None
 
 
 class BudgetPlanDefinitionCategory(BaseModel):
@@ -178,6 +255,19 @@ class _BudgetPlanIdentity(BaseModel):
         return self
 
 
+class BudgetPlanProgress(BaseModel):
+    """Total-plan actuals and a straight path to the canonical pace estimate."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    observed_day_count: int = Field(ge=0)
+    daily_spend: list[float] | None
+    cumulative_spend: list[float] | None
+    projected_cumulative_spend: list[float]
+    exhaustion_day: float | None
+    exhaustion_date: str | None
+
+
 class BudgetPlanAvailable(_BudgetPlanIdentity):
     """A real effective plan whose financial facts may be consumed."""
 
@@ -203,6 +293,7 @@ class BudgetPlanAvailable(_BudgetPlanIdentity):
     period_daily_budget_amount: float
     daily_budget_amount: float
     pace: BudgetPlanPace
+    progress: BudgetPlanProgress | None = None
     categories: list[BudgetPlanCategoryItem]
     leaf_allocations: list[BudgetPlanLeafAllocation] = Field(default_factory=list)
     tags: list[BudgetPlanTagItem]

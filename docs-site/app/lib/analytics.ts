@@ -1,7 +1,4 @@
-import type {
-  BeforeSend,
-  BeforeSendEvent,
-} from "@vercel/analytics/react";
+import type { BeforeSend, BeforeSendEvent } from "@vercel/analytics/react";
 
 function redactAnalyticsUrl(value: string): string {
   const absolute = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(value);

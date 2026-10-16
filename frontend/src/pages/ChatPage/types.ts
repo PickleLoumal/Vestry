@@ -95,6 +95,7 @@ export type RunTimelineItem =
       mentions?: ChatMention[]
       images?: ChatImageAttachment[]
       files?: ChatFileAttachment[]
+      timestamp?: string
       status: 'pending' | 'accepted'
     }
   | {
@@ -211,6 +212,7 @@ export interface ChatMessage {
   mentions?: ChatMention[]
   images?: ChatImageAttachment[]
   files?: ChatFileAttachment[]
+  /** Full ISO instant; presentation applies the actor's timezone and relative date. */
   timestamp: string
   interactionId?: string
   ref?: string

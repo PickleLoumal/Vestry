@@ -28,6 +28,7 @@ class NotificationReadUpdate(BaseModel):
 
 class NotificationReadResult(BaseModel):
     success: bool = True
+    unread_count: int
 
 
 @router.get("", response_model=NotificationPage)
@@ -60,10 +61,10 @@ async def mark_notifications_read(
     request: NotificationReadUpdate,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ):
-    await NotificationStore(get_runtime_store()).mark_read(
+    count = await NotificationStore(get_runtime_store()).mark_read(
         current_user.actor, request.ids, read=request.read
     )
-    return NotificationReadResult()
+    return NotificationReadResult(unread_count=count)
 
 
 class NotificationStateUpdate(BaseModel):
@@ -89,10 +90,10 @@ async def update_notifications(
         raise HTTPException(422, "Choose a future time")
     if request.delete:
         changes["deleted_at"] = datetime.now(UTC)
-    await NotificationStore(get_runtime_store()).update_state(
+    count = await NotificationStore(get_runtime_store()).update_state(
         current_user.actor, request.ids, changes
     )
-    return NotificationReadResult()
+    return NotificationReadResult(unread_count=count)
 
 
 class NotificationNextCycle(BaseModel):

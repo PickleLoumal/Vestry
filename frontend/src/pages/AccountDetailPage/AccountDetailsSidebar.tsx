@@ -1,10 +1,25 @@
-import { AccountCardDetailFace } from '@/components/accounts/AccountCardDetailFace'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
+import { VestryCard } from '@/components/ui/VestryCard'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
+import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import type { ReactNode } from 'react'
+import {
+  Coins01Icon,
+  CreditCardIcon,
+  Globe02Icon,
+  Layers01Icon,
+  Wallet01Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import type { ComponentProps, ReactNode } from 'react'
+import { AccountCycleEditor } from './AccountCycleEditor'
+import { AccountPropertyEditor, type EditableAccountProperty } from './AccountPropertyEditor'
 
-export function AccountDetailsSidebar({ account }: { account: AccountResponse }) {
+type PropertyIcon = ComponentProps<typeof HugeiconsIcon>['icon']
+
+export function AccountCardInformation({ account }: { account: AccountResponse }) {
   const credit = account.type === 'credit_card' ? account.credit_card : null
   const money = (amount: number | null | undefined) =>
     typeof amount === 'number' ? (
@@ -16,10 +31,17 @@ export function AccountDetailsSidebar({ account }: { account: AccountResponse })
     ) : (
       '—'
     )
-  const rows: { label: string; value: ReactNode }[] = [
-    { label: 'Account', value: account.name },
+  const rows: {
+    label: string
+    value: ReactNode
+    icon: PropertyIcon | null
+    field?: EditableAccountProperty
+  }[] = [
+    { label: 'Account', value: account.name, icon: Wallet01Icon, field: 'name' },
     {
       label: 'Type',
+      field: 'account_type',
+      icon: Layers01Icon,
       value:
         account.type === 'credit_card'
           ? 'Credit card'
@@ -27,55 +49,89 @@ export function AccountDetailsSidebar({ account }: { account: AccountResponse })
             ? 'Liability'
             : 'Asset',
     },
-    { label: 'Currency', value: account.currency_code },
-    ...(account.card_network !== 'generic'
-      ? [{ label: 'Network', value: account.card_network.toUpperCase() }]
-      : []),
+    { label: 'Currency', value: account.currency_code, icon: Coins01Icon, field: 'currency_code' },
+    {
+      label: 'Network',
+      value: account.card_network === 'generic' ? 'Default' : account.card_network.toUpperCase(),
+      icon: Globe02Icon,
+      field: 'card_network',
+    },
     ...(credit
       ? [
-          { label: 'Issuer', value: credit.issuer || '—' },
-          { label: 'Credit limit', value: money(credit.credit_limit) },
-          { label: 'Available credit', value: money(credit.available_credit) },
+          {
+            label: 'Current cycle',
+            icon: null,
+            value: <AccountCycleEditor account={account} />,
+          },
+          {
+            label: 'Credit limit',
+            value: money(credit.credit_limit),
+            icon: CreditCardIcon,
+            field: 'credit_limit' as const,
+          },
+          { label: 'Available credit', value: money(credit.available_credit), icon: Wallet01Icon },
           {
             label: 'Utilization',
-            value: credit.utilization_pct == null ? '—' : `${credit.utilization_pct.toFixed(1)}%`,
-          },
-          { label: 'Current cycle forecast', value: money(credit.next_statement_amount) },
-          { label: 'This cycle new', value: money(credit.next_statement_new_charges) },
-          {
-            label: 'Statement day',
-            value: credit.statement_day == null ? '—' : `Day ${credit.statement_day}`,
-          },
-          {
-            label: 'Payment due day',
-            value: credit.payment_due_day == null ? '—' : `Day ${credit.payment_due_day}`,
+            icon: null,
+            value: (
+              <span className="flex items-center gap-2">
+                <InstallmentProgressRing
+                  current={credit.utilization_pct ?? 0}
+                  total={100}
+                  size={16}
+                  radius={6}
+                  strokeWidth={1.7}
+                />
+                <span>
+                  {credit.utilization_pct == null ? '—' : `${credit.utilization_pct.toFixed(1)}%`}
+                </span>
+              </span>
+            ),
           },
         ]
       : []),
   ]
 
   return (
-    <aside aria-label="Account card and details" className="min-w-0 pt-6">
-      <h2 className="mb-4 text-sm font-medium">Card information</h2>
-      <div className="w-full max-w-[420px]">
-        <AccountCardDetailFace key={account.id} account={account} />
-      </div>
-      <section
-        aria-label="Card information"
-        className="mt-6 overflow-hidden rounded-2xl border border-border-soft"
-      >
-        <dl className="divide-y divide-border-soft">
-          {rows.map(({ label, value }) => (
+    <section aria-label="Card information">
+      <VestryCard className={cn(OVERVIEW_OUTER_CARD_SHADOW_CLASS, 'p-3')}>
+        <dl>
+          {rows.map(({ label, value, icon, field }) => (
             <div
               key={label}
-              className="flex items-baseline justify-between gap-4 px-4 py-3 text-sm"
+              className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-3 px-1 py-2.5 text-sm"
             >
               <dt className="text-muted-foreground">{label}</dt>
-              <dd className="min-w-0 break-words text-right tabular-nums">{value}</dd>
+              <dd className="flex min-w-0 items-start gap-2 tabular-nums">
+                {field && icon ? (
+                  <AccountPropertyEditor
+                    key={account.id}
+                    account={account}
+                    field={field}
+                    label={label}
+                    icon={icon}
+                  >
+                    {value}
+                  </AccountPropertyEditor>
+                ) : (
+                  <>
+                    {icon && (
+                      <HugeiconsIcon
+                        icon={icon}
+                        size={16}
+                        strokeWidth={1.7}
+                        className="mt-0.5 shrink-0 text-muted-foreground"
+                        aria-hidden
+                      />
+                    )}
+                    <div className="min-w-0 break-words">{value}</div>
+                  </>
+                )}
+              </dd>
             </div>
           ))}
         </dl>
-      </section>
-    </aside>
+      </VestryCard>
+    </section>
   )
 }

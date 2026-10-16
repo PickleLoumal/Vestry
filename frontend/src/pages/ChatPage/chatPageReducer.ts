@@ -32,6 +32,7 @@ export type ChatPageAction =
   | { type: 'remove_message'; messageId: number }
   | { type: 'remove_loading_message'; messageId: number }
   | { type: 'set_message_interaction_id'; messageId: number; interactionId: string }
+  | { type: 'set_message_timestamp'; messageId: number; timestamp: string }
   | {
       type: 'set_message_streaming_state'
       messageId: number
@@ -211,6 +212,11 @@ export const chatPageActions = {
     messageId,
     interactionId,
   }),
+  setMessageTimestamp: (messageId: number, timestamp: string): ChatPageAction => ({
+    type: 'set_message_timestamp',
+    messageId,
+    timestamp,
+  }),
   setMessageStreamingState: (
     messageId: number,
     isLoading: boolean,
@@ -372,6 +378,12 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         interactionId: action.interactionId,
+      }))
+
+    case 'set_message_timestamp':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        timestamp: action.timestamp,
       }))
 
     case 'set_message_streaming_state':

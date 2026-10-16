@@ -1,3 +1,4 @@
+import { preloadMenuPage } from '@/routePages'
 import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
@@ -20,6 +21,7 @@ export function SettingsShortcut() {
         return
 
       event.preventDefault()
+      void preloadMenuPage(SETTINGS_PAGES.profile.href).catch(() => {})
       navigate(SETTINGS_PAGES.profile.href)
     }
     window.addEventListener('keydown', handleKeyDown)

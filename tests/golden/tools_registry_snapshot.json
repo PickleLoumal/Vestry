@@ -436,14 +436,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "69",
+        "contract_version": "70",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1b2d5a767c2647be733a20b925270f010b3b45522d1c0717740b4c909333bee9",
-        "tool_ref": "analysis_exec@69"
+        "tool_ref": "analysis_exec@70"
       },
       "display": {
         "activity_surface": "work",
@@ -1915,14 +1915,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "7",
+        "contract_version": "8",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1e10839c019409649a584a5965ee079287432029dffc840ff1059f6914df063c",
-        "tool_ref": "ledger_card_statement_read@7"
+        "tool_ref": "ledger_card_statement_read@8"
       },
       "display": {
         "activity_surface": "work",
@@ -1956,7 +1956,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read credit-card statements available to Chat as of today. User-handled (manually closed) statements and fully excluded open-cycle plans are omitted before evidence generation. Includes cash_paid_amount, settlement paid_amount, remaining_due, cycle boundaries, reminder state and per-statement carry_forward_disabled. All amounts come from the canonical statement projection. An open cycle is a forecast. is_confirmed=false means ledger-derived, not a bank-confirmed bill. Closing-day activity belongs to the cycle ending that day; the following cycle starts after that boundary. Do not sum overlapping carried balances. Carry-forward controls change later payment plans only, not statement balances, remaining_due, paid or card balance. Restore carry forward reverses the plan exclusion; Manual close acknowledges a statement as handled; reopen makes it available to Chat again. Full closed history is available in the account page. Use propose_credit_card_statement_control for explicit user-requested controls.",
+        "description": "Read credit-card statements available to Chat as of today. User-handled (manually closed) statements and fully excluded open-cycle plans are omitted before evidence generation. Includes cash_paid_amount, settlement paid_amount, remaining_due, cycle boundaries, reminder state and per-statement carry_forward_disabled. All amounts come from the canonical statement projection. An open cycle is a forecast. is_current identifies the latest issued statement; payment_eligible is true only for that current issued, unpaid, assistant-visible bill. Older bills and the next open cycle remain readable, but are not payment entries. Passing a due date alone does not advance the current statement. spending_progress contains canonical daily charges, cash payments by posting date, statement balances and a current-rate projection. Daily balances can be null before ledger coverage; projected spending is not a finalized bill or amount due. Payment window spans closing to due date. The saved result retains full daily series; the model view summarizes them. is_confirmed=false means ledger-derived, not a bank-confirmed bill. Closing-day activity belongs to the cycle ending that day; the following cycle starts after that boundary. Do not sum overlapping carried balances. Carry-forward controls change later payment plans only, not statement balances, remaining_due, paid or card balance. Restore carry forward reverses the plan exclusion; Manual close acknowledges a statement as handled; reopen makes it available to Chat again. Full closed history is available in the account page. Use propose_credit_card_statement_control for explicit user-requested controls.",
         "name": "ledger_card_statement_read",
         "parameters": {
           "additionalProperties": false,
@@ -2035,14 +2035,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "6",
+        "contract_version": "7",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:d1ee81d775027661730028fe9e0ed69b3a2dfe520ab8445e9643e93cbaf65a87",
-        "tool_ref": "ledger_credit_card_payment_options_read@6"
+        "tool_ref": "ledger_credit_card_payment_options_read@7"
       },
       "display": {
         "activity_surface": "work",
@@ -2076,7 +2076,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Select a recorded statement and asset funding account for propose_credit_card_payment. Omit account_id for all cards. These are payment choices, not additive cash obligations: both old naturally closed bills and the open cycle may contain carried balances. User-handled statements and fully excluded forecasts are omitted. remaining_due deducts applied payments but does not remove carry overlap between statements. For payment-window totals, use ledger_upcoming_payments_read, which removes that overlap. paid_amount includes credits and balance corrections; cash_paid_amount is post-closing cash paid in card currency and is the amount that counts toward minimum_payment_due. is_confirmed distinguishes issuer confirmation from derived ledger bills.",
+        "description": "Select a recorded statement and asset funding account for propose_credit_card_payment. Omit account_id for all cards. These are payment choices, not additive cash obligations. Only the current issued statement with positive remaining due is payable. Historical bills and the next open cycle are read-only here. User-handled and paid current bills are omitted; never fall back to an older bill. The due date passing alone does not select a new bill. remaining_due deducts applied payments but does not remove carry overlap between statements. For payment-window totals, use ledger_upcoming_payments_read, which removes that overlap. paid_amount includes credits and balance corrections; cash_paid_amount is post-closing cash paid in card currency and is the amount that counts toward minimum_payment_due. is_confirmed distinguishes issuer confirmation from derived ledger bills.",
         "name": "ledger_credit_card_payment_options_read",
         "parameters": {
           "additionalProperties": false,
@@ -2904,14 +2904,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:07c563e359c62ba73d8bfb9ed5b7762aa638e32ab677ff657641f2983fe64322",
-        "tool_ref": "propose_account_change@3"
+        "schema_digest": "sha256:e167e47a46ff65196e484fa24d10910b4e3a8b10da03262dd898f6a74cc87ead",
+        "tool_ref": "propose_account_change@4"
       },
       "display": {
         "activity_surface": "work",
@@ -2943,7 +2943,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Create, update any writable account field, or delete an ordinary account through the existing user-approved ledger proposal. Read ledger_accounts_read before update/delete and use its exact account ID. For update send only fields the user wants changed, including nested credit-card fields. Never infer monetary amounts: send exact decimal strings. The account API's history and system-account rules apply; deletion cannot erase financial history. Do not treat opening_balance as current balance: use propose_account_reconciliation for a current balance adjustment. No write occurs before approval. Put the returned answer_token exactly once on its own line where the approval card belongs.",
+        "description": "Create, update any writable account field, or delete an ordinary account through the existing user-approved ledger proposal. Read ledger_accounts_read before update/delete and use its exact account ID. For update send only fields the user wants changed, including nested credit-card fields. Never infer monetary amounts or statement dates. Credit-card creation requires concrete closing_date and due_date (YYYY-MM-DD), with due_date after closing_date; recurring cycles preserve the calendar-month offset. To edit the current cycle, send both dates together. The server freezes the original cycle and rechecks it under the account write lock at approval; if it changes, refresh and prepare a new proposal. This changes the schedule, never records a payment or rewrites earlier bills. For name or credit_limit edits omit cycle dates. Send monetary amounts as exact decimal strings. The account API's history and system-account rules apply; deletion cannot erase financial history. Do not treat opening_balance as current balance: use propose_account_reconciliation for a current balance adjustment. No write occurs before approval. Put the returned answer_token exactly once on its own line where the approval card belongs.",
         "name": "propose_account_change",
         "parameters": {
           "additionalProperties": false,
@@ -3017,6 +3017,19 @@
                               ],
                               "default": null
                             },
+                            "closing_date": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Statement closing date for the selected cycle; future cycles repeat monthly from this date."
+                            },
                             "credit_limit": {
                               "anyOf": [
                                 {
@@ -3040,6 +3053,19 @@
                               ],
                               "default": null
                             },
+                            "due_date": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Payment due date for the selected cycle; future cycles preserve its calendar-month offset."
+                            },
                             "issuer": {
                               "anyOf": [
                                 {
@@ -3051,20 +3077,6 @@
                                 }
                               ],
                               "default": null
-                            },
-                            "payment_due_day": {
-                              "anyOf": [
-                                {
-                                  "maximum": 31,
-                                  "minimum": 1,
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null,
-                              "description": "Payment due day; required when creating a credit card."
                             },
                             "planned_monthly_payment": {
                               "anyOf": [
@@ -3093,20 +3105,6 @@
                                 }
                               ],
                               "default": null
-                            },
-                            "statement_day": {
-                              "anyOf": [
-                                {
-                                  "maximum": 31,
-                                  "minimum": 1,
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null,
-                              "description": "Statement closing day; required when creating a credit card."
                             }
                           },
                           "type": "object"
@@ -3116,7 +3114,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "Required for credit_card accounts; provide statement_day and payment_due_day (1-31)."
+                      "description": "Required for credit_card accounts; provide closing_date and due_date as concrete dates."
                     },
                     "currency_code": {
                       "maxLength": 3,
@@ -3330,6 +3328,19 @@
                               ],
                               "default": null
                             },
+                            "closing_date": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Statement closing date for the selected cycle; future cycles repeat monthly from this date."
+                            },
                             "credit_limit": {
                               "anyOf": [
                                 {
@@ -3353,6 +3364,19 @@
                               ],
                               "default": null
                             },
+                            "due_date": {
+                              "anyOf": [
+                                {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Payment due date for the selected cycle; future cycles preserve its calendar-month offset."
+                            },
                             "issuer": {
                               "anyOf": [
                                 {
@@ -3364,20 +3388,6 @@
                                 }
                               ],
                               "default": null
-                            },
-                            "payment_due_day": {
-                              "anyOf": [
-                                {
-                                  "maximum": 31,
-                                  "minimum": 1,
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null,
-                              "description": "Payment due day; required when creating a credit card."
                             },
                             "planned_monthly_payment": {
                               "anyOf": [
@@ -3406,20 +3416,6 @@
                                 }
                               ],
                               "default": null
-                            },
-                            "statement_day": {
-                              "anyOf": [
-                                {
-                                  "maximum": 31,
-                                  "minimum": 1,
-                                  "type": "integer"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null,
-                              "description": "Statement closing day; required when creating a credit card."
                             }
                           },
                           "type": "object"
@@ -4162,14 +4158,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "5",
+        "contract_version": "6",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:cf69e7d661ef276fc2bcd0dd6af038078a61715b2f76462f3725d9db30b08756",
-        "tool_ref": "propose_credit_card_payment@5"
+        "tool_ref": "propose_credit_card_payment@6"
       },
       "display": {
         "activity_surface": "work",
@@ -4203,7 +4199,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact payable statement_id, card account_id, and asset funding_account_id. Finalized statements and the accruing open cycle are both payable; an open-cycle payment is a mid-cycle prepayment against the live forecast. The approved amount and statement snapshot are immutable; approval fails if the statement changes (an open cycle keeps accruing, so approve promptly or refresh options). Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Partial payments leave the unpaid remainder; extra payments leave card credit. Correct an erroneous balance separately with reconciliation. The proposal creates no ledger transaction until approved.",
+        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact payable statement_id, card account_id, and asset funding_account_id. Only the current issued statement is payable; historical bills and the next open cycle are not payment targets. Never infer payment eligibility from debt or a forecast alone. The approved amount and statement snapshot are immutable; approval fails if the statement changes or another statement becomes current. Refresh options and obtain a new approval. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Partial payments leave the unpaid remainder; extra payments leave card credit. Correct an erroneous balance separately with reconciliation. The proposal creates no ledger transaction until approved.",
         "name": "propose_credit_card_payment",
         "parameters": {
           "additionalProperties": false,

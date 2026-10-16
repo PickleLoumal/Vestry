@@ -34,6 +34,11 @@ class SandboxCommand:
     login: bool
     workdir: Path
 
+    @property
+    def argv(self) -> tuple[str, ...]:
+        options = ("-o", "pipefail") if self.shell.name in {"bash", "zsh"} else ()
+        return (str(self.shell), *options, "-lc" if self.login else "-c", self.command)
+
 
 @dataclass(frozen=True, slots=True)
 class SandboxLaunch:

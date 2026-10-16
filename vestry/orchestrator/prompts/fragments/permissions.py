@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from vestry.orchestrator.prompts.fragments.base import SystemPromptInputs
+from vestry.prompts.registry import get_prompt
 
 
 def render_permissions_fragment(inputs: SystemPromptInputs) -> str | None:
     summary = inputs.permissions
     if summary is not None and summary.unlimited:
-        return None
+        return get_prompt("strategist/unlimited-execution-v1")
     if summary is None or (
         not summary.ask_gated_tools and not summary.has_propose_tools
     ):

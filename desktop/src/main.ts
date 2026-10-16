@@ -52,7 +52,7 @@ import {
   isTrustedRendererUrl,
   originOf,
 } from './security'
-import { SidecarManager, resolvePackagedApiPort } from './sidecar'
+import { SidecarManager, readSidecarLog, resolvePackagedApiPort } from './sidecar'
 import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
 import { setupAutoUpdater } from './updater'
 import { ChannelGitHubProvider } from './github-update-provider'
@@ -1106,15 +1106,7 @@ async function boot(): Promise<void> {
     {
       onStateChange: (status) => {
         if (status.state === 'failed' && previousBackendState !== 'failed' && !shuttingDown) {
-          Sentry.captureException(new Error(status.lastError ?? 'Backend failed'), {
-            captureContext: {
-              tags: { stage: 'desktop_backend', error_code: 'backend_failed' },
-              contexts: { backend: { ...status, previous_state: previousBackendState } },
-            },
-            attachments: fs.existsSync(backendLogFile)
-              ? [{ filename: 'vestry-backend.log', data: fs.readFileSync(backendLogFile), contentType: 'text/plain' }]
-              : [],
-          })
+          captureSidecarFailure(new Error(status.lastError ?? 'Backend failed'), 'desktop_backend', previousBackendState)
         }
         previousBackendState = status.state
         const win = getLiveMainWindow()
@@ -1247,9 +1239,21 @@ async function boot(): Promise<void> {
   businessUpdates?.start()
 }
 
+function captureSidecarFailure(error: unknown, stage: string, previousState?: string): void {
+  const log = readSidecarLog(path.join(app.getPath('logs'), 'vestry-backend.log'))
+  Sentry.captureException(error, {
+    captureContext: {
+      tags: { stage, ...(stage === 'desktop_backend' ? { error_code: 'backend_failed' } : {}) },
+      contexts: { backend: { ...sidecar?.getStatus(), previous_state: previousState } },
+    },
+    attachments: log ? [{ filename: 'vestry-backend.log', data: log, contentType: 'text/plain' }] : [],
+  })
+}
+
 function handleDesktopBootFailure(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
-  Sentry.captureException(error, { tags: { stage: 'desktop_boot' } })
+  // A failed transition has already been reported by its state owner.
+  if (sidecar?.getStatus().state !== 'failed') captureSidecarFailure(error, 'desktop_boot')
   console.error(`[vestry] desktop boot failed: ${message}`)
   // showErrorBox is a synchronous native modal; on a headless CI runner
   // nobody can dismiss it and the process hangs until the job times out.

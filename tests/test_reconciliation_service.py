@@ -15,6 +15,7 @@ from vestry.application.services.reconciliation import (
     AccountReconciliationService,
     ReconciliationError,
     ReconciliationIdempotencyConflictError,
+    reconciliation_row_to_dict,
 )
 from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.business_date import actor_timezone_scope, ledger_business_date
@@ -71,6 +72,26 @@ def _reconciliation_payload() -> dict[str, str]:
         "expected_current_balance": "90.00",
         "idempotency_key": "reconcile-0001",
     }
+
+
+@pytest.mark.parametrize("idempotent_retry", [False, True])
+def test_reconciliation_http_returns_actual_service_decimal_strings(
+    reconciliation_http_client, idempotent_retry
+):
+    client, service = reconciliation_http_client
+    row = _reconciliation_row(_account())
+    service.apply_target_balance.return_value = {
+        "reconciliation": reconciliation_row_to_dict(row),
+        "idempotent_retry": idempotent_retry,
+    }
+    response = client.post(
+        f"/accounts/{row.account_id}/reconciliations/target-balance",
+        json=_reconciliation_payload(),
+    )
+    assert response.status_code == 200
+    assert response.json()["reconciliation"]["balance_before"] == "90.00"
+    assert response.json()["reconciliation"]["difference_amount"] == "10.00"
+    assert response.json()["idempotent_retry"] is idempotent_retry
 
 
 @pytest.mark.parametrize("explicit_date", [None, "2025-12-20"])

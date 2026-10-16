@@ -1,0 +1,56 @@
+---
+title: Approval modes
+description: Choose manual review, automatic proposal approval, or direct execution, and inspect what actually changed.
+lastUpdated: 2026-10-15
+---
+
+Open the approval-mode control beside **+** at the bottom of the Chat composer. Its current label is **Ask for approval**, **Approve for me**, or **Unlimited**. The preference is saved with your account and applies across your Chats; it is separate from the model and reasoning-effort selectors.
+
+## Choose how changes are made
+
+| Mode | Before a financial change | How to inspect the result |
+| --- | --- | --- |
+| Ask for approval | Supported changes remain editable proposals until you approve them | Review individual items or the group, then confirm the owning ledger page |
+| Approve for me | New supported proposals are shown and automatically approved under the existing validation rules | Inspect the proposal card, automatic approval record, and each item's execution status |
+| Unlimited · BETA | Analysis can apply database changes directly without preview proposal cards | Inspect Working and the completed result, then refresh the affected financial pages |
+
+Manual review is the default. Select a mode and wait for it to save. A loading or save error does not establish that the preference changed. Reopen the control to confirm it.
+
+## Ask for approval
+
+Read-only work can proceed without financial approval. A controlled capability can require permission before it runs. A financial proposal is a separate decision about the specific records to change.
+
+Review amounts, native currencies, dates, account identities, categories, and linked subscription or installment records. Approve one item or **Approve all** only for the intended group. Typing “approved” in Chat does not press those controls. Reject an unwanted proposal without applying it.
+
+## Approve for me
+
+This mode preserves the proposal workflow while delegating approval of new proposals. It does not automatically accept older pending proposals. Missing inputs, incompatible options, validation errors, or a failed execution can still leave work requiring attention.
+
+Read item-level outcomes: a mixed group can contain applied, rejected, and failed items. A group heading alone does not prove that every change succeeded. Turning this mode off controls future work; an operation already executing can finish before the setting change completes.
+
+## Unlimited
+
+Unlimited grants broader execution authority than automatic proposal approval. The analysis process can access the local database and network and apply changes without preparing the ordinary financial preview cards. This is a beta capability; select it only when direct execution matches the task you want to authorize.
+
+State the ledger, records, dates, currencies, inclusion rules, and intended result in the request. For example:
+
+> Import these records into this account, preserve their original dates, and report the created records and any rejected rows.
+
+The request's scope still matters. Unlimited does not turn an estimate into a posted fact, make external information reliable, or mean the whole task completed successfully.
+
+## Verify a write before retrying
+
+A program can complete a write and fail later. Stopping Chat or changing the approval mode does not undo already committed changes. Some supported batches are atomic within one operation; that does not make a sequence of separate operations one transaction.
+
+1. Read the completed operations and any partial-result or error information.
+2. Open the affected Accounts, Transactions, Budgeting, Goals, or recurring-record page.
+3. Refresh and compare the saved records with the requested scope.
+4. Continue only the missing work. Do not resend the entire import or correction merely because the final explanation failed.
+
+For stale or failed proposal cards, follow [proposal recovery](/docs/ledger/transactions/troubleshooting). For a wrong balance, [diagnose the owning history](/docs/ledger/accounts/balances-and-reconciliation#inspect-and-repair-historical-coverage) before adding another correction.
+
+## Permissions, Evidence, and Automations
+
+Approval mode, [Evidence](/docs/vestry-intelligence/evidence), and [Skills](/docs/vestry-intelligence/skills) answer different questions. The mode controls execution authority; Evidence records support for claims and values; a skill supplies the method. A verified number does not authorize a financial write.
+
+Automations retain their own saved capabilities, grants, and frozen Run configuration. Do not assume a composer change widens an Automation's access or resolves an existing approval interruption. Review the [Automation's configuration and linked Chat](/docs/automations/manage-and-troubleshoot#diagnose-an-approval-pause).

@@ -74,8 +74,8 @@ export function AccountConfirmationSummary({ account }: { account: AccountCreate
       <SummaryRow label="Currency">{account.currency_code}</SummaryRow>
       {kind === 'credit_card' && account.credit_card ? (
         <>
-          <SummaryRow label="Statement day">{account.credit_card.statement_day}</SummaryRow>
-          <SummaryRow label="Payment due day">{account.credit_card.payment_due_day}</SummaryRow>
+          <SummaryRow label="Statement date">{account.credit_card.closing_date}</SummaryRow>
+          <SummaryRow label="Payment due date">{account.credit_card.due_date}</SummaryRow>
         </>
       ) : null}
     </dl>

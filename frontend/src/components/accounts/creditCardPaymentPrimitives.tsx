@@ -393,7 +393,7 @@ export function PaymentActionButton({
       ref={ref}
       type="button"
       tone={variant}
-      className={cn('rounded-full', className)}
+      className={cn('vestry-payment-action rounded-full', className)}
       style={{
         flex: size === 'sm' ? 'none' : 1,
         minWidth: 0,

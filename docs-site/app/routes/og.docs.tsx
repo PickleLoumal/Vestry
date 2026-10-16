@@ -5,6 +5,9 @@ import { source } from "@/lib/source";
 import type { Route } from "./+types/og.docs";
 
 export function loader({ params }: Route.LoaderArgs) {
+  if (params["*"].split("/").at(-1) !== "image.webp") {
+    throw new Response("Not found", { status: 404 });
+  }
   const slugs = params["*"]
     .split("/")
     .filter((v) => v.length > 0)

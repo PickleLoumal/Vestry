@@ -1,6 +1,7 @@
 ---
 title: Evidence
 description: Inspect the facts and calculations behind an answer, then replay deterministic checks against its saved source proofs.
+lastUpdated: 2026-10-15
 ---
 
 Evidence lets you inspect what an answer relied on. You can open an exact value to see where it came from, inspect the sources supporting a complete sentence, and replay deterministic checks against the information Vestry used when the answer was generated.
@@ -290,3 +291,11 @@ Missing generation-time proof is **Unverifiable**, not a failed calculation or a
 Financial values retain their currency and supported precision in live answers and saved Chat history. A percentage, count, date, or average must be read with its own unit and source period, not treated as an interchangeable money value.
 
 When an average looks unexpected, inspect the numerator, count or elapsed period, exclusions, and rounding shown by its Evidence. A correctly rounded display is not a new transaction amount, and reopening an older answer does not refresh its underlying ledger snapshot.
+
+## Read publication dates and excerpts
+
+A web source can show an identified publication date and a captured excerpt. A fetch or capture time records when Vestry obtained the page; it is not automatically the publisher's publication date. When a publication date cannot be established, treat its freshness as unknown.
+
+Read the excerpt in context and open the source when eligibility, timing, or wording matters. An excerpt can support a local claim without supporting the entire recommendation. Generated [analysis files](/docs/vestry-intelligence/analysis-files) are browsed under Artifacts separately from these cited sources.
+
+Finalized answers retain their saved attribution structure when reopened. An interrupted or failed turn can retract a transient preview instead of preserving it as a completed answer. A visible draft, partial tool output, or downloaded artifact alone does not establish final verification or a successful financial write.

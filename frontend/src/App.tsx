@@ -1,3 +1,45 @@
+import { AccountArchiveStateProvider } from './components/accounts/AccountArchiveState'
+import { NavigationDataWarmup } from './components/layout/navigationPrefetch'
+import {
+  MobilePage,
+  LandingPage,
+  ArticlesPage,
+  AutomationsPage,
+  AutomationDetailPage,
+  AutomationFormPage,
+  BudgetPage,
+  ResearchPage,
+  LoginPage,
+  QuantPage,
+  QuantMetricDetailPage,
+  TransactionsPage,
+  GoalsPage,
+  GoalCreatePage,
+  GoalDetailPage,
+  ChatPage,
+  AccountsPage,
+  AccountDetailPage,
+  BudgetingPage,
+  CategoriesPage,
+  InstallmentsPage,
+  SubscriptionsPage,
+  SubscriptionDetailPage,
+  SkillsPage,
+  MemoryManagerPage,
+  SuggestedPromptsSettingsPage,
+  MemorySettingsPage,
+  DreamMemoryPage,
+  ProfilePage,
+  PrivacyDiagnosticsPage,
+  AiProviderKeysPage,
+  AiUsagePage,
+  PlanUsagePage,
+  AiModelsPage,
+  ArchivedChatsPage,
+  OnboardingPage,
+  DesktopSettingsPage,
+} from './routePages'
+import { NavigationStateProvider } from './components/layout/NavigationState'
 import NotificationsPage from '@/features/notifications/NotificationsPage'
 import { RequireUser } from '@/components/auth/RequireUser'
 import { UserDataCacheBoundary } from '@/components/auth/UserDataCacheBoundary'
@@ -16,144 +58,12 @@ import { beforeSendAnalyticsEvent } from '@/lib/analytics'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Analytics } from '@vercel/analytics/react'
-import { Suspense, lazy, useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
 import { SettingsShortcut } from './components/layout/SettingsShortcut'
 import { useMarketData } from './hooks'
-
-const MobilePage = lazy(() => import('./pages/MobilePage'))
-
-const LandingPage = lazy(() =>
-  import('./pages/landing').then((module) => ({ default: module.LandingPage }))
-)
-const ArticlesPage = lazy(() =>
-  import('./pages/ArticlesPage').then((module) => ({ default: module.ArticlesPage }))
-)
-const AutomationsPage = lazy(() =>
-  import('./pages/AutomationsPage').then((module) => ({ default: module.AutomationsPage }))
-)
-const AutomationDetailPage = lazy(() =>
-  import('./pages/AutomationDetailPage').then((module) => ({
-    default: module.AutomationDetailPage,
-  }))
-)
-const AutomationFormPage = lazy(() =>
-  import('./pages/AutomationFormPage').then((module) => ({
-    default: module.AutomationFormPage,
-  }))
-)
-const BudgetPage = lazy(() =>
-  import('./pages/BudgetPage').then((module) => ({ default: module.BudgetPage }))
-)
-const ResearchPage = lazy(() =>
-  import('./pages/ResearchPage').then((module) => ({ default: module.ResearchPage }))
-)
-const LoginPage = lazy(() =>
-  import('./pages/LoginPage').then((module) => ({ default: module.LoginPage }))
-)
-const QuantPage = lazy(() =>
-  import('./pages/quant').then((module) => ({ default: module.QuantPage }))
-)
-const QuantMetricDetailPage = lazy(() =>
-  import('./pages/quant/QuantMetricDetailPage').then((module) => ({
-    default: module.QuantMetricDetailPage,
-  }))
-)
-const TransactionsPage = lazy(() =>
-  import('./pages/TransactionsPage').then((module) => ({ default: module.TransactionsPage }))
-)
-const CsvImportPage = lazy(() =>
-  import('./pages/CsvImportPage').then((module) => ({ default: module.CsvImportPage }))
-)
-const GoalsPage = lazy(() => import('./pages/GoalsPage'))
-const GoalCreatePage = lazy(() =>
-  import('./pages/GoalsPage').then((module) => ({ default: module.GoalCreatePage }))
-)
-const GoalDetailPage = lazy(() =>
-  import('./pages/GoalsPage').then((module) => ({ default: module.GoalDetailPage }))
-)
-const ChatPage = lazy(() => import('./pages/ChatPage'))
-const AccountsPage = lazy(() =>
-  import('./pages/AccountsPage').then((module) => ({ default: module.AccountsPage }))
-)
-const AccountDetailPage = lazy(() =>
-  import('./pages/AccountDetailPage').then((module) => ({ default: module.AccountDetailPage }))
-)
-const BudgetingPage = lazy(() =>
-  import('./pages/BudgetingPage').then((module) => ({ default: module.BudgetingPage }))
-)
-const CategoriesPage = lazy(() =>
-  import('./pages/CategoriesPage').then((module) => ({ default: module.CategoriesPage }))
-)
-const InstallmentsPage = lazy(() =>
-  import('./pages/InstallmentsPage').then((module) => ({ default: module.InstallmentsPage }))
-)
-const SubscriptionsPage = lazy(() =>
-  import('./pages/SubscriptionsPage').then((module) => ({ default: module.SubscriptionsPage }))
-)
-const SubscriptionDetailPage = lazy(() =>
-  import('./pages/SubscriptionDetailPage').then((module) => ({
-    default: module.SubscriptionDetailPage,
-  }))
-)
-const SkillsPage = lazy(() =>
-  import('./pages/SkillsPage').then((module) => ({ default: module.SkillsPage }))
-)
-const MemoryManagerPage = lazy(() =>
-  import('./pages/MemoryManagerPage').then((module) => ({
-    default: module.MemoryManagerPage,
-  }))
-)
-const SuggestedPromptsSettingsPage = lazy(() =>
-  import('./pages/SuggestedPromptsSettingsPage').then((module) => ({
-    default: module.SuggestedPromptsSettingsPage,
-  }))
-)
-const MemorySettingsPage = lazy(() =>
-  import('./pages/MemorySettingsPage').then((module) => ({ default: module.MemorySettingsPage }))
-)
-const DreamMemoryPage = lazy(() =>
-  import('./pages/DreamMemoryPage').then((module) => ({ default: module.DreamMemoryPage }))
-)
-const ProfilePage = lazy(() =>
-  import('./pages/ProfilePage').then((module) => ({ default: module.ProfilePage }))
-)
-const PrivacyDiagnosticsPage = lazy(() =>
-  import('./pages/PrivacyDiagnosticsPage').then((module) => ({
-    default: module.PrivacyDiagnosticsPage,
-  }))
-)
-const AiProviderKeysPage = lazy(() =>
-  import('./pages/AiProviderKeysPage').then((module) => ({
-    default: module.AiProviderKeysPage,
-  }))
-)
-const AiUsagePage = lazy(() =>
-  import('./pages/AiUsagePage').then((module) => ({ default: module.AiUsagePage }))
-)
-const PlanUsagePage = lazy(() =>
-  import('./pages/PlanUsagePage').then((module) => ({ default: module.PlanUsagePage }))
-)
-const AiModelsPage = lazy(() =>
-  import('./pages/AiModelsPage').then((module) => ({ default: module.AiModelsPage }))
-)
-const ArchivedChatsPage = lazy(() =>
-  import('./pages/ArchivedChatsPage').then((module) => ({
-    default: module.ArchivedChatsPage,
-  }))
-)
-const OnboardingPage = lazy(() =>
-  import('@/features/onboarding/OnboardingPage').then((module) => ({
-    default: module.OnboardingPage,
-  }))
-)
-const DesktopSettingsPage = lazy(() =>
-  import('./pages/DesktopSettingsPage').then((module) => ({
-    default: module.DesktopSettingsPage,
-  }))
-)
 
 // Create a client
 const queryClient = new QueryClient({
@@ -181,9 +91,14 @@ function DesktopNavigationBridge() {
 function DesktopAuthenticatedBridge() {
   return (
     <>
-      <DesktopMenuBarBridge />
-      <SettingsShortcut />
-      <Outlet />
+      <NavigationStateProvider>
+        <NavigationDataWarmup />
+        <DesktopMenuBarBridge />
+        <SettingsShortcut />
+        <AccountArchiveStateProvider>
+          <Outlet />
+        </AccountArchiveStateProvider>
+      </NavigationStateProvider>
     </>
   )
 }
@@ -250,11 +165,14 @@ function AppContent() {
                 <Route path="ai-usage" element={<AiUsagePage />} />
                 <Route path="plan-usage" element={<PlanUsagePage />} />
                 <Route path="categories" element={<Navigate to="/categories" replace />} />
-                <Route path="imports/csv" element={<CsvImportPage />} />
+                <Route path="imports/csv" element={<Navigate to="/settings/general" replace />} />
                 <Route path="skills" element={<SkillsPage />} />
                 <Route path="memory" element={<MemorySettingsPage />} />
                 <Route path="suggested-prompts" element={<SuggestedPromptsSettingsPage />} />
-                <Route path="danger-zone" element={<Navigate to="/settings/data-controls#settings-reset-data" replace />} />
+                <Route
+                  path="danger-zone"
+                  element={<Navigate to="/settings/data-controls#settings-reset-data" replace />}
+                />
                 <Route path="memory/dream" element={<DreamMemoryPage />} />
                 <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
                 <Route path="archived-chats" element={<ArchivedChatsPage />} />

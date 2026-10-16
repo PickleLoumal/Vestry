@@ -1,3 +1,4 @@
+import { useNavigationState } from '@/components/layout/NavigationState'
 import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { Button } from '@/components/ui/Button'
@@ -6,6 +7,10 @@ import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
+import {
+  archivedSessionListQueryOptions,
+  archivedSessionPendingDeletesKey,
+} from '@/features/chat/archivedSessionListQuery'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import {
@@ -15,9 +20,11 @@ import {
 } from '@/pages/ChatPage/chatStreamUtils'
 import { customFetch } from '@/shared/api'
 import type { SessionOrganizationResponse, SessionSummary } from '@/shared/api/generated/model'
+import { getApiBaseUrl } from '@/shared/api/runtime'
 import { Archive03Icon, ArchiveRestoreIcon, Delete02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
@@ -41,39 +48,40 @@ export function ArchivedChatsPage() {
   const profileTimezone = useProfileTimezone()
   const navigate = useNavigate()
   const { me } = useUserAuth()
-  const [query, setQuery] = useState('')
-  const [reload, setReload] = useState(0)
-  const [sessions, setSessions] = useState<SessionSummary[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const client = useQueryClient()
+  const actorId = me?.id ?? null
+  const apiBaseUrl = getApiBaseUrl()
+  const options = useMemo(
+    () => archivedSessionListQueryOptions(actorId, apiBaseUrl),
+    [actorId, apiBaseUrl]
+  )
+  const pendingKey = useMemo(
+    () => archivedSessionPendingDeletesKey(actorId, apiBaseUrl),
+    [actorId, apiBaseUrl]
+  )
+  const archived = useQuery(options)
+  const sessions = archived.data ?? []
+  const isLoading = archived.isPending
+  const error = archived.isError ? 'Archived chats could not be loaded.' : null
+  const [query, setQuery] = useNavigationState('archived:search', '')
   const [pendingSessionIds, setPendingSessionIds] = useState<Set<string>>(() => new Set())
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setIsLoading(true)
-
-    const loadArchivedChats = async () => {
-      try {
-        const rows = await customFetch<SessionSummary[]>(
-          '/agents/sessions?limit=2000&archived=true',
-          {},
-          controller.signal
-        )
-        setSessions(rows)
-        setError(null)
-      } catch (loadError) {
-        if (!controller.signal.aborted) {
-          console.error('Failed to load archived chats:', loadError)
-          setError('Archived chats could not be loaded.')
-        }
-      } finally {
-        if (!controller.signal.aborted) setIsLoading(false)
-      }
-    }
-
-    void loadArchivedChats()
-    return () => controller.abort()
-  }, [reload])
+  const setSessions = useCallback(
+    (update: (rows: SessionSummary[]) => SessionSummary[]) => {
+      // Query removal on sign-out remains a hard boundary, including late Undo callbacks.
+      if (!client.getQueryCache().find({ queryKey: options.queryKey })) return
+      client.setQueryData<SessionSummary[]>(options.queryKey, (current) => update(current ?? []))
+    },
+    [client, options.queryKey]
+  )
+  const markPendingDelete = useCallback(
+    (id: string, pending: boolean) => {
+      if (!client.getQueryCache().find({ queryKey: options.queryKey })) return
+      client.setQueryData<string[]>(pendingKey, (current = []) =>
+        pending ? [...new Set([...current, id])] : current.filter((value) => value !== id)
+      )
+    },
+    [client, options.queryKey, pendingKey]
+  )
 
   const setSessionPending = useCallback((sessionId: string, pending: boolean) => {
     setPendingSessionIds((current) => {
@@ -96,6 +104,7 @@ export function ArchivedChatsPage() {
           }
         )
         if (!state.is_archived) {
+          await client.cancelQueries({ queryKey: options.queryKey })
           setSessions((current) =>
             current.filter((candidate) => candidate.session_id !== session.session_id)
           )
@@ -133,6 +142,7 @@ export function ArchivedChatsPage() {
                       { method: 'PUT', body: { is_archived: true } }
                     )
                     if (!archived.is_archived) throw new Error('Chat was not archived')
+                    await client.cancelQueries({ queryKey: options.queryKey })
                     setSessions((current) => [
                       { ...session, archived_at: archived.archived_at },
                       ...current.filter((item) => item.session_id !== session.session_id),
@@ -151,7 +161,6 @@ export function ArchivedChatsPage() {
             ),
           })
         }
-        setError(null)
       } catch (restoreError) {
         console.error('Failed to restore archived chat:', restoreError)
         toast.error('Could not restore chat')
@@ -159,13 +168,16 @@ export function ArchivedChatsPage() {
         setSessionPending(session.session_id, false)
       }
     },
-    [setSessionPending, me?.id, navigate]
+    [setSessionPending, setSessions, me?.id, navigate, client, options.queryKey]
   )
 
   const deleteSession = useCallback(
-    (session: SessionSummary) => {
+    async (session: SessionSummary) => {
+      await client.cancelQueries({ queryKey: options.queryKey })
+      markPendingDelete(session.session_id, true)
       const originalIndex = sessions.findIndex((item) => item.session_id === session.session_id)
       const putBack = () => {
+        markPendingDelete(session.session_id, false)
         setSessions((current) => {
           if (current.some((item) => item.session_id === session.session_id)) return current
           const next = [...current]
@@ -174,13 +186,16 @@ export function ArchivedChatsPage() {
         })
       }
       setSessions((current) => current.filter((item) => item.session_id !== session.session_id))
-      setError(null)
       let settled = false
       const commitDelete = () => {
         if (settled) return
         settled = true
         void customFetch(`/agents/sessions/${session.session_id}`, { method: 'DELETE' })
-          .then(() => invalidateChatSessionList())
+          .then(async () => {
+            await client.cancelQueries({ queryKey: options.queryKey })
+            markPendingDelete(session.session_id, false)
+            invalidateChatSessionList()
+          })
           .catch((deleteError) => {
             console.error('Failed to delete archived chat:', deleteError)
             putBack()
@@ -209,7 +224,7 @@ export function ArchivedChatsPage() {
         ),
       })
     },
-    [sessions]
+    [sessions, setSessions, markPendingDelete, client, options.queryKey]
   )
 
   const filtered = sessions.filter((session) =>
@@ -227,7 +242,7 @@ export function ArchivedChatsPage() {
       {error ? (
         <p role="alert" className="mb-4 text-sm text-red-ink">
           {error}
-          <Button variant="ghost" size="sm" onClick={() => setReload((value) => value + 1)}>
+          <Button variant="ghost" size="sm" onClick={() => void archived.refetch()}>
             Retry
           </Button>
         </p>

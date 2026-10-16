@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
 import { File01Icon, Folder01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
@@ -568,15 +568,16 @@ function SkillPreviewDialog({ entry, open, onOpenChange }: SkillPreviewDialogPro
   )
 }
 
+export function skillsCatalogQueryOptions() {
+  return queryOptions({ queryKey: ['skills', 'catalog'], queryFn: fetchCatalog })
+}
+
 export function SkillsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [activeDomain, setActiveDomain] = useState<SkillDomainId>('all')
   const [previewingSkillId, setPreviewingSkillId] = useState<string | null>(null)
 
-  const catalogQuery = useQuery({
-    queryKey: ['skills', 'catalog'],
-    queryFn: fetchCatalog,
-  })
+  const catalogQuery = useQuery(skillsCatalogQueryOptions())
   const error = catalogQuery.error instanceof Error ? catalogQuery.error.message : null
 
   const skillsWithDomains = useMemo(

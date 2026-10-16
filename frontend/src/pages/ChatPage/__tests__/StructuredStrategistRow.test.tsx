@@ -665,6 +665,30 @@ describe('StructuredStrategistRow', () => {
     expect(container.querySelector('[data-run-timeline-item="thinking"]')).toBeInTheDocument()
   })
 
+  it.each(['automatic', 'manual'] as const)(
+    'shows the %s compaction lifecycle as one Working row',
+    (source) => {
+      const itemId = 'context-compaction:run-1:cw_1'
+      const message = (status: 'started' | 'completed') => buildMessage({
+        isLoading: true,
+        streamComplete: false,
+        content: '',
+        document: null,
+        attribution: null,
+        answerItemId: undefined,
+        runTimeline: [{ kind: 'context_compaction', itemId, source, status }],
+      })
+      const { container, rerender } = renderRow(message('started'))
+      const row = container.querySelector('[data-run-timeline-item="context_compaction"]')
+      expect(row).toHaveTextContent('Compacting context')
+      expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
+      rerender(<StructuredStrategistRow msg={message('completed')} />)
+      expect(container.querySelector('[data-run-timeline-item="context_compaction"]')).toBe(row)
+      expect(row).toHaveTextContent('Compacted context')
+      expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
+    }
+  )
+
   it('renders a failed context compaction as an independent terminal item', () => {
     const { container } = renderRow(
       buildMessage({
@@ -683,7 +707,7 @@ describe('StructuredStrategistRow', () => {
 
     expect(
       container.querySelector('[data-run-timeline-item="context_compaction"]')
-    ).toHaveTextContent('Could not optimize the conversation')
+    ).toHaveTextContent('Could not compact context')
   })
 
   it('renders the live canonical agent message in the final-answer region', () => {
@@ -1222,16 +1246,60 @@ describe('StructuredStrategistRow', () => {
     )
   })
 
-  it('delegates persisted feedback and regeneration controls', () => {
+  it.each([
+    ['like response', 'up'],
+    ['dislike response', 'down'],
+  ] as const)('delegates persisted %s feedback and regeneration controls', (label, vote) => {
     const onFeedback = vi.fn()
     const onRegenerate = vi.fn()
     renderRow(buildMessage(), { onFeedback, onRegenerate })
 
-    fireEvent.click(screen.getByRole('button', { name: 'like response' }))
+    fireEvent.click(screen.getByRole('button', { name: label }))
     fireEvent.click(screen.getByRole('button', { name: 'Regenerate response' }))
 
-    expect(onFeedback).toHaveBeenCalledWith(42, 'up')
+    if (vote === 'down') {
+      expect(onFeedback).toHaveBeenCalledWith(42, vote, expect.any(Promise))
+    } else {
+      expect(onFeedback).toHaveBeenCalledWith(42, vote)
+    }
     expect(onRegenerate).toHaveBeenCalledWith(42)
+  })
+
+  it('completes negative feedback only when the whole effect ends', async () => {
+    const onFeedback = vi.fn()
+    const { container } = renderRow(buildMessage(), { onFeedback })
+    fireEvent.click(screen.getByRole('button', { name: 'dislike response' }))
+    const completion = onFeedback.mock.calls[0][2] as Promise<boolean>
+    const finished = vi.fn()
+    void completion.then(finished)
+    // jsdom exposes WebKit animation styles, so React subscribes to this event name.
+    fireEvent(container.querySelector('.vestry-feedback-gloom-line')!, new Event('webkitAnimationEnd', { bubbles: true }))
+    await Promise.resolve()
+    expect(finished).not.toHaveBeenCalled()
+    fireEvent(container.querySelector('.vestry-feedback-gloom')!, new Event('webkitAnimationEnd', { bubbles: true }))
+    await expect(completion).resolves.toBe(true)
+  })
+
+  it.each(['unmount', 'like'] as const)('cancels the pending dialog on %s', async (action) => {
+    const onFeedback = vi.fn()
+    const { unmount } = renderRow(buildMessage(), { onFeedback })
+    fireEvent.click(screen.getByRole('button', { name: 'dislike response' }))
+    const completion = onFeedback.mock.calls[0][2] as Promise<boolean>
+    if (action === 'unmount') unmount()
+    else fireEvent.click(screen.getByRole('button', { name: 'like response' }))
+    await expect(completion).resolves.toBe(false)
+  })
+
+  it('does not wait for an animation when reduced motion is enabled', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    try {
+      const onFeedback = vi.fn()
+      renderRow(buildMessage(), { onFeedback })
+      fireEvent.click(screen.getByRole('button', { name: 'dislike response' }))
+      expect(onFeedback).toHaveBeenCalledWith(42, 'down')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('omits the empty message actions menu', () => {

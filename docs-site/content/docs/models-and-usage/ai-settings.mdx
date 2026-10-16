@@ -1,6 +1,7 @@
 ---
 title: AI settings
 description: Set new-chat defaults, choose models shown in the picker, and configure supporting AI features.
+lastUpdated: 2026-10-15
 ---
 
 Open **Settings → AI models**. Chat defaults and supporting-feature settings have separate save behavior. Automations retain their own model configuration, and [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) has its own Settings page.
@@ -44,3 +45,11 @@ Image attachment requires a supported vision profile. Chat defaults and supporti
 ## Reset supporting features
 
 **Reset to default** immediately removes overrides for the supporting rows on this page and replaces their unsaved draft with the returned defaults. It does not reset new-chat preferences, Suggested prompts, API keys, or Automation models. Review the returned configuration before making further changes.
+
+## Model choice, execution mode, and background work
+
+A model answers with its available reasoning and tools; [approval mode](/docs/vestry-intelligence/approval-modes) controls how authorized changes execute. Selecting a stronger model does not select Unlimited or purchase a larger token plan.
+
+New-chat defaults, the active composer's model, supporting task settings, Suggested prompts, and each Automation have separate ownership. To diagnose an unexpected request in Analytics, first identify which feature produced it, then change that feature's configuration. Hiding a model from the Chat picker does not stop a saved Automation or a supporting task that uses it.
+
+Use [Troubleshoot AI features](/docs/models-and-usage/troubleshooting) to distinguish credentials, model visibility, supporting-task configuration, permission waits, and a failed publication.

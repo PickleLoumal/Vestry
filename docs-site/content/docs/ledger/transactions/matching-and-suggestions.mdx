@@ -1,9 +1,10 @@
 ---
 title: Matching and Quick suggestions
 description: Review model-generated transaction defaults without confusing classification with duplicate detection.
+lastUpdated: 2026-10-15
 ---
 
-Quick suggestions propose a title, account, category, or ledger tag for an Expense or Income draft. Enter a positive amount and meaningful description, then inspect the candidates. Transfers require explicit direction and settlement and do not use this workflow.
+Quick suggestions propose a title, account, category, or ledger tag for an Expense or Income draft. Enter a meaningful description, then select **Quick suggestions** to request candidates. An amount can help the request, but the suggestion action can run before a valid amount is entered; a positive amount is still required to save the transaction. Transfers require explicit direction and settlement and do not use this workflow.
 
 ## How suggestions work
 
@@ -20,3 +21,19 @@ Select a candidate to apply it. Later suggestions do not overwrite fields you al
 The manual form has no universal duplicate warning. Compare account, amount, currency, date, type, and description before creating an event that may already exist. Stable retry identities protect supported repeat requests, not two independent records for the same event.
 
 Accurate, consistent historical records improve the available context; they do not make a suggestion authoritative. Correct a wrong entry instead of adding a compensating duplicate.
+
+## Request new candidates deliberately
+
+Typing a description alone does not automatically send the current form for suggestions. Select **Quick suggestions**, wait for its result, and use **Retry** if the request fails. A changed description, amount, or transaction type belongs to a new input; request suggestions again rather than assuming an earlier result was recalculated.
+
+Suggestions do not save the draft or supply authority to post it. You can finish the ordinary form manually if assistance is unavailable. Before saving an Expense, supply its required category and ledger tag; Income has its own required fields and an optional tag. See [Create and classify](/docs/ledger/transactions/create-and-classify).
+
+## Review each proposed field
+
+Check an account's identity and currency rather than only its display name. Check a category's full path, especially when different parent groups contain labels with the same name. Check that the proposed tag describes the intended analytical grouping.
+
+An explicitly chosen field is not automatically replaced by later suggestions. Inspect the values that remain in the form after applying a candidate. For a draft that changed substantially, review all fields again instead of assuming the earlier title and classification still fit.
+
+## Keep the three suggestion workflows separate
+
+Quick suggestions assist one manual transaction draft. [Chat suggested prompts](/docs/vestry-intelligence/suggested-prompts) propose questions to ask, and [CSV Intelligence resolve](/docs/ledger/csv-imports/intelligence-resolve) prepares reviewed resolutions for an import workspace. Their schedules, source scopes, and application steps differ. A suggestion generated in one surface does not resolve another surface's pending review.

@@ -9,6 +9,7 @@ import type { BudgetPlanAvailableSourceType } from './budgetPlanAvailableSourceT
 import type { BudgetPlanCategoryItem } from './budgetPlanCategoryItem'
 import type { BudgetPlanLeafAllocation } from './budgetPlanLeafAllocation'
 import type { BudgetPlanPace } from './budgetPlanPace'
+import type { BudgetPlanProgress } from './budgetPlanProgress'
 import type { BudgetPlanQueryScope } from './budgetPlanQueryScope'
 import type { BudgetPlanTagItem } from './budgetPlanTagItem'
 
@@ -54,4 +55,5 @@ export interface BudgetPlanAvailable {
   categories: BudgetPlanCategoryItem[]
   leaf_allocations?: BudgetPlanLeafAllocation[]
   tags: BudgetPlanTagItem[]
+  progress?: BudgetPlanProgress | null
 }

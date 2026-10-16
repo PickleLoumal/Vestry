@@ -312,6 +312,30 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
         return conditions
 
+    async def get_balances_after(
+        self, account_id: str, transactions: list[Transaction]
+    ):
+        from vestry.ledger.services.transaction_balances import (
+            transaction_balances_after,
+        )
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            account = (
+                await session.execute(
+                    select(AccountModel).where(
+                        AccountModel.id == self._coerce_uuid(account_id),
+                        AccountModel.ledger_id == ledger_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if account is None:
+                return {}, None
+            balances = await transaction_balances_after(
+                session=session, account=account, transactions=transactions
+            )
+            return balances, account.currency
+
     async def get_all(
         self,
         limit: int = 500,
@@ -717,6 +741,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         account_id: str | None = None,
         root_category_id: str | None = None,
         subscription_id: str | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> tuple[list[Transaction], int]:
         if user_id and user_id != self._owner_user_id:
             scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
@@ -726,6 +752,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 account_id=account_id,
                 root_category_id=root_category_id,
                 subscription_id=subscription_id,
+                start_date=start_date,
+                end_date=end_date,
                 tag=tag,
                 category_id=category_id,
                 include_descendants=include_descendants,
@@ -748,6 +776,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 account_id=account_id,
                 root_category_id=root_category_id,
                 subscription_id=subscription_id,
+                start_date=start_date,
+                end_date=end_date,
                 tag=tag,
                 category_ids=category_ids,
                 include_descendants=include_descendants,

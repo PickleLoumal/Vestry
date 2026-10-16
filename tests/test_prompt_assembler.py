@@ -82,13 +82,22 @@ class TestPromptRegistry:
                 }
             )
 
-    def test_strategist_prompt_separates_visible_progress_from_reasoning(self) -> None:
-        prompt = get_prompt("strategist/unified-system-v1")
+    @pytest.mark.parametrize("unlimited", [False, True])
+    def test_strategist_prompt_separates_visible_progress_from_reasoning(
+        self, unlimited: bool
+    ) -> None:
+        from vestry.orchestrator.prompts.fragments import PermissionSummary
+        from vestry.orchestrator.prompts.system import build_unified_system_prompt
+
+        prompt = build_unified_system_prompt(
+            permissions=PermissionSummary(unlimited=unlimited)
+        )
 
         assert "**Commentary:** Before a meaningful group of calls" in prompt
         assert "expose provider reasoning" in prompt
         assert "Claim completion only after a confirming result" in prompt
-        assert "limit before the conclusion" in prompt
+        assert prompt.count("**Commentary:**") == 1
+        assert "Use the user's language throughout progress messages" in prompt
 
     def test_strategist_prompt_scopes_analysis_to_requested_outcome(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")

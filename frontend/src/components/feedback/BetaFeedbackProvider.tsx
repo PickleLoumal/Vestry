@@ -17,7 +17,6 @@ import {
   type BetaFeedbackContext,
   type BetaFeedbackReason,
   type BetaFeedbackSource,
-  previewFeedbackDiagnostics,
   startBetaFeedbackQueue,
   submitBetaFeedback,
 } from '@/lib/betaFeedback'
@@ -29,27 +28,40 @@ import {
   setTelemetryPreferences,
 } from '@/lib/telemetry'
 import { isLocalAppMode } from '@/shared/api/runtime'
+import {
+  AiChat02Icon,
+  Bug01Icon,
+  BulbIcon,
+  CancelCircleIcon,
+  HelpCircleIcon,
+  MoreHorizontalIcon,
+  PuzzleIcon,
+  Wrench01Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
-const categoryLabels: Record<BetaFeedbackCategory, string> = {
-  bug: 'Bug',
-  idea: 'Product idea',
-  question: 'Question',
-  ai_response: 'AI response',
-  other: 'Other',
+const categoryDefinitions: Record<BetaFeedbackCategory, { label: string; icon: IconSvgElement }> = {
+  bug: { label: 'Bug', icon: Bug01Icon },
+  idea: { label: 'Product idea', icon: BulbIcon },
+  question: { label: 'Question', icon: HelpCircleIcon },
+  ai_response: { label: 'AI response', icon: AiChat02Icon },
+  other: { label: 'Other', icon: MoreHorizontalIcon },
 }
 
-const categoryOptions = (
-  Object.entries(categoryLabels) as Array<[BetaFeedbackCategory, string]>
-).map(([value, label]) => ({ value, label }))
+const categoryOptions = Object.entries(categoryDefinitions).map(([value, { label, icon }]) => ({
+  value,
+  label,
+  icon: <HugeiconsIcon icon={icon} size={16} strokeWidth={1.6} aria-hidden />,
+}))
 
-const reasonLabels: Record<BetaFeedbackReason, string> = {
-  incorrect: 'Incorrect',
-  unclear: 'Unclear',
-  missing_context: 'Missing context',
-  tool_data_problem: 'Data or tool problem',
-  other: 'Other',
+const reasonDefinitions: Record<BetaFeedbackReason, { label: string; icon: IconSvgElement }> = {
+  incorrect: { label: 'Incorrect', icon: CancelCircleIcon },
+  unclear: { label: 'Unclear', icon: HelpCircleIcon },
+  missing_context: { label: 'Missing context', icon: PuzzleIcon },
+  tool_data_problem: { label: 'Data or tool problem', icon: Wrench01Icon },
+  other: { label: 'Other', icon: MoreHorizontalIcon },
 }
 
 interface FeedbackOpenDetail {
@@ -66,10 +78,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
   const [reasons, setReasons] = useState<BetaFeedbackReason[]>([])
   const [context, setContext] = useState<BetaFeedbackContext | undefined>()
   const [message, setMessage] = useState('')
-  const [includeDiagnostics, setIncludeDiagnostics] = useState(
-    getTelemetryPreferences().includeDiagnosticsByDefault
-  )
-  const [diagnosticPreview, setDiagnosticPreview] = useState<Record<string, unknown> | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   const [privacyPreferences, setPrivacyPreferences] = useState(() =>
@@ -94,8 +102,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
       setReasons([])
       setContext(detail.context)
       setMessage('')
-      setDiagnosticPreview(null)
-      setIncludeDiagnostics(getTelemetryPreferences().includeDiagnosticsByDefault)
       setOpen(true)
       captureTelemetryEvent('feedback_opened', { feature_area: nextSource })
     }
@@ -116,21 +122,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
     [authStatus, me?.id]
   )
 
-  useEffect(() => {
-    if (!includeDiagnostics) {
-      setDiagnosticPreview(null)
-      return
-    }
-    void previewFeedbackDiagnostics()
-      .then(setDiagnosticPreview)
-      .catch(() =>
-        setDiagnosticPreview({
-          schema_version: 1,
-          status: 'Preview unavailable',
-        })
-      )
-  }, [includeDiagnostics])
-
   async function submit() {
     if (!message.trim()) return
     setSubmitting(true)
@@ -140,7 +131,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
         source,
         reasons: category === 'ai_response' && reasons.length > 0 ? reasons : undefined,
         message,
-        includeDiagnostics,
+        includeDiagnostics: true,
         ownerId: me?.id ?? '',
         context,
       })
@@ -231,7 +222,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
 
       <Dialog open={open} onOpenChange={(next) => !submitting && setOpen(next)}>
         <DialogContent
-          className="w-[min(560px,calc(100vw-32px))] gap-0 rounded-[16px] p-0"
+          className="w-[min(560px,calc(100vw-32px))] gap-0 p-0 supports-[corner-shape:squircle]:rounded-[32.4px] sm:supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle]"
           overlayClassName="bg-zinc-950/30 backdrop-blur-[1px]"
           aria-describedby="beta-feedback-description"
         >
@@ -241,8 +232,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                 Send feedback
               </DialogTitle>
               <DialogDescription id="beta-feedback-description" className="mt-2 leading-6">
-                Feedback is sent directly to Sentry. Avoid including account numbers, credentials,
-                or other sensitive information.
+                Your feedback can be used to improve Leviathanvestry
               </DialogDescription>
             </DialogHeader>
 
@@ -253,7 +243,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                   id="beta-feedback-category"
                   ariaLabel="Feedback type"
                   value={category}
-                  disabled={source === 'thumbs_down'}
+                  disabled={submitting}
                   options={categoryOptions}
                   onValueChange={(value) => setCategory(value as BetaFeedbackCategory)}
                   triggerClassName="h-9 rounded-lg text-sm"
@@ -266,7 +256,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                     What went wrong?
                   </legend>
                   <div className="flex flex-wrap gap-1.5">
-                    {Object.entries(reasonLabels).map(([value, label]) => {
+                    {Object.entries(reasonDefinitions).map(([value, { label, icon }]) => {
                       const selected = reasons.includes(value as BetaFeedbackReason)
                       return (
                         <button
@@ -281,12 +271,13 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                                 : [...current, next]
                             })
                           }
-                          className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs transition-colors ${
+                          className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors ${
                             selected
                               ? 'bg-inverse text-inverse-foreground'
                               : 'bg-muted text-secondary-text hover:bg-surface-pressed'
                           }`}
                         >
+                          <HugeiconsIcon icon={icon} size={13} strokeWidth={1.6} className="shrink-0" aria-hidden />
                           {label}
                         </button>
                       )
@@ -306,25 +297,6 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
                   className="min-h-32 resize-none border-border focus-visible:ring-border-strong"
                 />
               </label>
-
-              <div className="space-y-1">
-                <PreferenceRow
-                  title="Include diagnostics"
-                  description="Attach app and error details, including available session and tool IDs, to help investigate your feedback."
-                  checked={includeDiagnostics}
-                  onCheckedChange={setIncludeDiagnostics}
-                />
-                {includeDiagnostics && diagnosticPreview ? (
-                  <details className="rounded-lg bg-surface-soft px-3 py-2 text-xs text-muted-foreground">
-                    <summary className="cursor-pointer select-none font-medium text-secondary-text">
-                      Preview diagnostics
-                    </summary>
-                    <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
-                      {JSON.stringify(diagnosticPreview, null, 2)}
-                    </pre>
-                  </details>
-                ) : null}
-              </div>
             </div>
           </div>
           <DialogFooter className="flex-row items-center justify-end gap-2 px-6 py-4 sm:space-x-0">
@@ -343,7 +315,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               disabled={submitting || !message.trim()}
               onClick={() => void submit()}
             >
-              Send feedback
+              Submit
             </Button>
           </DialogFooter>
         </DialogContent>

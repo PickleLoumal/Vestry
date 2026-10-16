@@ -103,16 +103,18 @@ def test_transactions_list_passes_tag_filter_to_page_repo(monkeypatch):
     assert body["transactions"][0]["tags"] == ["Daily Expenses"]
 
 
-def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
+def test_transactions_list_paginates_date_and_tag_filters_in_repository(monkeypatch):
     class _Repo:
         def __init__(self) -> None:
             self.calls: list[tuple] = []
 
-        async def get_page(self, *_args, **_kwargs):
-            raise AssertionError("page path should not be used in this test")
+        async def get_by_date_range(self, *_args, **_kwargs):
+            raise AssertionError("must not load the whole period before pagination")
 
-        async def get_by_date_range(
+        async def get_page(
             self,
+            page: int,
+            limit: int,
             start_date: date,
             end_date: date,
             tag: str | list[str] | None = None,
@@ -123,7 +125,9 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
         ):
             self.calls.append(
                 (
-                    "range",
+                    "page",
+                    page,
+                    limit,
                     start_date,
                     end_date,
                     tag,
@@ -133,7 +137,7 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
                     category_operator,
                 )
             )
-            return [_sample_transaction(tag=(tag or ["Fixed Expenses"])[0])]
+            return [_sample_transaction(tag=(tag or ["Fixed Expenses"])[0])], 73
 
         async def get_reporting_currency(self) -> str:
             return "HKD"
@@ -144,7 +148,7 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
     client = TestClient(_transactions_app())
 
     response = client.get(
-        "/transactions/list?start_date=2026-02-01&end_date=2026-02-28"
+        "/transactions/list?page=2&limit=20&start_date=2026-02-01&end_date=2026-02-28"
         "&tag=Fixed%20Expenses&tag=Daily%20Expenses"
         "&tag=all&category_id=cat-food&category_id=cat-travel"
         "&tag_operator=not&category_operator=not",
@@ -154,7 +158,9 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
     assert response.status_code == 200
     assert repo.calls == [
         (
-            "range",
+            "page",
+            2,
+            20,
             date(2026, 2, 1),
             date(2026, 2, 28),
             ["Fixed Expenses", "Daily Expenses"],
@@ -164,6 +170,9 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
             "not",
         )
     ]
+
+    assert response.json()["total"] == 73
+    assert len(response.json()["transactions"]) == 1
 
 
 @pytest.mark.parametrize("account_id", [None, "00000000-0000-0000-0000-000000000001"])

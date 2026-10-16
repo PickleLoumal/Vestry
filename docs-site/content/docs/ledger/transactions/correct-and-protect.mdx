@@ -1,6 +1,7 @@
 ---
 title: Correct and protect transaction history
 description: Edit ordinary entries safely and use the owning feature for managed financial activity.
+lastUpdated: 2026-10-15
 ---
 
 Correct a transaction when the real event exists but one or more recorded fields are wrong. Delete it only when the event should not exist in the ledger.
@@ -88,3 +89,9 @@ Undo targets that accounting revision. A later change can make it conflict; relo
 Chat can prepare reviewable changes to existing transactions, including classification changes across a selected batch. Ask it to read the exact records and show the intended changes first. Approval applies only to the reviewed records and current supported revisions; protected fields still require the owning feature.
 
 See [Transactions with Vestry Intelligence](/docs/ledger/transactions/vestry-intelligence#change-existing-transactions-and-categories) for the selection, proposal, and approval boundaries.
+
+## Mixed proposal results and direct execution
+
+Read each proposal item's actual result when a group is partly approved, rejected, or failed. The group heading is not evidence that every row posted. Refresh Transactions and the affected accounts before retrying a failed item.
+
+In [Unlimited](/docs/vestry-intelligence/approval-modes#unlimited), changes can execute directly without ordinary preview cards. A later analysis error does not reverse earlier committed changes. Identify and correct the specific saved records rather than submitting the original request again without checking them.

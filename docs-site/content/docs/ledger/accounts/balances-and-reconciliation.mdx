@@ -1,6 +1,7 @@
 ---
 title: Balances and reconciliation
 description: Understand opening, current, native, and reporting balances, then reconcile a known difference without rewriting history.
+lastUpdated: 2026-10-15
 ---
 
 An account balance is a dated financial position. To interpret it correctly, identify which balance is being shown, its currency, and which activity is included.
@@ -170,3 +171,15 @@ Before reconciling a card, check:
 | Reconciliation is rejected | Refresh; the starting balance may be stale |
 
 Keep the source note concise but specific. A future review should be able to identify why the adjustment exists without storing sensitive credentials or full account numbers.
+
+## Inspect and repair historical coverage
+
+A correct current balance does not establish that earlier balances are reconstructable. Late imports, an opening snapshot that already includes imported rows, and missing dated installment information can leave historical charts incomplete or misleading.
+
+Ask Chat to inspect the affected account's history, name the period and source records, and request a preview before any repair. For example:
+
+> Inspect this account's balance history from January through June. Explain coverage gaps and any double counting. Show the proposed repair and its effect on current and historical balances before changing records.
+
+The diagnosis can compare current history with a rehearsed repair and prepare a supported history-repair proposal. In manual mode, review it before approval. Check opening dates, affected records, monthly positions, and whether the current balance is preserved as intended. [Unlimited](/docs/vestry-intelligence/approval-modes#unlimited) permits direct execution, so choose the mode that matches your review requirement before starting.
+
+After applying a repair, reread the [account chart](/docs/ledger/accounts/account-details#read-the-activity-trend-with-its-period), current balance, and relevant transactions. A reconstructed series follows the saved ledger records and repair assumptions; it is not independent bank certification. Do not fill missing historical months with invented zero balances or another current-date adjustment.

@@ -1,6 +1,7 @@
 ---
 title: Create and manage a budget
 description: Create the first monthly plan, allocate its total, and choose whether changes apply once or from a month forward.
+lastUpdated: 2026-10-15
 ---
 
 Open **Budgeting**. Select the month you want to plan before entering or changing any amount.
@@ -146,3 +147,11 @@ After saving:
 Allocation-row remaining/utilization can update with your draft while headline KPIs, pacing, allocation shares, and daily-budget details still use the saved plan. Save successfully and reload before treating the whole page as one new plan.
 
 Displayed buffers are clamped at zero. When allocations exceed the total, follow **Allocations exceed the global budget** or the Category/Tag save error; reduce that allocation family or increase the total instead of looking for a negative displayed buffer.
+
+## Check the effect of each save scope
+
+Suppose July inherits a forward template and you want a temporary August exception. Select August, edit the amounts, and save **This month**. September should still resolve its applicable template unless it has its own override. To change the continuing policy, save **This month onward** from the intended effective month instead.
+
+Inspect both the selected month and the following month after saving. Category and tag allocations are parallel views: each family must fit within the global amount, but adding both families together would count two representations of the same plan.
+
+A local draft can change row-level numbers before saved headline pacing changes. Wait for successful saving and reread the month before comparing all sections as one plan.

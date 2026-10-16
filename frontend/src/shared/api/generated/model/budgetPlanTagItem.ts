@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetAllocationStatistics } from './budgetAllocationStatistics'
 
 export interface BudgetPlanTagItem {
   tag: string
@@ -17,4 +18,5 @@ export interface BudgetPlanTagItem {
   allocation_pct: number
   period_daily_budget_amount: number
   daily_budget_amount: number
+  allocation_stats?: BudgetAllocationStatistics | null
 }

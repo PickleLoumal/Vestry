@@ -45,6 +45,73 @@ const release = (
  */
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
+    '0.3.3',
+    'October 17, 2026',
+    ['Accounts', 'Budgeting', 'Chat', 'Navigation'],
+    'A clearer view of accounts and upcoming spending',
+    'Explore account history with balances after each transaction, edit credit-card statement dates, and see how committed and variable spending shape your budget. Navigation preserves your place and drafts, while Chat gains clearer timestamps, pinned conversation ordering, and more reliable input recovery.',
+    [
+      group('Highlights', [
+        item(
+          'Account details and statement dates',
+          'Open accounts directly from cards, mentions, and proposal results. Flip the account card to edit its properties, manage favorites, archive or restore accounts, and review past activity. Credit cards use concrete closing and due dates, detect conflicting edits, and offer repayment for the current issued statement.'
+        ),
+        item(
+          'Category budget forecasts',
+          'Inspect spent amounts, committed payments, variable-spending forecasts, and estimated budget exhaustion by category. Explore subcategories and daily transactions, compare historical spending statistics, and view six previous months, the current month, and five projected months with clearly distinguished estimates.'
+        ),
+        item(
+          'Transaction history with running balances',
+          'Account history shows ledger-owned balances after each transaction in the account currency. Date filtering applies before pagination and counts, while unavailable balance coverage remains visibly unknown.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Navigation that remembers your place',
+          'Intent-based data prefetching and bounded caching reduce repeated loading. Workspace filters, scroll positions, drafts, account favorites, and settings return destinations survive navigation.'
+        ),
+        item(
+          'Conversation controls and timestamps',
+          'Messages display timestamps in your selected time zone. Reorder pinned conversations, preview sessions on hover, and distinguish sending, uploading, queuing, steering, and stopping. Default-model settings focus on the model and reasoning effort.'
+        ),
+        item(
+          'Feedback and notification interactions',
+          'Feedback uses a simpler category selector and always includes diagnostics. Notification actions reconcile unread counts with the server, and Memory notifications open the corresponding revision.'
+        ),
+        item(
+          'Shared input and preview controls',
+          'Money fields retain decimal drafts while formatting digit groups. Date and currency fields, image previews, menus, table edges, and scroll fades share consistent interaction behavior.'
+        ),
+        item(
+          'Expanded documentation',
+          'Docs and Learn cover account and credit-card workflows, budgeting, financial analysis, evidence, Memory, and workspace controls with updated navigation and examples.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Draft, clipboard, and sidebar recovery',
+          'Switching conversations or leaving Chat flushes pending drafts. Clipboard fallback restores input focus and selection. Sidebar resizing waits for deliberate movement and restores its starting width when cancelled.'
+        ),
+        item(
+          'Analysis output and evidence persistence',
+          'Analysis output shares a bounded model-visible budget while retaining complete source snapshots. Tool evidence preserves source text losslessly, validates stored identity, and retries only transient persistence failures. Shell pipelines report upstream failures.'
+        ),
+        item(
+          'Context recovery and Memory continuation',
+          'DeepSeek context overflow follows the compaction recovery path, restoring only evidence referenced by the replacement history. Memory jobs that exhaust their budget stop explicitly and reset their allowance when you choose to continue.'
+        ),
+        item(
+          'Unlimited mode and exact amounts',
+          'Unlimited mode retains the shared financial identity and skill-loading protocol while applying its execution permissions. Reconciliation responses preserve exact decimal amounts.'
+        ),
+        item(
+          'Desktop startup diagnostics',
+          'Sidecar startup failures retain a bounded tail of process output, and timed-out waiters are cleaned up for reliable recovery diagnostics.'
+        ),
+      ]),
+    ]
+  ),
+  release(
     '0.1.0',
     'May 27, 2026',
     ['Core', 'Chat UI', 'Quant', 'Memory'],
@@ -6249,38 +6316,224 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.3.2',
     'October 15, 2026',
-    ['Chat', 'Accounts', 'Notifications', 'Memory'],
-    'Account history, a notification inbox, and lasting chat files',
-    'Review account balance history and spending forecasts, follow financial activity from a durable notification inbox, and return to files generated in earlier chats. Answers retain their evidence when conversations reopen, while Memory can resume interrupted organization work.',
+    ['Vestry Intelligence', 'Accounts', 'Notifications', 'Memory', 'Desktop'],
+    'AI execution controls, lasting analysis, and account insights',
+    'Choose how Vestry applies financial changes: review each proposal, delegate approval, or use Unlimited Beta for direct execution. Analysis files stay with their conversation, final answers retain their evidence when reopened, and Memory organization can recover from saved progress. Account history and spending forecasts, a notification inbox, clearer usage, and improvements across chat, spreadsheets, and desktop recovery complete this release.',
     [
+      group('Highlights', [
+        item(
+          'Choose how AI makes changes',
+          'Ask for approval keeps you in charge of each proposal. Approve for me shows proposed changes and approves them automatically. Unlimited Beta lets Chat apply database changes directly, without preview cards.'
+        ),
+        item(
+          'Return to the work behind an answer',
+          'Published analysis files remain available with their conversation after temporary workspace cleanup. Final answers, cited sources, and formatted values follow the same publication and restoration path.'
+        ),
+        item(
+          'Understand accounts and follow financial activity',
+          'Inspect account balance history and monthly spending estimates, then follow subscriptions, installments, Automations, Memory, budgets, and usage activity from one notification inbox.'
+        ),
+        item(
+          'Memory that can continue interrupted work',
+          'Organization jobs save compatible recovery checkpoints and cumulative budgets. Reviewed topic revisions remain available even when a later topic cannot finish.'
+        ),
+      ]),
       group('Added', [
-        item('Account history and forecasts', 'Open an account to inspect its balance history, current balance, spending forecast, and related details. Missing historical coverage remains visible instead of becoming a fabricated trend.'),
-        item('Notification inbox', 'Review activity from subscriptions, installments, Automations, Memory, budgets, and usage thresholds. Mark notifications read, archive them, or remind yourself later; details open the underlying activity.'),
-        item('Files that stay with a conversation', 'Generated analysis files remain attached to their conversation after temporary workspaces are cleaned. Browse artifacts separately from cited web, Memory, and session sources.'),
-        item('Explicit approval modes', 'Choose manual review, automatic approval, or Unlimited execution. The selected mode stays with your account; Unlimited is an explicit authorization for direct database execution and still records results and refreshes affected financial views.'),
-        item('Backup operation progress', 'Follow export and restore progress across the desktop app and its local runtime. Reloading the interface preserves the operation and its final success, cancellation, or error state.'),
-        item('Mobile pairing', 'Open Mobile from the application navigation to obtain an authenticated pairing code and QR image for the current workspace.'),
+        item(
+          'Account balance history',
+          'Overview shows the last available balance in the selected period, the change across covered history, and account details. Historical Data lists transactions for the selected date range in reverse date order.'
+        ),
+        item(
+          'Monthly spending forecasts',
+          'Compare the previous five months, the current month, and the next five months. Estimates use the average of covered, completed historical months; credit-card spending uses the associated statement charges. Missing coverage or required statement records remains unavailable rather than becoming zero.'
+        ),
+        item(
+          'Reviewable account-history repair',
+          'Diagnose ledger history and prepare supported repairs for review. Dated balance evidence can supply a historical baseline without assigning every imported balance to its import date.'
+        ),
+        item(
+          'A notification inbox',
+          'Filter activity from subscriptions, installments, Automations, Memory, budgets, and usage thresholds. Notifications and their handling state are saved for the account, with repeated delivery of the same activity deduplicated.'
+        ),
+        item(
+          'Read, favorite, delete, or remind later',
+          'Mark individual notifications read or unread, mark the currently loaded notifications read together, save favorites, or delete items. Snooze with a quick time, typed time, or custom date and time; supported recurring reminders also offer the next cycle. A scheduled reminder can be cancelled.'
+        ),
+        item(
+          'Subscription and installment notification details',
+          'Open the related recurring activity and inspect the saved payment information available for it. Subscription details include renewal dates, payment accounts, amounts, and payment history; pausing a subscription offers an undo action.'
+        ),
+        item(
+          'Memory and Automation notification details',
+          'Inspect Memory topic changes and the saved result of an Automation run, including its trigger, duration, and errors where recorded. Copy a notification link, title, or body, or open its linked page in another tab or window.'
+        ),
+        item(
+          'Analysis files saved with the conversation',
+          'Published analysis files survive temporary workspace cleanup and can be browsed or downloaded when you reopen their conversation. Their lifetime follows the conversation, including its deletion; they are separate from cited web, Memory, and session sources.'
+        ),
+        item(
+          'Ask for approval and Approve for me',
+          'Choose explicit review of ledger proposals or automatic approval with the proposed changes still visible. Failed automatic approvals retain their explanation. The preference is saved for your account and applies to new proposals.'
+        ),
+        item(
+          'Unlimited execution in Chat',
+          'Unlimited Beta authorizes direct database changes in Chat without proposal preview cards. Execution results remain recorded and affected financial views refresh, including changes completed before a later step fails or stops. Stopping a run does not undo changes already applied.'
+        ),
+        item(
+          'Backup stage notifications',
+          'Encrypted backup export and restore report their current stage. Reloading the interface reconnects to an active operation or its unacknowledged result. Completion and errors appear as temporary notifications; cancellation dismisses progress. Restore retains its data-replacement confirmation.'
+        ),
+        item(
+          'Life-cycle consumption analysis',
+          'A new financial skill and reference material support analysis of income, wealth, consumption over time, liquidity constraints, and uncertainty. The method works within Chat and keeps its assumptions and evidence requirements explicit.'
+        ),
       ]),
       group('Changed', [
-        item('Recoverable Memory organization', 'Memory retains reviewed topic revisions and recovery checkpoints. Interrupted work can resume within its request and cost budgets; failed intermediate changes do not become published knowledge.'),
-        item('Account and conversation usage', 'Account menus use the configured monthly allowance, and conversations show their actual recorded token consumption. Missing usage stays unavailable rather than appearing as zero.'),
-        item('Smoother long conversations and spreadsheets', 'Long conversations reuse stable message views and pause hidden surfaces. CSV previews and spreadsheet rendering move heavier work off the interface thread while preserving literal cell contents.'),
-        item('Composer and workspace navigation', 'Command menus, account mentions, model shortcuts, date ranges, and selection menus share more consistent keyboard and pointer behavior. Session previews and workspace tabs retain their conversation identity.'),
-        item('Financial analysis methods', 'Skills retain their domain methods and evidence requirements with fewer fixed report templates. New intertemporal-planning references cover income, consumption, liquidity constraints, and uncertainty.'),
-        item('Current product guides', 'Guides describe General settings, profiles, data controls, model preferences, Memory, usage, Help, and sources using the current application behavior.'),
+        item(
+          'Recoverable Memory jobs and budgets',
+          'Interrupted organization can continue from a valid, compatible checkpoint. Request and cost budgets accumulate across retries and recovery, so restarting work does not reset its allowance.'
+        ),
+        item(
+          'Reviewed Memory revisions',
+          'Topic changes publish after review, and history reads the corresponding revision. A later failure preserves topics already published successfully while leaving unreviewed changes unpublished.'
+        ),
+        item(
+          'Memory diffs retain their place',
+          'Diff views wait for content and highlighting to be ready before display, reuse shared processing, and retain expanded items as results update.'
+        ),
+        item(
+          'Configured account allowance',
+          'Account menus and usage views read the monthly token allowance configured by the service. Monthly boundaries and daily activity follow the account timezone.'
+        ),
+        item(
+          'Recorded conversation usage',
+          'After a run finishes, its conversation can load recorded token consumption without loading a full usage report. Loading, retry, and missing-data states remain distinct; unavailable usage is not presented as zero.'
+        ),
+        item(
+          'Plan and usage context',
+          'Review monthly records, model distribution, daily usage, and usage estimates. Plan names and prices remain a Beta preview. On-Demand Usage and Spend Limit are local account preferences and do not enable billing or enforce a provider spending cap.'
+        ),
+        item(
+          'Long conversations and inactive workspaces',
+          'Chat reuses stable message views, retains active content and pending approvals, and reduces updates in hidden workspaces. These changes reduce repeated rendering while keeping the current conversation state available.'
+        ),
+        item(
+          'Session lists and restored tabs',
+          'Active sessions, archives, and message previews share more consistent identity handling. Restored workspace tabs retain the intended conversation, and sidebar titles and menus handle long names more consistently.'
+        ),
+        item(
+          'Separate files and sources panels',
+          'Analysis files and cited sources have distinct views and independently saved panel widths. Source navigation keeps the relevant conversation and reference identity.'
+        ),
+        item(
+          'CSV parsing and spreadsheet drawing',
+          'CSV parsing and supported read-only workbook drawing use workers. Editing, selection, formulas, and commands retain their existing workbook ownership. Hidden tables pause extra drawing, and stale frames are discarded after data, sheet, theme, or size changes.'
+        ),
+        item(
+          'Literal CSV contents and cancellation',
+          'CSV cells retain their original text rather than being silently reinterpreted. Cancelling parsing stops its worker, and loading failures and workspace switches keep their own handling.'
+        ),
+        item(
+          'Command menus and composer controls',
+          'Command menus share sizing, scrolling, keyboard selection, and focus behavior. Model and reasoning shortcuts, account mentions, attachment icons, and account last-four-digit labels receive corresponding refinements.'
+        ),
+        item(
+          'Filters and date selection',
+          'Multi-select filters, category selection, and operator menus preserve the intended selection. Date ranges handle initial positioning and subsequent changes more consistently.'
+        ),
+        item(
+          'Tooltips and interface surfaces',
+          'Tooltips share hover delays, consecutive switching, Escape dismissal, and behavior after clicks or focus loss. Dark surfaces, dialogs, and feedback controls use more consistent neutral backgrounds and text.'
+        ),
+        item(
+          'Complete financial reads',
+          'Complete transaction queries retain the requested scope and include the account, category, status, and billing-period context of subscriptions and installments. Repeated complete reads can reuse their results without dropping evidence references.'
+        ),
+        item(
+          'Account search and market requests',
+          'Account search loads balances for matching accounts instead of unrelated accounts. Blocking market-quote requests are isolated from other analysis work.'
+        ),
+        item(
+          'Financial methods with fewer fixed templates',
+          'Skills retain domain methods, factual sources, assumptions, and applicability conditions while removing repeated instructions and rigid report templates. The analysis can follow the question without requiring the same report shape each time.'
+        ),
+        item(
+          'Product guides and privacy explanations',
+          'Updated guides cover General, Profile, data controls, model preferences, suggestions, Memory, usage, Help, and sources. General and Plan & usage documentation distinguishes reporting currency, actual usage, configured allowances, and preview pricing; navigation, privacy, and troubleshooting explanations are also updated.'
+        ),
       ]),
       group('Fixed', [
-        item('One final answer across live chat and history', 'Final answers follow the same verification, publication, and restoration path. Reopening a conversation preserves source identity, formatted values, and pending approval state without creating a second answer.'),
-        item('Transaction fields keep their meaning', 'Transaction reads retain field labels, date types, account identity, categories, and subscription or installment context. Complete reads preserve their requested scope and evidence references.'),
-        item('Historical balance repair and statement attribution', 'Imported balances retain their business dates. Supported history repairs remain reviewable proposals, and balance adjustments settle only explicitly associated credit-card statements.'),
-        item('Proposal states and precise amounts', 'Proposal cards preserve individual approval outcomes and decimal amount strings. Mixed decisions, reconciliations, and account details remain consistent with the server-owned proposal group.'),
-        item('Suggestions respond to input intent', 'Automatic focus no longer opens suggestions on its own. Pointer entry, keyboard input, Chinese composition, and paste can reveal them; leaving the composer hides them without losing a selected prompt.'),
-        item('Desktop and chart recovery', 'Trusted application pages can recover after renderer loss. Charts retain valid measurements while hidden and keep their data, axes, and reveal transitions synchronized.'),
+        item(
+          'One final answer in live and restored chat',
+          'Final answers complete evidence checks before publication and restore through the same canonical path. Reopening a conversation retains that result instead of constructing a different final answer.'
+        ),
+        item(
+          'Restored sources, values, and copied answers',
+          'Saved conversations preserve source identity, complete formatted-value markers, and copyable answer content that could previously be lost during restoration.'
+        ),
+        item(
+          'Evidence attached to the intended claim',
+          'Checks preserve the correspondence between amounts, dates, literal text, record identity, table references, and formula inputs. This addresses misplaced references even when a displayed number itself looks correct.'
+        ),
+        item(
+          'Typed transaction fields',
+          'Transaction queries and subsequent processing retain field names and the meaning of dates and other typed values, along with their account and recurring-record context.'
+        ),
+        item(
+          'Publication dates and source excerpts',
+          'Web sources expose publication dates when confirmed by their metadata and excerpts when available. Fetch time is not substituted for a missing publication date.'
+        ),
+        item(
+          'Cancellation, failures, and pending approvals',
+          'Cancelled or failed runs withdraw temporary answer previews. Conversation restoration retains pending approval state and avoids publishing the final answer twice.'
+        ),
+        item(
+          'Credit-card statement attribution',
+          'Balance adjustments settle only explicitly associated credit-card statements instead of also handling unrelated statements.'
+        ),
+        item(
+          'Mixed proposal decisions',
+          'Proposal cards retain each item’s actual outcome when some changes are approved and others rejected. The display follows the server-owned proposal group.'
+        ),
+        item(
+          'Precise amounts and reconciliation details',
+          'Amounts returned as exact decimal strings display correctly. Reconciliation cards and expanded account details preserve their intended values and interactions.'
+        ),
+        item(
+          'Suggestions follow input intent',
+          'Automatic composer focus no longer opens suggestions on its own. Pointer interaction, typing, Chinese input composition, and paste can reveal them; leaving the composer hides the list while retaining a selected prompt.'
+        ),
+        item(
+          'Suggestion research retries',
+          'Temporary network or model-service failures receive bounded retries. Inputs that exceed the available budget stop ineffective retries, while previously cached suggestions remain available.'
+        ),
+        item(
+          'DeepSeek streaming and output limits',
+          'Temporary response phases and streamed content retain their intended meaning. Reaching the output budget preserves the actual stop reason instead of causing ineffective repeated requests.'
+        ),
+        item(
+          'Continuing an approved tool operation',
+          'Permission resumes validate the capability being continued, fixing supported operations that could not proceed after approval.'
+        ),
+        item(
+          'Chart ranges, axes, and reveal transitions',
+          'Changing a chart range keeps its data and axes synchronized with the reveal transition. Hidden or zero-sized charts retain their last valid measurement for redisplay, addressing empty frames and incorrect ranges.'
+        ),
+        item(
+          'Desktop renderer and backend recovery',
+          'Trusted application pages can reload after renderer loss without unexpectedly reloading during application exit. Backend recovery refreshes related data, and application links reuse an existing window where appropriate.'
+        ),
       ]),
       group('Security', [
-        item('Scoped financial changes', 'Budget and installment changes validate active categories and ledger ownership. Permission resumes validate the capability being continued, and diagnostics bound traversal and attachment size before encoding.'),
+        item(
+          'Category and ledger ownership checks',
+          'Budget changes validate active categories, and installment confirmation validates the owning ledger before modifying records.'
+        ),
+        item(
+          'Bounded diagnostics and attachments',
+          'Error diagnostics limit object traversal and attachment size before encoding, including large objects and circular references.'
+        ),
       ]),
-    ],
+    ]
   ),
-
 ]

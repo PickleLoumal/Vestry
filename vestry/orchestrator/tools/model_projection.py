@@ -1838,6 +1838,24 @@ def project_accounts_read_for_model(output: Any) -> Any:
     }
 
 
+def _card_spending_progress_view(
+    statement: dict[str, Any], locators: dict[str, Any], prefix: str
+) -> Any:
+    progress = statement.get("spending_progress")
+    if not isinstance(progress, dict):
+        return None
+    return {
+        field: locators.get(f"{prefix}.spending_progress.{field}")
+        for field in (
+            "credit_limit",
+            "projected_due_date_amount",
+            "daily_average_amount",
+            "as_of_date",
+            "exhaustion_date",
+        )
+    } | {"series_locator": f"{prefix}.spending_progress"}
+
+
 def project_card_statement_for_model(output: Any) -> Any:
     """Only assistant-visible cycle records reach the evidence projection."""
     if not isinstance(output, dict):
@@ -1869,9 +1887,14 @@ def project_card_statement_for_model(output: Any) -> Any:
                 ),
                 "statements": [
                     {
-                        key: locators.get(f"cards.{i}.statements.{j}.{key}", value)
-                        for key, value in statement.items()
-                        if key != "manually_closed"
+                        **{
+                            key: locators.get(f"cards.{i}.statements.{j}.{key}", value)
+                            for key, value in statement.items()
+                            if key not in {"manually_closed", "spending_progress"}
+                        },
+                        "spending_progress": _card_spending_progress_view(
+                            statement, locators, f"cards.{i}.statements.{j}"
+                        ),
                     }
                     for j, statement in enumerate(card["statements"])
                 ],

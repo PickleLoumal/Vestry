@@ -18,7 +18,11 @@ type Navigate = (path: string) => void
 
 const SIMPLE_RESULTS: Record<string, { title: string; viewPath: string; icon: ReactNode }> = {
   budget_plan: { title: 'Budget plan saved', viewPath: '/budgeting', icon: toastIcons.budget },
-  credit_card_statement_control: { title: 'Statement updated', viewPath: '/accounts', icon: toastIcons.save },
+  credit_card_statement_control: {
+    title: 'Statement updated',
+    viewPath: '/accounts',
+    icon: toastIcons.save,
+  },
   credit_card_payment: { title: 'Payment recorded', viewPath: '/accounts', icon: toastIcons.save },
   account_reconciliation: {
     title: 'Account balance reconciled',
@@ -215,14 +219,14 @@ function undoAction(group: ProposalGroupView): {
 export function showApprovedProposalToast(
   group: ProposalGroupView,
   navigate: Navigate,
-  queryClient: QueryClient,
-  openAccount?: (accountId: string) => Promise<void>
+  queryClient: QueryClient
 ): void {
   const content = proposalToastContent(group)
   const undo = undoAction(group)
-  const viewPath = content.viewPath
-  const accountId = content.accountId
-  const hasView = Boolean(viewPath || (accountId && openAccount))
+  const viewPath = content.accountId
+    ? `/accounts/${encodeURIComponent(content.accountId)}`
+    : content.viewPath
+  const hasView = Boolean(viewPath)
   let undoing = false
   const toastId = toast.success(content.title, {
     icon: content.icon,
@@ -233,13 +237,7 @@ export function showApprovedProposalToast(
         size="xs"
         className={undo ? undefined : 'ml-auto'}
         onClick={() => {
-          if (accountId && openAccount) {
-            void openAccount(accountId)
-              .then(() => toast.dismiss(toastId))
-              .catch(() => {
-                toast.error('Unable to open account. Please try again.')
-              })
-          } else if (viewPath) {
+          if (viewPath) {
             toast.dismiss(toastId)
             navigate(viewPath)
           }

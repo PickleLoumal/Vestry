@@ -132,6 +132,7 @@
   margin-inline-end: 2px;
   opacity: 0;
   pointer-events: none;
+  transition: opacity 150ms;
 }
 .sidebar-row:hover > .sidebar-row-actions,
 .sidebar-row:focus-visible > .sidebar-row-actions,
@@ -240,16 +241,6 @@
   width: min(20rem, calc(100vw - 16px));
   max-width: 100%;
   padding: 6px 8px;
-}
-.session-preview-summary {
-  animation: session-preview-reveal 120ms ease-out both;
-}
-@keyframes session-preview-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .session-preview-summary { animation: none; }
 }
 .codex-session-hover-title {
   display: -webkit-box;

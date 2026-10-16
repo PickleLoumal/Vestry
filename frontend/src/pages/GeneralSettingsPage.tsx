@@ -1,7 +1,6 @@
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
-import { TimezoneMapSelectDialog } from '@/components/profile/TimezoneMapSelectDialog'
 import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
 import { MenuBarSetting } from '@/components/settings/MenuBarSetting'
 import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
@@ -20,8 +19,13 @@ import currencyCodes from '@/shared/currency-codes.json'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTheme } from 'next-themes'
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { toast } from 'sonner'
+
+const loadTimezoneDialog = () => import('@/components/profile/TimezoneMapSelectDialog')
+const TimezoneMapSelectDialog = lazy(() =>
+  loadTimezoneDialog().then((module) => ({ default: module.TimezoneMapSelectDialog }))
+)
 
 const groupClass = `${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`
 
@@ -117,6 +121,12 @@ export function GeneralSettingsPage() {
             <button
               type="button"
               disabled={!me || timezoneSaving}
+              onPointerEnter={() => {
+                void loadTimezoneDialog().catch(() => {})
+              }}
+              onFocus={() => {
+                void loadTimezoneDialog().catch(() => {})
+              }}
               onClick={() => setTimezoneOpen(true)}
               aria-label={fields.timezone.text}
               className="flex h-8 items-center justify-end gap-2 rounded-[9px] border border-border px-2.5 text-[13px] hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong disabled:opacity-50"
@@ -154,12 +164,16 @@ export function GeneralSettingsPage() {
           {error}
         </p>
       )}
-      <TimezoneMapSelectDialog
-        open={timezoneOpen}
-        value={timezone}
-        onOpenChange={setTimezoneOpen}
-        onValueChange={(value) => void saveTimezone(value)}
-      />
+      {timezoneOpen && (
+        <Suspense fallback={null}>
+          <TimezoneMapSelectDialog
+            open={timezoneOpen}
+            value={timezone}
+            onOpenChange={setTimezoneOpen}
+            onValueChange={(value) => void saveTimezone(value)}
+          />
+        </Suspense>
+      )}
     </SettingsPage>
   )
 }

@@ -493,6 +493,28 @@ class LedgerCardStatementReadResponse(BaseModel):
         return self
 
 
+class LedgerCardCycleSpendingProgress(BaseModel):
+    """Canonical chart series; projections are estimates, never amounts due."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    as_of_date: str
+    period_day_count: int
+    observed_day_count: int
+    closing_day: int
+    credit_limit: ExactDecimal | None
+    daily_spend: list[ExactDecimal] | None
+    cumulative_spend: list[ExactDecimal] | None
+    daily_payments: list[ExactDecimal] | None
+    cumulative_payments: list[ExactDecimal] | None
+    daily_statement_balances: list[ExactDecimal | None] | None
+    projected_cumulative_spend: list[ExactDecimal]
+    projected_due_date_amount: ExactDecimal | None
+    daily_average_amount: ExactDecimal | None
+    exhaustion_day: float | None
+    exhaustion_date: str | None
+
+
 class LedgerStatementHistoryItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -518,6 +540,9 @@ class LedgerStatementHistoryItem(BaseModel):
     carry_forward_disabled: bool
     is_confirmed: bool
     payment_attribution_basis: str
+    is_current: bool = False
+    payment_eligible: bool = False
+    spending_progress: LedgerCardCycleSpendingProgress | None = None
 
 
 class LedgerCardStatementHistoryItem(LedgerAccountIdentitySnapshot):

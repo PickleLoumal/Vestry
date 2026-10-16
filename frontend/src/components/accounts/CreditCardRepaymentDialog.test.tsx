@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
+import { describe, expect, it, vi } from 'vitest'
 import { CreditCardRepaymentDialog } from './CreditCardRepaymentDialog'
 
-function setup(currency = 'HKD') {
+function setup(currency = 'HKD', overview = false) {
   const preview = vi.fn().mockResolvedValue({
     payment_amount: '800.00',
     funding_amount: '800.00',
@@ -15,46 +15,63 @@ function setup(currency = 'HKD') {
   const submit = vi.fn().mockResolvedValue({ remainingAmount: 678 })
   render(
     <MemoryRouter>
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <CreditCardRepaymentDialog
-        open
-        cardAccount={{
-          id: 'card',
-          name: 'Visa Gold',
-          type: 'credit_card',
-          currency_code: 'HKD',
-          current_balance: -1000,
-        }}
-        fundingAccounts={[
-          {
-            id: 'cash',
-            name: 'Cash account',
-            type: 'asset',
-            currency_code: currency,
-            current_balance: 5000,
-          },
-        ]}
-        defaultFundingAccountId="cash"
-        cycleStartDate="2026-08-14"
-        closingDate="2026-09-14"
-        dueDate="2026-10-08"
-        paymentDate="2026-09-28"
-        minimumAmount={100}
-        minimumAvailable
-        remainingAmount={1000}
-        remainingAvailable
-        onOpenChange={vi.fn()}
-        onPreview={preview}
-        onSubmit={submit}
-      />
-    </QueryClientProvider>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <CreditCardRepaymentDialog
+          open
+          cardAccount={{
+            id: 'card',
+            name: 'Visa Gold',
+            type: 'credit_card',
+            currency_code: 'HKD',
+            current_balance: -1000,
+          }}
+          fundingAccounts={[
+            {
+              id: 'cash',
+              name: 'Cash account',
+              type: 'asset',
+              currency_code: currency,
+              current_balance: 5000,
+            },
+          ]}
+          defaultFundingAccountId="cash"
+          cycleStartDate="2026-08-14"
+          closingDate="2026-09-14"
+          dueDate="2026-10-08"
+          paymentDate="2026-09-28"
+          minimumAmount={100}
+          minimumAvailable
+          remainingAmount={1000}
+          remainingAvailable
+          onOpenChange={vi.fn()}
+          onPreview={preview}
+          onSubmit={submit}
+        />
+      </QueryClientProvider>
     </MemoryRouter>
   )
+  if (!overview) fireEvent.click(screen.getByRole('button', { name: 'Make a payment' }))
   return { preview, submit }
 }
 describe('server-owned statement payment', () => {
+  it('restores the dated overview and Back transition without recording a payment', async () => {
+    const { preview, submit } = setup('HKD', true)
+    expect(
+      screen.getByLabelText('Statement 2026-08-14 to 2026-09-14. Payment due 2026-10-08.')
+    ).toBeInTheDocument()
+    expect(screen.getByText('Aug 14 – Sep 14')).toBeInTheDocument()
+    expect(screen.getByText('Payment window')).toBeInTheDocument()
+    expect(screen.getByText('In 10 days')).toHaveAttribute('title', '2026-10-08')
+    fireEvent.click(screen.getByRole('button', { name: 'Make a payment' }))
+    expect(await screen.findByLabelText('Payment amount in HKD')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByRole('button', { name: 'Make a payment' })).toBeInTheDocument()
+    expect(preview).not.toHaveBeenCalled()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
   it('records the exact preview and selected payment date with one submission', async () => {
     const { preview, submit } = setup()
     fireEvent.change(screen.getByLabelText('Payment amount in HKD'), { target: { value: '800' } })

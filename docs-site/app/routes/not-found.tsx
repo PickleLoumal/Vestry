@@ -1,5 +1,9 @@
 import { Link } from "react-router";
 
+export function loader() {
+  throw new Response("Not found", { status: 404 });
+}
+
 export function meta() {
   return [{ title: "Page not found — Vestry Docs" }];
 }

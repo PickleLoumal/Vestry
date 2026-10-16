@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CreditCardCycleSpendingProgress } from './creditCardCycleSpendingProgress'
 import type { CreditCardStatementResponseActivityAmounts } from './creditCardStatementResponseActivityAmounts'
 import type { CreditCardStatementResponseClosingBalanceKind } from './creditCardStatementResponseClosingBalanceKind'
 import type { CreditCardStatementResponseCycleState } from './creditCardStatementResponseCycleState'
@@ -89,4 +90,5 @@ export interface CreditCardStatementResponse {
   reminder_reason: string
   recommendation_allowed: boolean
   notes?: string | null
+  spending_progress?: CreditCardCycleSpendingProgress | null
 }

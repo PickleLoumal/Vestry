@@ -183,10 +183,6 @@ async function buildDiagnostics(): Promise<Record<string, unknown>> {
   }
 }
 
-export async function previewFeedbackDiagnostics(): Promise<Record<string, unknown>> {
-  return buildDiagnostics()
-}
-
 async function invoke(payload: FeedbackPayload): Promise<BetaFeedbackReceipt> {
   const id = await sendTelemetryFeedback(payload)
   return {

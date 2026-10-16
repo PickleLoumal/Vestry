@@ -22,6 +22,7 @@ import {
   type QueryClient,
   type QueryFilters,
   keepPreviousData,
+  infiniteQueryOptions,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -169,7 +170,7 @@ export type QuantCashFlowMonths = NonNullable<QuantDeepScanRequest['cash_flow_mo
 /** Longest canonical metrics window supported by Quant deepscan. */
 export const QUANT_OVERVIEW_CASH_FLOW_MONTHS: QuantCashFlowMonths = 12
 
-function overviewPeriodQueryOptions(startDate: string, endDate: string) {
+export function overviewPeriodQueryOptions(startDate: string, endDate: string) {
   return {
     queryKey: quantKeys.overviewPeriod(startDate, endDate),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
@@ -219,7 +220,7 @@ type TransactionsListQueryParams = {
   enabled?: boolean
 }
 
-function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) {
+export function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) {
   // Backend max limit is 500 (higher for date-filtered monthly views)
   const {
     page = 1,
@@ -292,10 +293,10 @@ export function useTransactionsList(params: TransactionsListQueryParams = {}) {
 }
 
 /** Paginated history sharing the canonical transaction transport and invalidation. */
-export function useTransactionsInfiniteList(
+export function transactionsInfiniteListQueryOptions(
   params: Omit<TransactionsListQueryParams, 'page' | 'allPages'> = {}
 ) {
-  return useInfiniteQuery({
+  return infiniteQueryOptions({
     queryKey: [...transactionKeys.list(params), 'infinite'],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
@@ -309,19 +310,25 @@ export function useTransactionsInfiniteList(
   })
 }
 
+export function useTransactionsInfiniteList(
+  params: Omit<TransactionsListQueryParams, 'page' | 'allPages'> = {}
+) {
+  return useInfiniteQuery(transactionsInfiniteListQueryOptions(params))
+}
+
 /**
  * Fetch the category x month matrix for the Accounts overview.
  *
  * Hand-written until Orval regenerates `/quant/category-matrix`. Returns per-
  * category income/expense rollups plus aligned `cash_series` / `net_series`.
  */
-export function useCategoryMatrix(
+export function categoryMatrixQueryOptions(
   params: { months?: number; tag?: string | null; enabled?: boolean } = {}
 ) {
   const { months = 12, tag, enabled = true } = params
   const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
 
-  return useQuery({
+  return {
     queryKey: quantKeys.categoryMatrix({ months, tag: tagNorm ?? null }),
     enabled,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -334,10 +341,14 @@ export function useCategoryMatrix(
     },
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
-  })
+  }
 }
 
-export function useTransactionSummary(
+export function useCategoryMatrix(params: Parameters<typeof categoryMatrixQueryOptions>[0] = {}) {
+  return useQuery(categoryMatrixQueryOptions(params))
+}
+
+export function transactionSummaryQueryOptions(
   params: {
     accountId?: string
     startDate?: string
@@ -360,7 +371,7 @@ export function useTransactionSummary(
     enabled = true,
   } = params
 
-  return useQuery({
+  return {
     queryKey: transactionKeys.summary({
       accountId,
       startDate,
@@ -391,7 +402,13 @@ export function useTransactionSummary(
     },
     placeholderData: accountId ? undefined : keepPreviousData,
     staleTime: 30_000,
-  })
+  }
+}
+
+export function useTransactionSummary(
+  params: Parameters<typeof transactionSummaryQueryOptions>[0] = {}
+) {
+  return useQuery(transactionSummaryQueryOptions(params))
 }
 
 type TransactionCategoryBreakdownQueryParams = {
@@ -564,10 +581,10 @@ export function useTransactionAccounts(options?: { enabled?: boolean }) {
     queryKey: transactionKeys.accounts,
     enabled: options?.enabled ?? true,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const { accounts } = await customFetch<AllAccountsResponse>(
-        '/transactions/accounts/all',
-        { method: 'GET', signal }
-      )
+      const { accounts } = await customFetch<AllAccountsResponse>('/transactions/accounts/all', {
+        method: 'GET',
+        signal,
+      })
       return { source_accounts: accounts, destination_accounts: accounts }
     },
     staleTime: 5 * 60_000, // 5 minutes (accounts don't change often)

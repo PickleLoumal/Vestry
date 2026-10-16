@@ -10,10 +10,6 @@ import * as zod from 'zod'
 /**
  * @summary Reset Account
  */
-export const getAiUsageAiUsageGetResponseMonthlyTokenLimitExclusiveMin = 0
-
-export const getAiTokenTotalsAiUsageTokensGetResponseMonthlyTokenLimitExclusiveMin = 0
-
 export const ResetAccountAccountResetPostHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
@@ -619,6 +615,8 @@ export const GetAiUsageAiUsageGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const getAiUsageAiUsageGetResponseMonthlyTokenLimitExclusiveMin = 0
+
 export const getAiUsageAiUsageGetResponseTotalsRequestsMin = 0
 
 export const getAiUsageAiUsageGetResponseTotalsInputTokensMin = 0
@@ -1102,6 +1100,8 @@ export const GetAiTokenTotalsAiUsageTokensGetQueryParams = zod.object({
 export const GetAiTokenTotalsAiUsageTokensGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
+
+export const getAiTokenTotalsAiUsageTokensGetResponseMonthlyTokenLimitExclusiveMin = 0
 
 export const getAiTokenTotalsAiUsageTokensGetResponseTotalTokensMin = 0
 
@@ -3490,61 +3490,57 @@ export const listTransactionsTransactionsListGetQueryCategoryOperatorDefault = `
 export const listTransactionsTransactionsListGetQueryIncludeDescendantsDefault = true
 
 export const ListTransactionsTransactionsListGetQueryParams = zod.object({
-	page: zod
-		.number()
-		.min(1)
-		.default(listTransactionsTransactionsListGetQueryPageDefault)
-		.describe("Page number"),
-	limit: zod
-		.number()
-		.min(1)
-		.max(listTransactionsTransactionsListGetQueryLimitMax)
-		.default(listTransactionsTransactionsListGetQueryLimitDefault)
-		.describe("Records per page"),
-	account_id: zod
-		.union([zod.string().uuid(), zod.null()])
-		.optional()
-		.describe("Filter by source or destination account before pagination"),
-	subscription_id: zod
-		.union([zod.string().uuid(), zod.null()])
-		.optional()
-		.describe("Filter by subscription before pagination"),
-	start_date: zod
-		.union([zod.string().date(), zod.null()])
-		.optional()
-		.describe("Filter by start date"),
-	end_date: zod
-		.union([zod.string().date(), zod.null()])
-		.optional()
-		.describe("Filter by end date"),
-	tag: zod
-		.union([zod.array(zod.string()), zod.null()])
-		.optional()
-		.describe(
-			"Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.",
-		),
-	category_id: zod
-		.union([zod.array(zod.string()), zod.null()])
-		.optional()
-		.describe("Filter by category id (Accounts matrix drill-down)"),
-	root_category_id: zod
-		.union([zod.string().uuid(), zod.null()])
-		.optional()
-		.describe("Filter by the root category saved at booking time"),
-	tag_operator: zod
-		.enum(["any", "not"])
-		.default(listTransactionsTransactionsListGetQueryTagOperatorDefault)
-		.describe("Include or exclude the selected tag values."),
-	category_operator: zod
-		.enum(["any", "not"])
-		.default(listTransactionsTransactionsListGetQueryCategoryOperatorDefault)
-		.describe("Include or exclude the selected category subtrees."),
-	include_descendants: zod
-		.boolean()
-		.default(listTransactionsTransactionsListGetQueryIncludeDescendantsDefault)
-		.describe("When category_id is set, include all descendant categories."),
-});
-
+  page: zod
+    .number()
+    .min(1)
+    .default(listTransactionsTransactionsListGetQueryPageDefault)
+    .describe('Page number'),
+  limit: zod
+    .number()
+    .min(1)
+    .max(listTransactionsTransactionsListGetQueryLimitMax)
+    .default(listTransactionsTransactionsListGetQueryLimitDefault)
+    .describe('Records per page'),
+  account_id: zod
+    .union([zod.string().uuid(), zod.null()])
+    .optional()
+    .describe('Filter by source or destination account before pagination'),
+  subscription_id: zod
+    .union([zod.string().uuid(), zod.null()])
+    .optional()
+    .describe('Filter by subscription before pagination'),
+  start_date: zod
+    .union([zod.string().date(), zod.null()])
+    .optional()
+    .describe('Filter by start date'),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
+  tag: zod
+    .union([zod.array(zod.string()), zod.null()])
+    .optional()
+    .describe(
+      'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: Fixed Expenses, Daily Expenses, Unexpected Expenses.'
+    ),
+  category_id: zod
+    .union([zod.array(zod.string()), zod.null()])
+    .optional()
+    .describe('Filter by category id (Accounts matrix drill-down)'),
+  root_category_id: zod
+    .union([zod.string().uuid(), zod.null()])
+    .optional()
+    .describe('Filter by the root category saved at booking time'),
+  tag_operator: zod
+    .enum(['any', 'not'])
+    .default(listTransactionsTransactionsListGetQueryTagOperatorDefault)
+    .describe('Include or exclude the selected tag values.'),
+  category_operator: zod
+    .enum(['any', 'not'])
+    .default(listTransactionsTransactionsListGetQueryCategoryOperatorDefault)
+    .describe('Include or exclude the selected category subtrees.'),
+  include_descendants: zod
+    .boolean()
+    .default(listTransactionsTransactionsListGetQueryIncludeDescendantsDefault)
+    .describe('When category_id is set, include all descendant categories.'),
+})
 
 export const ListTransactionsTransactionsListGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
@@ -3612,6 +3608,16 @@ export const ListTransactionsTransactionsListGetResponse = zod
             .default(
               listTransactionsTransactionsListGetResponseTransactionsItemExcludeFromEiDefault
             ),
+          account_balance_after: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe(
+              'Posted ledger balance after this entry for the requested account; null when history is unavailable. Same-day entries follow transaction creation order.'
+            ),
+          account_balance_currency: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Native currency of the requested account balance.'),
           amount_base: zod
             .number()
             .describe(
@@ -4093,6 +4099,16 @@ export const GetTransactionTransactionsTransactionIdGetResponse = zod
     exclude_from_ei: zod
       .boolean()
       .default(getTransactionTransactionsTransactionIdGetResponseExcludeFromEiDefault),
+    account_balance_after: zod
+      .union([zod.number(), zod.null()])
+      .optional()
+      .describe(
+        'Posted ledger balance after this entry for the requested account; null when history is unavailable. Same-day entries follow transaction creation order.'
+      ),
+    account_balance_currency: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Native currency of the requested account balance.'),
     amount_base: zod
       .number()
       .describe(
@@ -4937,10 +4953,10 @@ export const ReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTarget
       id: zod.string(),
       account_id: zod.string(),
       currency: zod.string(),
-      balance_before: zod.number(),
-      target_balance: zod.number(),
-      difference_amount: zod.number(),
-      balance_after: zod.number(),
+      balance_before: zod.string(),
+      target_balance: zod.string(),
+      difference_amount: zod.string(),
+      balance_after: zod.string(),
       correction_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
       status: zod.string(),
       notes: zod.union([zod.string(), zod.null()]).optional(),
@@ -4970,10 +4986,10 @@ export const ListAccountReconciliationsAccountsAccountIdReconciliationsGetRespon
     id: zod.string(),
     account_id: zod.string(),
     currency: zod.string(),
-    balance_before: zod.number(),
-    target_balance: zod.number(),
-    difference_amount: zod.number(),
-    balance_after: zod.number(),
+    balance_before: zod.string(),
+    target_balance: zod.string(),
+    difference_amount: zod.string(),
+    balance_after: zod.string(),
     correction_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     status: zod.string(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
@@ -5004,10 +5020,10 @@ export const GetAccountReconciliationAccountsAccountIdReconciliationsReconciliat
     id: zod.string(),
     account_id: zod.string(),
     currency: zod.string(),
-    balance_before: zod.number(),
-    target_balance: zod.number(),
-    difference_amount: zod.number(),
-    balance_after: zod.number(),
+    balance_before: zod.string(),
+    target_balance: zod.string(),
+    difference_amount: zod.string(),
+    balance_after: zod.string(),
     correction_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     status: zod.string(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
@@ -5049,14 +5065,14 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCa
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneCreditLimitOneMin = 0
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneStatementDayOneMax = 31
-
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOnePaymentDueDayOneMax = 31
-
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneAprOneMin = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneAprOneMax = 100
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOnePlannedMonthlyPaymentOneExclusiveMin = 0
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneStatementDayOneMax = 31
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountPurchaseCount90dOneMin = 0
 
@@ -5143,30 +5159,18 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              statement_day: zod
-                .union([
-                  zod
-                    .number()
-                    .min(1)
-                    .max(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneStatementDayOneMax
-                    ),
-                  zod.null(),
-                ])
+              closing_date: zod
+                .union([zod.string().date(), zod.null()])
                 .optional()
-                .describe('Statement closing day; required when creating a credit card.'),
-              payment_due_day: zod
-                .union([
-                  zod
-                    .number()
-                    .min(1)
-                    .max(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOnePaymentDueDayOneMax
-                    ),
-                  zod.null(),
-                ])
+                .describe(
+                  'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+                ),
+              due_date: zod
+                .union([zod.string().date(), zod.null()])
                 .optional()
-                .describe('Payment due day; required when creating a credit card.'),
+                .describe(
+                  'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+                ),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -5194,6 +5198,32 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                   zod.null(),
                 ])
                 .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneStatementDayOneMax
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOnePaymentDueDayOneMax
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+              current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+              current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
+              next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -5591,6 +5621,8 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExclu
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManualCloseActionableDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseReminderDispositionDefault = `active`
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseSpendingProgressDefault =
+  null
 
 export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem = zod.object({
   id: zod.union([zod.string(), zod.null()]).optional(),
@@ -5706,6 +5738,34 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   reminder_reason: zod.string(),
   recommendation_allowed: zod.boolean(),
   notes: zod.union([zod.string(), zod.null()]).optional(),
+  spending_progress: zod
+    .union([
+      zod
+        .object({
+          as_of_date: zod.string(),
+          period_day_count: zod.number(),
+          observed_day_count: zod.number(),
+          credit_limit: zod.union([zod.number(), zod.null()]),
+          daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+          cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+          daily_payments: zod.union([zod.array(zod.number()), zod.null()]),
+          cumulative_payments: zod.union([zod.array(zod.number()), zod.null()]),
+          daily_statement_balances: zod
+            .union([zod.array(zod.union([zod.number(), zod.null()])), zod.null()])
+            .describe(
+              'Canonical end-of-day statement balances through closing or today; null before ledger coverage.'
+            ),
+          projected_cumulative_spend: zod.array(zod.number()),
+          projected_due_date_amount: zod.union([zod.number(), zod.null()]),
+          closing_day: zod.number(),
+          daily_average_amount: zod.union([zod.number(), zod.null()]),
+          exhaustion_day: zod.union([zod.number(), zod.null()]),
+          exhaustion_date: zod.union([zod.string(), zod.null()]),
+        })
+        .describe('Cycle charges and current-rate projection, separate from payment obligations.'),
+      zod.null(),
+    ])
+    .default(listCreditCardStatementsAccountsAccountIdStatementsGetResponseSpendingProgressDefault),
 })
 export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponse = zod.array(
   ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem
@@ -5879,6 +5939,8 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManuallyClosedDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManualCloseActionableDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementReminderDispositionDefault = `active`
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSpendingProgressDefault =
+  null
 
 export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponse =
   zod.object({
@@ -5998,6 +6060,38 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       reminder_reason: zod.string(),
       recommendation_allowed: zod.boolean(),
       notes: zod.union([zod.string(), zod.null()]).optional(),
+      spending_progress: zod
+        .union([
+          zod
+            .object({
+              as_of_date: zod.string(),
+              period_day_count: zod.number(),
+              observed_day_count: zod.number(),
+              credit_limit: zod.union([zod.number(), zod.null()]),
+              daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+              cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+              daily_payments: zod.union([zod.array(zod.number()), zod.null()]),
+              cumulative_payments: zod.union([zod.array(zod.number()), zod.null()]),
+              daily_statement_balances: zod
+                .union([zod.array(zod.union([zod.number(), zod.null()])), zod.null()])
+                .describe(
+                  'Canonical end-of-day statement balances through closing or today; null before ledger coverage.'
+                ),
+              projected_cumulative_spend: zod.array(zod.number()),
+              projected_due_date_amount: zod.union([zod.number(), zod.null()]),
+              closing_day: zod.number(),
+              daily_average_amount: zod.union([zod.number(), zod.null()]),
+              exhaustion_day: zod.union([zod.number(), zod.null()]),
+              exhaustion_date: zod.union([zod.string(), zod.null()]),
+            })
+            .describe(
+              'Cycle charges and current-rate projection, separate from payment obligations.'
+            ),
+          zod.null(),
+        ])
+        .default(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSpendingProgressDefault
+        ),
     }),
     transaction: zod.record(zod.string(), zod.unknown()),
   })
@@ -6043,6 +6137,8 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManuallyClosedDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManualCloseActionableDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseReminderDispositionDefault = `active`
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSpendingProgressDefault =
+  null
 
 export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponse =
   zod.object({
@@ -6161,6 +6257,38 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     reminder_reason: zod.string(),
     recommendation_allowed: zod.boolean(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    spending_progress: zod
+      .union([
+        zod
+          .object({
+            as_of_date: zod.string(),
+            period_day_count: zod.number(),
+            observed_day_count: zod.number(),
+            credit_limit: zod.union([zod.number(), zod.null()]),
+            daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            daily_payments: zod.union([zod.array(zod.number()), zod.null()]),
+            cumulative_payments: zod.union([zod.array(zod.number()), zod.null()]),
+            daily_statement_balances: zod
+              .union([zod.array(zod.union([zod.number(), zod.null()])), zod.null()])
+              .describe(
+                'Canonical end-of-day statement balances through closing or today; null before ledger coverage.'
+              ),
+            projected_cumulative_spend: zod.array(zod.number()),
+            projected_due_date_amount: zod.union([zod.number(), zod.null()]),
+            closing_day: zod.number(),
+            daily_average_amount: zod.union([zod.number(), zod.null()]),
+            exhaustion_day: zod.union([zod.number(), zod.null()]),
+            exhaustion_date: zod.union([zod.string(), zod.null()]),
+          })
+          .describe(
+            'Cycle charges and current-rate projection, separate from payment obligations.'
+          ),
+        zod.null(),
+      ])
+      .default(
+        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSpendingProgressDefault
+      ),
   })
 
 /**
@@ -6205,6 +6333,8 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManuallyClosedDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManualCloseActionableDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseReminderDispositionDefault = `active`
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSpendingProgressDefault =
+  null
 
 export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponse =
   zod.object({
@@ -6323,6 +6453,38 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     reminder_reason: zod.string(),
     recommendation_allowed: zod.boolean(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    spending_progress: zod
+      .union([
+        zod
+          .object({
+            as_of_date: zod.string(),
+            period_day_count: zod.number(),
+            observed_day_count: zod.number(),
+            credit_limit: zod.union([zod.number(), zod.null()]),
+            daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            daily_payments: zod.union([zod.array(zod.number()), zod.null()]),
+            cumulative_payments: zod.union([zod.array(zod.number()), zod.null()]),
+            daily_statement_balances: zod
+              .union([zod.array(zod.union([zod.number(), zod.null()])), zod.null()])
+              .describe(
+                'Canonical end-of-day statement balances through closing or today; null before ledger coverage.'
+              ),
+            projected_cumulative_spend: zod.array(zod.number()),
+            projected_due_date_amount: zod.union([zod.number(), zod.null()]),
+            closing_day: zod.number(),
+            daily_average_amount: zod.union([zod.number(), zod.null()]),
+            exhaustion_day: zod.union([zod.number(), zod.null()]),
+            exhaustion_date: zod.union([zod.string(), zod.null()]),
+          })
+          .describe(
+            'Cycle charges and current-rate projection, separate from payment obligations.'
+          ),
+        zod.null(),
+      ])
+      .default(
+        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSpendingProgressDefault
+      ),
   })
 
 /**
@@ -6348,14 +6510,14 @@ export const getAccountAccountsAccountIdGetResponseCreditCardOneIssuerOneMax = 2
 
 export const getAccountAccountsAccountIdGetResponseCreditCardOneCreditLimitOneMin = 0
 
-export const getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneMax = 31
-
-export const getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax = 31
-
 export const getAccountAccountsAccountIdGetResponseCreditCardOneAprOneMin = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardOneAprOneMax = 100
 
 export const getAccountAccountsAccountIdGetResponseCreditCardOnePlannedMonthlyPaymentOneExclusiveMin = 0
+
+export const getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneMax = 31
+
+export const getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax = 31
 
 export const getAccountAccountsAccountIdGetResponsePurchaseCount90dOneMin = 0
 
@@ -6429,26 +6591,18 @@ export const GetAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
-          statement_day: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneMax),
-              zod.null(),
-            ])
+          closing_date: zod
+            .union([zod.string().date(), zod.null()])
             .optional()
-            .describe('Statement closing day; required when creating a credit card.'),
-          payment_due_day: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax),
-              zod.null(),
-            ])
+            .describe(
+              'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+            ),
+          due_date: zod
+            .union([zod.string().date(), zod.null()])
             .optional()
-            .describe('Payment due day; required when creating a credit card.'),
+            .describe(
+              'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+            ),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6472,6 +6626,28 @@ export const GetAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
+          statement_day: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneMax),
+              zod.null(),
+            ])
+            .optional(),
+          payment_due_day: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax),
+              zod.null(),
+            ])
+            .optional(),
+          cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+          current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
+          next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
           installment_outstanding_amount: zod
             .union([zod.number(), zod.null()])
             .optional()
@@ -6589,10 +6765,6 @@ export const updateAccountAccountsAccountIdPutBodyCreditCardOneCreditLimitOneMin
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneCreditLimitTwoRegExp = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
-export const updateAccountAccountsAccountIdPutBodyCreditCardOneStatementDayOneMax = 31
-
-export const updateAccountAccountsAccountIdPutBodyCreditCardOnePaymentDueDayOneMax = 31
-
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneAprOneMin = 0
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneAprOneMax = 100
 
@@ -6665,26 +6837,18 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
               zod.null(),
             ])
             .optional(),
-          statement_day: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(updateAccountAccountsAccountIdPutBodyCreditCardOneStatementDayOneMax),
-              zod.null(),
-            ])
+          closing_date: zod
+            .union([zod.string().date(), zod.null()])
             .optional()
-            .describe('Statement closing day; required when creating a credit card.'),
-          payment_due_day: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(updateAccountAccountsAccountIdPutBodyCreditCardOnePaymentDueDayOneMax),
-              zod.null(),
-            ])
+            .describe(
+              'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+            ),
+          due_date: zod
+            .union([zod.string().date(), zod.null()])
             .optional()
-            .describe('Payment due day; required when creating a credit card.'),
+            .describe(
+              'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+            ),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6726,14 +6890,14 @@ export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneIss
 
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneCreditLimitOneMin = 0
 
-export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneStatementDayOneMax = 31
-
-export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
-
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneAprOneMin = 0
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneAprOneMax = 100
 
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOnePlannedMonthlyPaymentOneExclusiveMin = 0
+
+export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneStatementDayOneMax = 31
+
+export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
 
 export const updateAccountAccountsAccountIdPutResponseAccountOnePurchaseCount90dOneMin = 0
 
@@ -6822,30 +6986,18 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  statement_day: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneStatementDayOneMax
-                        ),
-                      zod.null(),
-                    ])
+                  closing_date: zod
+                    .union([zod.string().date(), zod.null()])
                     .optional()
-                    .describe('Statement closing day; required when creating a credit card.'),
-                  payment_due_day: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOnePaymentDueDayOneMax
-                        ),
-                      zod.null(),
-                    ])
+                    .describe(
+                      'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+                    ),
+                  due_date: zod
+                    .union([zod.string().date(), zod.null()])
                     .optional()
-                    .describe('Payment due day; required when creating a credit card.'),
+                    .describe(
+                      'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+                    ),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   repayment_behavior: zod
                     .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6873,6 +7025,32 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
+                  statement_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneStatementDayOneMax
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  payment_due_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOnePaymentDueDayOneMax
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+                  current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+                  current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
+                  next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -7019,14 +7197,14 @@ export const listAccountsAccountsGetResponseDataItemCreditCardOneIssuerOneMax = 
 
 export const listAccountsAccountsGetResponseDataItemCreditCardOneCreditLimitOneMin = 0
 
-export const listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOneMax = 31
-
-export const listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax = 31
-
 export const listAccountsAccountsGetResponseDataItemCreditCardOneAprOneMin = 0
 export const listAccountsAccountsGetResponseDataItemCreditCardOneAprOneMax = 100
 
 export const listAccountsAccountsGetResponseDataItemCreditCardOnePlannedMonthlyPaymentOneExclusiveMin = 0
+
+export const listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOneMax = 31
+
+export const listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax = 31
 
 export const listAccountsAccountsGetResponseDataItemPurchaseCount90dOneMin = 0
 
@@ -7109,26 +7287,18 @@ export const ListAccountsAccountsGetResponse = zod
                     zod.null(),
                   ])
                   .optional(),
-                statement_day: zod
-                  .union([
-                    zod
-                      .number()
-                      .min(1)
-                      .max(listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOneMax),
-                    zod.null(),
-                  ])
+                closing_date: zod
+                  .union([zod.string().date(), zod.null()])
                   .optional()
-                  .describe('Statement closing day; required when creating a credit card.'),
-                payment_due_day: zod
-                  .union([
-                    zod
-                      .number()
-                      .min(1)
-                      .max(listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax),
-                    zod.null(),
-                  ])
+                  .describe(
+                    'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+                  ),
+                due_date: zod
+                  .union([zod.string().date(), zod.null()])
                   .optional()
-                  .describe('Payment due day; required when creating a credit card.'),
+                  .describe(
+                    'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+                  ),
                 default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                 repayment_behavior: zod
                   .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -7152,6 +7322,28 @@ export const ListAccountsAccountsGetResponse = zod
                     zod.null(),
                   ])
                   .optional(),
+                statement_day: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(1)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOneMax),
+                    zod.null(),
+                  ])
+                  .optional(),
+                payment_due_day: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(1)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax),
+                    zod.null(),
+                  ])
+                  .optional(),
+                cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+                current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+                current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
+                next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
                 installment_outstanding_amount: zod
                   .union([zod.number(), zod.null()])
                   .optional()
@@ -7278,10 +7470,6 @@ export const createAccountAccountsPostBodyCreditCardOneCreditLimitOneMin = 0
 export const createAccountAccountsPostBodyCreditCardOneCreditLimitTwoRegExp = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
-export const createAccountAccountsPostBodyCreditCardOneStatementDayOneMax = 31
-
-export const createAccountAccountsPostBodyCreditCardOnePaymentDueDayOneMax = 31
-
 export const createAccountAccountsPostBodyCreditCardOneAprOneMin = 0
 export const createAccountAccountsPostBodyCreditCardOneAprOneMax = 100
 
@@ -7354,23 +7542,18 @@ export const CreateAccountAccountsPostBody = zod
               zod.null(),
             ])
             .optional(),
-          statement_day: zod
-            .union([
-              zod.number().min(1).max(createAccountAccountsPostBodyCreditCardOneStatementDayOneMax),
-              zod.null(),
-            ])
+          closing_date: zod
+            .union([zod.string().date(), zod.null()])
             .optional()
-            .describe('Statement closing day; required when creating a credit card.'),
-          payment_due_day: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(createAccountAccountsPostBodyCreditCardOnePaymentDueDayOneMax),
-              zod.null(),
-            ])
+            .describe(
+              'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+            ),
+          due_date: zod
+            .union([zod.string().date(), zod.null()])
             .optional()
-            .describe('Payment due day; required when creating a credit card.'),
+            .describe(
+              'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+            ),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -7400,7 +7583,7 @@ export const CreateAccountAccountsPostBody = zod
       ])
       .optional()
       .describe(
-        'Required for credit_card accounts; provide statement_day and payment_due_day (1-31).'
+        'Required for credit_card accounts; provide closing_date and due_date as concrete dates.'
       ),
     seed_statement: zod
       .union([
@@ -7430,14 +7613,14 @@ export const createAccountAccountsPostResponseAccountOneCreditCardOneIssuerOneMa
 
 export const createAccountAccountsPostResponseAccountOneCreditCardOneCreditLimitOneMin = 0
 
-export const createAccountAccountsPostResponseAccountOneCreditCardOneStatementDayOneMax = 31
-
-export const createAccountAccountsPostResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
-
 export const createAccountAccountsPostResponseAccountOneCreditCardOneAprOneMin = 0
 export const createAccountAccountsPostResponseAccountOneCreditCardOneAprOneMax = 100
 
 export const createAccountAccountsPostResponseAccountOneCreditCardOnePlannedMonthlyPaymentOneExclusiveMin = 0
+
+export const createAccountAccountsPostResponseAccountOneCreditCardOneStatementDayOneMax = 31
+
+export const createAccountAccountsPostResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
 
 export const createAccountAccountsPostResponseAccountOnePurchaseCount90dOneMin = 0
 
@@ -7524,30 +7707,18 @@ export const CreateAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  statement_day: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          createAccountAccountsPostResponseAccountOneCreditCardOneStatementDayOneMax
-                        ),
-                      zod.null(),
-                    ])
+                  closing_date: zod
+                    .union([zod.string().date(), zod.null()])
                     .optional()
-                    .describe('Statement closing day; required when creating a credit card.'),
-                  payment_due_day: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          createAccountAccountsPostResponseAccountOneCreditCardOnePaymentDueDayOneMax
-                        ),
-                      zod.null(),
-                    ])
+                    .describe(
+                      'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+                    ),
+                  due_date: zod
+                    .union([zod.string().date(), zod.null()])
                     .optional()
-                    .describe('Payment due day; required when creating a credit card.'),
+                    .describe(
+                      'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+                    ),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   repayment_behavior: zod
                     .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -7571,6 +7742,32 @@ export const CreateAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
+                  statement_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          createAccountAccountsPostResponseAccountOneCreditCardOneStatementDayOneMax
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  payment_due_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          createAccountAccountsPostResponseAccountOneCreditCardOnePaymentDueDayOneMax
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+                  current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+                  current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
+                  next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -7687,14 +7884,14 @@ export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCard
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneCreditLimitOneMin = 0
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneStatementDayOneMax = 31
-
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
-
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneAprOneMin = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneAprOneMax = 100
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOnePlannedMonthlyPaymentOneExclusiveMin = 0
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneStatementDayOneMax = 31
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountPurchaseCount90dOneMin = 0
 
@@ -7779,30 +7976,18 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              statement_day: zod
-                .union([
-                  zod
-                    .number()
-                    .min(1)
-                    .max(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneStatementDayOneMax
-                    ),
-                  zod.null(),
-                ])
+              closing_date: zod
+                .union([zod.string().date(), zod.null()])
                 .optional()
-                .describe('Statement closing day; required when creating a credit card.'),
-              payment_due_day: zod
-                .union([
-                  zod
-                    .number()
-                    .min(1)
-                    .max(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOnePaymentDueDayOneMax
-                    ),
-                  zod.null(),
-                ])
+                .describe(
+                  'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+                ),
+              due_date: zod
+                .union([zod.string().date(), zod.null()])
                 .optional()
-                .describe('Payment due day; required when creating a credit card.'),
+                .describe(
+                  'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+                ),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -7830,6 +8015,32 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneStatementDayOneMax
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOnePaymentDueDayOneMax
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+              current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+              current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
+              next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -7944,14 +8155,14 @@ export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCard
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneCreditLimitOneMin = 0
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneStatementDayOneMax = 31
-
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
-
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneAprOneMin = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneAprOneMax = 100
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOnePlannedMonthlyPaymentOneExclusiveMin = 0
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneStatementDayOneMax = 31
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountPurchaseCount90dOneMin = 0
 
@@ -8036,30 +8247,18 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              statement_day: zod
-                .union([
-                  zod
-                    .number()
-                    .min(1)
-                    .max(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneStatementDayOneMax
-                    ),
-                  zod.null(),
-                ])
+              closing_date: zod
+                .union([zod.string().date(), zod.null()])
                 .optional()
-                .describe('Statement closing day; required when creating a credit card.'),
-              payment_due_day: zod
-                .union([
-                  zod
-                    .number()
-                    .min(1)
-                    .max(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOnePaymentDueDayOneMax
-                    ),
-                  zod.null(),
-                ])
+                .describe(
+                  'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
+                ),
+              due_date: zod
+                .union([zod.string().date(), zod.null()])
                 .optional()
-                .describe('Payment due day; required when creating a credit card.'),
+                .describe(
+                  'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
+                ),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -8087,6 +8286,32 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
+              statement_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneStatementDayOneMax
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              payment_due_day: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOnePaymentDueDayOneMax
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+              current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+              current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
+              next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -9277,7 +9502,17 @@ export const getBudgetPlanBudgetsPlanGetResponseOneMonthRegExp = new RegExp(
 export const getBudgetPlanBudgetsPlanGetResponseOneEffectiveMonthRegExp = new RegExp(
   '^\\d{4}-(0[1-9]|1[0-2])$'
 )
+export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneCommitmentsAvailableDefault = false
+export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneObservedDayCountMin = 0
 
+export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneRateSampleDayCountMin = 0
+
+export const getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemAllocationStatsOneP50AmountDefault =
+  null
+export const getBudgetPlanBudgetsPlanGetResponseOneTagsItemAllocationStatsOneP50AmountDefault = null
+export const getBudgetPlanBudgetsPlanGetResponseOneProgressOneObservedDayCountMin = 0
+
+export const getBudgetPlanBudgetsPlanGetResponseOneProgressDefault = null
 export const getBudgetPlanBudgetsPlanGetResponseTwoQueryScopeMonthRegExp = new RegExp(
   '^\\d{4}-(0[1-9]|1[0-2])$'
 )
@@ -9391,6 +9626,98 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
           allocation_pct: zod.number(),
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
+          forecast: zod
+            .union([
+              zod.object({
+                method: zod.enum(['completed_day_average', 'fixed_adjusted_current_rate']),
+                pending_amount: zod.union([zod.number(), zod.null()]).optional(),
+                committed_amount: zod.union([zod.number(), zod.null()]).optional(),
+                commitments_available: zod
+                  .boolean()
+                  .default(
+                    getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneCommitmentsAvailableDefault
+                  ),
+                fixed_spent_amount: zod.union([zod.number(), zod.null()]).optional(),
+                commitments: zod
+                  .array(
+                    zod.object({
+                      occurrence_key: zod.string(),
+                      due_date: zod.string(),
+                      amount: zod.number(),
+                      source: zod.enum(['subscription', 'installment']),
+                    })
+                  )
+                  .optional(),
+                period_state: zod.enum(['current', 'past', 'future']),
+                status: zod.enum([
+                  'pending',
+                  'no_budget',
+                  'not_started',
+                  'period_complete',
+                  'within_budget',
+                  'budget_reached',
+                  'runs_out',
+                ]),
+                observed_day_count: zod
+                  .number()
+                  .min(
+                    getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneObservedDayCountMin
+                  ),
+                rate_sample_day_count: zod
+                  .number()
+                  .min(
+                    getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemForecastOneRateSampleDayCountMin
+                  ),
+                daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+                cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+                projected_cumulative_spend: zod.array(zod.number()),
+                daily_rate: zod.union([zod.number(), zod.null()]),
+                even_daily_amount: zod.union([zod.number(), zod.null()]),
+                remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+                projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+                utilization_pct: zod.union([zod.number(), zod.null()]),
+                projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+                pace_ratio: zod.union([zod.number(), zod.null()]),
+                exhaustion_day: zod.union([zod.number(), zod.null()]),
+                exhaustion_date: zod.union([zod.string(), zod.null()]),
+              }),
+              zod.null(),
+            ])
+            .optional(),
+          allocation_stats: zod
+            .union([
+              zod
+                .object({
+                  months: zod.array(zod.string()),
+                  mean_amount: zod.number(),
+                  three_month_average_amount: zod.number(),
+                  standard_deviation_amount: zod.number(),
+                  coefficient_of_variation: zod.union([zod.number(), zod.null()]),
+                  p75_amount: zod.number(),
+                  p90_amount: zod.number(),
+                  p95_amount: zod.number(),
+                  active_months: zod.number(),
+                  zero_months: zod.number(),
+                  p50_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .default(
+                      getBudgetPlanBudgetsPlanGetResponseOneCategoriesItemAllocationStatsOneP50AmountDefault
+                    ),
+                })
+                .describe('Complete-month spending distribution in the plan reporting currency.'),
+              zod.null(),
+            ])
+            .optional(),
+          subcategories: zod
+            .array(
+              zod.object({
+                category_id: zod.string(),
+                category_name: zod.string(),
+                spent: zod.number(),
+                share_pct: zod.union([zod.number(), zod.null()]),
+              })
+            )
+            .optional(),
         })
       ),
       leaf_allocations: zod
@@ -9415,8 +9742,49 @@ export const GetBudgetPlanBudgetsPlanGetResponse = zod.union([
           allocation_pct: zod.number(),
           period_daily_budget_amount: zod.number(),
           daily_budget_amount: zod.number(),
+          allocation_stats: zod
+            .union([
+              zod
+                .object({
+                  months: zod.array(zod.string()),
+                  mean_amount: zod.number(),
+                  three_month_average_amount: zod.number(),
+                  standard_deviation_amount: zod.number(),
+                  coefficient_of_variation: zod.union([zod.number(), zod.null()]),
+                  p75_amount: zod.number(),
+                  p90_amount: zod.number(),
+                  p95_amount: zod.number(),
+                  active_months: zod.number(),
+                  zero_months: zod.number(),
+                  p50_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .default(
+                      getBudgetPlanBudgetsPlanGetResponseOneTagsItemAllocationStatsOneP50AmountDefault
+                    ),
+                })
+                .describe('Complete-month spending distribution in the plan reporting currency.'),
+              zod.null(),
+            ])
+            .optional(),
         })
       ),
+      progress: zod
+        .union([
+          zod
+            .object({
+              observed_day_count: zod
+                .number()
+                .min(getBudgetPlanBudgetsPlanGetResponseOneProgressOneObservedDayCountMin),
+              daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+              cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+              projected_cumulative_spend: zod.array(zod.number()),
+              exhaustion_day: zod.union([zod.number(), zod.null()]),
+              exhaustion_date: zod.union([zod.string(), zod.null()]),
+            })
+            .describe('Total-plan actuals and a straight path to the canonical pace estimate.'),
+          zod.null(),
+        ])
+        .default(getBudgetPlanBudgetsPlanGetResponseOneProgressDefault),
     })
     .describe('A real effective plan whose financial facts may be consumed.'),
   zod
@@ -9542,6 +9910,17 @@ export const saveBudgetPlanBudgetsPlanPutResponseMonthRegExp = new RegExp(
 export const saveBudgetPlanBudgetsPlanPutResponseEffectiveMonthRegExp = new RegExp(
   '^\\d{4}-(0[1-9]|1[0-2])$'
 )
+export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneCommitmentsAvailableDefault = false
+export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneObservedDayCountMin = 0
+
+export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneRateSampleDayCountMin = 0
+
+export const saveBudgetPlanBudgetsPlanPutResponseCategoriesItemAllocationStatsOneP50AmountDefault =
+  null
+export const saveBudgetPlanBudgetsPlanPutResponseTagsItemAllocationStatsOneP50AmountDefault = null
+export const saveBudgetPlanBudgetsPlanPutResponseProgressOneObservedDayCountMin = 0
+
+export const saveBudgetPlanBudgetsPlanPutResponseProgressDefault = null
 
 export const SaveBudgetPlanBudgetsPlanPutResponse = zod
   .object({
@@ -9635,6 +10014,98 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
         allocation_pct: zod.number(),
         period_daily_budget_amount: zod.number(),
         daily_budget_amount: zod.number(),
+        forecast: zod
+          .union([
+            zod.object({
+              method: zod.enum(['completed_day_average', 'fixed_adjusted_current_rate']),
+              pending_amount: zod.union([zod.number(), zod.null()]).optional(),
+              committed_amount: zod.union([zod.number(), zod.null()]).optional(),
+              commitments_available: zod
+                .boolean()
+                .default(
+                  saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneCommitmentsAvailableDefault
+                ),
+              fixed_spent_amount: zod.union([zod.number(), zod.null()]).optional(),
+              commitments: zod
+                .array(
+                  zod.object({
+                    occurrence_key: zod.string(),
+                    due_date: zod.string(),
+                    amount: zod.number(),
+                    source: zod.enum(['subscription', 'installment']),
+                  })
+                )
+                .optional(),
+              period_state: zod.enum(['current', 'past', 'future']),
+              status: zod.enum([
+                'pending',
+                'no_budget',
+                'not_started',
+                'period_complete',
+                'within_budget',
+                'budget_reached',
+                'runs_out',
+              ]),
+              observed_day_count: zod
+                .number()
+                .min(
+                  saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneObservedDayCountMin
+                ),
+              rate_sample_day_count: zod
+                .number()
+                .min(
+                  saveBudgetPlanBudgetsPlanPutResponseCategoriesItemForecastOneRateSampleDayCountMin
+                ),
+              daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+              cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+              projected_cumulative_spend: zod.array(zod.number()),
+              daily_rate: zod.union([zod.number(), zod.null()]),
+              even_daily_amount: zod.union([zod.number(), zod.null()]),
+              remaining_daily_amount: zod.union([zod.number(), zod.null()]),
+              projected_month_end_amount: zod.union([zod.number(), zod.null()]),
+              utilization_pct: zod.union([zod.number(), zod.null()]),
+              projected_utilization_pct: zod.union([zod.number(), zod.null()]),
+              pace_ratio: zod.union([zod.number(), zod.null()]),
+              exhaustion_day: zod.union([zod.number(), zod.null()]),
+              exhaustion_date: zod.union([zod.string(), zod.null()]),
+            }),
+            zod.null(),
+          ])
+          .optional(),
+        allocation_stats: zod
+          .union([
+            zod
+              .object({
+                months: zod.array(zod.string()),
+                mean_amount: zod.number(),
+                three_month_average_amount: zod.number(),
+                standard_deviation_amount: zod.number(),
+                coefficient_of_variation: zod.union([zod.number(), zod.null()]),
+                p75_amount: zod.number(),
+                p90_amount: zod.number(),
+                p95_amount: zod.number(),
+                active_months: zod.number(),
+                zero_months: zod.number(),
+                p50_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .default(
+                    saveBudgetPlanBudgetsPlanPutResponseCategoriesItemAllocationStatsOneP50AmountDefault
+                  ),
+              })
+              .describe('Complete-month spending distribution in the plan reporting currency.'),
+            zod.null(),
+          ])
+          .optional(),
+        subcategories: zod
+          .array(
+            zod.object({
+              category_id: zod.string(),
+              category_name: zod.string(),
+              spent: zod.number(),
+              share_pct: zod.union([zod.number(), zod.null()]),
+            })
+          )
+          .optional(),
       })
     ),
     leaf_allocations: zod
@@ -9659,8 +10130,49 @@ export const SaveBudgetPlanBudgetsPlanPutResponse = zod
         allocation_pct: zod.number(),
         period_daily_budget_amount: zod.number(),
         daily_budget_amount: zod.number(),
+        allocation_stats: zod
+          .union([
+            zod
+              .object({
+                months: zod.array(zod.string()),
+                mean_amount: zod.number(),
+                three_month_average_amount: zod.number(),
+                standard_deviation_amount: zod.number(),
+                coefficient_of_variation: zod.union([zod.number(), zod.null()]),
+                p75_amount: zod.number(),
+                p90_amount: zod.number(),
+                p95_amount: zod.number(),
+                active_months: zod.number(),
+                zero_months: zod.number(),
+                p50_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .default(
+                    saveBudgetPlanBudgetsPlanPutResponseTagsItemAllocationStatsOneP50AmountDefault
+                  ),
+              })
+              .describe('Complete-month spending distribution in the plan reporting currency.'),
+            zod.null(),
+          ])
+          .optional(),
       })
     ),
+    progress: zod
+      .union([
+        zod
+          .object({
+            observed_day_count: zod
+              .number()
+              .min(saveBudgetPlanBudgetsPlanPutResponseProgressOneObservedDayCountMin),
+            daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            projected_cumulative_spend: zod.array(zod.number()),
+            exhaustion_day: zod.union([zod.number(), zod.null()]),
+            exhaustion_date: zod.union([zod.string(), zod.null()]),
+          })
+          .describe('Total-plan actuals and a straight path to the canonical pace estimate.'),
+        zod.null(),
+      ])
+      .default(saveBudgetPlanBudgetsPlanPutResponseProgressDefault),
   })
   .describe('A real effective plan whose financial facts may be consumed.')
 
@@ -21518,11 +22030,11 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryPreviewDefault = false
 
 export const GetSessionHistoryAgentsSessionsSessionIdHistoryGetQueryParams = zod.object({
-  document_id: zod.union([zod.string(), zod.null()]).optional(),
   limit: zod.number().default(getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault),
   preview: zod
     .boolean()
     .default(getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryPreviewDefault),
+  document_id: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const GetSessionHistoryAgentsSessionsSessionIdHistoryGetHeader = zod.object({
@@ -23414,6 +23926,10 @@ export const ResumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
  */
 export const ListAutomationRunsAutomationsAutomationIdRunsGetParams = zod.object({
   automation_id: zod.string().uuid(),
+})
+
+export const ListAutomationRunsAutomationsAutomationIdRunsGetQueryParams = zod.object({
+  run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
 })
 
 export const ListAutomationRunsAutomationsAutomationIdRunsGetHeader = zod.object({
@@ -38337,6 +38853,8 @@ export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryParams 
   period: zod
     .enum(['1m', '3m', '6m', 'all'])
     .default(accountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryPeriodDefault),
+  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
 })
 
 export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetHeader = zod.object({
@@ -38355,189 +38873,444 @@ export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetResponse = z
   ),
 })
 
-export const listNotificationsNotificationsGetQueryUnreadDefault = false;
-export const listNotificationsNotificationsGetQueryFavoriteDefault = false;
-export const listNotificationsNotificationsGetQueryShowSnoozedDefault = false;
-export const listNotificationsNotificationsGetQueryBeforeOneExclusiveMin = 0;
+/**
+ * @summary List Notifications
+ */
+export const listNotificationsNotificationsGetQueryUnreadDefault = false
+export const listNotificationsNotificationsGetQueryFavoriteDefault = false
+export const listNotificationsNotificationsGetQueryShowSnoozedDefault = false
+export const listNotificationsNotificationsGetQueryBeforeOneExclusiveMin = 0
 
-export const listNotificationsNotificationsGetQueryLimitDefault = 50;
-export const listNotificationsNotificationsGetQueryLimitMax = 100;
-
-
+export const listNotificationsNotificationsGetQueryLimitDefault = 50
+export const listNotificationsNotificationsGetQueryLimitMax = 100
 
 export const ListNotificationsNotificationsGetQueryParams = zod.object({
-  "category": zod.union([zod.array(zod.enum(['memory', 'subscription', 'installment', 'budget', 'usage', 'automation'])),zod.null()]).optional(),
-  "unread": zod.boolean().default(listNotificationsNotificationsGetQueryUnreadDefault),
-  "favorite": zod.boolean().default(listNotificationsNotificationsGetQueryFavoriteDefault),
-  "show_snoozed": zod.boolean().default(listNotificationsNotificationsGetQueryShowSnoozedDefault),
-  "before": zod.union([zod.number().gt(listNotificationsNotificationsGetQueryBeforeOneExclusiveMin),zod.null()]).optional(),
-  "limit": zod.number().min(1).max(listNotificationsNotificationsGetQueryLimitMax).default(listNotificationsNotificationsGetQueryLimitDefault)
+  category: zod
+    .union([
+      zod.array(
+        zod.enum(['memory', 'subscription', 'installment', 'budget', 'usage', 'automation'])
+      ),
+      zod.null(),
+    ])
+    .optional(),
+  unread: zod.boolean().default(listNotificationsNotificationsGetQueryUnreadDefault),
+  favorite: zod.boolean().default(listNotificationsNotificationsGetQueryFavoriteDefault),
+  show_snoozed: zod.boolean().default(listNotificationsNotificationsGetQueryShowSnoozedDefault),
+  before: zod
+    .union([
+      zod.number().gt(listNotificationsNotificationsGetQueryBeforeOneExclusiveMin),
+      zod.null(),
+    ])
+    .optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(listNotificationsNotificationsGetQueryLimitMax)
+    .default(listNotificationsNotificationsGetQueryLimitDefault),
 })
 
 export const ListNotificationsNotificationsGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listNotificationsNotificationsGetResponseItemsItemEventKeyMax = 255;
+export const listNotificationsNotificationsGetResponseItemsItemEventKeyMax = 255
 
-export const listNotificationsNotificationsGetResponseItemsItemSeverityDefault = `info`;
-export const listNotificationsNotificationsGetResponseItemsItemHrefRegExp = new RegExp('^/[^/]');
-export const listNotificationsNotificationsGetResponseItemsItemFavoriteDefault = false;
+export const listNotificationsNotificationsGetResponseItemsItemSeverityDefault = `info`
+export const listNotificationsNotificationsGetResponseItemsItemHrefRegExp = new RegExp('^/[^/]')
+export const listNotificationsNotificationsGetResponseItemsItemFavoriteDefault = false
 
 export const ListNotificationsNotificationsGetResponse = zod.object({
-  "items": zod.array(zod.object({
-  "event_key": zod.string().min(1).max(listNotificationsNotificationsGetResponseItemsItemEventKeyMax),
-  "category": zod.enum(['memory', 'subscription', 'installment', 'budget', 'usage', 'automation']),
-  "severity": zod.enum(['info', 'warning', 'error']).default(listNotificationsNotificationsGetResponseItemsItemSeverityDefault),
-  "title": zod.string(),
-  "body": zod.string(),
-  "href": zod.string().regex(listNotificationsNotificationsGetResponseItemsItemHrefRegExp),
-  "occurred_at": zod.string().datetime({"offset":true}),
-  "source_id": zod.union([zod.string(),zod.null()]).optional(),
-  "payment_amount": zod.union([zod.number(),zod.null()]).optional(),
-  "payment_currency": zod.union([zod.string(),zod.null()]).optional(),
-  "payment_date": zod.union([zod.string().date(),zod.null()]).optional(),
-  "id": zod.number(),
-  "read_at": zod.union([zod.string().datetime({"offset":true}),zod.null()]),
-  "favorite": zod.boolean().default(listNotificationsNotificationsGetResponseItemsItemFavoriteDefault),
-  "snoozed_until": zod.union([zod.string().datetime({"offset":true}),zod.null()]).optional()
-})),
-  "next_cursor": zod.union([zod.number(),zod.null()]),
-  "unread_count": zod.number()
+  items: zod.array(
+    zod.object({
+      event_key: zod
+        .string()
+        .min(1)
+        .max(listNotificationsNotificationsGetResponseItemsItemEventKeyMax),
+      category: zod.enum([
+        'memory',
+        'subscription',
+        'installment',
+        'budget',
+        'usage',
+        'automation',
+      ]),
+      severity: zod
+        .enum(['info', 'warning', 'error'])
+        .default(listNotificationsNotificationsGetResponseItemsItemSeverityDefault),
+      title: zod.string(),
+      body: zod.string(),
+      href: zod.string().regex(listNotificationsNotificationsGetResponseItemsItemHrefRegExp),
+      occurred_at: zod.string().datetime({ offset: true }),
+      source_id: zod.union([zod.string(), zod.null()]).optional(),
+      payment_amount: zod.union([zod.number(), zod.null()]).optional(),
+      payment_currency: zod.union([zod.string(), zod.null()]).optional(),
+      payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+      id: zod.number(),
+      read_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+      favorite: zod
+        .boolean()
+        .default(listNotificationsNotificationsGetResponseItemsItemFavoriteDefault),
+      snoozed_until: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    })
+  ),
+  next_cursor: zod.union([zod.number(), zod.null()]),
+  unread_count: zod.number(),
 })
-
 
 /**
  * @summary Mark Notifications Read
  */
-
 export const MarkNotificationsReadNotificationsReadPatchHeader = zod.object({
-  "X-Vestry-User": zod.union([zod.string(),zod.null()]).optional(),
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const markNotificationsReadNotificationsReadPatchBodyIdsItemExclusiveMin = 0;
+export const markNotificationsReadNotificationsReadPatchBodyIdsItemExclusiveMin = 0
 
-export const markNotificationsReadNotificationsReadPatchBodyIdsMax = 500;
+export const markNotificationsReadNotificationsReadPatchBodyIdsMax = 500
 
-export const markNotificationsReadNotificationsReadPatchBodyReadDefault = true;
+export const markNotificationsReadNotificationsReadPatchBodyReadDefault = true
 
 export const MarkNotificationsReadNotificationsReadPatchBody = zod.object({
-  "ids": zod.array(zod.number().gt(markNotificationsReadNotificationsReadPatchBodyIdsItemExclusiveMin)).min(1).max(markNotificationsReadNotificationsReadPatchBodyIdsMax),
-  "read": zod.boolean().default(markNotificationsReadNotificationsReadPatchBodyReadDefault)
+  ids: zod
+    .array(zod.number().gt(markNotificationsReadNotificationsReadPatchBodyIdsItemExclusiveMin))
+    .min(1)
+    .max(markNotificationsReadNotificationsReadPatchBodyIdsMax),
+  read: zod.boolean().default(markNotificationsReadNotificationsReadPatchBodyReadDefault),
 })
 
-export const markNotificationsReadNotificationsReadPatchResponseSuccessDefault = true;
+export const markNotificationsReadNotificationsReadPatchResponseSuccessDefault = true
 
 export const MarkNotificationsReadNotificationsReadPatchResponse = zod.object({
-  "success": zod.boolean().default(markNotificationsReadNotificationsReadPatchResponseSuccessDefault)
+  success: zod.boolean().default(markNotificationsReadNotificationsReadPatchResponseSuccessDefault),
+  unread_count: zod.number(),
 })
-
 
 /**
  * @summary Update Notifications
  */
-
 export const UpdateNotificationsNotificationsStatePatchHeader = zod.object({
-  "X-Vestry-User": zod.union([zod.string(),zod.null()]).optional(),
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const updateNotificationsNotificationsStatePatchBodyIdsItemExclusiveMin = 0;
+export const updateNotificationsNotificationsStatePatchBodyIdsItemExclusiveMin = 0
 
-export const updateNotificationsNotificationsStatePatchBodyIdsMax = 500;
+export const updateNotificationsNotificationsStatePatchBodyIdsMax = 500
 
-export const updateNotificationsNotificationsStatePatchBodyDeleteDefault = false;
+export const updateNotificationsNotificationsStatePatchBodyDeleteDefault = false
 
 export const UpdateNotificationsNotificationsStatePatchBody = zod.object({
-  "ids": zod.array(zod.number().gt(updateNotificationsNotificationsStatePatchBodyIdsItemExclusiveMin)).min(1).max(updateNotificationsNotificationsStatePatchBodyIdsMax),
-  "favorite": zod.union([zod.boolean(),zod.null()]).optional(),
-  "snoozed_until": zod.union([zod.string().datetime({"offset":true}),zod.null()]).optional(),
-  "delete": zod.boolean().default(updateNotificationsNotificationsStatePatchBodyDeleteDefault)
+  ids: zod
+    .array(zod.number().gt(updateNotificationsNotificationsStatePatchBodyIdsItemExclusiveMin))
+    .min(1)
+    .max(updateNotificationsNotificationsStatePatchBodyIdsMax),
+  favorite: zod.union([zod.boolean(), zod.null()]).optional(),
+  snoozed_until: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  delete: zod.boolean().default(updateNotificationsNotificationsStatePatchBodyDeleteDefault),
 })
 
-export const updateNotificationsNotificationsStatePatchResponseSuccessDefault = true;
+export const updateNotificationsNotificationsStatePatchResponseSuccessDefault = true
 
 export const UpdateNotificationsNotificationsStatePatchResponse = zod.object({
-  "success": zod.boolean().default(updateNotificationsNotificationsStatePatchResponseSuccessDefault)
+  success: zod.boolean().default(updateNotificationsNotificationsStatePatchResponseSuccessDefault),
+  unread_count: zod.number(),
 })
-
 
 /**
  * @summary Notification Next Cycle
  */
-
 export const NotificationNextCycleNotificationsNotificationIdNextCycleGetParams = zod.object({
-  "notification_id": zod.number()
+  notification_id: zod.number(),
 })
 
 export const NotificationNextCycleNotificationsNotificationIdNextCycleGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const NotificationNextCycleNotificationsNotificationIdNextCycleGetResponse = zod.object({
-  "at": zod.union([zod.string().datetime({"offset":true}),zod.null()])
+  at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
 })
-
 
 /**
  * @summary Notification Memory Changes
  */
-export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetParams = zod.object({
-  "notification_id": zod.number()
-})
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetParams =
+  zod.object({
+    notification_id: zod.number(),
+  })
 
-export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
-})
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
 
-export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesAddedDefault = 0;
-export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesRemovedDefault = 0;
+export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesAddedDefault = 0
+export const notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesRemovedDefault = 0
 
-export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseItem = zod.object({
-  "id": zod.string(),
-  "title": zod.string(),
-  "kind": zod.enum(['added', 'updated', 'deleted']),
-  "diff": zod.string(),
-  "sources_added": zod.number().default(notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesAddedDefault),
-  "sources_removed": zod.number().default(notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesRemovedDefault)
-})
-export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponse = zod.array(NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseItem)
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseItem =
+  zod.object({
+    id: zod.string(),
+    title: zod.string(),
+    kind: zod.enum(['added', 'updated', 'deleted']),
+    diff: zod.string(),
+    sources_added: zod
+      .number()
+      .default(
+        notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesAddedDefault
+      ),
+    sources_removed: zod
+      .number()
+      .default(
+        notificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseSourcesRemovedDefault
+      ),
+  })
+export const NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponse =
+  zod.array(NotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetResponseItem)
 
-export const memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetDefault = 0;
-export const memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetMin = 0;
+/**
+ * @summary Memory Topic History
+ */
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetDefault = 0
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetMin = 0
 
-export const memoryTopicHistoryMemoryTopicHistoryGetQueryLimitDefault = 30;
-export const memoryTopicHistoryMemoryTopicHistoryGetQueryLimitMax = 100;
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryLimitDefault = 30
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryLimitMax = 100
 
-export const memoryTopicHistoryMemoryTopicHistoryGetQueryHeadOneRegExp = new RegExp('^[0-9a-f]{40}$');
-
+export const memoryTopicHistoryMemoryTopicHistoryGetQueryHeadOneRegExp = new RegExp(
+  '^[0-9a-f]{40}$'
+)
 
 export const MemoryTopicHistoryMemoryTopicHistoryGetQueryParams = zod.object({
-  "page_id": zod.string(),
-  "offset": zod.number().min(memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetMin).default(memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetDefault),
-  "limit": zod.number().min(1).max(memoryTopicHistoryMemoryTopicHistoryGetQueryLimitMax).default(memoryTopicHistoryMemoryTopicHistoryGetQueryLimitDefault),
-  "head": zod.union([zod.string().regex(memoryTopicHistoryMemoryTopicHistoryGetQueryHeadOneRegExp),zod.null()]).optional()
+  page_id: zod.string(),
+  offset: zod
+    .number()
+    .min(memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetMin)
+    .default(memoryTopicHistoryMemoryTopicHistoryGetQueryOffsetDefault),
+  limit: zod
+    .number()
+    .min(1)
+    .max(memoryTopicHistoryMemoryTopicHistoryGetQueryLimitMax)
+    .default(memoryTopicHistoryMemoryTopicHistoryGetQueryLimitDefault),
+  head: zod
+    .union([
+      zod.string().regex(memoryTopicHistoryMemoryTopicHistoryGetQueryHeadOneRegExp),
+      zod.null(),
+    ])
+    .optional(),
 })
 
 export const MemoryTopicHistoryMemoryTopicHistoryGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const MemoryTopicHistoryMemoryTopicHistoryGetResponse = zod.object({
-  "head": zod.union([zod.string(),zod.null()]),
-  "items": zod.array(zod.object({
-  "additions": zod.number(),
-  "deletions": zod.number(),
-  "commit": zod.string(),
-  "occurred_at": zod.number(),
-  "author": zod.string(),
-  "changes": zod.array(zod.string()).optional(),
-  "message": zod.string()
-})),
-  "next_offset": zod.union([zod.number(),zod.null()])
+  head: zod.union([zod.string(), zod.null()]),
+  items: zod.array(
+    zod.object({
+      additions: zod.number(),
+      deletions: zod.number(),
+      commit: zod.string(),
+      occurred_at: zod.number(),
+      author: zod.string(),
+      message: zod.string(),
+      changes: zod.array(zod.string()).optional(),
+    })
+  ),
+  next_offset: zod.union([zod.number(), zod.null()]),
 })
 
-export const ListAutomationRunsAutomationsAutomationIdRunsGetQueryParams = zod.object({
-  "run_id": zod.union([zod.string().uuid(),zod.null()]).optional()
+/**
+ * Issue a binding only from the authenticated desktop loopback interface.
+ * @summary Pairing Qr
+ */
+export const PairingQrSyncPairingQrPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
+
+export const PairingQrSyncPairingQrPostResponse = zod.unknown()
+
+/**
+ * @summary Update Credit Card Current Cycle
+ */
+export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchBody = zod.object({
+  closing_date: zod.string().date(),
+  due_date: zod.string().date(),
+  expected_closing_date: zod.string().date(),
+  expected_due_date: zod.string().date(),
+})
+
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMin = 0
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMax = 100
+
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressOverpaidPercentOneMin = 0
+
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseCarryForwardDisabledDefault = false
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarryAmountDefault = 0
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseManuallyClosedDefault = false
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseManualCloseActionableDefault = false
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseReminderDispositionDefault = `active`
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseSpendingProgressDefault =
+  null
+
+export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseItem =
+  zod.object({
+    id: zod.union([zod.string(), zod.null()]).optional(),
+    account_id: zod.string(),
+    ledger_id: zod.string(),
+    cycle_start_date: zod.string().date(),
+    closing_date: zod.string().date(),
+    due_date: zod.string().date(),
+    previous_balance: zod.number(),
+    confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
+    new_charges: zod.number(),
+    new_charges_display: zod.number(),
+    payments_credits: zod.number(),
+    statement_balance: zod.number(),
+    minimum_payment_due: zod.number(),
+    paid_amount: zod
+      .number()
+      .describe('Post-closing settlement, capped at the positive statement balance.'),
+    minimum_remaining_due: zod.number(),
+    full_payment_available: zod.boolean(),
+    minimum_payment_available: zod.boolean(),
+    later_applied_amount: zod.number(),
+    previous_balance_display: zod.number(),
+    closing_balance_display: zod.number(),
+    closing_balance_kind: zod.enum(['owing', 'overpaid', 'settled']),
+    activity_amounts: zod.record(zod.string(), zod.number()),
+    credit_activity_total: zod.number(),
+    correction_activity_total: zod.number(),
+    charge_transaction_ids: zod.array(zod.string()).optional(),
+    credit_transaction_ids: zod.array(zod.string()).optional(),
+    correction_transaction_ids: zod.array(zod.string()).optional(),
+    cash_paid_amount: zod
+      .number()
+      .describe('Cash after closing, excluding in-cycle payments and refunds.'),
+    cycle_cash_payments: zod
+      .number()
+      .describe('Cash already included in this cycle balance; not subtracted again.'),
+    balance_basis_adjustment: zod.number(),
+    ledger_difference: zod
+      .union([zod.number(), zod.null()])
+      .describe(
+        'Latest bank-confirmed balance minus ledger balance at that closing date; null when ledger history is unavailable.'
+      ),
+    planned_payment_amount: zod.number(),
+    statement_credit_amount: zod.number(),
+    balance_correction_amount: zod.number(),
+    remaining_due: zod.number(),
+    payment_progress_label: zod.string(),
+    payment_progress_kind: zod.enum(['paid', 'overpaid']),
+    payment_progress_paid_percent: zod
+      .number()
+      .min(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMin
+      )
+      .max(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMax
+      ),
+    payment_progress_overpaid_percent: zod
+      .union([
+        zod
+          .number()
+          .min(
+            updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressOverpaidPercentOneMin
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    status: zod.string(),
+    timeline_node_state: zod
+      .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+      .optional(),
+    timeline_segment_state: zod
+      .union([zod.enum(['pending', 'active', 'inactive']), zod.null()])
+      .optional(),
+    source: zod.string(),
+    is_confirmed: zod.boolean(),
+    is_open: zod.boolean(),
+    carry_forward_disabled: zod
+      .boolean()
+      .default(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseCarryForwardDisabledDefault
+      ),
+    carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
+    carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    excluded_carry_amount: zod
+      .number()
+      .default(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarryAmountDefault
+      ),
+    manually_closed: zod
+      .boolean()
+      .default(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseManuallyClosedDefault
+      ),
+    manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    manual_close_actionable: zod
+      .boolean()
+      .default(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseManualCloseActionableDefault
+      ),
+    cycle_state: zod.enum(['open', 'naturally_closed']),
+    obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
+    payment_attribution_basis: zod.literal('posting_date'),
+    reminder_disposition: zod
+      .enum(['active', 'user_suppressed'])
+      .default(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseReminderDispositionDefault
+      ),
+    reminder_suppression_reason: zod.union([zod.string(), zod.null()]).optional(),
+    reminder_disposition_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    reminder_suppressed_by_actor: zod.union([zod.string(), zod.null()]).optional(),
+    reminder_state: zod.enum(['not_eligible', 'upcoming', 'overdue', 'suppressed', 'resolved']),
+    reminder_reason: zod.string(),
+    recommendation_allowed: zod.boolean(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+    spending_progress: zod
+      .union([
+        zod
+          .object({
+            as_of_date: zod.string(),
+            period_day_count: zod.number(),
+            observed_day_count: zod.number(),
+            credit_limit: zod.union([zod.number(), zod.null()]),
+            daily_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            cumulative_spend: zod.union([zod.array(zod.number()), zod.null()]),
+            daily_payments: zod.union([zod.array(zod.number()), zod.null()]),
+            cumulative_payments: zod.union([zod.array(zod.number()), zod.null()]),
+            daily_statement_balances: zod
+              .union([zod.array(zod.union([zod.number(), zod.null()])), zod.null()])
+              .describe(
+                'Canonical end-of-day statement balances through closing or today; null before ledger coverage.'
+              ),
+            projected_cumulative_spend: zod.array(zod.number()),
+            projected_due_date_amount: zod.union([zod.number(), zod.null()]),
+            closing_day: zod.number(),
+            daily_average_amount: zod.union([zod.number(), zod.null()]),
+            exhaustion_day: zod.union([zod.number(), zod.null()]),
+            exhaustion_date: zod.union([zod.string(), zod.null()]),
+          })
+          .describe(
+            'Cycle charges and current-rate projection, separate from payment obligations.'
+          ),
+        zod.null(),
+      ])
+      .default(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseSpendingProgressDefault
+      ),
+  })
+export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponse = zod.array(
+  UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseItem
+)

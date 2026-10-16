@@ -355,6 +355,26 @@ describe('useQuantOverviewPeriod', () => {
     apiMocks.customFetch.mockReset()
   })
 
+  it('shows a retained period immediately on return, even while stale data refreshes', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const key = quantKeys.overviewPeriod('2026-10-01', '2026-10-15')
+    const cached = { marker: 'cached' }
+    client.setQueryData(key, cached, { updatedAt: Date.now() - 10 * 60_000 })
+    const request = deferred<object>()
+    apiMocks.customFetch.mockReturnValue(request.promise)
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const first = renderHook(() => useQuantOverviewPeriod('2026-10-01', '2026-10-15'), { wrapper })
+    expect(first.result.current.data).toBe(cached)
+    expect(first.result.current.isPending).toBe(false)
+    first.unmount()
+    const returned = renderHook(() => useQuantOverviewPeriod('2026-10-01', '2026-10-15'), { wrapper })
+    expect(returned.result.current.data).toBe(cached)
+    expect(returned.result.current.isPending).toBe(false)
+    expect(returned.result.current.isFetching).toBe(true)
+    request.resolve({ marker: 'updated' })
+    await waitFor(() => expect(returned.result.current.data).toEqual({ marker: 'updated' }))
+  })
+
   it('keeps the rendered period while an uncached range loads', async () => {
     const firstPeriod = { marker: 'first-period' }
     const secondRequest = deferred<typeof firstPeriod>()

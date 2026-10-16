@@ -1,6 +1,7 @@
 ---
 title: Vestry Intelligence
 description: Work with your financial context through conversation, tools, skills, Memory, Dream, Evidence, and automations.
+lastUpdated: 2026-10-15
 ---
 
 Vestry Intelligence turns your financial workspace into analysis and action. It works inside Vestry, understands the records and context available to you, and can use conversation to investigate a question, explain a change, compare scenarios, or prepare structured financial work.
@@ -135,7 +136,7 @@ By default, supported financial changes use manual approval:
 - use **Approve all** only after reviewing every item in a small, coherent group;
 - reject the proposal when the change should not be applied.
 
-You can turn on **Approve for me** using the approval-mode control beside **+** at the bottom of the chat input. It automatically approves and executes new proposals across your chats, using the same validations as manual approval. Each completed card retains its execution result and automatic approval record. The mode is off by default, persists across restarts, and does not apply to older pending proposals. Turn it off to review future proposals yourself; operations already executing finish before the setting change completes.
+Choose **Ask for approval**, **Approve for me**, or **Unlimited · BETA** using the approval-mode control beside **+** at the bottom of the chat input. **Approve for me** automatically approves and executes new proposals across your chats, using the same validations as manual approval. Each completed card retains its execution result and automatic approval record. Manual review is the default, and the saved choice persists across restarts. Automatic approval does not apply to older pending proposals. Select Ask for approval to review future proposals yourself; operations already executing finish before the setting change completes.
 
 Missing required information, conflicting data, or mutually exclusive budget options still need resolution. If automatic execution cannot complete, the proposal stays available for review and retry with an error message.
 
@@ -176,7 +177,7 @@ See [Evidence](/docs/vestry-intelligence/evidence) for the complete generation-t
 
 ## Skills
 
-Skills are domain protocols that tell Vestry how to approach a specialized class of work. A skill can define triggers, workflow constraints, required context, and the tools permitted by that method.
+Skills are domain protocols that tell Vestry how to approach a specialized class of work. A skill can define triggers, workflow constraints, required context, and associated tools. Tool availability still comes from the current execution configuration.
 
 Use a skill when the task benefits from a stable professional workflow, such as investment analysis, personal finance, travel planning, or structured reasoning.
 
@@ -280,3 +281,11 @@ Give Chat a public HTTP or HTTPS URL and ask Vestry to read the page before answ
 This is an anonymous read. It does not use your signed-in browser session, bypass paywalls, open private network services, or guarantee access to content that needs JavaScript or authentication. Large pages can be truncated. When reading fails or returns only partial text, provide the relevant excerpt or another accessible source rather than treating it as a complete read.
 
 Inspect the linked source, effective date, and [Evidence](/docs/vestry-intelligence/evidence) before relying on external facts. A webpage can provide information; it does not authorize financial changes.
+
+## Direct execution and saved outputs
+
+**Unlimited · BETA** allows analysis to change the database directly, without ordinary preview cards. It is broader than **Approve for me**, which retains proposals and their automatic approval records. Read [Approval modes](/docs/vestry-intelligence/approval-modes) before choosing the mode, and inspect actual saved records after a write or partial failure. Stop does not roll back committed operations.
+
+Analysis can also publish reusable [files and charts](/docs/vestry-intelligence/analysis-files) under **Artifacts**. Reopen the same session to retrieve published outputs, or download the original for independent storage. Artifacts and cited Sources are separate views.
+
+Use [Web research and public links](/docs/vestry-intelligence/web-research) for supported page retrieval, date and excerpt interpretation, blocked destinations, and incomplete sources.

@@ -1,6 +1,7 @@
 ---
 title: Tools and execution contracts
 description: Understand how Vestry executes tools and where to inspect their user-facing results.
+lastUpdated: 2026-10-15
 ---
 
 The current app redirects `/settings/tools` to **Settings → Skills**. A standalone Tool Playground is not exposed by the current route tree. Older instructions to open argument forms or select **Run** there no longer describe the app.
@@ -9,7 +10,7 @@ The current app redirects `/settings/tools` to **Settings → Skills**. A standa
 
 Use **Working** in Chat to inspect tool activity and its result state. Use [Evidence](/docs/vestry-intelligence/evidence) to inspect the supporting records and calculations in the answer. Use [Skills](/docs/vestry-intelligence/skills) to read the methods available to the runtime.
 
-For financial changes, inspect the proposal and then the owning ledger page after approval. A successful tool invocation does not replace the separate financial approval or establish that the entire task completed.
+For proposal-based financial changes, inspect the card and then the owning ledger page after approval. In Unlimited, inspect the direct execution result and saved ledger state. A successful tool invocation alone does not establish that the entire task completed.
 
 ## Understand the contract
 
@@ -22,3 +23,11 @@ A domain rejection, unavailable capability, or malformed result should produce a
 For repository-level contract inspection, start with `vestry/orchestrator/tools/registry.py`, the owning tool declaration and handler, and its typed result contract. Compare those with the product route and runtime actually in use before relying on an older debugging surface.
 
 Report the affected Chat or Automation, the displayed error, and the operation that failed. Keep provider credentials out of reports and prompts.
+
+## Analysis execution and outputs
+
+The general analysis runtime owns code execution, calculations, and published session files. In ordinary approval modes, financial mutations follow their supported proposal contracts. Unlimited makes database and network access available to analysis and omits the ordinary financial proposal tools from that run's admitted pool. There is no separate Tool Playground switch that grants this authority.
+
+An invocation can fail after its handler has started or after a side effect committed. Read execution and publication outcomes separately; a result-validation error is not evidence of rollback. Confirm the saved ledger state before replaying a write. See [Approval modes](/docs/vestry-intelligence/approval-modes) and [Analysis files](/docs/vestry-intelligence/analysis-files) for the user workflow.
+
+Legacy dedicated bulk-import and admin-reset commands are retired. Use the current CSV review workflow, account-scoped Data controls reset, or the authorized general analysis/ledger path appropriate to the job. An old endpoint or command in a historical release note is not a current operating interface.

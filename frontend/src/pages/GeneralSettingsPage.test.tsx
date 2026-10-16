@@ -179,7 +179,7 @@ describe('GeneralSettingsPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Timezone' }))
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(screen.getByText('Select a new time zone')).toBeInTheDocument()
     expect(screen.getByText(/select its time zone on the world map/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Closest city' })).toBeInTheDocument()

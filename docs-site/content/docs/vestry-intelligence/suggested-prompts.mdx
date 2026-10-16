@@ -1,6 +1,7 @@
 ---
 title: Suggested prompts
 description: Start a conversation from a personalized suggestion, manage background preparation, and understand the data and AI services involved.
+lastUpdated: 2026-10-15
 ---
 
 Suggested prompts appear below the composer in a new Chat. They offer starting points for questions about your finances, plans, and everyday life.
@@ -11,7 +12,7 @@ Personalized suggestions are prepared in the background while the Vestry runtime
 
 Select a suggestion to place its full question in the composer. Review it, edit anything you want to change, then send it when you are ready. Selecting a suggestion does not send a message or change your ledger.
 
-The resulting conversation uses the model and reasoning effort selected in the Chat composer. Any proposed financial changes follow the usual [controlled-action and proposal approval flow](/docs/vestry-intelligence/overview#controlled-actions).
+The resulting conversation uses the model and reasoning effort selected in the Chat composer. Financial changes follow your current [approval mode](/docs/vestry-intelligence/approval-modes). Preparing or selecting a suggestion does not authorize an operation by itself.
 
 When you send a generated suggestion unchanged, Vestry records it as used, removes it from the prepared list, and makes it eligible for a later refresh under your saved schedule. Editing the question before sending starts an ordinary Chat request; it may leave the original suggestion in the list.
 
@@ -64,3 +65,9 @@ Personalized prompts, Memory, and optional diagnostics have separate controls. T
 Check that **Enable suggested prompts** is on, its settings are saved, required credentials are available, and the Vestry runtime has network access. Check whether the update frequency is Manual only; use **Update now** for an explicit retry after fixing a credential or network error. Earlier successful suggestions remain available while a replacement is pending or fails.
 
 An older batch or a generic starter question is not proof of a successful refresh. You can always write your own request in Chat and ask Vestry to check the current records directly.
+
+## Failed background preparation
+
+Transient network and provider failures can receive a bounded retry. A request that exceeds its input budget stops rather than repeating the same oversized input indefinitely. Earlier published suggestions remain available while a replacement is pending or unavailable.
+
+Check the source choices, saved prompt, credentials, and reported failure before selecting Update now again. Changing the research model does not eliminate the separate TypeSafe selection stage. A cached suggestion is a usable starting question, not proof that new background research succeeded.

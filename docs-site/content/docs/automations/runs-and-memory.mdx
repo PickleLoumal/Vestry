@@ -1,6 +1,7 @@
 ---
 title: Runs and memory
 description: Review Automation runs, linked Chat attempts, retries, approvals, trigger Evidence, and persistent memory.
+lastUpdated: 2026-10-15
 ---
 
 Open an Automation to review **Previous runs** and **Automation memory**.
@@ -181,3 +182,9 @@ While a run is active, its result surface can update in real time. Treat interme
 **Read all** marks the currently displayed unread result snapshots. It does not open their Chats or pre-acknowledge new events arriving later. Check any partial error and retry as needed.
 
 A queued Run becomes openable when it has an Attempt with a session. Keep Vestry online and inspect dispatch before assuming the Chat was lost.
+
+## Review a result from Notifications
+
+A completed or failed Automation event can appear in [Notifications](/docs/account-and-app/notifications). Open it to inspect the saved Run title, summary, trigger, timing, final answer, or error. A summary is a convenience view; inspect the linked Attempt when you need Working activity, Evidence, or unresolved approvals.
+
+Notification read state and Automation result read state are separate controls. Marking a notification read does not approve a proposal, retry the Run, resume a paused definition, or establish that its memory append succeeded. If the notification detail cannot load, retry the read before creating another Run.

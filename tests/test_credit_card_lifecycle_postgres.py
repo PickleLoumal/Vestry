@@ -146,10 +146,11 @@ async def pay(case, *, key=None, amount="200", day=TODAY):
     )
 
 
-async def test_http_due_day_patch_preserves_other_profile_fields(card_case):
+async def test_http_due_date_patch_preserves_other_profile_fields(card_case):
     c = card_case
     response = await c["http"].put(
-        f"/accounts/{c['card']}", json={"credit_card": {"payment_due_day": 20}}
+        f"/accounts/{c['card']}",
+        json={"credit_card": {"closing_date": "2026-10-14", "due_date": "2026-10-20"}},
     )
     assert response.status_code == 200, response.text
     card = (await c["accounts"].get_account_by_id(c["card"]))["credit_card"]

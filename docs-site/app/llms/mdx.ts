@@ -3,6 +3,9 @@ import type { Route } from "./+types/mdx";
 
 export async function loader({ params }: Route.LoaderArgs) {
   const slugs = params["*"].split("/").filter((v) => v.length > 0);
+  if (slugs.at(-1) !== "content.md") {
+    throw new Response("Not found", { status: 404 });
+  }
   slugs.pop();
   const page = source.getPage(slugs);
   if (!page) {

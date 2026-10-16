@@ -297,12 +297,12 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     assert "suppression does not erase debt" not in payment_read_description
     assert set(payment_read_parameters["required"]) == {"as_of"}
     assert defs_by_name["ledger_credit_card_payment_options_read"].tool_ref == (
-        "ledger_credit_card_payment_options_read@6"
+        "ledger_credit_card_payment_options_read@7"
     )
     assert "exact payable statement_id" in payment_write_description
     assert "creates no ledger transaction until approved" in (payment_write_description)
     assert defs_by_name["propose_credit_card_payment"].tool_ref == (
-        "propose_credit_card_payment@5"
+        "propose_credit_card_payment@6"
     )
     assert (
         by_name["propose_credit_card_payment"]["parameters"]["properties"][

@@ -1,4 +1,6 @@
-import { AccountCardDialog } from '@/components/accounts/AccountCardDialog'
+// @refresh reset
+// Hook-only controller dependencies lack Fast Refresh signatures. Remount on
+// development edits so changed hook order cannot reuse incompatible state.
 import type { ChatTurnSendPayload, FinancialMissionIntent } from '@/components/chat/chatTurnQueue'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
@@ -281,8 +283,6 @@ export default function ChatPage({
 
   const {
     input,
-    accountCardSelection,
-    setAccountCardSelection,
     setInput,
     mentions,
     setMentions,
@@ -971,6 +971,7 @@ export default function ChatPage({
             />
           </div>
           <ChatInput
+            key={sessionId}
             approvalModeControl={<ChatApprovalModeControl />}
             dropOverlayContainer={dropOverlayContainer}
             sessionId={sessionId}
@@ -1028,7 +1029,7 @@ export default function ChatPage({
             data-testid="chat-main-surface"
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
           >
-            {isSessionHistoryLoading ? (
+            {isSessionHistoryLoading && chatHistory.length === 0 ? (
               <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
                 <RunningSpinner className="size-4" />
               </div>
@@ -1176,10 +1177,6 @@ export default function ChatPage({
             )}
           </main>
         </div>
-        <AccountCardDialog
-          selection={accountCardSelection}
-          onClose={() => setAccountCardSelection(null)}
-        />
         {csvImportSession ? (
           <CsvImportWorkspace
             open={csvWorkspaceOpen}

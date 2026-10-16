@@ -22,11 +22,14 @@ import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '..
 
 const mocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
+  requestBetaFeedback: vi.fn(),
   requestScrollToActiveMessage: vi.fn(),
   scrollTranscriptToBottom: vi.fn(),
   handleScroll: vi.fn(),
   invalidateLedgerDerivedQueries: vi.fn(),
 }))
+
+vi.mock('@/lib/betaFeedback', () => ({ requestBetaFeedback: mocks.requestBetaFeedback }))
 
 const authMocks = vi.hoisted(() => ({
   state: {
@@ -356,6 +359,31 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     vi.restoreAllMocks()
   })
 
+  it('flushes a draft when leaving before the debounce fires', async () => {
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
+    const sessionId = result.current.sessionId
+    act(() => result.current.setInput('unfinished navigation draft'))
+    unmount()
+    const draft = Object.entries(storage).find(([key]) => key.includes(sessionId) && key.includes('draft'))
+    expect(draft).toBeDefined()
+    expect(JSON.parse(draft![1]).input).toBe('unfinished navigation draft')
+  })
+
+  it('flushes the outgoing draft without writing it into the next session', async () => {
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
+    const outgoing = result.current.sessionId
+    act(() => result.current.setInput('outgoing draft'))
+    await act(async () => { await result.current.handleSessionSelect('another-session') })
+    expect(result.current.input).toBe('')
+    act(() => result.current.setInput('incoming draft'))
+    unmount()
+    const read = (id: string) => JSON.parse(Object.entries(storage).find(([key]) => key.includes(id) && key.includes('draft'))![1]).input
+    expect(read(outgoing)).toBe('outgoing draft')
+    expect(read('another-session')).toBe('incoming draft')
+  })
+
   it('falls back to the supported default for an unsupported stored model', async () => {
     storage[MODEL_STORAGE_KEY] = 'deepseek-chat'
     const { useChatPageController } = await import('../useChatPageController')
@@ -646,6 +674,44 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       expect.anything()
     )
   })
+
+  it.each(['finished', 'cancelled', 'navigated', 'unmounted'] as const)(
+    'saves a down vote immediately and gates its dialog on the %s animation',
+    async (outcome) => {
+      storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 's'
+      mocks.customFetch.mockImplementation(async (url: string) =>
+        url.endsWith('/feedback') ? { feedback_vote: -1 } : { is_unread: false }
+      )
+      const { useChatPageController } = await import('../useChatPageController')
+      const { result, unmount } = renderHook(() => useChatPageController(), { wrapper })
+      await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+      act(() => {
+        emitCompletedReplay('feedback-run', 'question', 'answer')
+        client()?.replayComplete(6)
+      })
+      await waitFor(() => expect(result.current.chatHistory).toHaveLength(2))
+      const messageId = result.current.chatHistory[1].id
+      let finish!: (completed: boolean) => void
+      const animationComplete = new Promise<boolean>((resolve) => { finish = resolve })
+      let submission!: Promise<void>
+      await act(async () => {
+        submission = result.current.handleMessageFeedback(messageId, 'down', animationComplete)
+      })
+      expect(mocks.customFetch).toHaveBeenCalledWith(
+        '/agents/sessions/s/interactions/feedback-run/feedback',
+        { method: 'PUT', body: { vote: -1 } }
+      )
+      expect(result.current.chatHistory[1].feedback).toBe('down')
+      expect(mocks.requestBetaFeedback).not.toHaveBeenCalled()
+      if (outcome === 'navigated') act(() => result.current.handleNewSession())
+      if (outcome === 'unmounted') unmount()
+      await act(async () => {
+        finish(outcome !== 'cancelled')
+        await submission
+      })
+      expect(mocks.requestBetaFeedback).toHaveBeenCalledTimes(outcome === 'finished' ? 1 : 0)
+    }
+  )
 
   it('advances the durable read cursor through the attention event rendered by replay', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'read-session'

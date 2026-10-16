@@ -227,9 +227,7 @@ def build_bubblewrap_launch(
             "--chdir",
             str(command.workdir.resolve(strict=True)),
             "--",
-            str(command.shell),
-            "-lc" if command.login else "-c",
-            command.command,
+            *command.argv,
         )
     )
     return SandboxLaunch(

@@ -26,7 +26,7 @@ native_runtime = _native_runtime_fixture
 
 
 def compile_result(context, result):
-    output = _tool_output(result, chat_session_id="chat")
+    output = _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
     # Mapping a receipt to evidence must not evaluate its formulas again.
     with patch(
         "vestry.analysis_runtime.contracts.evaluate_decimal_expression",

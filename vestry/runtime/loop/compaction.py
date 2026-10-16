@@ -40,7 +40,8 @@ SUMMARIZATION_PROMPT = (
     "- What remains to be done (clear next steps)\n"
     "- Any critical data, examples, or references needed to continue\n\n"
     "Be concise, structured, and focused on helping the next LLM seamlessly "
-    "continue the work.\n"
+    "continue the work. Preserve exact value and citation references for facts "
+    "needed to continue; the next context restores only those referenced facts.\n"
 )
 SUMMARY_PREFIX = (
     "Another language model started to solve this problem and produced a summary "
@@ -154,6 +155,7 @@ def is_context_window_exceeded(exc: Exception) -> bool:
     }
     if (
         getattr(exc, "code", None) in codes
+        or getattr(exc, "error_code", None) in codes
         or getattr(exc, "finish_reason", None) in codes
     ):
         return True

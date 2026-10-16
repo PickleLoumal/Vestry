@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 
 from vestry.attribution.source_snapshot import (
+    ToolResultProofRef,
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
@@ -19,7 +20,10 @@ from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
     apply_runtime_persistence_hardcut,
     verify_runtime_persistence_hardcut,
 )
-from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.infrastructure.runtime_store.store import (
+    RuntimeStore,
+    _tool_result_storage_migration_sql,
+)
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
@@ -227,6 +231,55 @@ async def test_proof_persistence_reuses_committed_identity_and_rejects_changed_r
 
 
 @pytest.mark.asyncio
+async def test_proof_storage_round_trips_nul_and_literal_escape(persistence_store):
+    memory = persistence_store
+    proof = ToolResultSnapshot.capture(
+        interaction_id="nul",
+        user_id="owner",
+        session_id="thread",
+        run_id="nul",
+        call_id="pdf",
+        tool_name="analysis_exec",
+        arguments={"cmd": "extract\x00pdf"},
+        payload={"stdout": {"text": "PDF\x00text and literal \\u0000 中文"}},
+    )
+    with ledger_owner_scope("owner"):
+        assert await memory.save_tool_result_snapshot(proof) == proof
+        loaded = await memory.get_tool_result_snapshots_for_proofs(
+            session_id="thread",
+            user_id="owner",
+            proof_refs=(ToolResultProofRef.from_snapshot(proof),),
+        )
+    assert loaded == (proof,)
+
+
+@pytest.mark.asyncio
+async def test_existing_proof_storage_migrates_without_rehash(persistence_store):
+    memory = persistence_store
+    proof = _proof()
+    with ledger_owner_scope("owner"):
+        await memory.save_tool_result_snapshot(proof)
+        async with memory._connection() as conn:
+            await conn.execute(
+                "UPDATE rag_tool_result_snapshots SET payload=$1::jsonb",
+                json.dumps(proof.model_dump(mode="json")),
+            )
+            sql = _tool_result_storage_migration_sql()
+            await conn.execute(sql)
+            assert (
+                await conn.fetchval(
+                    "SELECT COUNT(*) FROM chat_schema_migrations WHERE name=$1",
+                    "20261015-tool-result-snapshot-json-text",
+                )
+                == 1
+            )
+            # The one-time receipt prevents future startup scans and rewrites.
+            await conn.execute(sql)
+            row = await conn.fetchrow("SELECT payload FROM rag_tool_result_snapshots")
+    assert RuntimeStore._tool_result_snapshot_from_row(row) == proof
+
+
+@pytest.mark.asyncio
 async def test_hardcut_invalid_data_rolls_back_repair_and_v3_receipt(persistence_store):
     async with persistence_store._connection() as conn:
         await conn.execute("""
@@ -235,11 +288,18 @@ async def test_hardcut_invalid_data_rolls_back_repair_and_v3_receipt(persistence
                          "outcome":{"schema_version":3}}');
         """)
         import asyncpg
+
         with pytest.raises(asyncpg.RaiseError, match="pre-v2 tool outcome"):
             await apply_runtime_persistence_hardcut(conn)
-        assert await conn.fetchval(
-            "SELECT to_regclass('vestry_runtime_persistence_migrations')"
-        ) is None
-        assert await conn.fetchval(
-            "SELECT event #>> '{outcome,schema_version}' FROM chat_run_events"
-        ) == "3"
+        assert (
+            await conn.fetchval(
+                "SELECT to_regclass('vestry_runtime_persistence_migrations')"
+            )
+            is None
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT event #>> '{outcome,schema_version}' FROM chat_run_events"
+            )
+            == "3"
+        )

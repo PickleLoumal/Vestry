@@ -183,6 +183,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
       id: 'user-1',
       username: 'jiajun',
       displayName: 'Alex Chen',
+      timezone: 'Asia/Hong_Kong',
       avatarUrl: null,
       isAdmin: false,
       expiresInSeconds: 3600,
@@ -1312,6 +1313,18 @@ describe('ChatPage (event-sourced)', () => {
     })
     expect(screen.queryByText('Restoring chat history…')).not.toBeInTheDocument()
     expect(screen.getByLabelText('chat-input')).toBeInTheDocument()
+  })
+
+  it('removes the history spinner as soon as usable transcript rows exist during replay', async () => {
+    const sessionId = 'partial-history'
+    renderChatPage({ fixedSessionId: sessionId })
+    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
+    expect(screen.getByLabelText('Loading')).toBeInTheDocument()
+    act(() => transcriptStore?.dispatch(sessionId, chatPageActions.replaceHistory([
+      { id: 1, role: 'user', content: 'Previously loaded question', timestamp: '10:00:00' },
+    ])))
+    expect(screen.getByText('Previously loaded question')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Loading')).not.toBeInTheDocument()
   })
 
   it('sends turn/start and shows the optimistic user bubble while processing', async () => {

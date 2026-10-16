@@ -1,6 +1,7 @@
 ---
 title: Dream
 description: Maintain DREAM, Vestry's durable, revisioned, Evidence-backed, adaptive memory for long-term financial context.
+lastUpdated: 2026-10-15
 ---
 
 **DREAM** stands for **Durable, Revisioned, Evidence-backed, Adaptive Memory**. It is Vestry's evolving long-term financial profile: a versioned record of the durable circumstances, preferences, and constraints that should inform future work.
@@ -235,3 +236,9 @@ Dream helps Vestry interpret your financial situation. The ledger and dated Evid
 A Dream update is complete when the structured profile commit succeeds. Intermediate analysis is not a second profile revision. The committed update retains its issued evidence snapshots so the saved profile change can be traced to the material used at that time.
 
 If the run fails before the commit, inspect the current profile and revision history before assuming the proposed update became durable.
+
+## Current access and deletion boundaries
+
+The retained profile route and revision APIs do not make Dream part of the current Memory topic manager. When the standard navigation has no Dream entry, use the supported retained route only when you need that profile; ordinary topic edits and organization belong in Memory.
+
+Deleting a Chat, dismissing a notification, or resetting an Automation's memory does not clear the current Dream profile. Review and edit the profile through its own saved revision controls. For broader reset and backup effects, see [Data and history lifecycles](/docs/reference/data-and-history).

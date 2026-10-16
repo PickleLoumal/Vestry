@@ -1,6 +1,4 @@
 import { toastIcons } from '@/components/ui/toast-icons'
-import type { AccountCardSelection } from '@/components/accounts/AccountCardDialog'
-import { fetchAccountPreview } from '@/components/accounts/accountPreviewApi'
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
@@ -167,11 +165,6 @@ export function useChatPageController({
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
-  const [accountCardSelection, setAccountCardSelection] = useState<AccountCardSelection | null>(null)
-  const openAccountCard = useCallback(async (accountId: string) => {
-    const preview = await fetchAccountPreview(accountId)
-    setAccountCardSelection({ account: preview.account, width: 371, trigger: null })
-  }, [])
   const { me } = useUserAuth()
   const {
     store,
@@ -223,6 +216,11 @@ export function useChatPageController({
     )
   }, [activeSessionStorageKey, fixedSessionId, location.search])
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
+  const feedbackDialogSessionRef = useRef<string | null>(sessionId)
+  useEffect(() => {
+    feedbackDialogSessionRef.current = sessionId
+    return () => { feedbackDialogSessionRef.current = null }
+  }, [sessionId])
   const didBindInitialRef = useRef(false)
   const handledSessionLinkRef = useRef<string | null>(null)
   const userIdRef = useRef(userId)
@@ -355,12 +353,19 @@ export function useChatPageController({
     setStorageItem(MODEL_STORAGE_KEY, modelPreference)
   }, [modelPreference])
 
+  const pendingDraftSave = useRef<(() => void) | null>(null)
+  const restoringDraft = useRef(false)
   useEffect(() => {
+    restoringDraft.current = true
+    const flush = () => {
+      pendingDraftSave.current?.()
+      pendingDraftSave.current = null
+    }
     const raw = getStorageItem(draftStorageKey(sessionId, userId))
     if (!raw) {
       setInput('')
       setMentions([])
-      return
+      return flush
     }
     try {
       const parsed = JSON.parse(raw) as { input?: unknown; mentions?: unknown }
@@ -370,12 +375,21 @@ export function useChatPageController({
       setInput('')
       setMentions([])
     }
+    return flush
   }, [sessionId, userId])
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
+    // The restore effect has just changed ownership; this render still carries
+    // the outgoing draft. Wait for the restored state before scheduling a write.
+    if (restoringDraft.current) {
+      restoringDraft.current = false
+      return
+    }
+    const save = () => {
       setStorageItem(draftStorageKey(sessionId, userId), JSON.stringify({ input, mentions }))
-    }, CHAT_DRAFT_PERSIST_DELAY_MS)
+    }
+    pendingDraftSave.current = save
+    const timeoutId = window.setTimeout(save, CHAT_DRAFT_PERSIST_DELAY_MS)
     return () => window.clearTimeout(timeoutId)
   }, [input, mentions, sessionId, userId])
 
@@ -767,7 +781,11 @@ export function useChatPageController({
   }, [interruptActiveRun])
 
   const handleMessageFeedback = useCallback(
-    async (messageId: number, feedback: MessageFeedback | null) => {
+    async (
+      messageId: number,
+      feedback: MessageFeedback | null,
+      animationComplete?: Promise<boolean>
+    ) => {
       const message = readMessages().find((candidate) => candidate.id === messageId)
       if (!message?.interactionId) {
         return
@@ -798,6 +816,12 @@ export function useChatPageController({
           toast.success('Thanks', { icon: toastIcons.thumbsUp, description: 'We saved your helpful vote.' })
         } else if (vote === -1) {
           toast.success('Thanks', { icon: toastIcons.thumbsDown, description: 'We saved your feedback.' })
+          // Save immediately; only the follow-up dialog waits for the local effect.
+          if (animationComplete && !(await animationComplete)) return
+          if (
+            feedbackDialogSessionRef.current !== sessionId ||
+            readMessages().find((candidate) => candidate.id === messageId)?.feedback !== 'down'
+          ) return
           const failedTools = message.runTimeline?.filter(
             (item) => item.kind === 'tool' && item.details?.status === 'error'
           ) ?? []
@@ -907,7 +931,7 @@ export function useChatPageController({
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          if (approved) showApprovedProposalToast(approved, navigate, queryClient, openAccountCard)
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
           else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
@@ -954,7 +978,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer, openAccountCard]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
   )
 
   const handleApproveProposalGroupItem = useCallback(
@@ -985,7 +1009,7 @@ export function useChatPageController({
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          if (approved) showApprovedProposalToast(approved, navigate, queryClient, openAccountCard)
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
           else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
@@ -1032,7 +1056,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer, openAccountCard]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
   )
 
   const handleRejectProposalGroup = useCallback(
@@ -1191,8 +1215,6 @@ export function useChatPageController({
 
   return {
     input,
-    accountCardSelection,
-    setAccountCardSelection,
     setInput,
     mentions,
     setMentions: setComposerMentions,

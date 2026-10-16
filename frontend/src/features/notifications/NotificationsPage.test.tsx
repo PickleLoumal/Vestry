@@ -1,6 +1,6 @@
 import type { Notification } from '@/shared/api/generated/model'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NotificationsPage from './NotificationsPage'
@@ -85,6 +85,95 @@ beforeEach(() => {
 })
 
 describe('notification inbox', () => {
+  it('groups unread first, preserves order, and collapses each group independently', async () => {
+    rows = [
+      { ...second, read_at: '2026-10-14T04:00:00Z' },
+      first,
+      { ...first, id: 3, title: 'Another unread' },
+    ]
+    setup()
+    const unreadGroup = await screen.findByRole('button', { name: 'Unread' })
+    const readGroup = screen.getByRole('button', { name: 'Read' })
+    const list = screen.getByRole('region', { name: 'Notification list' })
+    expect(within(list).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Unread',
+      expect.stringContaining('Spotify'),
+      expect.stringContaining('Another unread'),
+      'Read',
+      expect.stringContaining('Budget nearing limit'),
+    ])
+    fireEvent.click(unreadGroup)
+    expect(unreadGroup).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /Spotify/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Budget nearing limit/ })).toBeVisible()
+    fireEvent.click(readGroup)
+    expect(screen.queryByRole('button', { name: /Budget nearing limit/ })).not.toBeInTheDocument()
+    fireEvent.click(unreadGroup)
+    expect(screen.getByRole('button', { name: /Spotify/ })).toBeVisible()
+    expect(readGroup).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('adds groups for new unread and keeps the read row in place through background refresh', async () => {
+    rows = [{ ...second, read_at: '2026-10-14T04:00:00Z' }]
+    const { client } = setup()
+    const readRow = await screen.findByRole('button', { name: /Budget nearing limit/ })
+    expect(screen.queryByRole('button', { name: 'Read' })).not.toBeInTheDocument()
+    rows = [first, ...rows]
+    await act(() => client.invalidateQueries({ queryKey: notificationKeys }))
+    expect(await screen.findByRole('button', { name: 'Unread' })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Budget nearing limit/ })).toBe(readRow)
+    const unreadRow = screen.getByRole('button', { name: /Spotify/ })
+    fireEvent.click(unreadRow)
+    await waitFor(() => expect(unreadRow).toHaveAttribute('data-read', 'true'))
+    await act(() => client.invalidateQueries({ queryKey: notificationKeys }))
+    expect(screen.getByRole('button', { name: 'Unread' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Read' })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Spotify/ })).toBe(unreadRow)
+    expect(screen.getByRole('button', { name: /Budget nearing limit/ })).toBe(readRow)
+    const list = screen.getByRole('region', { name: 'Notification list' })
+    expect(within(list).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+      'Unread', expect.stringContaining('Spotify'), 'Read', expect.stringContaining('Budget nearing limit'),
+    ])
+  })
+
+  it('does not show an empty read group in the unread filter', async () => {
+    setup('/notifications?unread=true')
+    expect(await screen.findByRole('button', { name: 'Unread' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read' })).not.toBeInTheDocument()
+  })
+
+  it('retains the selected row after the unread-only response removes it', async () => {
+    const { client } = setup('/notifications?unread=true')
+    const row = await screen.findByRole('button', { name: /Spotify/ })
+    fireEvent.click(row)
+    await waitFor(() => expect(row).toHaveAttribute('data-read', 'true'))
+    await act(() => client.invalidateQueries({ queryKey: notificationKeys }))
+    expect(screen.getByRole('button', { name: /Spotify/ })).toBe(row)
+    expect(screen.getByRole('button', { name: 'Unread' })).toBeVisible()
+  })
+
+  it('keeps the active read title bright and dims it when another notification is selected', async () => {
+    setup()
+    const row = await screen.findByRole('button', { name: /Spotify/ })
+    const title = within(row).getByText('Spotify')
+    fireEvent.click(row)
+    await waitFor(() => expect(row).toHaveAttribute('data-read', 'true'))
+    expect(title).not.toHaveClass('opacity-80')
+    fireEvent.click(screen.getByRole('button', { name: /Budget nearing limit/ }))
+    expect(title).toHaveClass('opacity-80', 'dark:opacity-70')
+  })
+
+  it('does not remove the dot or change groups if marking read fails', async () => {
+    setup()
+    const row = await screen.findByRole('button', { name: /Spotify/ })
+    fetcher.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(row)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update read status')
+    expect(row).toHaveAttribute('data-read', 'false')
+    expect(within(row).getByText('Unread', { exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unread' })).toBeVisible()
+  })
+
   it('keeps the row and scroll container mounted during refresh and read updates', async () => {
     const { client } = setup()
     const row = await screen.findByRole('button', { name: /Spotify/ })
@@ -251,14 +340,14 @@ it('renders renewal name, payment date and historical amount without a plan line
 
 it('preserves the detail panel shell when switching notifications', async () => {
   rows = [{ ...first, category: 'budget' }, second]
-  const { container, client } = setup()
+  const { client } = setup()
   fireEvent.click(await screen.findByRole('button', { name: /Spotify/ }))
   const title = await screen.findByRole('heading', { name: 'Spotify' })
   const content = title.closest('section[aria-label="Notification details"]')
   fireEvent.click(screen.getByRole('button', { name: /Budget nearing limit/ }))
   const nextTitle = await screen.findByRole('heading', { name: 'Budget nearing limit' })
   expect(nextTitle.closest('section[aria-label="Notification details"]')).toBe(content)
-  expect(container.querySelector('[style*="opacity: 0"]')).toBeNull()
+  expect(content?.querySelector('[style*="opacity: 0"]')).toBeNull()
   client.clear()
 })
 
@@ -275,7 +364,8 @@ it.each([true, false])('toggles a notification from read=%s and updates the unre
     '/notifications/read',
     expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ ids: [1], read: !initialRead }) })
   ))
-  await waitFor(() => expect(Boolean(row.querySelector('[aria-label="Unread"]'))).toBe(initialRead))
+  await waitFor(() => expect(row).toHaveAttribute('data-read', String(!initialRead)))
+  expect(within(row).getByText(initialRead ? 'Unread' : 'Read', { exact: true })).toBeInTheDocument()
   fireEvent.contextMenu(row, { button: 2 })
   expect(await screen.findByRole('menuitem', {
     name: initialRead ? 'Mark as read' : 'Mark as unread', exact: true,

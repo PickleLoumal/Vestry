@@ -152,7 +152,7 @@
   --import-success-surface: #edf5ee;
   --selection-accent: #504b04;
   --selection-accent-foreground: #ffffff;
-  --statement-ink: #47486b;
+  --statement-ink: #525252;
   --payment-ink: #5b88d9;
   --transaction-icon-surface: #eef3f6;
   /* Keep component-specific shadow geometry; only density and edge ink adapt. */
@@ -275,7 +275,7 @@
   --import-success-surface: #203027;
   --selection-accent: #c2ba70;
   --selection-accent-foreground: #24220f;
-  --statement-ink: #a5a6cc;
+  --statement-ink: #c4c4c4;
   --payment-ink: #89aceb;
   --transaction-icon-surface: #282828;
   --shadow-strength: 3;

@@ -1,3 +1,6 @@
+import { currencyMinorUnits } from '@/shared/currencyMoney'
+import { budgetAllocationStatsGroups } from '@/components/budgeting/budgetAllocationStats'
+import type { BudgetAllocationStatistics } from '@/shared/api/generated/model'
 import {
   BUDGET_COMPOSITION_BUFFER_COLOR,
   BudgetCompositionStrip,
@@ -27,6 +30,7 @@ export type BudgetScopeTableRow = {
   allocationPct?: number | null
   dailyBudget?: number | null
   periodDailyBudget?: number | null
+  allocationStats?: BudgetAllocationStatistics | null
 }
 
 type BudgetScopeTableProps = {
@@ -41,10 +45,10 @@ function colorByKey(rows: BudgetScopeTableRow[]): ReadonlyMap<string, string> {
   return createBudgetCompositionColorMap(rows.map((row) => ({ key: row.key, amount: row.budget })))
 }
 
-function formatAmount(amount: number): string {
+function formatAmount(amount: number, currency: string): string {
   return Math.abs(amount).toLocaleString(undefined, {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: currencyMinorUnits(currency),
   })
 }
 
@@ -93,7 +97,7 @@ const Money = ({
   <span className="inline-flex items-baseline justify-end gap-1 tabular-nums">
     <span>
       {sign}
-      {formatAmount(amount)}
+      {formatAmount(amount, currency)}
     </span>
     <span className="text-[0.78em] font-normal tracking-normal opacity-70">{currency}</span>
   </span>
@@ -161,6 +165,28 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
     },
   ]
 
+  const stats = row.allocationStats
+  if (stats) {
+    groups.push(
+      ...budgetAllocationStatsGroups(
+        {
+          amount: row.budget,
+          threeMonthAverage: stats.three_month_average_amount,
+          allocationStats: {
+            meanAmount: stats.mean_amount,
+            standardDeviationAmount: stats.standard_deviation_amount,
+            coefficientOfVariation: stats.coefficient_of_variation,
+            p75Amount: stats.p75_amount,
+            p90Amount: stats.p90_amount,
+            p95Amount: stats.p95_amount,
+            activeMonths: stats.active_months,
+            zeroMonths: stats.zero_months,
+          },
+        },
+        (amount) => <Money amount={amount} currency={row.currency} />
+      )
+    )
+  }
   return groups.filter((group) => group.rows.length > 0)
 }
 
@@ -187,7 +213,7 @@ const RowStatsPopover = ({
   }
   const scheduleClose = () => {
     clearCloseTimer()
-    closeTimerRef.current = setTimeout(() => setOpen(false), 0)
+    closeTimerRef.current = setTimeout(() => setOpen(false), 120)
   }
 
   useEffect(
@@ -227,7 +253,7 @@ const RowStatsPopover = ({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-56 bg-background p-0 text-foreground',
+          'w-56 max-h-[min(80vh,var(--radix-popover-content-available-height))] overflow-y-auto bg-background p-0 text-foreground',
           vestrySelectionMenuRadiusClassName,
           'shadow-[0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))]',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'

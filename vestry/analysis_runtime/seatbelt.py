@@ -152,13 +152,12 @@ def build_seatbelt_launch(
         parameters[name] = root.resolve(strict=True)
         policy += f'\n(allow file-read* file-test-existence (subpath (param "{name}")))'
         policy += (
-            '\n(allow file-read-metadata file-test-existence '
+            "\n(allow file-read-metadata file-test-existence "
             f'(path-ancestors (param "{name}")))'
         )
     args = [str(sandbox_executable), "-p", policy]
     args.extend(f"-D{name}={path}" for name, path in parameters.items())
-    shell_flag = "-lc" if command.login else "-c"
-    args.extend(("--", str(command.shell), shell_flag, command.command))
+    args.extend(("--", *command.argv))
     return SandboxLaunch(
         argv=tuple(args),
         env=sterile_environment(layout=layout),

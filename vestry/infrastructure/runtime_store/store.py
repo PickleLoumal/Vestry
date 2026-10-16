@@ -56,6 +56,18 @@ _UUID_PATTERN = (
 )
 
 
+def _tool_result_storage_migration_sql() -> str:
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[3]
+        / "supabase/migrations/20261015103753_tool_result_snapshot_json_text.sql"
+    ).read_text(encoding="utf-8")
+    return source.split("-- vestry-tool-result-storage:core:start", 1)[1].split(
+        "-- vestry-tool-result-storage:core:end", 1
+    )[0]
+
+
 # The protocol record is the answer owner; conversation fields remain the
 # fallback for historical rows that predate canonical protocol publication.
 _PUBLISHED_ANSWER_JOIN = """
@@ -501,6 +513,7 @@ class RuntimeStore:
                 user_id, session_id, interaction_id, call_id
             )
         """)
+        await conn.execute(_tool_result_storage_migration_sql())
 
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_posthoc_verifications (
@@ -1905,9 +1918,11 @@ class RuntimeStore:
         payload = RuntimeStore._parse_jsonb(row["payload"])
         if not isinstance(payload, dict):
             raise ValueError("Persisted tool result snapshot payload is invalid")
-        return ToolResultSnapshot.model_validate_json(
-            json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        )
+        payload = dict(payload)
+        for field in ("canonical_arguments", "canonical_payload"):
+            payload[field] = json.loads(payload[field])
+        payload["captured_at"] = datetime.fromisoformat(payload["captured_at"])
+        return ToolResultSnapshot.model_validate(payload)
 
     async def save_tool_result_snapshot(
         self,
@@ -1915,9 +1930,9 @@ class RuntimeStore:
     ) -> ToolResultSnapshot:
         """Persist one immutable provider-call proof with retry idempotency."""
 
-        payload = snapshot.model_dump(mode="json")
+        payload = snapshot.storage_payload()
         async with self._transaction_connection() as conn:
-            await conn.execute(
+            inserted = await conn.fetchval(
                 """
                 INSERT INTO rag_tool_result_snapshots (
                     snapshot_id, interaction_id, user_id, session_id, run_id,
@@ -1930,6 +1945,7 @@ class RuntimeStore:
                     $13::jsonb, $14
                 )
                 ON CONFLICT (user_id, run_id, call_id) DO NOTHING
+                RETURNING snapshot_id
                 """,
                 snapshot.snapshot_id,
                 snapshot.interaction_id,
@@ -1946,9 +1962,11 @@ class RuntimeStore:
                 json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
                 snapshot.captured_at,
             )
+            if inserted is not None:
+                return snapshot
             row = await conn.fetchrow(
                 """
-                SELECT payload
+                SELECT snapshot_id, session_id, tool_name, ledger_id, captured_at
                 FROM rag_tool_result_snapshots
                 WHERE user_id = $1 AND run_id = $2 AND call_id = $3
                 """,
@@ -1958,14 +1976,14 @@ class RuntimeStore:
             )
         if row is None:
             raise RuntimeError("Tool result snapshot was not persisted")
-        persisted = self._tool_result_snapshot_from_row(row)
-        persisted_proof = persisted.model_dump(exclude={"captured_at"})
-        requested_proof = snapshot.model_dump(exclude={"captured_at"})
-        if persisted_proof != requested_proof:
+        if any(
+            row[field] != getattr(snapshot, field)
+            for field in ("snapshot_id", "session_id", "tool_name", "ledger_id")
+        ):
             raise ValueError(
                 "Tool call identity was reused with a different result snapshot"
             )
-        return persisted
+        return snapshot.model_copy(update={"captured_at": row["captured_at"]})
 
     async def get_tool_result_snapshots_for_proofs(
         self,

@@ -1053,13 +1053,33 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
             ),
         ),
     )
+    attribution_run.ingest_tool_result(
+        call_id="unused-read",
+        tool_name="large_tool",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="UNREFERENCED_LEDGER_SENTINEL",
+                display_value="unused detail " * 10000,
+                source_revision="unused-revision",
+                locator="unused.rows",
+            ),
+        ),
+    )
     state = replace(
         state,
         loop_state=state.loop_state.updated(
-            visible_evidence_ids=(attribution_run.freeze().evidence[0].evidence_id,)
+            visible_evidence_ids=tuple(
+                item.evidence_id for item in attribution_run.freeze().evidence
+            )
         ),
     )
 
+    async def summarize(**_kwargs):
+        return "Merchant spend remains relevant [cite:v1]."
+
+    monkeypatch.setattr(service, "_summarize_for_compaction", summarize)
     result = await service._compact_intent_frontier_if_needed(
         context=_context(),
         state=state,
@@ -1072,6 +1092,8 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     assert "TOOL_PAYLOAD_SENTINEL" not in serialized
     assert "pending_provider_input" not in serialized
     assert "<active-intent-checkpoint>" not in serialized
+    assert "UNREFERENCED_LEDGER_SENTINEL" not in serialized
+    assert len(attribution_run.freeze().evidence) == 2
     assert "LATEST_EVIDENCE_SENTINEL" not in serialized
     assert "Last 90 days merchant spend" in serialized
     assert serialized.count("Last 90 days merchant spend") == 1

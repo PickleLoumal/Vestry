@@ -1,0 +1,103 @@
+/* Gloom-line reference: https://tips.clip-studio.com/en-us/articles/10090
+   Keep gradients static; animate only transform/opacity (web.dev/articles/animations-guide). */
+.vestry-feedback-gloom {
+  /* The icon reaches full size at 420ms (28% of its 1500ms animation). */
+  --gloom-start: 450ms;
+  --gloom-ink: rgb(39 39 42 / 0.86);
+  --gloom-wash: rgb(106 111 128 / 0.1);
+  position: absolute;
+  top: -13px;
+  left: calc(100% - 6px);
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  animation: vestry-feedback-gloom-fade 1300ms ease-in-out var(--gloom-start) both;
+}
+
+/* Let the strokes carry contrast; keep the wash subtle in both themes. */
+.dark .vestry-feedback-gloom {
+  --gloom-ink: rgb(207 207 216 / 0.88);
+  --gloom-wash: rgb(166 172 190 / 0.12);
+}
+
+.vestry-feedback-gloom-shade {
+  position: absolute;
+  inset: -4px;
+  /* Fade to transparent inside every edge before feathering the wash. */
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, var(--gloom-wash), transparent 85%);
+  filter: blur(1.5px);
+}
+
+.vestry-feedback-gloom-ink {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.vestry-feedback-gloom-line {
+  fill: var(--gloom-ink);
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: vestry-feedback-gloom-descend 1100ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--gloom-start) + var(--gloom-delay));
+}
+
+.vestry-feedback-thumb-sink {
+  transform-origin: 50% 20%;
+  animation: vestry-feedback-thumb-sink 1500ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes vestry-feedback-gloom-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  14%,
+  74% {
+    opacity: 1;
+  }
+}
+
+@keyframes vestry-feedback-gloom-descend {
+  0% {
+    opacity: 0;
+    transform: translateY(-2px) scaleY(0.55);
+  }
+  24%,
+  68% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(2.5px) scaleY(1.03);
+  }
+}
+
+@keyframes vestry-feedback-thumb-sink {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  28% {
+    transform: scale(1.4) rotate(-2deg);
+  }
+  42%,
+  58% {
+    transform: scale(1.4) rotate(-14deg);
+  }
+  84% {
+    transform: scale(1.08) rotate(2deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-feedback-gloom {
+    display: none;
+    animation: none;
+  }
+  .vestry-feedback-thumb-sink {
+    animation: none;
+  }
+}

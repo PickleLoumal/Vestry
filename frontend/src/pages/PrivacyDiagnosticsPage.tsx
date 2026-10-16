@@ -132,20 +132,6 @@ export function PrivacyDiagnosticsPage() {
           />
         </div>
       </section>
-      <section className="space-y-3">
-        <SettingsSectionTitle>Feedback</SettingsSectionTitle>
-        <div className={GROUPED_FORM_SURFACE_CLASS}>
-          <SettingRow
-            field={fields.diagnostics}
-            description="Preselect diagnostics when you send feedback. You can remove them before sending."
-            checked={preferences.includeDiagnosticsByDefault}
-            disabled={saving}
-            onCheckedChange={(includeDiagnosticsByDefault) =>
-              void save({ ...preferences, includeDiagnosticsByDefault })
-            }
-          />
-        </div>
-      </section>
       {window.vestryDesktop && (
         <section className="space-y-3">
           <SettingsSectionTitle>Backup and restore</SettingsSectionTitle>

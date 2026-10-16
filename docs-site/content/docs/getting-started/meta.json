@@ -1,7 +1,4 @@
 {
   "title": "Getting started",
-  "pages": [
-    "concepts",
-    "setup"
-  ]
+  "pages": ["concepts", "setup", "first-review", "month-end-review"]
 }

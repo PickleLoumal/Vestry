@@ -1,3 +1,6 @@
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import { useAccountArchiveMutation } from '@/components/accounts/useAccountArchiveMutation'
+import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
@@ -25,7 +28,7 @@ import {
   useQuantDeepscan,
   useQuantOverviewPeriod,
 } from '@/components/transactions/api'
-import { addCalendarMonths, formatLocalDate } from '@/components/transactions/periodRange'
+import { rollingMonthDates } from '@/components/transactions/periodRange'
 import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import {
@@ -74,7 +77,6 @@ import {
 } from '@/shared/api'
 import {
   type AccountCreateRequest,
-  type AccountListResponse,
   type AccountResponse,
   type AccountUpdateRequest,
   customFetch,
@@ -96,9 +98,9 @@ import {
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
 import {
@@ -131,13 +133,6 @@ function accountTypeFromKind(kind: AccountKind): AccountKind {
   return kind
 }
 
-function rollingMonthDates(timezone: string): { start: string; end: string } {
-  const end = getLocalDateKey(new Date(), timezone)
-  const [year, month, day] = end.split('-').map(Number)
-  const endDate = new Date(year, month - 1, day)
-  return { start: formatLocalDate(addCalendarMonths(endDate, -1)), end }
-}
-
 type CreditCardProfilePayload = NonNullable<AccountCreateRequest['credit_card']> & {
   default_funding_account_id?: string
 }
@@ -157,12 +152,6 @@ type AccountUpdatePayload = AccountUpdateRequest
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message
   return 'Request failed, please try again'
-}
-
-function parseOptionalNumber(value: string): number | undefined {
-  if (!value.trim()) return undefined
-  const parsed = Number.parseFloat(value)
-  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 function currencyPrecisionError(field: string, currency: string): string {
@@ -203,11 +192,11 @@ export function AccountsPage() {
   const accountsQuery = useListAccountsAccountsGet()
   const { data: accountsRes } = accountsQuery
   const accounts = accountsRes?.data ?? []
-  const archivedAccountsQuery = useQuery({
-    queryKey: ['accounts', 'archived'],
-    queryFn: () => customFetch<AccountListResponse>('/accounts/?archived=true'),
-    enabled: archivedOpen,
-  })
+  const archivedAccountsQuery = useListAccountsAccountsGet(
+    { archived: true },
+    { query: { enabled: archivedOpen, staleTime: 5 * 60_000 } }
+  )
+  const archiveMutation = useAccountArchiveMutation()
   const archivedAccounts = archivedAccountsQuery.data?.data ?? []
 
   const { data: quantReport } = useQuantDeepscan({
@@ -229,11 +218,7 @@ export function AccountsPage() {
     setArchivedError(null)
     setArchivedPendingId(account.id)
     try {
-      await customFetch(`/accounts/${account.id}/restore`, { method: 'POST' })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['/accounts/'] }),
-        queryClient.invalidateQueries({ queryKey: ['accounts', 'archived'] }),
-      ])
+      await archiveMutation.mutateAsync({ id: account.id, archived: false })
     } catch (error) {
       setArchivedError(error instanceof Error ? error.message : 'Failed to restore account.')
     } finally {
@@ -247,10 +232,7 @@ export function AccountsPage() {
     setArchivedPendingId(archivedDeleteAccount.id)
     try {
       await customFetch(`/accounts/${archivedDeleteAccount.id}`, { method: 'DELETE' })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['/accounts/'] }),
-        queryClient.invalidateQueries({ queryKey: ['accounts', 'archived'] }),
-      ])
+      await queryClient.invalidateQueries({ queryKey: ['/accounts/'] })
       setArchivedDeleteAccount(null)
     } catch (error) {
       setArchivedError(
@@ -513,10 +495,17 @@ export function AccountsPage() {
                       key={account.id}
                       className="flex min-h-[64px] items-center justify-between gap-4 py-3"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-strong">{account.name}</p>
-                        <p className="mt-0.5 text-xs text-subtle">{account.currency_code}</p>
-                      </div>
+                      <Link
+                        to={`/accounts/${encodeURIComponent(account.id)}`}
+                        onClick={() => setArchivedOpen(false)}
+                        className="flex min-w-0 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <AccountCardThumbnail account={account} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-strong">{account.name}</p>
+                          <p className="mt-0.5 text-xs text-subtle">{account.currency_code}</p>
+                        </div>
+                      </Link>
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
                           type="button"
@@ -827,12 +816,8 @@ export function AccountForm({
       ? formatCurrencyAmountForWire(account.credit_card.credit_limit, account.currency_code)
       : ''
   )
-  const [statementDay, setStatementDay] = useState(
-    account?.credit_card?.statement_day != null ? String(account.credit_card.statement_day) : ''
-  )
-  const [paymentDueDay, setPaymentDueDay] = useState(
-    account?.credit_card?.payment_due_day != null ? String(account.credit_card.payment_due_day) : ''
-  )
+  const [closingDate, setClosingDate] = useState(account?.credit_card?.current_statement_date ?? '')
+  const [dueDate, setDueDate] = useState(account?.credit_card?.current_payment_due_date ?? '')
   const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
     (account?.credit_card as CreditCardProfileWithFunding | undefined)
       ?.default_funding_account_id ?? 'none'
@@ -943,8 +928,8 @@ export function AccountForm({
               // AccountCardFace matching is not wiped on save.
               ...(account?.credit_card?.issuer ? { issuer: account.credit_card.issuer } : {}),
               credit_limit: parsedCreditLimit,
-              statement_day: parseOptionalNumber(statementDay),
-              payment_due_day: parseOptionalNumber(paymentDueDay),
+              closing_date: closingDate,
+              due_date: dueDate,
               default_funding_account_id:
                 defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
             }
@@ -1201,41 +1186,15 @@ export function AccountForm({
                   className={cn(accountFormControlClassName, 'tabular-nums')}
                 />
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="credit-card-statement-day" className={workspaceFormLabelClassName}>
-                  Statement day
-                </Label>
-                <Input
-                  id="credit-card-statement-day"
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={statementDay}
-                  onChange={(e) => setStatementDay(e.target.value)}
-                  placeholder="1-31"
-                  autoComplete="off"
-                  className={accountFormControlClassName}
-                />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label
-                  htmlFor="credit-card-payment-due-day"
-                  className={workspaceFormLabelClassName}
-                >
-                  Payment due day
-                </Label>
-                <Input
-                  id="credit-card-payment-due-day"
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={paymentDueDay}
-                  onChange={(e) => setPaymentDueDay(e.target.value)}
-                  placeholder="1-31"
-                  autoComplete="off"
-                  className={accountFormControlClassName}
-                />
-              </div>
+              {[
+                { label: 'Statement date', value: closingDate, set: setClosingDate },
+                { label: 'Payment due date', value: dueDate, set: setDueDate },
+              ].map(({ label, value, set }) => (
+                <div key={label} className="flex flex-col gap-2">
+                  <span className={workspaceFormLabelClassName}>{label}</span>
+                  <VestryDatePicker ariaLabel={label} value={value} onChange={set} />
+                </div>
+              ))}
               <div className="flex flex-col gap-2">
                 <Label className={workspaceFormLabelClassName}>Default funding account</Label>
                 <Popover open={fundingAccountMenuOpen} onOpenChange={setFundingAccountMenuOpen}>

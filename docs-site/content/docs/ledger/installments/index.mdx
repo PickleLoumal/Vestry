@@ -1,6 +1,7 @@
 ---
 title: Installments
 description: Track finite repayment contracts, understand remaining commitments, and connect each due period to the ledger.
+lastUpdated: 2026-10-15
 ---
 
 An installment is a finite repayment contract. It records the contractual total, principal, fees, payment cadence, number of periods, first due date, settlement account, and posting policy.
@@ -30,7 +31,7 @@ Each plan keeps its contractual currency. Workspace totals convert active commit
 
 - A complete conversion set produces one complete total.
 - A partially converted set displays the converted amount with `+`.
-- If no required rate is available, the page displays **FX pending**.
+- If no amount in the non-empty set can be converted, the headline displays **—**.
 
 The conversion only changes how the workspace presents the total. It does not rewrite the contract, change an account's native currency, or determine the rate used for a real payment.
 
@@ -39,11 +40,13 @@ The conversion only changes how the workspace presents the total. It does not re
 Use:
 
 - **Active** for plans with unpaid contractual periods;
-- **Due ≤ 7d** for active plans due from today through the next seven days;
+- **Due ≤ 7d** for active plans with a next due date no later than seven days ahead, including overdue dates;
 - **Completed** for plans whose final period has been recorded;
 - **All** for the complete roster, including retained cancelled records where they exist.
 
-Active plans are grouped by monthly, yearly, and weekly frequency. Each active frequency group shows its converted regular-payment subtotal when the necessary rates are available.
+Plans appear in one table with Frequency, Account, Progress, Next payment, Billed, and Remaining columns. There are no frequency-group subtotals in the current table.
+
+The **Due in 7 days** KPI counts dates from today through seven days ahead. The **Due ≤ 7d** filter also includes overdue plans, so its row count can exceed that KPI.
 
 An overdue plan is still active. Passing the due date does not advance its progress.
 

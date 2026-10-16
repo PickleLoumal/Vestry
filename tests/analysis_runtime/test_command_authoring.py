@@ -199,7 +199,9 @@ async def test_calculation_period_comes_from_all_used_values_not_query_window(
     assert result.status == "succeeded", result.error_message
     assert result.values[0].temporal_scope == expected
     drafts = observations_to_evidence(
-        _analysis_evidence(_tool_output(result, chat_session_id="chat")),
+        _analysis_evidence(
+            _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
+        ),
         source_revision="calculation",
     )
     assert drafts[0].quantity.temporal_scope == expected
@@ -555,7 +557,9 @@ async def test_calculation_batch_keeps_forward_dependencies_and_scope(
     assert result.status == "succeeded", result.error_message
     assert [v.value for v in result.values] == ["-4.55", "46.65"]
     assert all(v.currency == "HKD" and v.unit is None for v in result.values)
-    observations = _analysis_evidence(_tool_output(result, chat_session_id="chat"))
+    observations = _analysis_evidence(
+        _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
+    )
     handles = context.attribution_run.ingest_tool_result(
         call_id="calculation",
         tool_name="analysis_exec",
@@ -675,7 +679,9 @@ async def test_simulation_premise_remains_explicit_through_source_calculations(
     )
     restored = type(result).model_validate_json(result.model_dump_json())
     assert restored.receipt == result.receipt
-    observations = _analysis_evidence(_tool_output(restored, chat_session_id="chat"))
+    observations = _analysis_evidence(
+        _tool_output(restored, chat_session_id="chat", max_output_tokens=2000)
+    )
     assert observations[2].semantic_role == "formula_constant"
     assert observations[2].source_authority == "parametric_unattributed"
     handles = context.attribution_run.ingest_tool_result(
@@ -726,7 +732,7 @@ async def test_monthly_scenario_preserves_period_through_tool_projection(
         return
     assert result.status == "succeeded", result.error_message
     assert result.values[1].value == "62.10"
-    output = _tool_output(result, chat_session_id="chat")
+    output = _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
     handles = context.attribution_run.ingest_tool_result(
         call_id="monthly-scenario",
         tool_name="analysis_exec",
@@ -1086,7 +1092,7 @@ async def test_source_calculation_survives_native_execution_receipt_and_graph(
     restored = type(result).model_validate_json(result.model_dump_json())
     assert restored.receipt == result.receipt
     assert set(restored.receipt.input_paths) == {"current", "previous"}
-    output = _tool_output(restored, chat_session_id="chat")
+    output = _tool_output(restored, chat_session_id="chat", max_output_tokens=2000)
     observations = _analysis_evidence(output)
     handles = context.attribution_run.ingest_tool_result(
         call_id="calculation",
@@ -1229,7 +1235,7 @@ async def test_rejected_values_preserve_independent_outputs_and_forward_proof(ru
         _tool_output,
     )
 
-    output = _tool_output(restored, chat_session_id="chat")
+    output = _tool_output(restored, chat_session_id="chat", max_output_tokens=2000)
     assert _model_projection(output)["value_errors"] == list(partial.value_errors)
     handles = context.attribution_run.ingest_tool_result(
         call_id="partial",
@@ -1795,7 +1801,9 @@ async def test_scenario_parameters_replay_through_the_canonical_source_proof(run
     assert restored == result
     tool, _ = make_analysis_tool_defs(runtime)
     output = attach_tool_evidence(
-        "analysis_exec", _tool_output(restored, chat_session_id="chat"), tool.evidence
+        "analysis_exec",
+        _tool_output(restored, chat_session_id="chat", max_output_tokens=2000),
+        tool.evidence,
     )
     run = AttributionRun.open(run_id="calculation", session_id="chat")
     handles = run.ingest_tool_result(
@@ -1923,7 +1931,7 @@ async def test_user_target_identity_survives_receipt_and_later_monthly_calculati
         restored = runtime.store.terminal_result(
             result.workspace_id, result.execution_id
         )
-        output = _tool_output(restored, chat_session_id="chat")
+        output = _tool_output(restored, chat_session_id="chat", max_output_tokens=2000)
         observations = _analysis_evidence(output)
         if call_id == "target":
             assert observations[0].metadata["source_text_locator"]
@@ -1985,7 +1993,9 @@ async def test_repeated_result_definition_does_not_discard_independent_calculati
             _tool_output,
         )
 
-        observations = _analysis_evidence(_tool_output(result, chat_session_id="chat"))
+        observations = _analysis_evidence(
+            _tool_output(result, chat_session_id="chat", max_output_tokens=2000)
+        )
         assert observations[1].derivation.inputs[0].locator == "values.0.value"
 
 
@@ -2066,7 +2076,9 @@ async def test_compound_rates_survive_publication_and_source_proof(
     assert restored == result
     tool, _ = make_analysis_tool_defs(runtime)
     output = attach_tool_evidence(
-        "analysis_exec", _tool_output(restored, chat_session_id="chat"), tool.evidence
+        "analysis_exec",
+        _tool_output(restored, chat_session_id="chat", max_output_tokens=2000),
+        tool.evidence,
     )
     run = AttributionRun.open(run_id="calculation", session_id="chat")
     handles = run.ingest_tool_result(
@@ -2168,7 +2180,9 @@ async def test_source_extrema_and_magnitudes_survive_native_receipt_and_graph(
         call_id="calculation",
         tool_name="analysis_exec",
         drafts=observations_to_evidence(
-            _analysis_evidence(_tool_output(restored, chat_session_id="chat")),
+            _analysis_evidence(
+                _tool_output(restored, chat_session_id="chat", max_output_tokens=2000)
+            ),
             source_revision="calculation",
         ),
     )

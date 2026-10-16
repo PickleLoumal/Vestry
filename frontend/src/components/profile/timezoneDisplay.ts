@@ -1,4 +1,4 @@
-import { convertOffsetInMinutesToString, findTimeZone } from 'react-timezone-map-select'
+import { convertOffsetInMinutesToString, findTimeZone } from 'react-timezone-map-select/dist/Util'
 
 export interface TimezoneDisplayParts {
   offset: string

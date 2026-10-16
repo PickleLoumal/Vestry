@@ -161,7 +161,6 @@ export const SETTINGS_FIELDS = {
     text: 'Send crash reports',
     keywords: ['errors', '崩溃报告'],
   },
-  diagnostics: { id: 'settings-feedback-diagnostics', text: 'Include diagnostics by default' },
   export: {
     id: 'settings-export-backup',
     text: 'Export backup',
@@ -302,14 +301,12 @@ export function buildSettingsSections(
           settings: [
             f.analytics,
             f.crashes,
-            f.diagnostics,
             ...(showDesktopSettings ? [f.export, f.restore] : []),
             f.installation,
             f.feedback,
             f.reset,
           ],
         },
-        { ...p.imports, settings: [f.upload, f.imports] },
         p.archived,
       ],
     },

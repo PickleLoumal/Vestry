@@ -25,7 +25,6 @@ vi.mock('@/lib/telemetry', () => ({
 }))
 vi.mock('@/lib/betaFeedback', () => ({
   startBetaFeedbackQueue,
-  previewFeedbackDiagnostics: vi.fn(async () => ({})),
   submitBetaFeedback: vi.fn(),
 }))
 vi.mock('@/shared/api/runtime', () => ({ isLocalAppMode: () => true }))
@@ -63,10 +62,12 @@ describe('BetaFeedbackProvider privacy notice', () => {
       </BetaFeedbackProvider>
     )
     act(() => window.dispatchEvent(new CustomEvent('vestry:open-feedback')))
-    expect(screen.getByText(/Feedback is sent directly to Sentry/)).toBeVisible()
+    expect(screen.getByText('Your feedback can be used to improve Leviathanvestry')).toBeVisible()
     expect(screen.queryByRole('switch', { name: 'May we contact you?' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: 'Include diagnostics' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Preview diagnostics')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Details'), 'The tool failed')
-    await userEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith('Feedback sent', expect.anything())
     )
@@ -74,7 +75,7 @@ describe('BetaFeedbackProvider privacy notice', () => {
       expect.objectContaining({
         message: 'The tool failed',
         ownerId: 'user-a',
-        includeDiagnostics: false,
+        includeDiagnostics: true,
       })
     )
     expect(vi.mocked(submitBetaFeedback).mock.calls.at(-1)?.[0]).not.toHaveProperty('allowContact')
@@ -88,6 +89,52 @@ describe('BetaFeedbackProvider privacy notice', () => {
     )
 
     expect(startBetaFeedbackQueue).toHaveBeenCalledWith(undefined)
+  })
+
+  it('allows changing the type of feedback opened from a down vote', async () => {
+    authState.status = 'authed'
+    authState.consent = true
+    vi.mocked(submitBetaFeedback).mockResolvedValueOnce({
+      id: 'event-id',
+      shortId: 'EVENT-ID',
+      state: 'received',
+      createdAt: new Date().toISOString(),
+    })
+    render(
+      <BetaFeedbackProvider>
+        <div>App</div>
+      </BetaFeedbackProvider>
+    )
+    const context = { sessionId: 'session-1', interactionId: 'run-1', messageId: '42' }
+    act(() =>
+      window.dispatchEvent(
+        new CustomEvent('vestry:open-feedback', {
+          detail: { source: 'thumbs_down', context },
+        })
+      )
+    )
+
+    const trigger = screen.getByRole('combobox', { name: 'Feedback type' })
+    expect(trigger).toBeEnabled()
+    expect(trigger).toHaveTextContent('AI response')
+    await userEvent.click(screen.getByRole('button', { name: 'Incorrect' }))
+    await userEvent.click(trigger)
+    await userEvent.click(await screen.findByRole('button', { name: 'Bug' }))
+    expect(trigger).toHaveTextContent('Bug')
+    expect(screen.queryByText('What went wrong?')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Details'), 'The feedback selector did not open')
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    await waitFor(() =>
+      expect(submitBetaFeedback).toHaveBeenCalledWith(
+        expect.objectContaining({
+          category: 'bug',
+          source: 'thumbs_down',
+          context,
+          reasons: undefined,
+          includeDiagnostics: true,
+        })
+      )
+    )
   })
 
   it('disposes the old scheduler on account changes and unmount', () => {

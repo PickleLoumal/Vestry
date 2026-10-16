@@ -53,11 +53,12 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
               cy="9"
               r="7"
               fill="none"
-              stroke="currentColor"
+              stroke={usedPercent > 80 ? 'var(--destructive)' : 'var(--primary)'}
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={dashOffset}
+              className="transition-all duration-500"
             />
           </svg>
         </button>

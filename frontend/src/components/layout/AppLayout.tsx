@@ -1,3 +1,4 @@
+import { AppNavigationLink } from './AppNavigationLink'
 import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
 import { useNotificationCount } from '@/features/notifications/hooks'
@@ -7,6 +8,8 @@ import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigratio
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
 import { SidebarDisclosure } from '@/components/layout/SidebarDisclosure'
+import { FavoriteAccountsList, useSidebarFavoriteAccounts } from '@/components/layout/FavoriteAccounts'
+import { resolveSidebarDestination, SidebarDestinationContext } from '@/components/layout/sidebarDestination'
 import { HelpWhatsNew } from '@/components/layout/HelpWhatsNew'
 import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
 import { Button } from '@/components/ui/Button'
@@ -63,8 +66,8 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import type { CSSProperties, MouseEvent, MutableRefObject } from 'react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router'
+import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
 import '@/components/ui/GlobalNav.css'
 import { AppGlobalSearch } from '@/components/layout/AppGlobalSearch'
 import { SidebarTitle } from '@/components/layout/SidebarTitle'
@@ -468,7 +471,7 @@ function SidebarAccountMenu({
 
   const accountMenuBody = (
     <div className="relative flex flex-col">
-      <Link
+      <AppNavigationLink
         to={SETTINGS_PAGES.plan.href}
         className={accountMenuItemClass}
         onMouseEnter={() => setAccountSubmenu(null)}
@@ -485,12 +488,12 @@ function SidebarAccountMenu({
           </sup>
         </span>
         <AccountUsageRemaining used={usageTokens} limit={usageLimit} />
-      </Link>
+      </AppNavigationLink>
       <AppearanceSettings
         open={accountSubmenu === 'appearance'}
         onOpenChange={(open) => setAccountSubmenu(open ? 'appearance' : null)}
       />
-      <Link
+      <AppNavigationLink
         to={SETTINGS_PAGES.profile.href}
         aria-keyshortcuts="Meta+, Control+,"
         className={accountMenuItemClass}
@@ -506,7 +509,7 @@ function SidebarAccountMenu({
         <kbd className="ml-auto font-sans text-[11px] text-muted-foreground" aria-hidden>
           ⌘,
         </kbd>
-      </Link>
+      </AppNavigationLink>
       <VestrySelectionMenuSeparator className="my-1.5" />
       <VestrySelectionMenuNavRow
         ref={helpTrigger}
@@ -747,22 +750,6 @@ function getMenuItemPath(item: MenuItem) {
   return item.href.split('?')[0]
 }
 
-function isSidebarItemActive({
-  item,
-  pathname,
-  currentSessionId,
-}: {
-  item: MenuItem
-  pathname: string
-  currentSessionId: string
-}) {
-  if (item.activeChatRoot) {
-    return pathname === '/chat' && !currentSessionId
-  }
-  const itemPath = getMenuItemPath(item)
-  return pathname === itemPath || pathname.startsWith(`${itemPath}/`)
-}
-
 function handleSidebarItemClick({
   event,
   item,
@@ -785,6 +772,7 @@ function SidebarNavSections({
   sections,
   collapsed = false,
   currentSessionId = '',
+  selectedPath,
   ledgerCollapsed = false,
   onLedgerToggle,
   className,
@@ -794,10 +782,14 @@ function SidebarNavSections({
   sections: SidebarSection[]
   collapsed?: boolean
   currentSessionId?: string
+  selectedPath?: string | null
   ledgerCollapsed?: boolean
   onLedgerToggle?: () => void
   className?: string
 }) {
+  const activePath = selectedPath === undefined
+    ? resolveSidebarDestination(pathname, sections.flatMap((section) => section.items), currentSessionId)
+    : selectedPath
   return (
     <div
       className={cn(
@@ -847,10 +839,10 @@ function SidebarNavSections({
           >
             <ul className="flex flex-col gap-px">
               {section.items.map((item) => {
-                const isActive = isSidebarItemActive({ item, pathname, currentSessionId })
+                const isActive = activePath === getMenuItemPath(item)
                 return (
                   <li key={item.href} className="relative h-[30px]">
-                    <Link
+                    <AppNavigationLink
                       to={item.href}
                       title={collapsed ? item.text : undefined}
                       aria-label={collapsed ? item.text : undefined}
@@ -896,7 +888,7 @@ function SidebarNavSections({
                           {item.badgeCount > 99 ? '99+' : item.badgeCount}
                         </span>
                       ) : null}
-                    </Link>
+                    </AppNavigationLink>
                   </li>
                 )
               })}
@@ -970,6 +962,11 @@ function AppSidebarContent({
   onBlockingDialogOpenChange?: (open: boolean) => void
   onPopupOpenChange?: (open: boolean) => void
 }) {
+  const favoriteAccounts = useSidebarFavoriteAccounts(userId)
+  const selectedPath = resolveSidebarDestination(pathname, [
+    ...sections.flatMap((section) => section.items),
+    ...favoriteAccounts.favorites.map((account) => ({ href: `/accounts/${account.id}` })),
+  ], activeSessionId)
   const chatListHeader = (
     <div className="flex h-7 shrink-0 items-center gap-1 px-1.5" data-chat-list-header>
       <button
@@ -1013,58 +1010,62 @@ function AppSidebarContent({
   )
 
   return (
-    <div
-      className="vestry-sidebar relative flex h-full min-h-0 w-full min-w-0 flex-col pb-1"
-      onKeyDown={handleSidebarNavigationKey}
-    >
-      <SidebarHeader
-        collapsed={false}
-        usageTokens={usageTokens} usageLimit={usageLimit}
-        onNavigate={onNavigate}
-        onAddTransaction={onAddTransaction}
-        marketData={marketData}
-        marketLoading={marketLoading}
-        onDialogOpenChange={onBlockingDialogOpenChange}
-        onPopupOpenChange={onPopupOpenChange}
-      />
-      <SidebarNavSections
-        pathname={pathname}
-        onNavigate={onNavigate}
-        sections={sections}
-        collapsed={false}
-        currentSessionId={activeSessionId}
-        ledgerCollapsed={ledgerCollapsed}
-        onLedgerToggle={onLedgerToggle}
-        className="pt-2"
-      />
-      <div className="group/chat-list flex min-h-0 flex-1 flex-col px-2">
-        <StableChatSessionSidebar
-          variant="embedded"
-          groupMode={chatGroupMode}
-          dateFilter={chatDateFilter}
-          tagFilter={chatTagFilter}
-          currentSessionId={activeSessionId}
-          refreshTrigger={refreshTrigger}
-          ordinaryListCollapsed={chatListCollapsed}
-          ordinaryHeader={chatListHeader}
-          preferenceScope={userId}
+    <SidebarDestinationContext.Provider value={selectedPath}>
+      <div
+        className="vestry-sidebar relative flex h-full min-h-0 w-full min-w-0 flex-col pb-1"
+        onKeyDown={handleSidebarNavigationKey}
+      >
+        <SidebarHeader
+          collapsed={false}
+          usageTokens={usageTokens} usageLimit={usageLimit}
+          onNavigate={onNavigate}
+          onAddTransaction={onAddTransaction}
+          marketData={marketData}
+          marketLoading={marketLoading}
+          onDialogOpenChange={onBlockingDialogOpenChange}
           onPopupOpenChange={onPopupOpenChange}
-          onSessionSelect={onSessionSelect}
-          onNewSession={onNewSession}
-          onSessionDeleted={onSessionDeleted}
-          onSessionArchived={onSessionDeleted}
-          onAutomationSelect={onAutomationSelect}
-          onSessionTitleChange={onSessionTitleChange}
         />
+        <SidebarNavSections
+          pathname={pathname}
+          onNavigate={onNavigate}
+          sections={sections}
+          collapsed={false}
+          currentSessionId={activeSessionId}
+          selectedPath={selectedPath}
+          ledgerCollapsed={ledgerCollapsed}
+          onLedgerToggle={onLedgerToggle}
+          className="pt-2"
+        />
+        <FavoriteAccountsList state={favoriteAccounts} userId={userId} selectedPath={selectedPath} onNavigate={onNavigate} />
+        <div className="group/chat-list flex min-h-0 flex-1 flex-col px-2">
+          <StableChatSessionSidebar
+            variant="embedded"
+            groupMode={chatGroupMode}
+            dateFilter={chatDateFilter}
+            tagFilter={chatTagFilter}
+            currentSessionId={activeSessionId}
+            refreshTrigger={refreshTrigger}
+            ordinaryListCollapsed={chatListCollapsed}
+            ordinaryHeader={chatListHeader}
+            preferenceScope={userId}
+            onPopupOpenChange={onPopupOpenChange}
+            onSessionSelect={onSessionSelect}
+            onNewSession={onNewSession}
+            onSessionDeleted={onSessionDeleted}
+            onSessionArchived={onSessionDeleted}
+            onAutomationSelect={onAutomationSelect}
+            onSessionTitleChange={onSessionTitleChange}
+          />
+        </div>
+        {userId ? (
+          <GettingStartedChecklist
+            key={userId}
+            userId={userId}
+            className="absolute inset-x-2 bottom-2 z-[120] w-auto"
+          />
+        ) : null}
       </div>
-      {userId ? (
-        <GettingStartedChecklist
-          key={userId}
-          userId={userId}
-          className="absolute inset-x-2 bottom-2 z-[120] w-auto"
-        />
-      ) : null}
-    </div>
+    </SidebarDestinationContext.Provider>
   )
 }
 
@@ -1850,7 +1851,9 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               )}
             >
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />
+                <Suspense fallback={<div className="min-h-0 flex-1 bg-background" aria-busy="true" />}>
+                  <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />
+                </Suspense>
               </div>
             </main>
           </div>

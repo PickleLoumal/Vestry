@@ -10,13 +10,7 @@ import {
   SidebarFolderTrigger,
 } from "fumadocs-ui/components/sidebar/base";
 import type { ReactNode } from "react";
-
-function isActivePath(pathname: string, url: string) {
-  const normalize = (value: string) =>
-    value.length > 1 ? value.replace(/\/+$/, "") : value;
-
-  return normalize(pathname) === normalize(url);
-}
+import { isActiveFolder, isActivePath } from "@/lib/page-tree-state";
 
 function getVisibleName(name: ReactNode) {
   return typeof name === "string" && name.trim() === "Ask Vestry"
@@ -39,6 +33,7 @@ function DocsSidebarLink({
       href={item.url}
       external={item.external}
       data-active={active}
+      aria-current={active ? "page" : undefined}
       className="vestry-sidebar-page"
     >
       <span>{children}</span>
@@ -64,17 +59,14 @@ function DocsSidebarFolder({
   children: ReactNode;
 }) {
   const pathname = usePathname();
-  const folderActive =
-    item.index !== undefined &&
-    (isActivePath(pathname, item.index.url) ||
-      pathname.startsWith(`${item.index.url.replace(/\/+$/, "")}/`));
+  const folderActive = isActiveFolder(item, pathname);
 
   if (item.collapsible === true) {
     return (
       <SidebarFolder
         active={folderActive}
         collapsible
-        defaultOpen={folderActive}
+        defaultOpen={folderActive || item.defaultOpen}
         className="vestry-sidebar-subtree"
       >
         {item.index ? (
@@ -82,6 +74,9 @@ function DocsSidebarFolder({
             href={item.index.url}
             external={item.index.external}
             active={isActivePath(pathname, item.index.url)}
+            aria-current={
+              isActivePath(pathname, item.index.url) ? "page" : undefined
+            }
             className="vestry-sidebar-subtree-trigger"
           >
             {item.icon}

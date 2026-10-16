@@ -58,4 +58,13 @@ describe('sidebar preferences', () => {
     expect(result.current[0].ledgerCollapsed).toBe(true)
     write.mockRestore()
   })
+  it('persists ordering through the existing preference owner', () => {
+    const first = renderHook(() => useSidebarPreferences('ordered-user'))
+    const other = renderHook(() => useSidebarPreferences('ordered-user'))
+    act(() => first.result.current[1]({ pinnedSessionOrder: ['C', 'A', 'B'] }))
+    expect(other.result.current[0].pinnedSessionOrder).toEqual(['C', 'A', 'B'])
+    first.unmount()
+    const restored = renderHook(() => useSidebarPreferences('ordered-user'))
+    expect(restored.result.current[0].pinnedSessionOrder).toEqual(['C', 'A', 'B'])
+  })
 })

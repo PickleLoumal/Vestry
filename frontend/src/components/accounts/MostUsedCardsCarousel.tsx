@@ -4,7 +4,7 @@ import type { AccountResponse } from '@/shared/api'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AccountBalancePrivacy } from './AccountBalancePrivacy'
-import { AccountCardDialog, type AccountCardSelection } from './AccountCardDialog'
+import { useNavigate } from 'react-router'
 import { AccountCardInteractive } from './AccountCardInteractive'
 import { AccountCardNumberCharacters } from './AccountCardNumberCharacters'
 import { resolveCardNetwork } from './cardNetwork'
@@ -36,15 +36,9 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
   const viewport = useRef<HTMLUListElement>(null)
   const id = useId()
   const [edges, setEdges] = useState({ previous: false, next: false })
-  const [selection, setSelection] = useState<AccountCardSelection | null>(null)
-  const faces = useRef(new Map<string, HTMLDivElement>())
+  const navigate = useNavigate()
   const openDetails = (account: AccountResponse) => {
-    const face = faces.current.get(account.id)
-    setSelection({
-      account,
-      width: face?.getBoundingClientRect().width || 371,
-      trigger: face?.closest('li')?.querySelector('button') ?? null,
-    })
+    navigate(`/accounts/${encodeURIComponent(account.id)}`)
   }
 
   useEffect(() => {
@@ -140,12 +134,7 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
           >
             {cards.map((account) => (
               <li key={account.id} className="w-[350px] min-w-0 shrink-0 snap-start">
-                <div
-                  ref={(element) => {
-                    if (element) faces.current.set(account.id, element)
-                    else faces.current.delete(account.id)
-                  }}
-                >
+                <div>
                   <AccountCardInteractive
                     account={account}
                     expanded={false}
@@ -159,8 +148,6 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
                     <button
                       type="button"
                       aria-label={`Open card ${account.name}`}
-                      aria-haspopup="dialog"
-                      aria-expanded={selection?.account.id === account.id}
                       onClick={() => openDetails(account)}
                       className="vestry-type-normal min-w-0 truncate text-left focus-visible:outline-2 focus-visible:outline-offset-4"
                     >
@@ -177,13 +164,6 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
           </ul>
         </section>
       ) : null}
-      <AccountCardDialog
-        selection={selection}
-        onClose={() => {
-          if (!selection?.trigger?.isConnected) viewport.current?.focus()
-          setSelection(null)
-        }}
-      />
     </>
   )
 }

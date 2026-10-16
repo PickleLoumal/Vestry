@@ -72,8 +72,10 @@ from vestry.ledger.repositories.transaction import (
     MerchantExpenseRow,
 )
 from vestry.ledger.services.credit_card_statements import (
+    CardCycle,
     compute_due_date,
     current_open_cycle,
+    statement_cycles,
 )
 from vestry.ledger.tag_query import (
     normalize_tags_for_api,
@@ -1141,10 +1143,13 @@ class LedgerReadService:
                     ),
                     "visible_statement_count": len(rows),
                     "statements": [
-                        {
-                            field: row[field]
-                            for field in LedgerStatementHistoryItem.model_fields
-                        }
+                        self._card_statement_history_item(
+                            row,
+                            current_id=state["current_statement_id"],
+                            currency=self._required_currency(
+                                account.get("currency_code"), source="account"
+                            ),
+                        )
                         for row in rows
                     ],
                 }
@@ -1167,6 +1172,46 @@ class LedgerReadService:
                 }
             ),
         }
+
+    def _card_statement_history_item(
+        self, row: dict[str, Any], *, current_id: str | None, currency: str
+    ) -> dict[str, Any]:
+        item = {
+            field: row[field]
+            for field in LedgerStatementHistoryItem.model_fields
+            if field not in {"is_current", "payment_eligible", "spending_progress"}
+        }
+        item["is_current"] = str(row["id"]) == current_id
+        item["payment_eligible"] = is_credit_card_statement_payment_eligible(
+            row, current_statement_id=current_id
+        )
+        progress = row.get("spending_progress")
+        if progress is not None:
+            progress = dict(progress)
+            for field in (
+                "credit_limit",
+                "projected_due_date_amount",
+                "daily_average_amount",
+            ):
+                if progress[field] is not None:
+                    progress[field] = self._normalize_amount(progress[field], currency)
+            for field in (
+                "daily_spend",
+                "cumulative_spend",
+                "daily_payments",
+                "cumulative_payments",
+                "daily_statement_balances",
+                "projected_cumulative_spend",
+            ):
+                if progress[field] is not None:
+                    progress[field] = [
+                        self._normalize_amount(value, currency)
+                        if value is not None
+                        else None
+                        for value in progress[field]
+                    ]
+        item["spending_progress"] = progress
+        return item
 
     async def card_statement_preview(
         self,
@@ -1220,11 +1265,10 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         """Return authoritative inputs for an explicit statement-payment decision.
 
-        A statement is payment-eligible while its post-closing settlement
-        remainder is positive, whether the cycle is finalized or still open —
-        an open-cycle payment is a mid-cycle prepayment against the accruing
-        forecast, the same transfer the account detail page performs.
-        User-handled statements and fully excluded forecasts are not payment choices.
+        Only the current issued statement with a positive remaining obligation
+        is a payment choice. Historical statements and open-cycle forecasts
+        remain readable but never become payment entries. Handled or paid current
+        statements do not cause a fallback to an older bill.
         """
 
         effective_as_of = as_of or self._today()
@@ -1271,12 +1315,16 @@ class LedgerReadService:
             currency = self._required_currency(
                 account.get("currency_code"), source="card account"
             )
-            statements = await self._assistant_card_statements(
-                card_id, as_of=effective_as_of
+            state = await read_credit_card_assistant_state(
+                self._statement_repo, card_id, as_of=effective_as_of
             )
+            statements = state["statements"]
+            current_id = state["current_statement_id"]
             payable = []
             for row in statements:
-                if not is_credit_card_statement_payment_eligible(row):
+                if not is_credit_card_statement_payment_eligible(
+                    row, current_statement_id=current_id
+                ):
                     continue
                 statement_balance = self._normalize_amount(
                     row.get("statement_balance"), currency
@@ -1312,7 +1360,9 @@ class LedgerReadService:
                             row.get("recommendation_allowed")
                         ),
                         "payment_eligible": (
-                            is_credit_card_statement_payment_eligible(row)
+                            is_credit_card_statement_payment_eligible(
+                                row, current_statement_id=current_id
+                            )
                         ),
                         "payment_snapshot_fingerprint": (
                             credit_card_payment_snapshot_fingerprint(
@@ -1610,6 +1660,24 @@ class LedgerReadService:
                         payment_due_day=profile["payment_due_day"],
                         as_of=item.due_date,
                     )
+                    if profile.get("cycle_start_date"):
+                        anchor = CardCycle(
+                            *(
+                                date.fromisoformat(profile[field])
+                                for field in (
+                                    "cycle_start_date",
+                                    "closing_date",
+                                    "due_date",
+                                )
+                            )
+                        )
+                        cycle = statement_cycles(
+                            statement_day=None,
+                            payment_due_day=None,
+                            first_cycle_start=anchor.cycle_start,
+                            as_of=item.due_date,
+                            schedule_anchor=anchor,
+                        )[-1]
                     payload.update(
                         projected_statement_date=cycle.closing_date.isoformat(),
                         projected_payment_due_date=cycle.due_date.isoformat(),
@@ -2036,6 +2104,8 @@ class LedgerReadService:
 
     @staticmethod
     def _forecast_due_date(credit_card: dict[str, Any]) -> str | None:
+        if credit_card.get("next_statement_due_date") is not None:
+            return credit_card["next_statement_due_date"]
         cycle_end = LedgerReadService._parse_date(
             credit_card.get("next_statement_cycle_end")
         )

@@ -19,7 +19,9 @@ vi.mock('@/components/transactions/api', () => ({
   undoCreatedTransaction: mocks.undoTransaction,
   undoUpdatedTransaction: mocks.undoUpdate,
 }))
-vi.mock('sonner', () => ({ toast: { success: mocks.success, error: mocks.error, dismiss: mocks.dismiss } }))
+vi.mock('sonner', () => ({
+  toast: { success: mocks.success, error: mocks.error, dismiss: mocks.dismiss },
+}))
 
 import { showApprovedProposalToast } from '../proposalOutcomeToast'
 
@@ -60,50 +62,55 @@ describe('proposal outcome notification', () => {
     mocks.invalidate.mockResolvedValue(undefined)
   })
 
-  it('opens the created card from its execution receipt in Quick View', async () => {
+  it('opens the created account detail from its execution receipt', async () => {
     const group = approvedCategory('unused', 'unused')
     group.kind = 'account_change'
     group.items[0].current_revision.payload = { action: 'create' }
     group.items[0].current_revision.details = { account_name: 'HSBC Visa' }
     group.items[0].execution_result = { account: { id: 'created-card' } }
     const navigate = vi.fn()
-    const openAccount = vi.fn().mockResolvedValue(undefined)
-    showApprovedProposalToast(group, navigate, new QueryClient(), openAccount)
+    showApprovedProposalToast(group, navigate, new QueryClient())
 
-    expect(mocks.success).toHaveBeenCalledWith('Card added', expect.objectContaining({ description: 'HSBC Visa' }))
+    expect(mocks.success).toHaveBeenCalledWith(
+      'Card added',
+      expect.objectContaining({ description: 'HSBC Visa' })
+    )
     mocks.success.mock.calls[0][1].action.props.onClick()
-    await vi.waitFor(() => expect(openAccount).toHaveBeenCalledWith('created-card'))
-    expect(navigate).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith('/accounts/created-card')
   })
 
   it('does not offer a preview for a removed card', () => {
     const group = approvedCategory('unused', 'unused')
     group.kind = 'account_change'
     group.items[0].current_revision.payload = { action: 'delete', account_id: 'removed-card' }
-    showApprovedProposalToast(group, vi.fn(), new QueryClient(), vi.fn())
+    showApprovedProposalToast(group, vi.fn(), new QueryClient())
     expect(mocks.success.mock.calls[0][0]).toBe('Card removed')
     expect(mocks.success.mock.calls[0][1].action).toBeUndefined()
   })
 
   it('names the created child category and offers a real View and Undo', async () => {
     const navigate = vi.fn()
-    showApprovedProposalToast(
-      approvedCategory('数码', '购物 / 数码'),
-      navigate,
-      new QueryClient()
-    )
+    showApprovedProposalToast(approvedCategory('数码', '购物 / 数码'), navigate, new QueryClient())
 
     expect(mocks.success).toHaveBeenCalledWith(
       'Category added',
       expect.objectContaining({ description: '购物 / 数码' })
     )
     const options = mocks.success.mock.calls[0][1]
-    expect(options.cancel.props).toMatchObject({ size: 'xs', variant: 'outline', className: 'ml-auto' })
+    expect(options.cancel.props).toMatchObject({
+      size: 'xs',
+      variant: 'outline',
+      className: 'ml-auto',
+    })
     expect(options.action.props).toMatchObject({ size: 'xs', children: 'View' })
     options.action.props.onClick()
     expect(navigate).toHaveBeenCalledWith('/categories')
     options.cancel.props.onClick()
-    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Category addition undone', { icon: toastIcons.undo }))
+    await vi.waitFor(() =>
+      expect(mocks.success).toHaveBeenCalledWith('Category addition undone', {
+        icon: toastIcons.undo,
+      })
+    )
     expect(mocks.deleteCategory).toHaveBeenCalledWith('category-created')
     expect(mocks.invalidate).toHaveBeenCalledTimes(1)
   })
@@ -125,7 +132,11 @@ describe('proposal outcome notification', () => {
     options.action.props.onClick()
     expect(navigate).toHaveBeenCalledWith('/transactions?transaction_id=transaction-created')
     options.cancel.props.onClick()
-    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Transaction addition undone', { icon: toastIcons.undo }))
+    await vi.waitFor(() =>
+      expect(mocks.success).toHaveBeenCalledWith('Transaction addition undone', {
+        icon: toastIcons.undo,
+      })
+    )
     expect(mocks.undoTransaction).toHaveBeenCalledWith('transaction-created', 'journal-created')
   })
 
@@ -151,7 +162,11 @@ describe('proposal outcome notification', () => {
     options.action.props.onClick()
     expect(navigate).toHaveBeenCalledWith('/transactions?transaction_id=transaction-updated')
     options.cancel.props.onClick()
-    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Transaction update undone', { icon: toastIcons.undo }))
+    await vi.waitFor(() =>
+      expect(mocks.success).toHaveBeenCalledWith('Transaction update undone', {
+        icon: toastIcons.undo,
+      })
+    )
     expect(mocks.undoUpdate).toHaveBeenCalledWith(
       'transaction-updated',
       'journal-updated',

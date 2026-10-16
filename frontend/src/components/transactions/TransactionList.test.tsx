@@ -43,7 +43,8 @@ vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
   }
 })
 
-vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
+vi.mock('@/shared/api/generated/endpoints/accounts/accounts', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/shared/api/generated/endpoints/accounts/accounts')>(),
   useListAccountsAccountsGet: accountsApiMocks.useListAccountsAccountsGet,
 }))
 
@@ -146,6 +147,39 @@ describe('TransactionList — date range and business tag filters', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('uses linked budget dates for both the journal and current summary and can leave that range', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    const { TransactionList } = await import('./TransactionList')
+    const onDateRangeChange = vi.fn()
+    renderWithClient(
+      <TransactionList
+        categoryIds={['cat-food']}
+        dateRange={{ start: '2026-10-01', end: '2026-10-16' }}
+        onDateRangeChange={onDateRangeChange}
+      />
+    )
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        categoryId: ['cat-food'],
+        startDate: '2026-10-01',
+        endDate: '2026-10-16',
+        page: 1,
+      })
+    )
+    expect(transactionApiMocks.useTransactionSummary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        categoryId: ['cat-food'],
+        startDate: '2026-10-01',
+        endDate: '2026-10-16',
+      })
+    )
+    await userEvent.setup().click(screen.getByRole('button', { name: 'MTD' }))
+    expect(onDateRangeChange).toHaveBeenCalledWith(undefined)
   })
 
   it('filters the list and both summary periods by account and clears with All', async () => {
@@ -549,7 +583,7 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(screen.getAllByLabelText('−49.00 HKD')).toHaveLength(3)
     expect(screen.getByText('HSBC Visa')).toBeInTheDocument()
     expect(screen.getByText('•••• 3197')).toBeInTheDocument()
-    expect(container.querySelector('[data-card-network="visa"]')).not.toBeNull()
+    expect(container.querySelector('[data-card-thumbnail]')).not.toBeNull()
   })
 })
 

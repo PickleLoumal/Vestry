@@ -270,7 +270,8 @@ async def test_paid_boundary_moves_once_with_calendar_and_returns_on_restore(
         rows = await c["repo"].list_statements(c["card"], as_of=check_date)
         owners = [r for r in rows if payment_id in r["credit_transaction_ids"]]
         assert len(owners) == 1
-        assert owners[0]["cycle_cash_payments"] == 200
+        assert owners[0]["id"] == c["statement"]
+        assert owners[0]["credit_activity_total"] == 200
         assert sum(r["cycle_cash_payments"] for r in rows) == 200
         for row in rows:
             cash_after = D(200) if row["closing_date"] < "2026-10-01" else D(0)

@@ -281,7 +281,7 @@ def canonical_tool_result_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     runtime enrichment without erasing canonical source fields.
     """
 
-    canonical = _json_value(
+    canonical = canonical_tool_value(
         {
             key: value
             for key, value in payload.items()
@@ -346,11 +346,14 @@ def observation_to_evidence(
     nested_metadata = value.metadata
     if isinstance(nested_metadata, Mapping):
         metadata.update(
-            {str(key): _json_value(item) for key, item in nested_metadata.items()}
+            {
+                str(key): canonical_tool_value(item)
+                for key, item in nested_metadata.items()
+            }
         )
     metadata.update(
         {
-            key: _json_value(item)
+            key: canonical_tool_value(item)
             for key, item in {
                 "scope": value.scope,
                 "api_endpoint": value.api_endpoint,
@@ -688,14 +691,14 @@ def _to_decimal(value: Any) -> Decimal:
     return decimal_value
 
 
-def _json_value(value: Any) -> Any:
+def canonical_tool_value(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {
-            str(key): _json_value(item)
+            str(key): canonical_tool_value(item)
             for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
         }
     if isinstance(value, (list, tuple)):
-        return [_json_value(item) for item in value]
+        return [canonical_tool_value(item) for item in value]
     if isinstance(value, Decimal):
         return format(value, "f")
     if isinstance(value, (datetime, date)):
@@ -716,6 +719,7 @@ __all__ = [
     "UnresolvedDerivationObservation",
     "VerifiableDerivationObservation",
     "canonical_tool_result_payload",
+    "canonical_tool_value",
     "materialize_observations",
     "observation_to_evidence",
     "observations_to_evidence",

@@ -1,6 +1,7 @@
 ---
 title: Pace, forecasts, and risk
 description: Read budget utilization, expected pace, month-end projections, daily allowance, and historical run-out risk.
+lastUpdated: 2026-10-15
 ---
 
 The Budgeting workspace compares an effective monthly plan with eligible posted expense activity through an explicit as-of date. It separates the amount already spent from the model used to estimate what may happen next.
@@ -162,3 +163,9 @@ For a plan-level recommendation that combines these execution metrics with compl
 ## Assumed comparison totals
 
 For a historical month without a saved plan, the current utilization comparison uses an assumed **20,000** total. The tooltip identifies **No saved plan · budget assumed 20,000**. This read-only comparison is not your authored budget or an automatically recommended target. Judge its utilization on that stated denominator.
+
+## Compare different forecasts carefully
+
+[Account projected spending](/docs/ledger/accounts/account-details#projected-monthly-spending) uses that account's covered calendar-month spending in native currency. Budget pace uses the effective ledger-wide plan, eligible expense activity, fixed/variable tags, and its own historical trajectory rules. The two estimates need not match, even when both mention the same month.
+
+To investigate a difference, align account coverage, currency, date, excluded activity, and the saved plan first. Do not change a transaction or budget merely to make two forecasts equal. Neither forecast is a future posted transaction.

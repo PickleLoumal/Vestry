@@ -1,5 +1,5 @@
 import type { AccountOption } from '@/components/transactions/types'
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
 import { AccountValueDash } from '@/components/accounts/AccountValueDash'
 import { HoldingsTable } from '@/components/ui/holdings-table'
 import { cn } from '@/lib/utils'
@@ -120,13 +120,15 @@ export function SubscriptionsTable({
               </td>
               <td>
                 {account ? (
-                  <AccountCardPill
-                    accountName={account.name}
-                    cardLast4={account.card_last4}
-                    network={account.card_network}
-                    variant="account"
-                    size="xs"
-                    className="max-w-full"
+                  <AccountMentionPill
+                    compact
+                    mention={{
+                      type: 'account',
+                      id: account.id,
+                      label_snapshot: account.name,
+                      card_last4: account.card_last4,
+                      card_network: account.card_network,
+                    }}
                   />
                 ) : (
                   <AccountValueDash />

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useReducer } from 'react'
+import { useNavigationState } from './NavigationState'
+import { useCallback, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   type WorkspaceTab,
@@ -29,8 +30,15 @@ export function useWorkspaceTabs(chatSessionId?: string) {
   const location = useLocation()
   const navigate = useNavigate()
   const currentHref = `${location.pathname}${location.search}${location.hash}`
-  const [state, dispatch] = useReducer(workspaceTabsReducer, undefined, () =>
+  const [state, setState] = useNavigationState('workspaceTabs', () =>
     initializeWorkspaceTabs(nextTabId(), currentHref)
+  )
+
+  const dispatch = useCallback(
+    (action: Parameters<typeof workspaceTabsReducer>[1]) => {
+      setState((current) => workspaceTabsReducer(current, action))
+    },
+    [setState]
   )
 
   useEffect(() => {
@@ -39,19 +47,19 @@ export function useWorkspaceTabs(chatSessionId?: string) {
       href: currentHref,
       tabId: locationWorkspaceTabId(location.state),
     })
-  }, [currentHref, location.state])
+  }, [currentHref, location.state, dispatch])
 
   useEffect(() => {
     if (location.pathname !== '/chat' || !chatSessionId) return
     dispatch({ type: 'activeChatBound', sessionId: chatSessionId })
-  }, [chatSessionId, location.pathname])
+  }, [chatSessionId, location.pathname, dispatch])
 
   const selectTab = useCallback(
     (tab: WorkspaceTab) => {
       dispatch({ type: 'tabSelected', tabId: tab.id })
       navigate(tab.href, { state: workspaceNavigationState(tab.id) })
     },
-    [navigate]
+    [navigate, dispatch]
   )
 
   const createTab = useCallback(() => {
@@ -63,7 +71,7 @@ export function useWorkspaceTabs(chatSessionId?: string) {
     dispatch({ type: 'tabCreated', tab })
     navigate(tab.href, { state: workspaceNavigationState(tab.id) })
     return tab.id
-  }, [navigate, state.tabs])
+  }, [navigate, state.tabs, dispatch])
 
   const closeTab = useCallback(
     (tab: WorkspaceTab) => {
@@ -104,12 +112,15 @@ export function useWorkspaceTabs(chatSessionId?: string) {
       })
       return nextTab.id
     },
-    [navigate, state.activeTabId, state.tabs]
+    [navigate, state.activeTabId, state.tabs, dispatch]
   )
 
-  const titleChatSession = useCallback((sessionId: string, title: string) => {
-    dispatch({ type: 'chatTitled', sessionId, title })
-  }, [])
+  const titleChatSession = useCallback(
+    (sessionId: string, title: string) => {
+      dispatch({ type: 'chatTitled', sessionId, title })
+    },
+    [dispatch]
+  )
 
   return {
     activeTabId: state.activeTabId,

@@ -1,0 +1,68 @@
+---
+title: Compare financial metrics
+description: Align periods, currencies, coverage, and definitions before comparing balances, spending, forecasts, and Goal health.
+lastUpdated: 2026-10-15
+---
+
+Two numbers can both be correct while answering different questions. Before changing financial records to make them agree, identify each number's owner, date scope, currency, included records, and availability state.
+
+## Positions, activity, estimates, and assessments
+
+| Kind | Examples | What it describes |
+| --- | --- | --- |
+| Position | Account balance, net wealth, liquid cash | A financial state at a point in time |
+| Activity | Income, expenses, posted subscription charges | Events inside a period |
+| Estimate | Account spending forecast, projected budget spending | A conditional calculation from particular historical inputs |
+| Assessment | Goal factor health, budget risk | A rule applied to observed data or an estimate |
+
+A balance is not monthly income minus expenses. Opening snapshots, transfers, reconciliation, liabilities, and exchange rates can affect positions. A projected expense is not a posted transaction. A Healthy Goal is not proof of a funded target, and an Unknown result is not a zero value.
+
+## Use the owning scope
+
+| Surface | Scope to inspect | Common comparison mistake |
+| --- | --- | --- |
+| Overview KPI cards | Selected period, preceding equal-length comparison, reporting currency | Assuming the current-month budget block uses the same dates |
+| Account balance history | Selected range, covered observations, last available balance in that range | Calling an older selected period's end balance the current balance |
+| Account spending forecast | That account's covered historical months, native currency, statement-charge rules for cards | Treating it as future account balance or all-ledger cash flow |
+| Budgeting | Applicable saved plan, eligible expenses, allocations, current or selected month | Adding category and tag allocations as independent spending |
+| Subscription workspace | Saved cadence, current schedule, converted obligations and actual charge history | Treating monthly normalized burn as an actual monthly payment |
+| Installments | Contract schedule, principal and fee basis, posted terms, native and reporting amounts | Treating remaining installments as a second copy of card debt |
+| Goal Analytics | Selected factor, unit, window, current definition, partial-data status | Comparing values from different windows as if only performance changed |
+| AI usage | Producing feature, local date range, recorded tokens and cost currency | Equating provider billing with only the currently open Chat |
+
+Use the detailed guides for [Overview](/docs/ledger/overview), [Accounts](/docs/ledger/accounts/account-details), [Budget forecasts](/docs/ledger/budgeting/pace-forecasts-and-risk), and [Goal factors](/docs/ledger/goals/quantified-goals) when you need the full calculation context.
+
+## Compare equivalent periods
+
+Check whether each range uses calendar months, a trailing number of months, exact selected dates, or a current partial month. Confirm the saved timezone and business dates. Changing a display range does not change the original transaction dates.
+
+A current-month actual of 400 after ten days is not directly comparable to a completed month's 1,200 without acknowledging the unfinished period. Do not silently multiply it into a forecast when the metric describes actuals. Goal cash-flow observations preserve their actual posted scope and explicitly partial current period.
+
+Account spending estimates use covered completed-month averages. Budget projections have their own eligible-activity and pacing rules. Their methods and account coverage differ, so they need not return the same estimate even for the same displayed month.
+
+## Compare the same currency meaning
+
+Identify whether a figure is native account currency, original purchase currency, actual settled account amount, or a reporting-currency conversion. A conversion must have a rate context; a missing rate can make a total unavailable.
+
+A foreign purchase for 100 in its original currency and a settled account debit for 780 in another currency are two representations of one event. Do not add them together. A reference exchange rate is not evidence that the bank settled at that rate. See [Currency](/docs/ledger/currency).
+
+## Explain a balance movement without double counting
+
+Suppose you move 1,000 from one owned account to another in the same currency. The source falls by 1,000 and the destination rises by 1,000. That movement is not new income or spending, and it does not create 1,000 of additional wealth.
+
+A credit-card purchase and its later repayment also describe different events. The purchase records spending; repayment moves funds and reduces the liability. Installment schedules and card statements add obligation detail without automatically creating another independent liability to add to net wealth. Inspect [credit-card statements](/docs/ledger/accounts/credit-card-statements) and [installment exposure](/docs/ledger/installments/statements-and-card-exposure) before combining them.
+
+## Distinguish zero, unknown, partial, and stale
+
+- **Zero** is an established numeric result within the defined scope.
+- **Unknown or unavailable** means required information cannot establish the result.
+- **Partial** means the returned observation has incomplete coverage or an unfinished period, as indicated by that metric.
+- **Stale** means the saved observation belongs to an earlier data or definition state.
+
+These states call for different actions. Missing history may require a dated baseline; an unfinished month may simply need a correctly labeled comparison. A saved Chat answer describes the data it used then. Reopening it does not rerun every financial calculation against today's ledger.
+
+## Ask for a reconciliation
+
+> Compare my account spending forecast with the Budgeting projection for the same month. Identify each scope, account coverage, currency, eligible activity, history requirement, and method. Explain the difference before proposing any correction.
+
+If an actual record is wrong, correct it through its owning workflow. If the definitions differ, retain that explanation rather than inserting transactions merely to force the displays to match.

@@ -7,7 +7,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { vestrySelectionMenuShellClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { MonthCaptionProps } from 'react-day-picker'
 
 function dateKeyToLocalDate(value: string): Date | undefined {
@@ -46,6 +46,8 @@ export function VestryDatePicker({
   onChange,
   ariaLabel = 'Select date',
   disabled = false,
+  trigger,
+  triggerClassName,
 }: {
   value: string
   minimumValue?: string
@@ -53,6 +55,8 @@ export function VestryDatePicker({
   onChange: (value: string) => void
   ariaLabel?: string
   disabled?: boolean
+  trigger?: ReactNode
+  triggerClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const selected = dateKeyToLocalDate(value)
@@ -79,9 +83,12 @@ export function VestryDatePicker({
           type="button"
           aria-label={ariaLabel}
           disabled={disabled}
-          className="h-7 w-[7.75rem] shrink-0 rounded-[8px] border border-border bg-background px-2 text-left text-[13px] tabular-nums text-foreground transition-colors hover:bg-surface-soft focus-visible:border-border-strong focus-visible:outline-none data-[state=open]:border-border-strong data-[state=open]:ring-2 data-[state=open]:ring-border-strong/60 disabled:cursor-not-allowed disabled:opacity-50"
+          className={
+            triggerClassName ??
+            'h-7 w-[7.75rem] shrink-0 rounded-[8px] border border-border bg-background px-2 text-left text-[13px] tabular-nums text-foreground transition-colors hover:bg-surface-soft focus-visible:border-border-strong focus-visible:outline-none data-[state=open]:border-border-strong data-[state=open]:ring-2 data-[state=open]:ring-border-strong/60 disabled:cursor-not-allowed disabled:opacity-50'
+          }
         >
-          {dateKeyDisplayLabel(value)}
+          {trigger ?? dateKeyDisplayLabel(value)}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -105,7 +112,8 @@ export function VestryDatePicker({
                 !nextDate ||
                 (minimumDate && nextDate < minimumDate) ||
                 (maximumDate && nextDate > maximumDate)
-              ) return
+              )
+                return
               onChange(localDateToDateKey(nextDate))
               setOpen(false)
             }}

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { type ReactNode, cloneElement, isValidElement } from 'react'
+import { type ReactElement, cloneElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BudgetUtilizationHistory } from './BudgetUtilizationHistory'
@@ -16,45 +16,18 @@ vi.mock('@/hooks/useLocalDateKey', async () => {
     ...actual,
     getLocalDateKey: () => '2026-08-15',
     getLocalMonthKey: () => '2026-08',
+    useLocalDateKey: () => '2026-08-15',
   }
 })
 
-vi.mock('recharts', () => ({
-  Bar: ({
-    data,
-    shape,
-  }: {
-    data?: Array<{ month: string }>
-    shape?: ReactNode
-  }) => (
-    <svg data-testid="bar-spent">
-      <title>Monthly spending bars</title>
-      {data?.map((row, index) =>
-        isValidElement(shape)
-          ? cloneElement(shape, {
-              key: row.month,
-              payload: row,
-              x: index * 40,
-              y: 10,
-              width: 24,
-              height: 80,
-            })
-          : null
-      )}
-    </svg>
-  ),
-  BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  CartesianGrid: () => null,
-  ReferenceLine: ({ y, label }: { y?: number; label?: { value?: string } }) => (
-    <div data-testid="avg-reference-line" data-y={y}>
-      {label?.value}
-    </div>
-  ),
-  ResponsiveContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Tooltip: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-}))
+vi.mock('recharts', async () => {
+  const actual = await vi.importActual<typeof import('recharts')>('recharts')
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: ReactElement }) =>
+      cloneElement(children, { width: 800, height: 176 } as object),
+  }
+})
 
 function availablePlan(
   month: string,
@@ -78,7 +51,7 @@ function availablePlan(
 describe('BudgetUtilizationHistory', () => {
   beforeEach(() => {
     fetchMocks.customFetch.mockReset()
-    fetchMocks.customFetch.mockResolvedValue({
+    const history = {
       start_month: '2026-02',
       end_month: '2026-08',
       assume_total: 20_000,
@@ -91,7 +64,19 @@ describe('BudgetUtilizationHistory', () => {
         availablePlan('2026-07', 110, 22_000, 20_000),
         availablePlan('2026-08', 150, 30_000, 20_000),
       ],
-    })
+    }
+    fetchMocks.customFetch.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.startsWith('/budgets/plan/history')
+          ? history
+          : {
+              availability: 'available',
+              month: '2026-08',
+              currency: 'HKD',
+              pace: { projected_month_end_amount: 40_000 },
+            }
+      )
+    )
   })
 
   it('uses one normalized history request and keyboard-selectable month bars', async () => {
@@ -111,28 +96,40 @@ describe('BudgetUtilizationHistory', () => {
     )
 
     expect(screen.getByText('Budget history')).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Budget history date range' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '6M' })).toHaveAttribute('aria-pressed', 'true')
     expect(
-      screen.getByRole('button', { name: 'Custom date range: Feb 01 - Aug 15' })
-    ).toBeInTheDocument()
-
+      screen.queryByRole('group', { name: 'Budget history date range' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Feb 2026 – Jan 2027')).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByTestId('avg-reference-line')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Select Jul 2026' })).toBeInTheDocument()
     })
-
-    expect(fetchMocks.customFetch).toHaveBeenCalledTimes(1)
+    expect(
+      fetchMocks.customFetch.mock.calls.filter(([url]) => url.startsWith('/budgets/plan/history'))
+    ).toHaveLength(1)
     expect(fetchMocks.customFetch).toHaveBeenCalledWith(
       '/budgets/plan/history?start_month=2026-02-01&end_month=2026-08-01&as_of_date=2026-08-15&assume_total=20000',
       expect.objectContaining({ method: 'GET' })
     )
-    expect(screen.getByRole('figure', { name: 'Monthly spending chart' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('figure', {
+        name: 'Monthly spending: previous 6 months, current month and next 5 months',
+      })
+    ).toBeInTheDocument()
     const julyBar = screen.getByRole('button', { name: 'Select Jul 2026' })
     fireEvent.keyDown(julyBar, { key: 'Enter' })
     expect(onSelectMonth).toHaveBeenCalledWith('2026-07')
 
-    const bars = screen.getAllByRole('button', { name: /Select .* 2026/ })
-    expect(bars.some((bar) => bar.getAttribute('fill') === '#B45A66')).toBe(true)
-    expect(bars.some((bar) => bar.getAttribute('fill') === '#2F7D45')).toBe(true)
+    const julyShape = julyBar.querySelector('path')
+    expect(julyShape).toHaveAttribute('fill', 'var(--muted-foreground)')
+    const currentBars = screen.getAllByRole('button', { name: 'Select Aug 2026' })
+    expect(
+      currentBars.some((bar) =>
+        bar.querySelector('path')?.getAttribute('fill')?.startsWith('url(#daily-pace-today-')
+      )
+    ).toBe(true)
+    const januaryBar = screen.getByRole('button', { name: 'Select Jan 2027' })
+    expect(januaryBar.querySelector('path')).toHaveAttribute('fill-opacity', '0.12')
+    fireEvent.click(januaryBar)
+    expect(onSelectMonth).toHaveBeenLastCalledWith('2027-01')
   })
 })

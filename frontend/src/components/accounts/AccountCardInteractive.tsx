@@ -12,7 +12,7 @@ import { type MouseEvent, useEffect, useRef } from 'react'
 import { AccountCardFace } from './AccountCardFace'
 import { AccountCardFlight, useAccountCardFlight } from './AccountCardFlight'
 import { CARD_FLIP_CLOSE, CARD_FLIP_OPEN, type AccountCardOrigin } from './accountCardMotion'
-import './account-card-dialog.css'
+import './account-card-interactive.css'
 
 /** Shared card interaction from the account details dialog. */
 export function AccountCardInteractive({
@@ -122,7 +122,6 @@ export function AccountCardInteractive({
           type="button"
           className="account-card-flip-trigger absolute inset-0 z-10 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4"
           aria-label={onOpenDetails ? `View card details for ${account.name}` : expanded ? `Show front of ${account.name}` : `Show back of ${account.name}`}
-          aria-haspopup={onOpenDetails ? 'dialog' : undefined}
           aria-expanded={onOpenDetails ? undefined : expanded}
           onClick={onOpenDetails ?? flip}
         />

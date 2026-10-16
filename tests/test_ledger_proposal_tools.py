@@ -778,7 +778,7 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
         summary="",
         item_summary="Pay statement",
         payload={
-            "action_contract_ref": "propose_credit_card_payment@4",
+            "action_contract_ref": "propose_credit_card_payment@6",
             "account_id": "card-1",
             "statement_id": "statement-1",
             "mode": "full",

@@ -6,6 +6,7 @@ import {
   currencyMinorUnits,
   currencyTolerance,
   formatCurrencyAmountForWire,
+  groupCurrencyAmountInput,
 } from './currencyMoney'
 
 describe('currency money metadata', () => {
@@ -31,4 +32,16 @@ describe('currency money metadata', () => {
     expect(formatCurrencyAmountForWire(1.234, 'KWD')).toBe('1.234')
     expect(formatCurrencyAmountForWire(1.2345, 'CLF')).toBe('1.2345')
   })
+})
+
+it.each([
+  ['10000.00', '10,000.00'],
+  ['1,234,567.000', '1,234,567.000'],
+  ['1234.', '1,234.'],
+  ['.0', '.0'],
+  ['', ''],
+  ['-1234.00', '-1,234.00'],
+  ['invalid', 'invalid'],
+])('groups draft %s without changing its precision', (draft, grouped) => {
+  expect(groupCurrencyAmountInput(draft)).toBe(grouped)
 })

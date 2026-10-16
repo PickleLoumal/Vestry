@@ -83,6 +83,8 @@ def test_correction_changes_forecast_without_becoming_cash_credit_or_spend(payme
     assert current.is_open
     assert current.statement_balance == Decimal("50")
     assert current.new_charges == Decimal("50")
+    assert sum(current.daily_charges) == current.new_charges
+    assert current.daily_charges[-2:] == (Decimal("50"), Decimal(0))
     assert current.cash_payments == payment
     assert current.statement_credits == 0
     assert current.balance_correction_amount == correction
@@ -486,3 +488,75 @@ def test_build_statement_drafts_charge_in_grace_window_belongs_to_next_cycle() -
     open_draft = next(d for d in drafts if d.is_open)
     assert open_draft.new_charges == Decimal("300.00")
     assert open_draft.statement_balance == Decimal("300.00")
+
+
+def test_chart_payments_include_billing_and_grace_dates_but_not_credits():
+    def flow(day, amount, kind, **extra):
+        return {
+            "date": day,
+            "card_amount_signed": Decimal(amount),
+            "card_currency": "HKD",
+            "entry_kind": kind,
+            **extra,
+        }
+
+    drafts = _build_statement_drafts(
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal(0),
+        first_cycle_start=date(2026, 9, 14),
+        as_of=date(2026, 11, 10),
+        currency="HKD",
+        flows=[
+            flow(date(2026, 9, 20), "-500", "expense"),
+            flow(date(2026, 9, 28), "100", "credit_card_payment"),
+            flow(date(2026, 9, 28), "25", "income"),
+            flow(date(2026, 9, 28), "30", "reconciliation"),
+            flow(date(2026, 9, 28), "40", "transfer", source_type="installment"),
+            flow(date(2026, 10, 16), "200", "transfer"),
+            flow(date(2026, 11, 8), "50", "fx_exchange"),
+            flow(date(2026, 11, 9), "80", "transfer"),
+        ],
+    )
+    draft = next(d for d in drafts if d.cycle.closing_date == date(2026, 10, 14))
+    assert len(draft.daily_payments) == 56
+    assert draft.daily_payments[14] == 100
+    assert draft.daily_payments[32] == 200
+    assert draft.daily_payments[-1] == 50
+    assert sum(draft.daily_payments) == 350
+    assert draft.new_charges == 500
+    assert len(draft.daily_statement_balances) == 31
+    assert draft.daily_statement_balances[0] == 0
+    assert draft.daily_statement_balances[6] == 500
+    assert draft.daily_statement_balances[14] == 305
+    assert draft.daily_statement_balances[-1] == draft.statement_balance == 305
+
+
+def test_chart_statement_balances_use_canonical_snapshots_and_confirmations():
+    from datetime import timedelta
+
+    start = date(2026, 9, 14)
+    closing = date(2026, 10, 14)
+    # Opening coverage starts after the chart; the canonical balance includes
+    # historical postings embedded in its opening snapshot, not a sum of flows.
+    balances = {
+        start + timedelta(days=i): None if i < 2 else Decimal(-1000 + i)
+        for i in range(34)
+    }
+    drafts = _build_statement_drafts(
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal(0),
+        first_cycle_start=start,
+        as_of=date(2026, 10, 17),
+        currency="HKD",
+        flows=[],
+        ledger_balances_by_date=balances,
+        confirmed_balances_by_closing_date={closing: Decimal("900")},
+    )
+    issued, upcoming = drafts
+    assert issued.daily_statement_balances[:3] == (None, None, Decimal(998))
+    assert issued.daily_statement_balances[-2:] == (Decimal(971), Decimal(900))
+    # The issuer difference carries forward once, without rewriting earlier days.
+    assert upcoming.daily_statement_balances[1] == Decimal(899)
+    assert upcoming.daily_statement_balances[-1] == upcoming.statement_balance == 897

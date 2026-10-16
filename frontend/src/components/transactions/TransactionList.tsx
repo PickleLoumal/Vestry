@@ -1,6 +1,6 @@
-import { toggleFilterSelection as toggleSelection } from '@/lib/filterSelection'
-import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
+import { useNavigationState } from '@/components/layout/NavigationState'
 import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
+import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
 import {
   OVERVIEW_KPI_GRID_CLASS_NAME,
   OverviewKpiCard,
@@ -11,6 +11,7 @@ import type { CategoryRecord, CategoryType } from '@/features/categories/types'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
+import { toggleFilterSelection as toggleSelection } from '@/lib/filterSelection'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import {
   FilterMailIcon,
@@ -39,12 +40,8 @@ import { type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
 import { TransactionDateRangeDialog } from './TransactionDateRangeDialog'
 import { type TransactionFilterOperator, useTransactionSummary, useTransactionsList } from './api'
-import {
-  daySpanInclusive,
-  getComparisonSummaryParams,
-  getPeriodDates,
-  parseLocalYmd,
-} from './periodRange'
+import { getComparisonSummaryParams, parseLocalYmd } from './periodRange'
+import { type TransactionDateRange, transactionListView } from './transactionListView'
 import type { TransactionResponse } from './types'
 import { resolveBusinessTagOptions, useTransactionBusinessTags } from './useTransactionBusinessTags'
 
@@ -62,6 +59,8 @@ interface TransactionListProps {
   categoryOperator?: TransactionFilterOperator
   accountId?: string | null
   onAccountIdChange?: (accountId: string | null) => void
+  dateRange?: TransactionDateRange
+  onDateRangeChange?: (range: TransactionDateRange | undefined) => void
   className?: string
 }
 
@@ -323,15 +322,23 @@ export const TransactionList = memo(function TransactionList({
   categoryOperator = 'any',
   accountId,
   onAccountIdChange,
+  dateRange,
+  onDateRangeChange,
   className,
 }: TransactionListProps) {
   const [internalTags, setInternalTags] = useState<string[]>([])
   const [internalCategoryIds, setInternalCategoryIds] = useState<string[]>([])
   const [internalAccountId, setInternalAccountId] = useState<string | null>(null)
-  const [period, setPeriod] = useState<Period>('mtd')
-  const [page, setPage] = useState(1)
-  const [customStartDate, setCustomStartDate] = useState('')
-  const [customEndDate, setCustomEndDate] = useState('')
+  const [storedPeriod, setPeriod] = useNavigationState<Period>('transactions:period', 'mtd')
+  const [page, setPage] = useNavigationState('transactions:page', 1)
+  const [storedStartDate, setCustomStartDate] = useNavigationState(
+    'transactions:customStartDate',
+    ''
+  )
+  const [storedEndDate, setCustomEndDate] = useNavigationState('transactions:customEndDate', '')
+  const period = dateRange ? 'custom' : storedPeriod
+  const customStartDate = dateRange?.start ?? storedStartDate
+  const customEndDate = dateRange?.end ?? storedEndDate
   const [customPickerOpen, setCustomPickerOpen] = useState(false)
   const [filterPickerOpen, setFilterPickerOpen] = useState(false)
   const [filterCascade, setFilterCascade] = useState<FilterCascade>(null)
@@ -411,43 +418,48 @@ export const TransactionList = memo(function TransactionList({
     })
   }
 
-  // Calculate dates based on period
-  const periodDates = useMemo(
-    () => getPeriodDates(period, profileTimezone),
-    [period, profileTimezone]
+  const { startDate, endDate, isShortPeriod, limit, summaryParams, filterKey } = useMemo(
+    () =>
+      transactionListView({
+        period,
+        timezone: profileTimezone,
+        customStartDate,
+        customEndDate,
+        accountId: selectedAccountId,
+        tags: selectedTags,
+        categoryIds: selectedCategoryIds,
+        tagOperator,
+        categoryOperator,
+      }),
+    [
+      period,
+      profileTimezone,
+      customStartDate,
+      customEndDate,
+      selectedAccountId,
+      selectedTags,
+      selectedCategoryIds,
+      tagOperator,
+      categoryOperator,
+    ]
   )
+  const [previousFilterKey, setPreviousFilterKey] = useNavigationState(
+    'transactions:filterKey',
+    filterKey
+  )
+  const effectivePage = previousFilterKey === filterKey ? page : 1
+  useEffect(() => {
+    if (previousFilterKey === filterKey) return
+    setPreviousFilterKey(filterKey)
+    setPage(1)
+  }, [filterKey, previousFilterKey, setPage, setPreviousFilterKey])
 
-  const startDate = period === 'custom' ? customStartDate : periodDates?.start
-  const endDate = period === 'custom' ? customEndDate : periodDates?.end
-
-  // Preset windows fit in one page; wide custom ranges paginate.
-  const isShortPeriod =
-    period !== 'custom' || !startDate || !endDate || daySpanInclusive(startDate, endDate) <= 62
-  const limit = isShortPeriod ? 500 : 100
-
-  // Fetch transaction list for display
   const { data, isPending, isError, error, refetch } = useTransactionsList({
-    accountId: selectedAccountId || undefined,
-    page,
+    ...summaryParams,
+    page: effectivePage,
     limit,
-    startDate: startDate || undefined,
-    endDate: endDate || undefined,
-    tag: selectedTags,
-    categoryId: selectedCategoryIds,
-    tagOperator,
-    categoryOperator,
   })
   const showListSkeleton = (isPending && data === undefined) || reportingCurrencyLoading
-
-  const summaryParams = {
-    accountId: selectedAccountId || undefined,
-    startDate: startDate || undefined,
-    endDate: endDate || undefined,
-    tag: selectedTags,
-    categoryId: selectedCategoryIds,
-    tagOperator,
-    categoryOperator,
-  }
 
   const { data: summaryData, isPending: summaryPending } = useTransactionSummary(summaryParams)
   const summarySkeleton =
@@ -472,11 +484,6 @@ export const TransactionList = memo(function TransactionList({
   const priorExpense = priorSummaryData?.expense ?? 0
   const priorIncome = priorSummaryData?.income ?? 0
   const priorBalance = priorSummaryData?.balance ?? 0
-
-  // Reset page when period / tag / category changes
-  useEffect(() => {
-    setPage(1)
-  }, [period, selectedTags, selectedCategoryIds, selectedAccountId])
 
   const summary = summaryData ?? {
     income: 0,
@@ -543,7 +550,10 @@ export const TransactionList = memo(function TransactionList({
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <PeriodSelector
             value={period}
-            onChange={setPeriod}
+            onChange={(next) => {
+              onDateRangeChange?.(undefined)
+              setPeriod(next)
+            }}
             startDate={startDate}
             endDate={endDate}
             timezone={profileTimezone}
@@ -840,6 +850,7 @@ export const TransactionList = memo(function TransactionList({
             setCustomStartDate(nextStartDate)
             setCustomEndDate(nextEndDate)
             setPeriod('custom')
+            onDateRangeChange?.({ start: nextStartDate, end: nextEndDate })
             setPage(1)
             setCustomPickerOpen(false)
           }}

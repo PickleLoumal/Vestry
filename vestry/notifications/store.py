@@ -78,6 +78,15 @@ class NotificationStore:
     def __init__(self, runtime):
         self.runtime = runtime
 
+    @staticmethod
+    async def _unread_count(conn, user_id: str) -> int:
+        return await conn.fetchval(
+            "SELECT COUNT(*) FROM memory.notifications "
+            "WHERE user_id=$1 AND read_at IS NULL AND deleted_at IS NULL "
+            "AND (snoozed_until IS NULL OR snoozed_until <= NOW())",
+            user_id,
+        )
+
     async def publish(self, user_id: str, event: NotificationEvent) -> None:
         async with self.runtime._connection() as conn:
             await insert_event(conn, user_id, event)
@@ -155,12 +164,7 @@ class NotificationStore:
                         run["error"] or run["name"] or ""
                     )
                     row["source_id"] = run["automation_id"]
-            count = await conn.fetchval(
-                "SELECT COUNT(*) FROM memory.notifications "
-                "WHERE user_id=$1 AND read_at IS NULL AND deleted_at IS NULL "
-                "AND (snoozed_until IS NULL OR snoozed_until <= NOW())",
-                user_id,
-            )
+            count = await self._unread_count(conn, user_id)
         return NotificationPage(
             items=[Notification(**dict(row)) for row in rows[:limit]],
             next_cursor=rows[limit - 1]["id"] if len(rows) > limit else None,
@@ -169,9 +173,9 @@ class NotificationStore:
 
     async def mark_read(
         self, user_id: str, ids: list[int], *, read: bool = True
-    ) -> None:
+    ) -> int:
         # Explicit IDs acknowledge the snapshot, never concurrent arrivals.
-        async with self.runtime._connection() as conn:
+        async with self.runtime._connection() as conn, conn.transaction():
             await conn.execute(
                 """UPDATE memory.notifications
                 SET read_at = CASE WHEN $3 THEN COALESCE(read_at, NOW()) ELSE NULL END
@@ -180,8 +184,9 @@ class NotificationStore:
                 ids,
                 read,
             )
+            return await self._unread_count(conn, user_id)
 
-    async def update_state(self, user_id: str, ids: list[int], changes: dict) -> None:
+    async def update_state(self, user_id: str, ids: list[int], changes: dict) -> int:
         # Keep tombstones: delivery retries must never resurrect deleted notices.
         assignments, values = [], [user_id, ids]
         for field in ("favorite", "snoozed_until", "deleted_at"):
@@ -190,15 +195,16 @@ class NotificationStore:
                 assignments.append(f"{field}=${len(values)}")
         if "snoozed_until" in changes:
             assignments.append("read_at=NULL")
-        if not assignments:
-            return
-        async with self.runtime._connection() as conn:
-            await conn.execute(
-                "UPDATE memory.notifications SET "
-                + ", ".join(assignments)
-                + " WHERE user_id=$1 AND id=ANY($2::bigint[]) AND deleted_at IS NULL",
-                *values,
-            )
+        async with self.runtime._connection() as conn, conn.transaction():
+            if assignments:
+                await conn.execute(
+                    "UPDATE memory.notifications SET "
+                    + ", ".join(assignments)
+                    + " WHERE user_id=$1 AND id=ANY($2::bigint[]) "
+                    "AND deleted_at IS NULL",
+                    *values,
+                )
+            return await self._unread_count(conn, user_id)
 
     async def source(self, user_id: str, notification_id: int):
         async with self.runtime._connection() as conn:

@@ -9,16 +9,14 @@ import DefaultSearchDialog, {
 } from "fumadocs-ui/components/dialog/search-default";
 import { type ComponentType, useEffect } from "react";
 import { useLocation } from "react-router";
+import {
+  createSearchSelectionStore,
+  textMatchOffsets,
+} from "@/lib/browser-state";
 
 const HIGHLIGHT_NAME = "vestry-search-hit";
-const STORAGE_KEY = "vestry:docs-search-selection";
 const SELECT_EVENT = "vestry:docs-search-select";
-
-type StoredSearchSelection = {
-  applied?: boolean;
-  terms: string[];
-  url: string;
-};
+const selections = createSearchSelectionStore();
 
 function extractHighlightedTerms(content: string) {
   const template = document.createElement("template");
@@ -49,12 +47,12 @@ function rememberSearchSelection(item: SearchItemType) {
   const terms = extractHighlightedTerms(item.content);
   if (terms.length === 0) return;
 
-  const selection: StoredSearchSelection = {
+  const selection = {
     terms,
     url: item.url,
   };
 
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(selection));
+  selections.write(selection, window.location.origin);
   window.dispatchEvent(new CustomEvent(SELECT_EVENT));
 }
 
@@ -68,18 +66,6 @@ export function DocsSearchDialog(props: DefaultSearchDialogProps) {
   );
 }
 
-function readSelection() {
-  const stored = sessionStorage.getItem(STORAGE_KEY);
-  if (!stored) return null;
-
-  try {
-    return JSON.parse(stored) as StoredSearchSelection;
-  } catch {
-    sessionStorage.removeItem(STORAGE_KEY);
-    return null;
-  }
-}
-
 function addMatches(
   ranges: Range[],
   root: Element,
@@ -87,7 +73,6 @@ function addMatches(
   matchLimit: number,
 ) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const normalizedTerm = term.toLocaleLowerCase();
 
   while (walker.nextNode() && ranges.length < matchLimit) {
     const node = walker.currentNode;
@@ -102,28 +87,27 @@ function addMatches(
       continue;
     }
 
-    const normalizedText = text.toLocaleLowerCase();
-    let fromIndex = 0;
-
-    while (ranges.length < matchLimit) {
-      const matchIndex = normalizedText.indexOf(normalizedTerm, fromIndex);
-      if (matchIndex === -1) break;
-
+    for (const match of textMatchOffsets(text, term)) {
+      if (ranges.length >= matchLimit) break;
       const range = new Range();
-      range.setStart(node, matchIndex);
-      range.setEnd(node, matchIndex + term.length);
+      range.setStart(node, match.start);
+      range.setEnd(node, match.end);
       ranges.push(range);
-      fromIndex = matchIndex + term.length;
     }
   }
 }
 
 function applyStoredHighlight() {
-  if (!("highlights" in CSS) || typeof Highlight === "undefined") return;
+  if (
+    typeof CSS === "undefined" ||
+    !("highlights" in CSS) ||
+    typeof Highlight === "undefined"
+  )
+    return;
 
   CSS.highlights.delete(HIGHLIGHT_NAME);
 
-  const selection = readSelection();
+  const selection = selections.read(window.location.origin);
   if (!selection) return;
 
   const selectedUrl = new URL(selection.url, window.location.origin);
@@ -132,7 +116,7 @@ function applyStoredHighlight() {
     (!selectedUrl.hash || selectedUrl.hash === window.location.hash);
 
   if (!isTarget) {
-    if (selection.applied) sessionStorage.removeItem(STORAGE_KEY);
+    if (selection.applied) selections.write(null, window.location.origin);
     return;
   }
 
@@ -150,10 +134,7 @@ function applyStoredHighlight() {
 
   if (ranges.length > 0) {
     CSS.highlights.set(HIGHLIGHT_NAME, new Highlight(...ranges));
-    sessionStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ ...selection, applied: true }),
-    );
+    selections.write({ ...selection, applied: true }, window.location.origin);
   }
 }
 
@@ -164,13 +145,29 @@ export function DocsSearchHighlight() {
   useEffect(() => {
     if (!locationKey) return;
 
-    const apply = () => requestAnimationFrame(applyStoredHighlight);
+    let frame = 0;
+    const apply = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(applyStoredHighlight);
+    };
     apply();
     window.addEventListener(SELECT_EVENT, apply);
 
     return () => {
       window.removeEventListener(SELECT_EVENT, apply);
-      if ("highlights" in CSS) CSS.highlights.delete(HIGHLIGHT_NAME);
+      cancelAnimationFrame(frame);
+      if (typeof CSS !== "undefined" && "highlights" in CSS)
+        CSS.highlights.delete(HIGHLIGHT_NAME);
+      const selection = selections.read(window.location.origin);
+      if (selection?.applied) {
+        const target = new URL(selection.url, window.location.origin);
+        if (
+          target.pathname !== window.location.pathname ||
+          (target.hash && target.hash !== window.location.hash)
+        ) {
+          selections.write(null, window.location.origin);
+        }
+      }
     };
   }, [locationKey]);
 

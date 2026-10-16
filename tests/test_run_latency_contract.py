@@ -152,7 +152,19 @@ def test_browser_paint_observation_can_arrive_just_after_run_completion() -> Non
 
 
 @pytest.mark.asyncio
-async def test_ws_browser_paint_observation_bypasses_the_session_actor(monkeypatch) -> None:
+@pytest.mark.parametrize("completed", [False, True])
+@pytest.mark.parametrize(
+    "observer,thread_id,client_message_id,accepted",
+    [
+        ("user-1", "thread-1", "turn-1", True),
+        ("user-2", "thread-1", "turn-1", False),
+        ("user-1", "thread-2", "turn-1", False),
+        ("user-1", "thread-1", "other-message", False),
+    ],
+)
+async def test_ws_browser_paint_observation_bypasses_the_session_actor(
+    monkeypatch, completed, observer, thread_id, client_message_id, accepted
+) -> None:
     from vestry.presentation.routers.agents import _execute_ws_request
     from vestry.presentation.schemas.ws import LatencyObservationRequestModel
 
@@ -160,8 +172,12 @@ async def test_ws_browser_paint_observation_bypasses_the_session_actor(monkeypat
     registry.start(
         "run",
         milestone="ws_received",
-        client_turn_id="turn-1",
+        client_user_message_id="turn-1",
+        user_id="user-1",
+        session_id="thread-1",
     )
+    if completed:
+        registry.complete("run")
     monkeypatch.setattr(
         "vestry.runtime.run_latency.run_latency_registry",
         registry,
@@ -178,18 +194,21 @@ async def test_ws_browser_paint_observation_bypasses_the_session_actor(monkeypat
             method="vestry/latencyObservation",
             params={
                 "runId": "run",
-                "clientTurnId": "turn-1",
+                "clientTurnId": client_message_id,
                 "milestone": "browser_first_agent_message_paint",
                 "elapsedMs": 87.5,
             },
         ),
-        actor="user-1",
-        thread_id="thread-1",
+        actor=observer,
+        thread_id=thread_id,
     )
 
-    assert registry.snapshot("run").observed_elapsed_ms == {
-        "browser_first_agent_message_paint": 87.5
-    }
+    if not completed:
+        registry.complete("run")
+    observation = registry.percentiles().get("browser_first_agent_message_paint")
+    assert observation == (
+        {"count": 1, "p50_ms": 87.5, "p90_ms": 87.5} if accepted else None
+    )
 
 
 def test_commentary_after_result_is_not_recorded_before_visible_result() -> None:

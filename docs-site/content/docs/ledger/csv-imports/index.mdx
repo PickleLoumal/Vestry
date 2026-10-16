@@ -1,6 +1,7 @@
 ---
 title: CSV imports
 description: Understand the controlled workspace that turns a CSV export into reviewed Vestry transactions.
+lastUpdated: 2026-10-15
 ---
 
 A CSV import is a durable review session between a source file and your ledger. Vestry does not treat every parsed row as a transaction immediately. It first reads the file, establishes what its columns mean, connects source labels to ledger entities, and stages normalized rows for review. Only included rows that satisfy the server-side status checklist can be imported.
@@ -65,8 +66,8 @@ Intelligence Resolve produces reviewable suggestions. It does not mutate staged 
 
 ## Limits and retention
 
-- One file can be up to **25 MB**.
-- An import can contain up to **100,000 rows**.
+- One file can be up to **25 MiB** (26,214,400 bytes).
+- An import can contain up to **100,000 non-empty data rows** after the recognized header.
 - One Intelligence Resolve run can include up to **500 selected reviews**.
 - Raw file data expires after **seven days** and can be deleted earlier.
 
@@ -94,3 +95,11 @@ New onboarding starts blank. Use **Settings → CSV imports** afterward to uploa
 ## Model-data scope
 
 Structural mapping samples, optional analysis of uncertain rows, and selected Intelligence Resolve are distinct stages. See [mapping data scope](/docs/ledger/csv-imports/map-columns#structural-samples-versus-row-analysis) before sending sensitive source data.
+
+## Choose staged import or direct analysis
+
+Use this Settings workspace when you want explicit column mapping, account/category confirmation, row readiness, duplicate review, and a posting receipt. Its Import action is its own authorization; changing Chat approval mode does not turn every staged row into an approved import.
+
+Attaching a CSV to Chat makes it available as analysis context. In ordinary modes, supported writes use proposals. In **Unlimited**, analysis can instead apply database changes directly, without this workspace's mapping and row-review screens. Read [Approval modes](/docs/vestry-intelligence/approval-modes#unlimited) before choosing that path, and request an explicit account/date/currency scope and a record-level result.
+
+Do not run both routes on the same source rows without checking existing posted results. The dedicated import's row receipts and an independent Chat execution are different histories; one does not automatically prove the other is a duplicate-safe retry.

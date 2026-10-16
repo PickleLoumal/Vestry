@@ -2,6 +2,50 @@
 
 This matrix describes the operating guides in this checkout. A workflow is covered when its guide explains the entry point, prerequisites, supported fields, result, and relevant recovery boundary. Coverage does not certify a deployment or installed release.
 
+## October 15, 2026 — practical guides and Learn expansion
+
+The current collection now contains **94 Docs guides** and **16 Learn lessons** across three chapters. This extends the earlier 88-guide reconciliation without changing the Desktop 0.3.2 source baseline. Six dedicated guides cover global/Settings/Docs search, feedback and offline delivery, AI failures, public webpage research, comparable financial metrics, and a completed-month review. Provider-key errors, Quick suggestions, and Goal/Budget mentions now include the actual request controls and recovery steps.
+
+The Learn course describes all three Chat execution modes, independent Automation access, publication limits, partial writes, and durable-file ownership. Four new lessons connect account history, saved outputs, interrupted work, and monthly review. Learn remains outside the Docs search and Markdown exports.
+
+| Source inspected | Documentation outcome |
+| --- | --- |
+| `AppGlobalSearch.tsx`, ledger/runtime search repositories, `global_search.py` | Supported result groups, three-per-group menu limit, actual destinations, archived/paused exclusions, partial lookup failures |
+| `BetaFeedbackProvider.tsx`, `betaFeedback.ts`, `PrivacyDiagnosticsPage.tsx` | Category/reason controls, per-report diagnostics and context, receipt versus queued state, account ownership, 20-report/seven-day outbox and non-retryable failures |
+| `DesktopApiKeysCard.tsx`, `AiProviderKeysPage.tsx` | Verification errors, sequential replacement, saved status, both-provider onboarding requirement, independent Settings updates |
+| `AccountTransactionCreateForm.tsx`, transaction `api.ts` | Explicit Quick suggestions request, optional amount for assistance, new-input invalidation, save versus suggestion distinction |
+| `tools_web.py`, `infrastructure/clients/web_fetch.py` | Anonymous text reads, unsupported binary/script/login flows, blocked destinations and redirects, truncation, actual publication dates |
+| `CONTEXT.md`, account forecasts, budget and Goal guides and source inspected in the 0.3.2 review | Positions versus flows, factor assessments, actual/partial/unknown data and forecast comparability |
+
+The site now tolerates unavailable optional browser storage for search selection and sidebar width. Search highlights mount with the loaded document rather than racing asynchronous MDX content; matching retains original Unicode offsets. Active guide links expose current-page semantics, and invalid Learn URLs return a server 404. Focused state/matching tests and full Docs/Learn route checks cover these boundaries; they do not replace interactive browser acceptance.
+
+Evidence for this extension is retained in `artifacts/docs-site-deepening-20261015/`. Earlier reports remain historical records of their own publication.
+
+## October 15, 2026 — 0.3.2 reconciliation
+
+Operating-guide baseline: Desktop `0.3.2`, source `52723b26c38d0d026d91d1e039a930c462fcbe4c` plus this documentation-only overlay. This pass compares the intervening source changes with the October 12 baseline, retains its established financial procedures, and adds six dedicated guides. **88 Docs pages** are included in full-site validation. Learn remains a separate collection.
+
+| Source inspected | Current guide outcome |
+| --- | --- |
+| `ChatApprovalModeControl.tsx`, `proposal_models.py`, `proposals.py`, `tool_pool.py`, `analysis_runtime/service.py`, `ledger_bridge.py`, `ledger_client.py` | Three execution modes, durable preference, new/pending distinction, direct network/database execution, partial-write recovery |
+| `workspace_store.py`, agents artifact routes, `ChatSourcesBrowsePanel.tsx`, `ChatCsvPreview.tsx`, `chatWorkspaceFiles.ts` | Published versus scratch files, Artifacts, original/CSV download, session deletion and backup scope |
+| `NotificationsPage.tsx`, `NotificationMenu.tsx`, hooks, notification router/store, `AutomationNotificationDetails.tsx` | Filters, loaded-item read acknowledgement, favorites, snooze, deletion, source detail and Run boundaries |
+| `AccountDetailPage/index.tsx`, `AccountBalanceHero.tsx`, `account_balance_history.py` | Overview/Historical Data, range, last available balance, first/last difference, sampled observations and unknown history |
+| `calculateSpendingForecast.ts`, `AccountSpendingForecastPanel.tsx` | Five past/current/five future months, covered-month average, native settlement and statement-charge scope |
+| `ledger_diagnostics.py`, `ledger_history_action.py` | Rehearsal, reviewed repair, balance preservation, source-bound historical interpretation |
+| Memory config/service/store/publication/recovery, organization history and activity components | Durable budgets and restart recovery, published revisions and historical diffs |
+| `PlanUsagePage.tsx`, `useAccountUsage.ts`, `ai_usage.py`, `config.py` | Server-configured allowance, preview catalog, account/session totals, timezone and provider boundaries |
+| `DesktopBackupNotifications.tsx` and backup status types | Stage/terminal state, renderer-refresh reconnect, no whole-process recovery promise |
+| `ThinkingBlock.tsx`, final-answer and attribution contracts | Publication versus capture date, excerpt interpretation, canonical final/replay |
+| `chat_suggestions.py` | Retry classification, permanent input-budget failure, retained cached suggestions |
+| `pf-intertemporal-planning/SKILL.md` and companion inventory | Life-cycle consumption request, explicit assumptions, separate Goal/Budget action |
+| `MobilePage.tsx` | Actual Mobile entry, authenticated QR preparation, visible Coming soon layer |
+| Docs route/export/image loaders, Fumadocs last-modified implementation | True 404s, correct export filenames, stable editorial dates instead of filesystem mtimes |
+
+Changed content has explicit October 15 editorial dates; retained content takes its last committed revision date. Dates survive fresh checkouts and deployment copies. The expanded review also corrects Expense-only manual tag requirements, installment leaf-category and 3/6/12/24-period controls, subscription overdue-filter semantics, exact CSV limits, recurring-posting authority, and cross-feature lifecycle interpretation. New practical guides cover the first financial review, data/history lifecycles, and actual keyboard shortcuts. The existing Privacy Policy and in-app notice are retained; no new third-party disclosure claim is introduced here.
+
+Source review and validation/deployment evidence live in `artifacts/docs-site-update-20261015/`. Existing dirty backend changes are preserved and excluded from publication. Compilation, HTTP acceptance, interactive browser behavior, and Electron visual acceptance remain distinct evidence boundaries.
+
 ## October 12, 2026 — 0.3.1 reconciliation
 
 Current public-guide baseline: released `v0.3.1`, source `819a24ae5c679ef4f783349b76d67968d9b49b3b`, reconciled from main `58cad2f654e4ae9dbe513e5b2f90a37a88fe2f46`. This pass includes earlier 0.3.0 workflow drift; it does not claim every documented capability was introduced in 0.3.1. Unrelated uncommitted desktop recovery and budget changes are excluded.
@@ -46,7 +90,7 @@ See the [full disposition report](../artifacts/docs-site-content-reconciliation-
 | Evidence | Canonical publication, structural integrity errors, claim-local flags, reusable formula inputs and saved-proof verification | `vestry-intelligence/evidence.mdx` |
 | Skills, Plugins, Missions | Native skill loading, companion files, metadata limits, Goal/Budget method requests, local switch limits, capability-gated Missions | `vestry-intelligence/skills.mdx`, `plugins.mdx`, `financial-missions.mdx` |
 | Accounts and cards | Opening snapshot system time, uniqueness, classification, net-worth inclusion, local card appearance, archive/delete dependencies, actual dated payments and unknown obligations | `ledger/accounts/` |
-| Transactions | Required manual category/tag, actual settlement capabilities, bounded queries, merchant aggregation, managed-row permissions, atomic proposal batches and revision-scoped Undo | `ledger/transactions/` |
+| Transactions | Required category and Expense tag, optional Income tag, actual settlement capabilities, bounded queries, merchant aggregation, managed-row permissions, atomic proposal batches and revision-scoped Undo | `ledger/transactions/` |
 | Categories | Current creation controls, identity/path semantics, hidden-child selection, removal/archive, move effects on allocations and historical ancestry | `ledger/categories.mdx` |
 | Budgeting | First AI plan, replacements, month selector, parallel allocation caps, saved-versus-draft metrics, assumed historical denominator and forecast ownership | `ledger/budgeting/` |
 | Goals | Factor health versus completeness, current library, fixed creation currency, balance inclusion, funds transfer, rebind and funded archive | `ledger/goals/` |
@@ -56,7 +100,7 @@ See the [full disposition report](../artifacts/docs-site-content-reconciliation-
 | CSV imports | Size/row limits, three AI data scopes, structural confirmation effects, Amount basis, row/group readiness, raw-file expiry, recurring conflicts and partial posting recovery | `ledger/csv-imports/` |
 | Automations | Server-derived access, multiple schedules, instruction drafts, frozen Runs and Attempts, online queue limits, independently persisted memory and read snapshots | `automations/` |
 | Models and usage | Actual supporting slots, two visible key fields, verification and partial saves, in-flight credentials, receipt-cost scope, unknown costs, token overlap and date boundaries | `models-and-usage/` |
-| Profile, desktop and mobile | Avatar limits/draft interaction, independent saves, packaged updater, window/quit distinction, prototype capture and scoped QR sync | `account-and-app/` |
+| Profile, desktop and mobile | Avatar limits/draft interaction, independent saves, packaged updater, window/quit distinction, companion information with pairing still covered by Coming soon | `account-and-app/` |
 | Privacy and backups | Actual external flows, diagnostic disclosure, conditional feedback copy, website analytics, favicon requests, separate deletion lifecycles and portable backup scope | `privacy/privacy-policy.mdx`, `account-and-app/privacy-and-backups.mdx` |
 | Reference | Actual routes, Docs-only search/exports, mounted tabs, keyboard resizing, owning-layer troubleshooting and documentation/release distinction | `reference/`, `developer-tools/tools.mdx` |
 

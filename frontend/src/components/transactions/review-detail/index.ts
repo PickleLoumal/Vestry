@@ -10,6 +10,7 @@ export {
   MetaSuggestionPill,
   MetaStaticPill,
   metaPillClassName,
+  metaPillInputClassName,
 } from './metaPills'
 export {
   ReviewDetailSection,

@@ -29,7 +29,7 @@ export function CategoryTreeTableGroupRail({
           <span className="relative">
             <span
               data-category-spine
-              className="absolute left-[7.5px] top-[34px] bottom-8 w-px bg-surface-pressed"
+              className="absolute left-[7.5px] top-[34px] bottom-8 w-px bg-border"
             />
           </span>
         </div>
@@ -117,7 +117,7 @@ export function CategoryTreeChildrenRail({
         aria-hidden
         data-category-spine
         className={cn(
-          'pointer-events-none absolute left-0 -top-2 bottom-0 w-px bg-surface-pressed',
+          'pointer-events-none absolute left-0 -top-2 bottom-0 w-px bg-border',
           railClassName
         )}
       />

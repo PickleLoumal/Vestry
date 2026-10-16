@@ -1,6 +1,7 @@
 ---
 title: Factor-driven Goals
 description: Define measurable Goal factors, read current health, and inspect ledger-backed metric history.
+lastUpdated: 2026-10-15
 ---
 
 A factor-driven Goal turns a financial objective into one or more measurable conditions. Each factor is evaluated from the ledger with an explicit metric, window, unit, direction, and pair of health boundaries.
@@ -140,3 +141,9 @@ Before saving, confirm:
 - the Goal still contains at least one enabled factor or a funding plan.
 
 For help designing or revising the definition, continue to [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence).
+
+## Separate a definition change from a financial change
+
+Raising an expense factor's healthy boundary can change its assessment without reducing any spending. Changing a trailing-three-month window changes the question being measured; it does not create more income or replenish cash.
+
+When comparing before and after, retain the factor's unit, direction, window, Required/Informational effect, and definition revision. Inspect the underlying [Transactions](/docs/ledger/transactions) and [Accounts](/docs/ledger/accounts) when the observed value is wrong. Use Unknown and partial-period labels to distinguish missing inputs from an unfinished but computable month.

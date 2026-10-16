@@ -5,6 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CreateAccountMorphingForm } from './CreateAccountMorphingForm'
 import { AccountForm } from './index'
 
+vi.mock('@/components/ui/VestryDatePicker', () => ({
+  VestryDatePicker: ({
+    value,
+    onChange,
+    ariaLabel,
+  }: { value: string; onChange: (value: string) => void; ariaLabel: string }) => (
+    <input
+      type="date"
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  ),
+}))
+
 vi.mock('@/hooks/useReportingCurrency', () => ({
   useReportingCurrency: () => ({ currency: 'HKD', ledger: null, isLoading: false, isError: false }),
 }))
@@ -22,7 +37,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('CreateAccountMorphingForm step advance', () => {
-  it('requires both credit-card cycle days before confirmation and submits them', async () => {
+  it('requires both statement and payment dates before confirmation and submits them', async () => {
     const onSubmit = vi.fn()
     render(
       <CreateAccountMorphingForm
@@ -38,21 +53,22 @@ describe('CreateAccountMorphingForm step advance', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByLabelText('Statement day')).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByLabelText('Payment due day')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getAllByText('Choose a date.')).toHaveLength(2)
     expect(onSubmit).not.toHaveBeenCalled()
-    await userEvent.type(screen.getByLabelText('Statement day'), '31')
-    await userEvent.type(screen.getByLabelText('Payment due day'), '15')
+    fireEvent.change(screen.getByLabelText('Statement date'), {
+      target: { value: '2026-10-31' },
+    })
+    fireEvent.change(screen.getByLabelText('Payment due date'), { target: { value: '2026-11-15' } })
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByText('Step 3 of 3: Confirm')).toBeInTheDocument()
-    expect(screen.getByText('31')).toBeInTheDocument()
-    expect(screen.getByText('15')).toBeInTheDocument()
+    expect(screen.getByText('2026-10-31')).toBeInTheDocument()
+    expect(screen.getByText('2026-11-15')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
         creditCard: expect.objectContaining({
-          statement_day: 31,
-          payment_due_day: 15,
+          closing_date: '2026-10-31',
+          due_date: '2026-11-15',
         }),
       })
     )
@@ -152,8 +168,8 @@ describe('CreateAccountMorphingForm step advance', () => {
           cardLast4: '8888',
           creditCard: {
             credit_limit: 10000,
-            statement_day: 14,
-            payment_due_day: 8,
+            closing_date: '2026-10-14',
+            due_date: '2026-11-08',
           },
         }}
         onSubmit={vi.fn()}
@@ -165,8 +181,8 @@ describe('CreateAccountMorphingForm step advance', () => {
     expect(screen.getByLabelText('Account name')).toHaveValue('HSBC Visa')
     expect(screen.getByLabelText('Current owed')).toHaveValue(1500)
     expect(screen.getByLabelText('Credit limit')).toHaveValue(10000)
-    expect(screen.getByLabelText('Statement day')).toHaveValue(14)
-    expect(screen.getByLabelText('Payment due day')).toHaveValue(8)
+    expect(screen.getByLabelText('Statement date')).toHaveValue('2026-10-14')
+    expect(screen.getByLabelText('Payment due date')).toHaveValue('2026-11-08')
     expect(screen.queryByLabelText('Autopay')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Minimum payment rule')).not.toBeInTheDocument()
   })

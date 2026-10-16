@@ -5,7 +5,7 @@ import pytest
 from vestry.memories.config import MemoryConfig
 from vestry.memories.publication import checkout
 from vestry.memories.recovery import MemoryClient, restore_workspace, save_workspace
-from vestry.memories.store import PHASE2, MemoryBudgetExceeded, MemoryStore
+from vestry.memories.store import PHASE2, STAGE1, MemoryBudgetExceeded, MemoryStore
 from vestry.memories.workspace import prepare_workspace
 
 
@@ -47,6 +47,64 @@ def test_expired_or_replaced_lease_cannot_spend(tmp_path):
     with pytest.raises(RuntimeError, match="lease lost"):
         reserve(store, first.ownership_token)
     reserve(store, second.ownership_token)
+
+
+def test_exhausted_job_stops_background_retries_and_explicitly_continues(tmp_path):
+    store = MemoryStore(tmp_path / "memory.sqlite")
+    first = store.claim_phase2("worker")
+    reserve(store, first.ownership_token, limit=1)
+    with pytest.raises(MemoryBudgetExceeded) as failure:
+        reserve(store, first.ownership_token, limit=1)
+    assert (failure.value.dimension, failure.value.used, failure.value.limit) == (
+        "requests",
+        1,
+        1,
+    )
+    store.save_checkpoint(first.ownership_token, {"workspace": "existing-progress"})
+    store.exhaust_job(PHASE2, "global", first.ownership_token, str(failure.value))
+    store.enqueue_consolidation(100)
+    assert store.claim_phase2("background").status == "skipped_budget_exhausted"
+    resumed = store.claim_phase2("user", user_requested=True)
+    assert resumed.status == "claimed"
+    reserve(store, resumed.ownership_token, limit=1)
+    assert "existing-progress" in store.job(PHASE2, "global")["checkpoint"]
+
+
+def test_exhausted_extraction_requires_explicit_continuation(tmp_path):
+    store = MemoryStore(tmp_path / "memory.sqlite")
+
+    def claim(*, user_requested=False, source=100):
+        return store.claim_stage1(
+            "thread",
+            "worker",
+            source,
+            max_running_jobs=1,
+            user_requested=user_requested,
+        )
+
+    first = claim()
+    store.reserve_request(
+        STAGE1,
+        "thread",
+        first.ownership_token,
+        max_requests=1,
+        max_tokens=1000,
+        max_cost=1000,
+    )
+    with pytest.raises(MemoryBudgetExceeded) as failure:
+        store.reserve_request(
+            STAGE1,
+            "thread",
+            first.ownership_token,
+            max_requests=1,
+            max_tokens=1000,
+            max_cost=1000,
+        )
+    store.exhaust_job(STAGE1, "thread", first.ownership_token, str(failure.value))
+    assert claim(source=200).status == "skipped_budget_exhausted"
+    resumed = claim(user_requested=True)
+    assert resumed.status == "claimed"
+    assert store.job(STAGE1, "thread")["request_count"] == 0
 
 
 def test_reported_usage_is_idempotent_and_stops_later_requests(tmp_path):

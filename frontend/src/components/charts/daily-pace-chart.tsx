@@ -1,9 +1,71 @@
 import { type ReactElement, useId } from 'react'
-import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
+import {
+  Bar,
+  BarChart,
+  Cell,
+  Rectangle,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+} from 'recharts'
 
 /** Label every third month from the window start, without endpoint exceptions. */
 export function getSpacedDateTicks(data: { date: string }[]): string[] {
-  return data.filter((_, index) => index % 3 === 0).map(point => point.date)
+  return data.filter((_, index) => index % 3 === 0).map((point) => point.date)
+}
+
+function SelectablePaceBar({
+  x,
+  y,
+  width,
+  height,
+  fill,
+  fillOpacity,
+  payload,
+  onSelectDate,
+  dateLabel,
+  valueKey,
+}: {
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  fill?: string
+  fillOpacity?: number
+  payload?: { date: string; [key: string]: unknown }
+  valueKey: string
+  onSelectDate: (date: string) => void
+  dateLabel?: (date: string) => string
+}) {
+  if (!payload || payload[valueKey] == null) return null
+  const label = `Select ${dateLabel?.(payload.date) ?? payload.date}`
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: SVG bars require an SVG group for keyboard selection.
+    <g
+      role="button"
+      tabIndex={0}
+      aria-label={label}
+      className="cursor-pointer outline-none focus-visible:stroke-foreground focus-visible:stroke-2"
+      onClick={() => onSelectDate(payload.date)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        onSelectDate(payload.date)
+      }}
+    >
+      <title>{label}</title>
+      <Rectangle
+        x={x}
+        y={height === 0 && y != null ? y - 2 : y}
+        width={width}
+        height={height === 0 ? 2 : height}
+        fill={fill}
+        fillOpacity={fillOpacity}
+        radius={[3, 3, 0, 0]}
+      />
+    </g>
+  )
 }
 
 /** Shared daily actual / projected bars used by usage and account forecasts. */
@@ -21,6 +83,8 @@ export function DailyPaceChart({
   allDateTicks = false,
   dateFormatter,
   spacedDateTicks,
+  onSelectDate,
+  dateLabel,
 }: {
   data: { date: string; [key: string]: unknown }[]
   actualKey: string
@@ -35,7 +99,13 @@ export function DailyPaceChart({
   allDateTicks?: boolean
   dateFormatter?: (date: string) => string
   spacedDateTicks?: boolean
+  onSelectDate?: (date: string) => void
+  dateLabel?: (date: string) => string
 }) {
+  const selectableShape = (valueKey: string) =>
+    onSelectDate ? (
+      <SelectablePaceBar onSelectDate={onSelectDate} dateLabel={dateLabel} valueKey={valueKey} />
+    ) : undefined
   const dateTicks = spacedDateTicks ? getSpacedDateTicks(data) : undefined
   const todayGradientId = `daily-pace-today-${useId()}`
   const todayFill = blueToday ? `url(#${todayGradientId})` : 'var(--foreground)'
@@ -65,7 +135,10 @@ export function DailyPaceChart({
             axisLine={false}
             tickLine={false}
             orientation={dateAxisPosition}
-            tick={{ fill: dateAxisForeground ? 'var(--foreground)' : 'var(--muted-foreground)', fontSize: 12 }}
+            tick={{
+              fill: dateAxisForeground ? 'var(--foreground)' : 'var(--muted-foreground)',
+              fontSize: 12,
+            }}
             tickMargin={10}
             minTickGap={24}
             interval={dateTicks || allDateTicks ? 0 : 'preserveStartEnd'}
@@ -73,7 +146,13 @@ export function DailyPaceChart({
           />
         )}
         <Tooltip content={tooltip} cursor={{ fill: 'var(--muted)', opacity: 0.5 }} />
-        <Bar dataKey={actualKey} stackId="pace" radius={[3, 3, 0, 0]} isAnimationActive={false}>
+        <Bar
+          shape={selectableShape(actualKey)}
+          dataKey={actualKey}
+          stackId="pace"
+          radius={[3, 3, 0, 0]}
+          isAnimationActive={false}
+        >
           {data.map((day) => (
             <Cell
               key={day.date}
@@ -83,6 +162,7 @@ export function DailyPaceChart({
           ))}
         </Bar>
         <Bar
+          shape={selectableShape(projectedKey)}
           dataKey={projectedKey}
           stackId="pace"
           radius={[3, 3, 0, 0]}
@@ -90,7 +170,9 @@ export function DailyPaceChart({
           fill="var(--muted-foreground)"
           fillOpacity={0.12}
         />
-        {pace != null && <ReferenceLine y={pace} stroke="var(--muted-foreground)" strokeDasharray="3 3" />}
+        {pace != null && (
+          <ReferenceLine y={pace} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
+        )}
       </BarChart>
     </ResponsiveContainer>
   )

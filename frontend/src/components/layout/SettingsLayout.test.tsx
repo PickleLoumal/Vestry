@@ -84,10 +84,10 @@ describe('SettingsLayout', () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <MemoryRouter initialEntries={['/settings/imports/csv']}>
+        <MemoryRouter initialEntries={['/settings/general']}>
           <Routes>
             <Route path="/settings" element={<SettingsLayout />}>
-              <Route path="imports/csv" element={<div>CSV imports page</div>} />
+              <Route path="general" element={<div>General settings page</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -97,10 +97,7 @@ describe('SettingsLayout', () => {
     expect(screen.queryByRole('link', { name: 'Budgeting' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Categories' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Memory' })).toHaveAttribute('href', '/settings/memory')
-    expect(screen.getByRole('link', { name: 'CSV imports' })).toHaveAttribute(
-      'href',
-      '/settings/imports/csv'
-    )
+    expect(screen.queryByRole('link', { name: 'CSV imports' })).not.toBeInTheDocument()
   })
 
   function renderSearch() {

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, waitFor, cleanup } from '@testing-library/react'
+import { render, waitFor, cleanup, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { disposeHighlighter } from '@pierre/diffs'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -30,7 +30,7 @@ it('shows the selected revision diff and replaces it when selection changes', as
   const view = (id: number) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <NotificationMemoryDiff notificationId={id} />
+        <NotificationMemoryDiff notificationId={id} title="Notification title" />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -38,6 +38,7 @@ it('shows the selected revision diff and replaces it when selection changes', as
   const body = () =>
     container.querySelector('diffs-container')?.shadowRoot?.querySelector('pre')?.textContent
   await waitFor(() => expect(body()).toContain('first update'))
+  expect(within(screen.getByRole('heading', { name: 'Notification title' })).getByRole('link')).toHaveAttribute('href', '/memory?topic=finance%2Fsubscriptions')
   await waitFor(() => expect(container.querySelector('[data-notification-detail-loading]')).toBeNull())
   rerender(view(2))
   expect(container.querySelector('[data-notification-detail-loading]')).not.toBeNull()

@@ -290,6 +290,18 @@ class TransactionReceipt(BaseModel):
 class TransactionResponse(TransactionReceipt):
     """Read model enriched with reporting-currency valuation."""
 
+    account_balance_after: float | None = Field(
+        default=None,
+        description=(
+            "Posted ledger balance after this entry for the requested account; "
+            "null when history is unavailable. "
+            "Same-day entries follow transaction creation order."
+        ),
+    )
+    account_balance_currency: str | None = Field(
+        default=None, description="Native currency of the requested account balance."
+    )
+
     amount_base: float = Field(
         ...,
         description=(

@@ -31,8 +31,8 @@ In `formatted/webview/assets/`:
   into the card. This is not a port of Codex's safe-polygon algorithm.
 - User requested smaller text: title uses **13px/430**, excerpt **12px/17px**,
   without full-answer paragraph margins. One row background owns the action
-  rail. The previous always-reserved action width was removed after source
-  comparison on 2026-10-13; the status/action layout is described below.
+  rail. The source-only microinteraction update below supersedes the historical
+  hover-only width reservation from 2026-10-13.
 - **Do not copy skip-delay behavior for rich history.** Each new pointer target
   must dwell for 200ms, even when a previous preview was open. Keyboard focus
   remains immediate. Traversed rows neither mount answer renderers nor fetch
@@ -47,7 +47,7 @@ In `formatted/webview/assets/`:
   answers and do not mount the full answer/evidence renderer. Open the chat
   for its complete formatting, citations and evidence interactions.
 
-## Status/action layout recovery, 2026-10-13
+## Historical status/action layout recovery, 2026-10-13
 
 The installed archive hash still matches the manifest above. Scope: the row's
 status and pin/archive layout, preserving Vestry's existing action handlers.
@@ -60,9 +60,9 @@ status and pin/archive layout, preserving Vestry's existing action handlers.
 | Action size | Shared CSS `_Button_eg66f_2[data-size="3xs"]`, 123; token at 3807 | 20px square (`--control-size-4xs`) |
 | Touch | `o0`, 290583; `_zo` status visibility | Static, auto-width action rail; status hidden while actions remain available |
 
-The rejected absolute-positioned status and permanently reserved action rail
-are absent. The title remains in normal flex flow and can resize on hover,
-matching the recovered implementation. Existing Vestry icons, semantic status
+This describes the 2026-10-13 baseline. The 2026-10-15 source-only update below
+replaces hover-dependent action width with stable reserved space and opacity
+transitions; the title remains in normal flex flow. Existing Vestry icons, semantic status
 mapping, navigation buttons, and backend read-cursor contract are outside this
 layout port. Source comparison and component tests do not establish full
 rendered one-to-one acceptance; live geometry/state comparison is outstanding.
@@ -73,7 +73,8 @@ rendered one-to-one acceptance; live geometry/state comparison is outstanding.
 
 Reference screenshots exposed an empty status slot on idle rows and the missing
 marquee clip layer. Idle rows now leave the trailing rail empty; its 26px minimum
-applies only when a status exists. Hover still reserves 56px for two actions.
+applied only when a status existed in that baseline. The current action rail
+reserves 56px whenever actions are present, as specified below.
 
 `SidebarTitle` follows `dRo → fRo/pRo/mRo` (initial JS 288857-289038) and
 `_viewport/_clipViewport/_track/_content_a3okg` (initial CSS 4273-4346):
@@ -213,3 +214,45 @@ mask animations on wheel/scroll events. Preview hover suppression remains in
 its existing timer/ref path. No changes to the source marquee CSS or timings.
 Code tests cover resize, hidden/revealed rows, and observer cleanup; the actual
 reported rendered failure is not confirmed resolved without visual validation.
+
+
+## Source-only microinteractions, 2026-10-15
+
+Authorized scope: reuse actual open-claude-ui implementation, with only the
+Vestry integration needed for its existing data and controls. No new lock,
+validation layer, request policy, or safety gate is introduced.
+
+Upstream: Caho1/open-claude-ui, revision
+`2834bc158a4849f21c97cbb2e0b10525f6e646f1` (MIT, copyright 2026 Caho1).
+License: `frontend/public/third-party/open-claude-ui.LICENSE`.
+
+| Actual source | Vestry adaptation |
+| --- | --- |
+| `code-examples/DraggableSessionList.tsx`, opacity-based hover actions in normal flow | Preserve 56px for Vestry's existing two-action overlay; fade actions and status over 150ms rather than changing title width on hover |
+| `code-examples/CdsButton.tsx`, `isLoading`, spinner, `disabled` | Expose real pin/archive request loading on those existing controls; use the existing error toast path for pin failures too |
+| `code-examples/DraggableSessionList.tsx`, dragged-row opacity 0.4, scale 0.98 and dashed border | Use native HTML5 dragging, source-row feedback, target-row midpoint before/after placement, and Alt + arrow reordering; keep Vestry preference persistence and filtered slots. The dashed outline follows the row content, excluding the handle gutter. |
+| `code-examples/ThinkingAccordion.tsx`, height/opacity transition, 200ms and `[0.16, 1, 0.3, 1]` | Use the same transition for session/group reveal and the loaded hover-preview summary |
+
+The source does not implement a cross-group FLIP engine or an independent drag
+overlay; neither is added. The image-specific shared-element hook is not
+repurposed for sidebar rows. The app-shell spring, peek interaction, existing
+server/cache ownership, hover intent and reduced-motion behavior are retained.
+
+### Composer and drag correction
+
+Removed the custom expanded editor button, `/expand`, expanded editor sizing and
+presentation preference. Neither upstream composer implements these controls.
+File drag retains Vestry's existing panel overlay and UploadCardIllustration
+animation, per the user's explicit correction. Its existing event owner is unchanged.
+No custom sidebar ghost, FLIP animation or new defensive layer is introduced.
+
+### Attachment entry correction
+
+The composer uses native content height, as ChatComposer.tsx does. Removed the
+measured composer-body height hook/CSS transition, card position projection,
+vertical entry/exit motion, presence exits and animated attachment-strip height.
+Attachment entry uses only AttachmentCard.tsx / cds-theme.css's actual
+`file-thumbnail-grow-in` (0.85 to 1, opacity 0 to 1, 250ms,
+`cubic-bezier(.165, .84, .44, 1)`) and its 200ms tile transition. The existing
+reduced-motion rule remains. Upload/preview updates keep the same card node and
+do not replay entry. The user-preserved file-drag overlay is unchanged.

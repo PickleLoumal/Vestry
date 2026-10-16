@@ -1,3 +1,5 @@
+import { AccountFavoriteButton } from '@/components/accounts/AccountFavoriteButton'
+import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -76,6 +78,40 @@ describe('AppLayout desktop sidebar peek', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('gives a favorite sole selection and restores Accounts when it is removed or archived', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    const account = { id: 'selection-card', name: 'Selection card', type: 'asset', currency_code: 'HKD', card_network: 'generic' }
+    const accountsKey = getListAccountsAccountsGetQueryKey()
+    queryClient.setQueryData(accountsKey, { data: [account] })
+    const { container, unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/accounts/selection-card']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/accounts/:id" element={<AccountFavoriteButton accountId="selection-card" />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    const accounts = screen.getByRole('link', { name: 'Accounts' })
+    const selected = () => container.querySelectorAll('[data-sidebar-destination][aria-current="page"]')
+    expect(accounts).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(screen.getByRole('button', { name: 'Add account to favorites' }))
+    expect(screen.getByRole('link', { name: 'Selection card' })).toHaveAttribute('aria-current', 'page')
+    expect(accounts).not.toHaveAttribute('aria-current')
+    expect(selected()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove account from favorites' }))
+    expect(accounts).toHaveAttribute('aria-current', 'page')
+    expect(selected()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Add account to favorites' }))
+    act(() => queryClient.setQueryData(accountsKey, { data: [{ ...account, archived_at: '2026-10-17T00:00:00Z' }] }))
+    await waitFor(() => expect(accounts).toHaveAttribute('aria-current', 'page'))
+    expect(selected()).toHaveLength(1)
+    unmount()
+    queryClient.clear()
   })
 
   it('places account identity, search, and Add transaction in the sidebar header', () => {

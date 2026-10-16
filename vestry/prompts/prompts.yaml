@@ -1,10 +1,10 @@
 prompts:
-  - id: strategist/unlimited-system-v1
-    purpose: Direct database coding in the user-selected Unlimited mode.
+  - id: strategist/unlimited-execution-v1
+    purpose: Approval and direct-write execution policy layered onto the shared CFO prompt.
     owner: orchestrator
     agent: strategist
-    source: agents/strategist/unlimited-system-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.fragments.sections.identity_fragment
+    source: agents/strategist/unlimited-execution-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.fragments.permissions.render_permissions_fragment
     status: active
   - id: shared/persona/vestry-core-v1
     purpose: Core Vestry CFO persona shared by user-facing agents.

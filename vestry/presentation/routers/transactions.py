@@ -362,33 +362,22 @@ async def list_transactions(
         if isinstance(root_category_id, UUID):
             account_filter["root_category_id"] = str(root_category_id)
 
-        if start_date and end_date:
-            transactions = await repo.get_by_date_range(
-                start_date,
-                end_date,
-                **account_filter,
-                tag=normalized_tags,
-                category_id=normalized_category_ids,
-                include_descendants=include_descendants,
-                tag_operator=tag_operator,
-                category_operator=category_operator,
-            )
-            total = len(transactions)
-            # Manual pagination for date-filtered results
-            start_idx = (page - 1) * limit
-            end_idx = start_idx + limit
-            transactions = transactions[start_idx:end_idx]
-        else:
-            transactions, total = await repo.get_page(
-                page=page,
-                limit=limit,
-                **account_filter,
-                tag=normalized_tags,
-                category_id=normalized_category_ids,
-                include_descendants=include_descendants,
-                tag_operator=tag_operator,
-                category_operator=category_operator,
-            )
+        date_filter = {}
+        if start_date is not None:
+            date_filter["start_date"] = start_date
+        if end_date is not None:
+            date_filter["end_date"] = end_date
+        transactions, total = await repo.get_page(
+            page=page,
+            limit=limit,
+            **date_filter,
+            **account_filter,
+            tag=normalized_tags,
+            category_id=normalized_category_ids,
+            include_descendants=include_descendants,
+            tag_operator=tag_operator,
+            category_operator=category_operator,
+        )
 
         analytics = LedgerAnalyticsRepository(
             market_data_provider=get_market_data_engine()
@@ -398,12 +387,25 @@ async def list_transactions(
         )
         reporting_currency = await _get_ledger_repo().get_reporting_currency()
 
+        balances, balance_currency = (
+            await repo.get_balances_after(str(account_id), transactions)
+            if account_id
+            else ({}, None)
+        )
+
         return TransactionListResponse(
             transactions=[
                 _transaction_response(
                     tx,
                     amount_base=ab,
                     reporting_currency=reporting_currency,
+                ).model_copy(
+                    update={
+                        "account_balance_after": float(balances[tx.journal_entry_id])
+                        if balances.get(tx.journal_entry_id) is not None
+                        else None,
+                        "account_balance_currency": balance_currency,
+                    }
                 )
                 for tx, ab in zip(transactions, amounts_base, strict=True)
             ],

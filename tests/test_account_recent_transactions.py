@@ -77,6 +77,7 @@ def test_list_route_passes_account_scope_and_rejects_invalid_id(
     account_id = str(uuid4())
     repo = AsyncMock()
     repo.get_page.return_value = ([], 0)
+    repo.get_balances_after.return_value = ({}, None)
     repo.get_by_date_range.return_value = []
     monkeypatch.setattr(transactions, "_get_repo", lambda: repo)
     ledger = AsyncMock()
@@ -96,7 +97,7 @@ def test_list_route_passes_account_scope_and_rejects_invalid_id(
         params.update(start_date="2026-09-01", end_date="2026-09-05")
     response = client.get("/transactions/list", params=params)
     assert response.status_code == 200
-    method = repo.get_by_date_range if date_filtered else repo.get_page
+    method = repo.get_page
     assert method.call_args.kwargs["account_id"] == account_id
     if not date_filtered:
         assert method.call_args.kwargs["limit"] == 10
