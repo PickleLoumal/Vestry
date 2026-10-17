@@ -7,7 +7,7 @@
  */
 
 /**
- * Total-plan actuals and a straight path to the canonical pace estimate.
+ * Total-plan actuals and the canonical forecast path and crossing date.
  */
 export interface BudgetPlanProgress {
   /** @minimum 0 */

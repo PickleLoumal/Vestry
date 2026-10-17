@@ -12,4 +12,6 @@ export type BudgetCategoryForecastMethod =
 export const BudgetCategoryForecastMethod = {
   completed_day_average: 'completed_day_average',
   fixed_adjusted_current_rate: 'fixed_adjusted_current_rate',
+  current_rate: 'current_rate',
+  historical: 'historical',
 } as const

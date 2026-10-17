@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { WikiRevisionReference } from './wikiRevisionReference'
+import type { WikiSource } from './wikiSource'
 import type { WikiTopicChangeKind } from './wikiTopicChangeKind'
 
 export interface WikiTopicChange {
@@ -14,4 +16,9 @@ export interface WikiTopicChange {
   diff: string
   sources_added?: number
   sources_removed?: number
+  references?: WikiRevisionReference[]
+  body_before?: string | null
+  sources_before?: WikiSource[]
+  body_after?: string | null
+  sources_after?: WikiSource[]
 }

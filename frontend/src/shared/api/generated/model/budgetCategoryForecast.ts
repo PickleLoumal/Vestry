@@ -9,9 +9,11 @@ import type { BudgetCategoryCommitment } from './budgetCategoryCommitment'
 import type { BudgetCategoryForecastMethod } from './budgetCategoryForecastMethod'
 import type { BudgetCategoryForecastPeriodState } from './budgetCategoryForecastPeriodState'
 import type { BudgetCategoryForecastStatus } from './budgetCategoryForecastStatus'
+import type { BudgetPlanPace } from './budgetPlanPace'
 
 export interface BudgetCategoryForecast {
   method: BudgetCategoryForecastMethod
+  pace?: BudgetPlanPace | null
   pending_amount?: number | null
   committed_amount?: number | null
   commitments_available?: boolean
