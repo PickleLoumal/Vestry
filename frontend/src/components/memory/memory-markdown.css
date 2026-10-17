@@ -1,14 +1,3 @@
-/* Typography owns document layout; these cover GFM and math extensions. */
-.memory-markdown :where(h5, h6) {
-  margin-block: 1.5em 0.5em;
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.memory-markdown h6 {
-  color: var(--color-muted-foreground);
-}
-
 .memory-markdown .task-list-item {
   list-style: none;
 }
@@ -21,4 +10,26 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding-block: 0.25em;
+}
+
+.memory-markdown :is(.memory-revision-added, .memory-revision-removed) {
+  border-radius: 0.2em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Semantic revision colors share the app's light/dark tokens. */
+.memory-markdown .memory-revision-added {
+  background-color: color-mix(in srgb, var(--color-emerald-ink) 12%, transparent);
+  color: var(--color-emerald-ink);
+  text-decoration: none;
+}
+.memory-markdown .memory-revision-removed {
+  background-color: color-mix(in srgb, var(--color-red-ink) 7%, transparent);
+  color: color-mix(in srgb, var(--color-red-ink) 75%, white);
+  text-decoration: line-through;
+}
+
+.dark .memory-markdown .memory-revision-removed {
+  color: color-mix(in srgb, var(--color-red-ink) 90%, var(--color-muted-foreground));
 }

@@ -4539,6 +4539,9 @@
     },
     "/transactions/list": {
       "get": {
+        "tags": [
+          "Transactions"
+        ],
         "summary": "List Transactions",
         "description": "List transactions with pagination and optional date/category filtering.\n\nArgs:\n    page: Page number (1-indexed).\n    limit: Maximum records per page.\n    start_date: Optional start date filter.\n    end_date: Optional end date filter.\n    category_id: Optional category filter (matrix drill-down).\n    include_descendants: Roll a parent category into all descendant leaves.\n\nReturns:\n    Paginated list of transactions.",
         "operationId": "list_transactions_transactions_list_get",
@@ -4607,6 +4610,25 @@
               "title": "Subscription Id"
             },
             "description": "Filter by subscription before pagination"
+          },
+          {
+            "name": "installment_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by installment plan, including principal, fees, adjustments and linked purchase, before pagination",
+              "title": "Installment Id"
+            },
+            "description": "Filter by installment plan, including principal, fees, adjustments and linked purchase, before pagination"
           },
           {
             "name": "start_date",
@@ -21329,6 +21351,99 @@
           }
         }
       }
+    },
+    "/notifications/{notification_id}/memory-source": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Notification Memory Source",
+        "operationId": "notification_memory_source_notifications__notification_id__memory_source_get",
+        "parameters": [
+          {
+            "name": "notification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Notification Id"
+            }
+          },
+          {
+            "name": "topic_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Topic Id"
+            }
+          },
+          {
+            "name": "citation",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Citation"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadOutput"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -26361,6 +26476,22 @@
       },
       "BudgetPlanPace": {
         "properties": {
+          "health": {
+            "type": "string",
+            "enum": [
+              "on_track",
+              "watch",
+              "at_risk",
+              "critical",
+              "exhausted",
+              "unknown",
+              "complete",
+              "not_started",
+              "no_budget"
+            ],
+            "title": "Health",
+            "default": "unknown"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -26808,6 +26939,16 @@
           "daily_budget_amount": {
             "type": "number",
             "title": "Daily Budget Amount"
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetCategoryForecast"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "allocation_stats": {
             "anyOf": [
@@ -54133,6 +54274,49 @@
             "type": "integer",
             "title": "Sources Removed",
             "default": 0
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/WikiRevisionReference"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "body_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Before"
+          },
+          "sources_before": {
+            "items": {
+              "$ref": "#/components/schemas/WikiSource"
+            },
+            "type": "array",
+            "title": "Sources Before"
+          },
+          "body_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body After"
+          },
+          "sources_after": {
+            "items": {
+              "$ref": "#/components/schemas/WikiSource"
+            },
+            "type": "array",
+            "title": "Sources After"
           }
         },
         "type": "object",
@@ -54766,9 +54950,21 @@
             "type": "string",
             "enum": [
               "completed_day_average",
-              "fixed_adjusted_current_rate"
+              "fixed_adjusted_current_rate",
+              "current_rate",
+              "historical"
             ],
             "title": "Method"
+          },
+          "pace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetPlanPace"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pending_amount": {
             "anyOf": [
@@ -55026,6 +55222,17 @@
               "installment"
             ],
             "title": "Source"
+          },
+          "business_tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Tag"
           }
         },
         "additionalProperties": false,
@@ -55109,7 +55316,7 @@
       },
       "BudgetPlanProgress": {
         "additionalProperties": false,
-        "description": "Total-plan actuals and a straight path to the canonical pace estimate.",
+        "description": "Total-plan actuals and the canonical forecast path and crossing date.",
         "properties": {
           "observed_day_count": {
             "minimum": 0,
@@ -55364,6 +55571,79 @@
         ],
         "title": "CreditCardCycleSpendingProgress",
         "type": "object"
+      },
+      "WikiRevisionReference": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "line_start": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Line Start"
+          },
+          "line_end": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Line End"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "citation": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Citation"
+          },
+          "added": {
+            "type": "boolean",
+            "title": "Added",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "line_start",
+          "line_end",
+          "label",
+          "citation"
+        ],
+        "title": "WikiRevisionReference"
+      },
+      "ReadOutput": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "start_line_number": {
+            "type": "integer",
+            "title": "Start Line Number"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "start_line_number",
+          "content",
+          "truncated"
+        ],
+        "title": "ReadOutput"
       }
     }
   }

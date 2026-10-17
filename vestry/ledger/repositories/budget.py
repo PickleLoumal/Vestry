@@ -22,14 +22,12 @@ from vestry.application.services.journal import (
 )
 from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.budget_commitments import load_budget_commitments
+from vestry.ledger.budget_forecast import budget_scope_forecast
 from vestry.ledger.budget_pace import (
     BUDGET_HISTORY_WINDOW_MONTHS,
     BudgetHistoryMonth,
-    BudgetPaceCalculator,
 )
-from vestry.ledger.budget_plan_progress import budget_plan_progress
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
-from vestry.ledger.category_budget_forecast import category_budget_forecast
 from vestry.ledger.currencies import (
     currency_quantum,
     normalize_currency_code,
@@ -1112,6 +1110,10 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             }
         observed_days = max(0, (min(period_end, as_of_date) - period_start).days + 1)
         total_daily = [Decimal(0)] * observed_days
+        total_fixed_daily = [Decimal(0)] * observed_days
+        daily_by_tag: dict[str, list[Decimal]] = {}
+        fixed_daily_by_tag: dict[str, list[Decimal]] = {}
+        missing_daily_tags: set[str] = set()
         total_daily_available = True
         daily_by_root: dict[str, list[Decimal]] = {}
         missing_daily_roots: set[str] = set()
@@ -1119,6 +1121,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         total_spent = Decimal("0")
         for flow in flow_rows:
             amount = Decimal(str(flow["amount_base"]))
+            tag = extract_business_tag_from_stored(flow.get("tags") or [])
+            is_fixed = (
+                tag == "Fixed Expenses"
+                or str(flow.get("id")) in commitments.fixed_transaction_ids
+            )
             total_spent += amount
             tx_date = flow.get("transaction_date")
             if isinstance(tx_date, str):
@@ -1126,9 +1133,22 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             if isinstance(tx_date, date) and period_start <= tx_date <= min(
                 period_end, as_of_date
             ):
-                total_daily[(tx_date - period_start).days] += amount
+                day_index = (tx_date - period_start).days
+                total_daily[day_index] += amount
+                if is_fixed:
+                    total_fixed_daily[day_index] += amount
+                if tag:
+                    daily_by_tag.setdefault(tag, [Decimal(0)] * observed_days)[
+                        day_index
+                    ] += amount
+                    if is_fixed:
+                        fixed_daily_by_tag.setdefault(
+                            tag, [Decimal(0)] * observed_days
+                        )[day_index] += amount
             else:
                 total_daily_available = False
+                if tag:
+                    missing_daily_tags.add(tag)
             root = category_by_id.get(self._coerce_uuid(flow.get("root_category_id")))
             if (
                 flow.get("category_id")
@@ -1165,11 +1185,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 ):
                     day_index = (tx_date - period_start).days
                     daily[day_index] += amount
-                    if (
-                        extract_business_tag_from_stored(flow.get("tags") or [])
-                        == "Fixed Expenses"
-                        or str(flow.get("id")) in commitments.fixed_transaction_ids
-                    ):
+                    if is_fixed:
                         fixed_daily_by_root.setdefault(
                             root_id, [Decimal(0)] * observed_days
                         )[day_index] += amount
@@ -1200,28 +1216,34 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             allocation_by_tag=allocation_by_tag,
             total_amount=total_amount,
         )
-        fixed_spend_amount = spent_by_tag.get("Fixed Expenses", Decimal("0"))
         pace_history = await self._budget_pace_history(
             session=session,
             ledger_id=ledger_id,
             base_currency=currency,
             month=month,
             as_of_date=as_of_date,
+            fixed_transaction_ids=commitments.fixed_transaction_ids,
         )
-        pace = self._budget_plan_pace(
-            month=month,
+        pending = (
+            [item for items in commitments.by_root.values() for item in items]
+            + commitments.unscoped
+            if commitments.available and not commitments.unavailable_roots
+            else None
+        )
+        total_forecast = budget_scope_forecast(
             period_start=period_start,
             period_end=period_end,
             as_of_date=as_of_date,
-            period_day_count=pacing["period_day_count"],
-            elapsed_day_count=pacing["elapsed_day_count"],
-            currency=currency,
-            total_amount=total_amount,
+            allocated=total_amount,
             spent=total_spent,
-            fixed_pace_amount=fixed_pace_amount,
-            fixed_spend_amount=fixed_spend_amount,
+            currency=currency,
+            daily_spend=total_daily if total_daily_available else None,
+            daily_fixed_spend=total_fixed_daily,
+            commitments=pending,
+            fixed_allowance=fixed_pace_amount,
             history=pace_history,
         )
+        pace = total_forecast["pace"]
 
         visible_root_ids = {str(row.id) for row in root_categories}
         historical_ids = set(allocation_by_category) | set(spent_by_root)
@@ -1273,7 +1295,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                             ),
                         )
                     ],
-                    "forecast": category_budget_forecast(
+                    "forecast": budget_scope_forecast(
                         period_start=period_start,
                         period_end=period_end,
                         as_of_date=as_of_date,
@@ -1285,6 +1307,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                             category_id, [Decimal("0") for _ in range(observed_days)]
                         ),
                         currency=currency,
+                        history=self._scoped_pace_history(
+                            pace_history, "categories", category_id
+                        ),
                         daily_fixed_spend=fixed_daily_by_root.get(category_id),
                         commitments=commitments.by_root.get(category_id, [])
                         if commitments.available
@@ -1336,6 +1361,27 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             tags.append(
                 {
                     "tag": tag,
+                    "forecast": budget_scope_forecast(
+                        period_start=period_start,
+                        period_end=period_end,
+                        as_of_date=as_of_date,
+                        allocated=allocated,
+                        spent=spent,
+                        currency=currency,
+                        daily_spend=None
+                        if tag in missing_daily_tags
+                        else daily_by_tag.get(tag, [Decimal(0)] * observed_days),
+                        daily_fixed_spend=fixed_daily_by_tag.get(tag),
+                        commitments=[
+                            item for item in pending if item.get("business_tag") == tag
+                        ]
+                        if pending is not None
+                        else None,
+                        fixed_allowance=allocated
+                        if tag == "Fixed Expenses"
+                        else Decimal(0),
+                        history=self._scoped_pace_history(pace_history, "tags", tag),
+                    ),
                     "allocated_amount": _published_money(allocated, currency),
                     "spent": _published_money(spent, currency),
                     "remaining": _published_money(tag_remaining, currency),
@@ -1398,16 +1444,17 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "utilization_pct": round(float(utilization_pct), 2),
             **pacing,
             "pace": pace,
-            "progress": budget_plan_progress(
-                period_start=period_start,
-                period_end=period_end,
-                as_of_date=as_of_date,
-                budget=total_amount,
-                spent=total_spent,
-                daily_spend=total_daily if total_daily_available else None,
-                projected_amount=pace["projected_month_end_amount"],
-                currency=currency,
-            ),
+            "progress": {
+                key: total_forecast[key]
+                for key in (
+                    "observed_day_count",
+                    "daily_spend",
+                    "cumulative_spend",
+                    "projected_cumulative_spend",
+                    "exhaustion_day",
+                    "exhaustion_date",
+                )
+            },
             "categories": categories,
             "leaf_allocations": leaf_allocations,
             "tags": tags,
@@ -1669,35 +1716,20 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         fixed_tag_amount = allocation_by_tag.get("Fixed Expenses", Decimal("0"))
         return min(fixed_tag_amount, total_amount)
 
-    @classmethod
-    def _budget_plan_pace(
-        cls,
-        *,
-        month: str,
-        period_start: date,
-        period_end: date,
-        as_of_date: date,
-        period_day_count: int,
-        elapsed_day_count: int,
-        currency: str,
-        total_amount: Decimal,
-        spent: Decimal,
-        fixed_pace_amount: Decimal = Decimal("0"),
-        fixed_spend_amount: Decimal | None = None,
-        history: list[BudgetHistoryMonth] | None = None,
-    ) -> dict[str, Any]:
-        del month, period_day_count, elapsed_day_count
-        return BudgetPaceCalculator.calculate(
-            period_start=period_start,
-            period_end=period_end,
-            as_of_date=as_of_date,
-            currency=currency,
-            total_amount=total_amount,
-            spent=spent,
-            fixed_allowance=fixed_pace_amount,
-            fixed_spend=fixed_spend_amount or Decimal("0"),
-            history=history or (),
-        )
+    @staticmethod
+    def _scoped_pace_history(
+        history, scope: str, identity: str
+    ) -> list[BudgetHistoryMonth]:
+        # A zero-spend scope in a real observed month is a sample, not missing data.
+        return [
+            getattr(month, scope).get(identity)
+            or BudgetHistoryMonth(
+                month_start=month.month_start,
+                daily_total_spend=tuple(Decimal(0) for _ in month.daily_total_spend),
+                daily_fixed_spend=tuple(Decimal(0) for _ in month.daily_total_spend),
+            )
+            for month in history
+        ]
 
     async def _budget_pace_history(
         self,
@@ -1707,6 +1739,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         base_currency: str,
         month: str,
         as_of_date: date,
+        fixed_transaction_ids: set[str] | None = None,
     ) -> list[BudgetHistoryMonth]:
         target_month = date.fromisoformat(f"{month}-01")
         target_end = date(
@@ -1742,6 +1775,9 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 "month_start": month_start,
                 "total": [Decimal("0") for _ in range(day_count)],
                 "fixed": [Decimal("0") for _ in range(day_count)],
+                "categories": {},
+                "tags": {},
+                "observed": False,
             }
 
         for row in flow_rows:
@@ -1755,24 +1791,53 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             if bucket is None:
                 continue
             amount = Decimal(str(row.get("amount_base") or 0))
-            if amount <= 0:
-                continue
+            bucket["observed"] = True
             day_index = min(max(tx_date.day - 1, 0), len(bucket["total"]) - 1)
             bucket["total"][day_index] += amount
             business_tag = extract_business_tag_from_stored(row.get("tags") or [])
-            if self._normalize_plan_tag(business_tag) == "Fixed Expenses":
+            is_fixed = business_tag == "Fixed Expenses" or str(row.get("id")) in (
+                fixed_transaction_ids or set()
+            )
+            if is_fixed:
                 bucket["fixed"][day_index] += amount
+            for scope, identity in (
+                ("categories", row.get("root_category_id")),
+                ("tags", business_tag),
+            ):
+                if not identity:
+                    continue
+                scoped = bucket[scope].setdefault(
+                    str(identity),
+                    {
+                        "total": [Decimal(0)] * len(bucket["total"]),
+                        "fixed": [Decimal(0)] * len(bucket["total"]),
+                    },
+                )
+                scoped["total"][day_index] += amount
+                if is_fixed:
+                    scoped["fixed"][day_index] += amount
 
         history: list[BudgetHistoryMonth] = []
         for bucket in month_buckets.values():
             total = tuple(bucket["total"])
-            if sum(total, Decimal("0")) <= 0:
+            if not bucket["observed"]:
                 continue
             history.append(
                 BudgetHistoryMonth(
                     month_start=bucket["month_start"],
                     daily_total_spend=total,
                     daily_fixed_spend=tuple(bucket["fixed"]),
+                    **{
+                        scope: {
+                            identity: BudgetHistoryMonth(
+                                month_start=bucket["month_start"],
+                                daily_total_spend=tuple(series["total"]),
+                                daily_fixed_spend=tuple(series["fixed"]),
+                            )
+                            for identity, series in bucket[scope].items()
+                        }
+                        for scope in ("categories", "tags")
+                    },
                 )
             )
         return history

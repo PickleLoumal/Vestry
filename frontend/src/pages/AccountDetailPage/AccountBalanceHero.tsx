@@ -18,6 +18,7 @@ import type { AccountBalanceHistoryResponse } from '@/shared/api/generated/endpo
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import NumberFlow, { NumberFlowGroup } from '@number-flow/react'
 
 const LINE_COLOR = '#879bc6'
@@ -44,10 +45,12 @@ export function AccountBalanceHero({
   currency,
   view = 'overview',
   onRangeChange,
+  controlsContainer,
 }: {
   accountId: string
   currency: string
   view?: 'overview' | 'history'
+  controlsContainer?: HTMLElement | null
   onRangeChange?: (range: { start: string; end: string }) => void
 }) {
   const timezone = useProfileTimezone()
@@ -98,8 +101,20 @@ export function AccountBalanceHero({
     ? lastBalance - firstBalance : null
   const changePercent = change != null && firstBalance != null && firstBalance !== 0
     ? change / Math.abs(firstBalance) : null
+  const periodControls = (
+    <PeriodSelector
+      value={period}
+      onChange={setPeriod}
+      onCustomRequest={() => setCustomPickerOpen(true)}
+      startDate={range.start}
+      endDate={range.end}
+      timezone={timezone}
+      className={controlsContainer ? 'w-max flex-nowrap' : undefined}
+      aria-label="Balance history period"
+    />
+  )
   return (
-    <section aria-label="Account balance history" className="mb-8 min-w-0 shrink-0 pt-6">
+    <section aria-label="Account balance history" className={cn('min-w-0 shrink-0 pt-6', (view === 'overview' || !controlsContainer) && 'mb-8')}>
       <div hidden={view !== 'overview'}>
         {/* Grouped digits measure every member when any value changes. Mount
             them only while visible so cached range updates cannot store zero
@@ -192,17 +207,11 @@ export function AccountBalanceHero({
           </div>
         </section>
       </div>
-      <div className={view === 'overview' ? 'mt-4 border-t border-border-soft pt-3' : ''}>
-        <PeriodSelector
-          value={period}
-          onChange={setPeriod}
-          onCustomRequest={() => setCustomPickerOpen(true)}
-          startDate={range.start}
-          endDate={range.end}
-          timezone={timezone}
-          aria-label="Balance history period"
-        />
-      </div>
+      {controlsContainer ? createPortal(periodControls, controlsContainer) : (
+        <div className={view === 'overview' ? 'mt-4 border-t border-border-soft pt-3' : ''}>
+          {periodControls}
+        </div>
+      )}
       <TransactionDateRangeDialog
         open={customPickerOpen}
         onOpenChange={setCustomPickerOpen}

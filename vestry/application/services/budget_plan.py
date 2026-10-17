@@ -84,12 +84,19 @@ class BudgetCategoryCommitment(BaseModel):
     due_date: str
     amount: float
     source: Literal["subscription", "installment"]
+    business_tag: str | None = None
 
 
 class BudgetCategoryForecast(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
-    method: Literal["completed_day_average", "fixed_adjusted_current_rate"]
+    method: Literal[
+        "completed_day_average",
+        "fixed_adjusted_current_rate",
+        "current_rate",
+        "historical",
+    ]
+    pace: BudgetPlanPace | None = None
     pending_amount: float | None = None
     committed_amount: float | None = None
     commitments_available: bool = False
@@ -172,6 +179,7 @@ class BudgetPlanTagItem(BaseModel):
     allocation_pct: float
     period_daily_budget_amount: float
     daily_budget_amount: float
+    forecast: BudgetCategoryForecast | None = None
 
     allocation_stats: BudgetAllocationStatistics | None = None
 
@@ -197,6 +205,18 @@ class BudgetPlanDefinitionTag(BaseModel):
 
 class BudgetPlanPace(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    health: Literal[
+        "on_track",
+        "watch",
+        "at_risk",
+        "critical",
+        "exhausted",
+        "unknown",
+        "complete",
+        "not_started",
+        "no_budget",
+    ] = "unknown"
 
     status: Literal["on_pace", "reserve", "deficit", "past", "future", "no_budget"]
     expected_amount: float
@@ -256,7 +276,7 @@ class _BudgetPlanIdentity(BaseModel):
 
 
 class BudgetPlanProgress(BaseModel):
-    """Total-plan actuals and a straight path to the canonical pace estimate."""
+    """Total-plan actuals and the canonical forecast path and crossing date."""
 
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 

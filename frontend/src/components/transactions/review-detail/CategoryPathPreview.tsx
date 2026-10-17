@@ -1,8 +1,10 @@
 import {
   CategoryTreeChildConnector,
   CategoryTreeMarker,
+  CategoryTreeTableGroupRail,
 } from '@/components/common/CategoryTreeBranch'
 import { defaultColorForName } from '@/features/categories/categoryTree'
+import { cn } from '@/lib/utils'
 import type { ReactNode } from 'react'
 import { MetaStaticPill } from './metaPills'
 
@@ -12,12 +14,49 @@ export type CategoryPathPreviewModel = {
   path?: string[] | null
 }
 
+/** Shared compact parent/leaf geometry for detail-sidebar hierarchies. */
+export function DetailTreePreview({
+  parent,
+  leaves,
+  className,
+}: {
+  parent: ReactNode
+  leaves: { id: string; content: ReactNode }[]
+  className?: string
+}) {
+  return (
+    <div className={cn('px-1', className)}>
+      <CategoryTreeTableGroupRail
+        gridClassName="grid-cols-1"
+        showRail={leaves.length > 1}
+        railClassName="top-[26px] bottom-[26px]"
+      >
+        <div className="flex min-h-7 items-center gap-2 text-[13px] text-strong">{parent}</div>
+        {leaves.map((leaf, index) => (
+          <div
+            key={leaf.id}
+            className="relative mt-0.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-strong"
+          >
+            <CategoryTreeChildConnector
+              isLast={index === leaves.length - 1}
+              showEndMask={false}
+              connectorClassName="left-[7.5px] top-1/2 h-3 w-2 -translate-y-full rounded-bl-[8px]"
+            />
+            {leaf.content}
+          </div>
+        ))}
+      </CategoryTreeTableGroupRail>
+    </div>
+  )
+}
+
 /** Selected category path used in review detail sidebars. */
 export function CategoryPathPreview({
   category,
   leafSlot,
   parentSlot,
   parentTestId = 'category-parent-pill',
+  className,
 }: {
   category: CategoryPathPreviewModel
   /** Replaces the selected node (e.g. a solid editable category pill). */
@@ -25,6 +64,7 @@ export function CategoryPathPreview({
   /** Replaces the parent pill while keeping its hierarchy position. */
   parentSlot?: ReactNode
   parentTestId?: string
+  className?: string
 }) {
   const path = category.path?.length ? category.path : [category.name]
   const selected = path.at(-1) || category.name
@@ -42,16 +82,17 @@ export function CategoryPathPreview({
 
   if (!parent && !parentSlot) {
     return (
-      <div className="flex min-h-7 items-center gap-2 px-1 text-[13px] text-strong">
+      <div className={cn('flex min-h-7 items-center gap-2 px-1 text-[13px] text-strong', className)}>
         {selectedRow}
       </div>
     )
   }
 
   return (
-    <div className="px-1">
-      <div className="flex min-h-7 items-center gap-2 text-[13px] text-strong">
-        {parentSlot ?? (
+    <DetailTreePreview
+      className={className}
+      parent={
+        parentSlot ?? (
           <MetaStaticPill
             testId={parentTestId}
             label={parent ?? ''}
@@ -61,16 +102,9 @@ export function CategoryPathPreview({
               </span>
             }
           />
-        )}
-      </div>
-      <div className="relative mt-0.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-strong">
-        <CategoryTreeChildConnector
-          isLast
-          showEndMask={false}
-          connectorClassName="left-[7.5px] top-1/2 h-3 w-2 -translate-y-full rounded-bl-[8px]"
-        />
-        {selectedRow}
-      </div>
-    </div>
+        )
+      }
+      leaves={[{ id: 'selected', content: selectedRow }]}
+    />
   )
 }

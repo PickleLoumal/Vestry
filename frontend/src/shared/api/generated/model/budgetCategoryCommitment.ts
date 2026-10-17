@@ -12,4 +12,5 @@ export interface BudgetCategoryCommitment {
   due_date: string
   amount: number
   source: BudgetCategoryCommitmentSource
+  business_tag?: string | null
 }

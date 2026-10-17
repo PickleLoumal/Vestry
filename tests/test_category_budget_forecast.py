@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from vestry.application.services.budget_plan import BudgetCategoryForecast
-from vestry.ledger.category_budget_forecast import category_budget_forecast
+from vestry.ledger.budget_forecast import budget_scope_forecast
 
 
 def calculate(
@@ -18,7 +18,7 @@ def calculate(
     currency="HKD",
 ):
     values = [Decimal(str(v)) for v in daily] if daily is not None else None
-    result = category_budget_forecast(
+    result = budget_scope_forecast(
         period_start=start,
         period_end=end,
         as_of_date=as_of,
@@ -137,7 +137,7 @@ def scheduled_forecast(
     *, fixed, daily, commitments=(), as_of=date(2026, 10, 16), allocated="10000"
 ):
     return BudgetCategoryForecast.model_validate(
-        category_budget_forecast(
+        budget_scope_forecast(
             period_start=date(2026, 10, 1),
             period_end=date(2026, 10, 31),
             as_of_date=as_of,
@@ -176,21 +176,22 @@ def test_pending_to_posted_moves_amount_without_double_counting():
     )
     after = scheduled_forecast(daily=["0"] * 15 + ["3000"], fixed=["0"] * 15 + ["3000"])
     assert before.committed_amount == after.committed_amount == 3000
-    assert before.projected_month_end_amount == 0
+    assert before.projected_month_end_amount == after.projected_month_end_amount == 3000
     assert after.projected_month_end_amount == 3000
     assert before.pending_amount == 3000
     assert after.pending_amount == 0
     assert after.daily_rate == 0
 
 
-def test_pending_charge_does_not_bend_current_rate_projection():
+def test_pending_charge_enters_forecast_on_due_date_without_changing_rate():
     result = scheduled_forecast(
         daily=["0"] * 16, fixed=["0"] * 16, commitments=[obligation()], allocated="2000"
     )
     assert result.projected_cumulative_spend[:3] == [0, 0, 0]
-    assert result.projected_cumulative_spend[3:] == [0] * 12
-    assert result.exhaustion_day is None
-    assert result.exhaustion_date is None
+    assert result.projected_cumulative_spend[3:] == [3000] * 12
+    assert result.exhaustion_day == 20
+    assert result.exhaustion_date == "2026-10-20"
+    assert result.pace.eta_date == result.exhaustion_date
     assert result.remaining_daily_amount == 0
 
 
@@ -239,12 +240,15 @@ def test_last_day_current_rate_projection_stays_at_actual():
     assert result.exhaustion_date is None
 
 
-def test_current_rate_projection_is_linear_even_with_scheduled_charges():
+def test_scheduled_charges_are_steps_on_top_of_variable_rate():
     result = scheduled_forecast(
         daily=["10"] * 16,
         fixed=["0"] * 16,
         commitments=[obligation(due=20), obligation(key="second", due=27)],
     )
     assert result.pending_amount == 6000
-    assert result.projected_cumulative_spend == list(range(170, 311, 10))
-    assert result.projected_month_end_amount == 310
+    assert result.projected_cumulative_spend == [
+        day * 10 + (3000 if day >= 20 else 0) + (3000 if day >= 27 else 0)
+        for day in range(17, 32)
+    ]
+    assert result.projected_month_end_amount == 6310

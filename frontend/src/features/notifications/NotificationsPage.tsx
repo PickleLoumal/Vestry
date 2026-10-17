@@ -1,6 +1,10 @@
+import { budgetNotificationSummary } from './budgetNotificationSummary'
+import { installmentNotificationSummary } from './installmentNotificationSummary'
 import { ReadyNotificationPanel } from './ReadyNotificationPanel'
 import { AutomationNotificationDetails } from './AutomationNotificationDetails'
+import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { SubscriptionNotificationDetails } from './SubscriptionNotificationDetails'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { useSubscriptions } from '@/components/subscriptions/api'
@@ -42,12 +46,16 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { formatDistanceToNowStrict } from 'date-fns'
-import { lazy, Suspense, memo, useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'react-router'
 import { type NotificationCategory, useNotificationRead, useNotifications } from './hooks'
 import { NotificationGroupHeader, NotificationUnreadDot } from './NotificationMicrointeractions'
 import { useNotificationGroups } from './useNotificationGroups'
 import './notification-microinteractions.css'
+
+const BudgetNotificationDetails = lazy(() => import('./BudgetNotificationDetails'))
+const UsageNotificationDetails = lazy(() => import('./UsageNotificationDetails'))
+const InstallmentNotificationDetails = lazy(() => import('./InstallmentNotificationDetails'))
 
 const NotificationMemoryDiff = lazy(() =>
   import('./NotificationMemoryDiff').then((module) => ({ default: module.NotificationMemoryDiff }))
@@ -93,6 +101,7 @@ const NotificationRow = memo(function NotificationRow({
   const muted = !unread && !selected
   const readTextClass = cn('notification-read-text', muted && 'opacity-80 dark:opacity-70')
   const category = categories.find((entry) => entry.value === item.category) ?? categories[0]
+  const installment = item.category === 'installment' ? installmentNotificationSummary(item) : null
   const renewal =
     item.category === 'subscription' &&
     item.payment_date &&
@@ -142,13 +151,30 @@ const NotificationRow = memo(function NotificationRow({
                   muted ? 'text-muted-foreground' : 'text-black dark:text-white'
                 )}
               >
-                {item.title}
+                {installment?.title ?? (item.category === 'budget' ? item.title.replace(/ budget$/i, '') : item.title)}
               </span>
             </span>
             <span className={cn('mt-1 block truncate text-xs text-muted-foreground', readTextClass)}>
-              {renewal
+              {installment ? (
+                <>
+                  {installment.subtitle}
+                  {installment.payment && (
+                    <>
+                      {' · '}
+                      <MoneyParts
+                        amount={installment.payment.amount}
+                        currency={installment.payment.currency}
+                        options={currencyMoneyOptions(installment.payment.currency)}
+                        className="text-xs"
+                      />
+                    </>
+                  )}
+                </>
+              ) : renewal
                 ? `Renewed ${dateFromLocalDateKey(item.payment_date!).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}`
-                : item.body}
+                : item.category === 'budget'
+                  ? budgetNotificationSummary(item.body)
+                  : item.body}
             </span>
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1 text-[11px] text-subtle">
@@ -201,6 +227,26 @@ export default function NotificationsPage() {
 
 function NotificationInbox() {
   const timezone = useProfileTimezone()
+  const panesRef = useRef<HTMLDivElement>(null)
+  const listPaneRef = useRef<HTMLDivElement>(null)
+  const [listWidth, setListWidth] = useState<number | null>(null)
+  const [maximumListWidth, setMaximumListWidth] = useState(640)
+  useEffect(() => {
+    const panes = panesRef.current
+    if (!panes || typeof ResizeObserver === 'undefined') return
+    const updateBounds = () => {
+      if (panes.clientWidth > 0) {
+        setMaximumListWidth(Math.max(280, Math.min(640, panes.clientWidth - 320)))
+      }
+    }
+    updateBounds()
+    const observer = new ResizeObserver(updateBounds)
+    observer.observe(panes)
+    return () => observer.disconnect()
+  }, [])
+  const resizeList = useCallback((width: number) => {
+    setListWidth(Math.max(280, Math.min(maximumListWidth, width)))
+  }, [maximumListWidth])
   const [params, setParams] = useSearchParams()
   const selectedCategories = categories
     .filter((entry) => entry.value !== 'all' && params.getAll('category').includes(entry.value))
@@ -332,10 +378,14 @@ function NotificationInbox() {
           </Button>
         </div>
       )}
-      <div className="flex min-h-0 flex-1">
+      <div ref={panesRef} className="flex min-h-0 flex-1">
         <div
+          ref={listPaneRef}
+          style={{
+            '--notification-list-width': listWidth === null ? undefined : `${Math.min(listWidth, maximumListWidth)}px`,
+          } as CSSProperties}
           className={cn(
-            'flex min-h-0 w-full shrink-0 flex-col md:w-[390px] lg:w-[430px] md:border-r md:border-border-soft',
+            'relative flex min-h-0 w-full shrink-0 flex-col md:w-[var(--notification-list-width,390px)] lg:w-[var(--notification-list-width,430px)] md:min-w-[280px] md:max-w-[max(280px,calc(100%_-_320px))] md:border-r md:border-border-soft',
             selected && 'hidden md:flex'
           )}
         >
@@ -553,6 +603,14 @@ function NotificationInbox() {
               </Button>
             )}
           </section>
+          <AppSidebarResizeHandle
+            ariaLabel="Resize notification list"
+            minimumSize={280}
+            maximumSize={maximumListWidth}
+            defaultSize={typeof window !== 'undefined' && window.innerWidth >= 1024 ? 430 : 390}
+            getCurrentSize={() => listPaneRef.current?.getBoundingClientRect().width || listWidth || 390}
+            setSize={resizeList}
+          />
         </div>
         <section
           aria-label="Notification details"
@@ -572,7 +630,7 @@ function NotificationInbox() {
                 <span hidden data-notification-detail-loading />
               )}
               <AccountsWorkspaceHeader
-                className="sticky top-0 -mb-[45px] border-b border-border-soft [&_nav>div>span]:text-black dark:[&_nav>div>span]:text-white"
+                className="notification-detail-header sticky top-0 -mb-[45px] border-b border-border-soft [&_nav>div>span]:text-black dark:[&_nav>div>span]:text-white"
                 breadcrumbs={[
                   {
                     label:
@@ -611,7 +669,7 @@ function NotificationInbox() {
                   </Button>
                 }
               />
-              <div className={cn('mx-auto px-6 py-8 lg:px-12 lg:py-12', 'max-w-3xl')}>
+              <div className={cn('mx-auto px-6 py-8 lg:px-12 lg:py-12', selected.category === 'budget' || selected.category === 'memory' ? 'max-w-7xl' : selected.category === 'usage' || selected.category === 'installment' ? 'max-w-5xl' : 'max-w-3xl')}>
                 <div className="mb-10 h-8 md:h-4" aria-hidden />
                 {selected.category === 'subscription' ? (
                   <SubscriptionNotificationDetails
@@ -620,12 +678,25 @@ function NotificationInbox() {
                       selected.source_id ? subscriptionById.get(selected.source_id) : undefined
                     }
                   />
+                ) : selected.category === 'installment' ? (
+                  <Suspense fallback={<span hidden data-notification-detail-loading />}>
+                    <InstallmentNotificationDetails item={selected} />
+                  </Suspense>
+                ) : selected.category === 'budget' ? (
+                  <Suspense fallback={<span hidden data-notification-detail-loading />}>
+                    <BudgetNotificationDetails item={selected} />
+                  </Suspense>
+                ) : selected.category === 'usage' ? (
+                  <Suspense fallback={<span hidden data-notification-detail-loading />}>
+                    <UsageNotificationDetails item={selected} />
+                  </Suspense>
                 ) : selected.category === 'automation' ? (
                   <AutomationNotificationDetails item={selected} />
                 ) : selected.category === 'memory' ? (
                   <Suspense fallback={<span hidden data-notification-detail-loading />}>
                     <NotificationMemoryDiff
                       notificationId={selected.id}
+                      revisionKey={selected.event_key}
                       title={selected.title}
                       occurredAt={selected.occurred_at}
                       topicId={new URLSearchParams(selected.href.split('?')[1]).get('topic') ?? undefined}
@@ -633,12 +704,12 @@ function NotificationInbox() {
                   </Suspense>
                 ) : (
                   <>
-                    <h1 className="text-xl font-medium tracking-[-0.03em] text-black dark:text-white">
+                    <h1 className="vestry-type-title text-foreground">
                       {selected.title}
                     </h1>
                     <time
                       dateTime={selected.occurred_at}
-                      className="mt-3 block text-xs text-muted-foreground"
+                      className="vestry-type-small mt-3 block text-muted-foreground"
                     >
                       {new Date(selected.occurred_at).toLocaleString(undefined, {
                         timeZone: timezone,

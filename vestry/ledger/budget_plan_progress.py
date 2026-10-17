@@ -1,4 +1,4 @@
-"""Daily geometry for the total plan, anchored to its existing pace projection."""
+"""Canonical forecast path and crossing date for every budget scope."""
 
 from collections.abc import Sequence
 from datetime import date, timedelta
@@ -18,8 +18,10 @@ def budget_plan_progress(
     daily_spend: Sequence[Decimal] | None,
     projected_amount: float | None,
     currency: str,
+    commitments: Sequence[dict[str, Any]] = (),
+    variable_path: Sequence[float] | None = None,
 ) -> dict[str, Any]:
-    """Interpolate the published estimate; do not introduce a second estimator.
+    """Render the selected forecast and derive its single crossing date.
 
     Actuals include every expense in the total's scope, including uncategorized
     and fixed spending. Missing dates make daily detail unavailable, not zero.
@@ -45,15 +47,40 @@ def budget_plan_progress(
         previous = rounded
 
     projected: list[float] = []
-    if valid and observed > 0 and observed < days and projected_amount is not None:
+    if observed > 0 and observed < days and projected_amount is not None:
+        previous = quantize_currency_amount(spent, currency)
         endpoint = Decimal(str(projected_amount))
-        rate = (endpoint - previous) / (days - observed)
-        projected = [
-            float(quantize_currency_amount(previous + rate * step, currency))
-            for step in range(1, days - observed + 1)
-        ]
-        if budget > spent and rate > 0 and endpoint >= budget:
-            crossing = observed + float((budget - previous) / rate)
+        pending = sum((item["amount"] for item in commitments), Decimal(0))
+        variable_end = Decimal(str(variable_path[-1])) if variable_path else Decimal(0)
+        rate = (endpoint - previous - pending - variable_end) / (days - observed)
+        running = previous
+        pending_to_date = Decimal(0)
+        for step in range(1, days - observed + 1):
+            day = as_of_date + timedelta(days=step)
+            due = sum(
+                (
+                    item["amount"]
+                    for item in commitments
+                    if max(item["due_date"], as_of_date + timedelta(days=1)) == day
+                ),
+                Decimal(0),
+            )
+            pending_to_date += due
+            variable = (
+                Decimal(str(variable_path[step - 1])) if variable_path else Decimal(0)
+            )
+            following = previous + rate * step + pending_to_date + variable
+            projected.append(float(quantize_currency_amount(following, currency)))
+            if budget > 0 and running < budget <= following:
+                crossing = (
+                    observed + step
+                    if due
+                    else observed
+                    + step
+                    - 1
+                    + float((budget - running) / (following - running))
+                )
+            running = following
     if spent < budget and (not projected or projected[-1] < budget):
         crossing = None
     return {

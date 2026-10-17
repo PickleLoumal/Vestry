@@ -5,6 +5,7 @@ import type {
   BudgetAllocationStatistics,
   BudgetCategoryForecast,
   BudgetHistoryQueryScope,
+  BudgetPlanPaceHealth,
   BudgetPlanProgress,
   BudgetPlanQueryScope,
   BudgetPlanSubcategorySpend,
@@ -29,6 +30,7 @@ export type BudgetPlanCategoryItem = {
 }
 
 export type BudgetPlanTagItem = {
+  forecast?: BudgetCategoryForecast | null
   tag: string
   allocated_amount: number
   spent: number
@@ -40,7 +42,10 @@ export type BudgetPlanTagItem = {
   allocation_stats?: BudgetAllocationStatistics | null
 }
 
+export type BudgetHealth = BudgetPlanPaceHealth
+
 export type BudgetPlanPace = {
+  health?: BudgetHealth
   status: 'on_pace' | 'reserve' | 'deficit' | 'past' | 'future' | 'no_budget'
   expected_amount: number
   expected_pct: number

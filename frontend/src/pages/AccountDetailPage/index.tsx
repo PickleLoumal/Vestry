@@ -507,6 +507,7 @@ function StatementActivityGroup({
 
 export function AccountDetailPage() {
   const [detailView, setDetailView] = useState<'overview' | 'history'>('overview')
+  const [periodControlsContainer, setPeriodControlsContainer] = useState<HTMLDivElement | null>(null)
   const { id } = useParams<{ id: string }>()
   const { scrollRef, minHeight, preserveScrollRange, releaseUnusedScrollRange } =
     useStatementScrollRange(`${id}:${detailView}`)
@@ -989,11 +990,11 @@ export function AccountDetailPage() {
           <Tabs
             value={detailView}
             onValueChange={(value) => setDetailView(value as 'overview' | 'history')}
-            className="border-b border-border-soft"
+            className="flex items-center justify-between gap-6 border-b border-border-soft"
           >
             <TabsList
               aria-label="Account detail view"
-              className="h-auto justify-start gap-6 rounded-none bg-transparent p-0"
+              className="h-auto shrink-0 justify-start gap-6 rounded-none bg-transparent p-0"
             >
               {[
                 ['overview', 'Overview'],
@@ -1008,11 +1009,16 @@ export function AccountDetailPage() {
                 </TabsTrigger>
               ))}
             </TabsList>
+            <div
+              ref={setPeriodControlsContainer}
+              className="ml-auto min-w-0 overflow-x-auto py-2"
+            />
           </Tabs>
           <div className="min-w-0">
             <div className="min-w-0">
               <AccountBalanceHero
                 view={detailView}
+                controlsContainer={periodControlsContainer}
                 onRangeChange={setHistoryRange}
                 key={account.id}
                 accountId={account.id}

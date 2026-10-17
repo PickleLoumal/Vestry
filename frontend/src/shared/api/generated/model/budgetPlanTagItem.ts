@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { BudgetAllocationStatistics } from './budgetAllocationStatistics'
+import type { BudgetCategoryForecast } from './budgetCategoryForecast'
 
 export interface BudgetPlanTagItem {
   tag: string
@@ -18,5 +19,6 @@ export interface BudgetPlanTagItem {
   allocation_pct: number
   period_daily_budget_amount: number
   daily_budget_amount: number
+  forecast?: BudgetCategoryForecast | null
   allocation_stats?: BudgetAllocationStatistics | null
 }

@@ -479,147 +479,6 @@ async def test_save_plan_rejects_zero_before_opening_a_database_session() -> Non
         )
 
 
-def test_budget_plan_pace_reports_reserve_deficit_and_on_pace() -> None:
-    reserve = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-01",
-        period_start=date(2026, 1, 1),
-        period_end=date(2026, 1, 10),
-        as_of_date=date(2026, 1, 6),
-        period_day_count=10,
-        elapsed_day_count=5,
-        currency="HKD",
-        total_amount=Decimal("1000"),
-        spent=Decimal("300"),
-    )
-    assert reserve["status"] == "reserve"
-    assert reserve["expected_pct"] == 50.0
-    assert reserve["actual_pct"] == 30.0
-    assert reserve["delta_pct"] == -20.0
-    assert reserve["reserve_amount"] == 200.0
-    assert reserve["deficit_amount"] == 0.0
-
-    deficit = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-01",
-        period_start=date(2026, 1, 1),
-        period_end=date(2026, 1, 10),
-        as_of_date=date(2026, 1, 6),
-        period_day_count=10,
-        elapsed_day_count=5,
-        currency="HKD",
-        total_amount=Decimal("1000"),
-        spent=Decimal("700"),
-    )
-    assert deficit["status"] == "deficit"
-    assert deficit["reserve_amount"] == 0.0
-    assert deficit["deficit_amount"] == 200.0
-
-    on_pace = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-01",
-        period_start=date(2026, 1, 1),
-        period_end=date(2026, 1, 10),
-        as_of_date=date(2026, 1, 6),
-        period_day_count=10,
-        elapsed_day_count=5,
-        currency="HKD",
-        total_amount=Decimal("1000"),
-        spent=Decimal("515"),
-    )
-    assert on_pace["status"] == "on_pace"
-    assert on_pace["delta_pct"] == 1.5
-
-
-def test_budget_plan_pace_front_loads_fixed_allocation() -> None:
-    pace = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-06",
-        period_start=date(2026, 6, 1),
-        period_end=date(2026, 6, 30),
-        as_of_date=date(2026, 6, 2),
-        period_day_count=30,
-        elapsed_day_count=1,
-        currency="HKD",
-        total_amount=Decimal("16500"),
-        spent=Decimal("2929.20"),
-        fixed_pace_amount=Decimal("6320"),
-        fixed_spend_amount=Decimal("2929.20"),
-    )
-
-    assert pace["status"] == "reserve"
-    assert pace["expected_pct"] == 40.36
-    assert pace["actual_pct"] == 17.75
-    assert pace["reserve_amount"] == 3730.13
-    assert pace["eta_date"] is None
-    assert pace["eta_status"] == "lasts_until_month_end"
-    assert pace["projected_month_end_amount"] == 6320.0
-
-
-def test_budget_plan_pace_eta_does_not_repeat_front_loaded_fixed_allowance() -> None:
-    pace = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-06",
-        period_start=date(2026, 6, 1),
-        period_end=date(2026, 6, 30),
-        as_of_date=date(2026, 6, 2),
-        period_day_count=30,
-        elapsed_day_count=1,
-        currency="HKD",
-        total_amount=Decimal("16500"),
-        spent=Decimal("8757.03"),
-        fixed_pace_amount=Decimal("6320"),
-        fixed_spend_amount=Decimal("7809.40"),
-    )
-
-    assert pace["status"] == "deficit"
-    assert pace["expected_pct"] == 49.09
-    assert pace["actual_pct"] == 53.07
-    assert pace["delta_pct"] == 3.99
-    assert pace["deficit_amount"] == 657.94
-    assert pace["eta_date"] == "2026-06-19"
-    assert pace["eta_status"] == "runs_out_before_month_end"
-
-
-def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
-    day_zero = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-01",
-        period_start=date(2026, 1, 1),
-        period_end=date(2026, 1, 31),
-        as_of_date=date(2026, 1, 1),
-        period_day_count=31,
-        elapsed_day_count=0,
-        currency="HKD",
-        total_amount=Decimal("3100"),
-        spent=Decimal("250"),
-    )
-    assert day_zero["eta_date"] is None
-    assert day_zero["eta_status"] == "available_after_first_elapsed_day"
-
-    runs_out = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-01",
-        period_start=date(2026, 1, 1),
-        period_end=date(2026, 1, 31),
-        as_of_date=date(2026, 1, 11),
-        period_day_count=31,
-        elapsed_day_count=10,
-        currency="HKD",
-        total_amount=Decimal("3100"),
-        spent=Decimal("2000"),
-    )
-    assert runs_out["eta_date"] == "2026-01-18"
-    assert runs_out["eta_status"] == "runs_out_before_month_end"
-
-    zero_budget = LedgerBudgetRepository._budget_plan_pace(
-        month="2026-01",
-        period_start=date(2026, 1, 1),
-        period_end=date(2026, 1, 31),
-        as_of_date=date(2026, 1, 11),
-        period_day_count=31,
-        elapsed_day_count=10,
-        currency="HKD",
-        total_amount=Decimal("0"),
-        spent=Decimal("200"),
-    )
-    assert zero_budget["status"] == "no_budget"
-    assert zero_budget["eta_status"] == "no_budget"
-
-
 @pytest.mark.asyncio
 async def test_budget_pace_history_builds_daily_fixed_and_variable_series(
     monkeypatch,
@@ -659,6 +518,9 @@ async def test_budget_pace_history_builds_daily_fixed_and_variable_series(
     assert history[0].daily_fixed_spend[3] == Decimal("100")
     assert history[0].daily_variable_spend[3] == Decimal("0")
     assert history[1].daily_variable_spend[7] == Decimal("150")
+    assert history[0].tags["Fixed Expenses"].daily_fixed_spend[3] == Decimal("100")
+    assert history[1].tags["Daily Expenses"].total_spend == Decimal("150")
+    flow_rows_mock.assert_awaited_once()
     call_kwargs = flow_rows_mock.await_args.kwargs
     assert call_kwargs["start_bound"] == date(2025, 7, 1)
     assert call_kwargs["end_bound"] == date(2025, 12, 31)

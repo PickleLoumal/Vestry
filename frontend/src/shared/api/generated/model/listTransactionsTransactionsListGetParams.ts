@@ -29,6 +29,10 @@ export type ListTransactionsTransactionsListGetParams = {
    */
   subscription_id?: string | null
   /**
+   * Filter by installment plan, including principal, fees, adjustments and linked purchase, before pagination
+   */
+  installment_id?: string | null
+  /**
    * Filter by start date
    */
   start_date?: string | null

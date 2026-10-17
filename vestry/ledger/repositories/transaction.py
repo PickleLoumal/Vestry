@@ -221,6 +221,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         account_id: str | None = None,
         root_category_id: str | None = None,
         subscription_id: str | None = None,
+        installment_id: str | None = None,
     ) -> list[Any]:
         conditions: list[Any] = [CurrentTransactionModel.ledger_id == ledger_id]
         if subscription_id is not None:
@@ -244,6 +245,27 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                             SubscriptionModel.ledger_id == ledger_id,
                             SubscriptionOccurrenceBindingModel.subscription_id
                             == subscription_uuid,
+                        )
+                    ),
+                )
+            )
+        if installment_id is not None:
+            installment_uuid = self._coerce_uuid(installment_id)
+            if installment_uuid is None:
+                raise ValueError("Invalid installment id")
+            conditions.append(
+                or_(
+                    and_(
+                        CurrentTransactionModel.source_type.in_(
+                            ("installment", "installment_fee")
+                        ),
+                        CurrentTransactionModel.source_id == str(installment_uuid),
+                    ),
+                    CurrentTransactionModel.id.in_(
+                        select(InstallmentModel.source_transaction_id).where(
+                            InstallmentModel.ledger_id == ledger_id,
+                            InstallmentModel.id == installment_uuid,
+                            InstallmentModel.source_transaction_id.is_not(None),
                         )
                     ),
                 )
@@ -696,6 +718,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         account_id: str | None = None,
         root_category_id: str | None = None,
         subscription_id: str | None = None,
+        installment_id: str | None = None,
     ) -> list[Transaction]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -710,6 +733,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 account_id=account_id,
                 root_category_id=root_category_id,
                 subscription_id=subscription_id,
+                installment_id=installment_id,
                 tag=tag,
                 category_ids=category_ids,
                 include_descendants=include_descendants,
@@ -741,6 +765,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         account_id: str | None = None,
         root_category_id: str | None = None,
         subscription_id: str | None = None,
+        installment_id: str | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
     ) -> tuple[list[Transaction], int]:
@@ -752,6 +777,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 account_id=account_id,
                 root_category_id=root_category_id,
                 subscription_id=subscription_id,
+                installment_id=installment_id,
                 start_date=start_date,
                 end_date=end_date,
                 tag=tag,
@@ -776,6 +802,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 account_id=account_id,
                 root_category_id=root_category_id,
                 subscription_id=subscription_id,
+                installment_id=installment_id,
                 start_date=start_date,
                 end_date=end_date,
                 tag=tag,

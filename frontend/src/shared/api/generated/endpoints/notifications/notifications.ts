@@ -27,11 +27,13 @@ import type {
 import type {
   HTTPValidationError,
   ListNotificationsNotificationsGetParams,
+  NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,
   NotificationNextCycle,
   NotificationPage,
   NotificationReadResult,
   NotificationReadUpdate,
   NotificationStateUpdate,
+  ReadOutput,
   WikiTopicChange
 } from '../../model';
 
@@ -170,7 +172,6 @@ export function useListNotificationsNotificationsGet<TData = Awaited<ReturnType<
 
 
 
-
 export const getMarkNotificationsReadNotificationsReadPatchUrl = () => {
 
 
@@ -241,8 +242,7 @@ export const useMarkNotificationsReadNotificationsReadPatch = <TError = HTTPVali
       > => {
       return useMutation(getMarkNotificationsReadNotificationsReadPatchMutationOptions(options), queryClient);
     }
-
-export const getUpdateNotificationsNotificationsStatePatchUrl = () => {
+    export const getUpdateNotificationsNotificationsStatePatchUrl = () => {
 
 
 
@@ -312,8 +312,7 @@ export const useUpdateNotificationsNotificationsStatePatch = <TError = HTTPValid
       > => {
       return useMutation(getUpdateNotificationsNotificationsStatePatchMutationOptions(options), queryClient);
     }
-
-export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetUrl = (notificationId: number,) => {
+    export const getNotificationNextCycleNotificationsNotificationIdNextCycleGetUrl = (notificationId: number,) => {
 
 
 
@@ -413,7 +412,6 @@ export function useNotificationNextCycleNotificationsNotificationIdNextCycleGet<
 
 
 
-
 export const getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetUrl = (notificationId: number,) => {
 
 
@@ -503,6 +501,121 @@ export function useNotificationMemoryChangesNotificationsNotificationIdMemoryCha
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getNotificationMemoryChangesNotificationsNotificationIdMemoryChangesGetQueryOptions(notificationId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetUrl = (notificationId: number,
+    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/notifications/${notificationId}/memory-source?${stringifiedParams}` : `/notifications/${notificationId}/memory-source`
+}
+
+/**
+ * @summary Notification Memory Source
+ */
+export const notificationMemorySourceNotificationsNotificationIdMemorySourceGet = async (notificationId: number,
+    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: RequestInit): Promise<ReadOutput> => {
+
+  return customFetch<ReadOutput>(getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetUrl(notificationId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryKey = (notificationId: number,
+    params?: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams,) => {
+    return [
+    `/notifications/${notificationId}/memory-source`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryOptions = <TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(notificationId: number,
+    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryKey(notificationId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>> = () => notificationMemorySourceNotificationsNotificationIdMemorySourceGet(notificationId,params, );
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: notificationId !== null && notificationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type NotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryResult = NonNullable<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>>
+export type NotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryError = HTTPValidationError
+
+
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
+ notificationId: number,
+    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>,
+          TError,
+          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
+ notificationId: number,
+    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>,
+          TError,
+          Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
+ notificationId: number,
+    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Notification Memory Source
+ */
+
+export function useNotificationMemorySourceNotificationsNotificationIdMemorySourceGet<TData = Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError = HTTPValidationError>(
+ notificationId: number,
+    params: NotificationMemorySourceNotificationsNotificationIdMemorySourceGetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof notificationMemorySourceNotificationsNotificationIdMemorySourceGet>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getNotificationMemorySourceNotificationsNotificationIdMemorySourceGetQueryOptions(notificationId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

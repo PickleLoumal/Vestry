@@ -1,3 +1,4 @@
+import { isBudgetCritical } from '@/components/budgeting/BudgetHealthStatus'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
@@ -183,10 +184,7 @@ function PaceStripMarkerHotspot({
             className="h-4 w-3 cursor-help rounded-sm border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           />
         </TooltipTrigger>
-        <TooltipContent
-          side="top"
-          className="leading-relaxed whitespace-normal"
-        >
+        <TooltipContent side="top" className="leading-relaxed whitespace-normal">
           {description}
         </TooltipContent>
       </Tooltip>
@@ -442,7 +440,7 @@ export function MonthlyPaceCard({
   const expectedPct = clampPercent(pace.expected_pct)
   const deltaLabel = getPaceDeltaLabel(pace)
   const outcomeLabel = getPaceOutcomeLabel(pace)
-  const criticalRisk = pace.historical_risk_band === 'critical'
+  const criticalRisk = isBudgetCritical(pace.health)
   const projectedMarkerRatio = getProjectedMarkerRatio(pace, plan.total_amount)
 
   return (
@@ -701,7 +699,7 @@ export function MonthlyPaceCompactCard({
     pace.status !== 'no_budget'
       ? pace.projected_month_end_amount
       : null
-  const criticalRisk = pace.historical_risk_band === 'critical'
+  const criticalRisk = isBudgetCritical(pace.health)
 
   return (
     <MetricCard

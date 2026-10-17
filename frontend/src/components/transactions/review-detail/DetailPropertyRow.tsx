@@ -2,6 +2,24 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 import type { ReactNode } from 'react'
 
+export function DetailPropertyIcon({ icon, label }: { icon: ReactNode; label: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          data-detail-property-icon
+          className="grid size-4 shrink-0 place-items-center text-subtle outline-none focus-visible:text-secondary-text"
+          aria-label={`${label} property`}
+          tabIndex={0}
+        >
+          {icon}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="left">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** Linear-style property row used by CSV review and Account detail sidebars. */
 export function DetailPropertyRow({
   icon,
@@ -26,21 +44,7 @@ export function DetailPropertyRow({
         className
       )}
     >
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            data-detail-property-icon
-            className="grid size-4 shrink-0 place-items-center text-subtle outline-none focus-visible:text-secondary-text"
-            aria-label={`${tooltipLabel} property`}
-            tabIndex={0}
-          >
-            {icon}
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="left">
-          {tooltipLabel}
-        </TooltipContent>
-      </Tooltip>
+      <DetailPropertyIcon icon={icon} label={tooltipLabel} />
       <dt className="sr-only">{label}</dt>
       <dd className="min-w-0 flex-1 break-words">{children}</dd>
     </div>

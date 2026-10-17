@@ -31,11 +31,13 @@ from vestry.ledger.subscription_recurrence import (
     project_occurrences,
 )
 from vestry.ledger.subscription_schedule_store import schedule_revision_from_model
+from vestry.ledger.tag_query import extract_business_tag_from_stored
 
 
 @dataclass
 class BudgetCommitments:
     by_root: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    unscoped: list[dict[str, Any]] = field(default_factory=list)
     fixed_transaction_ids: set[str] = field(default_factory=set)
     unavailable_roots: set[str] = field(default_factory=set)
     available: bool = True
@@ -163,8 +165,8 @@ async def load_budget_commitments(
     seen: set[str] = set()
     rates: dict[str, Decimal] = {}
 
-    async def add(root, key, due, amount, source_currency, kind):
-        if root is None or key in seen or key in posted_refs or not start <= due <= end:
+    async def add(root, key, due, amount, source_currency, kind, tags):
+        if key in seen or key in posted_refs or not start <= due <= end:
             return
         seen.add(key)
         if source_currency not in rates:
@@ -182,24 +184,24 @@ async def load_budget_commitments(
                     else Decimal(1)
                 )
             except MissingFxRatesError:
-                result.unavailable_roots.add(root)
+                result.unavailable_roots.add(root or "")
                 return
         converted = Decimal(amount) * rates[source_currency]
         if not converted.is_finite() or converted < 0:
             raise ValueError("Budget commitment requires a finite nonnegative amount")
-        result.by_root.setdefault(root, []).append(
+        target = result.by_root.setdefault(root, []) if root else result.unscoped
+        target.append(
             {
                 "occurrence_key": key,
                 "due_date": due,
                 "amount": converted,
                 "source": kind,
+                "business_tag": extract_business_tag_from_stored(tags or []),
             }
         )
 
     for row in subscriptions:
         root = category_root(row.category_id, categories)
-        if root is None:
-            continue
         row_pauses = [
             SubscriptionPauseInterval(p.paused_from, p.resumed_on)
             for p in pauses
@@ -217,7 +219,7 @@ async def load_budget_commitments(
             if r.subscription_id == row.id
         )
         if sum(r.effective_until is None for r in row_revisions) != 1:
-            result.unavailable_roots.add(root)
+            result.unavailable_roots.add(root or "")
             continue
         for occurrence in project_occurrences(
             subscription_id=str(row.id),
@@ -234,6 +236,7 @@ async def load_budget_commitments(
                     row.amount,
                     row.currency,
                     "subscription",
+                    row.tags,
                 )
 
     installments = list(
@@ -242,7 +245,6 @@ async def load_budget_commitments(
                 select(InstallmentModel).where(
                     InstallmentModel.ledger_id == ledger_id,
                     InstallmentModel.status.in_(["active", "needs_repair"]),
-                    InstallmentModel.exclude_from_budget.is_(False),
                 )
             )
         )
@@ -251,22 +253,32 @@ async def load_budget_commitments(
     )
     for row in installments:
         root = category_root(row.category_id, categories)
-        if root is None:
-            continue
         if row.status == "needs_repair":
-            result.unavailable_roots.add(root)
+            result.unavailable_roots.add(root or "")
             continue
         for entry in persisted_installment_schedule(vars(row)):
             if entry["sequence"] <= row.installments_paid:
                 continue
             # Canonical posting puts principal in the contract category, whereas
             # the separate finance fee has no category. Do not assign it here.
-            await add(
-                root,
-                f"installment:{row.id}:{entry['sequence']}",
-                date.fromisoformat(entry["due_date"]),
-                Decimal(entry["principal"]),
-                row.currency,
-                "installment",
-            )
+            if not row.exclude_from_budget:
+                await add(
+                    root,
+                    f"installment:{row.id}:{entry['sequence']}",
+                    date.fromisoformat(entry["due_date"]),
+                    Decimal(entry["principal"]),
+                    row.currency,
+                    "installment",
+                    row.tags,
+                )
+            if Decimal(entry["fee"]) > 0:
+                await add(
+                    None,
+                    f"installment_fee:{row.id}:{entry['sequence']}",
+                    date.fromisoformat(entry["due_date"]),
+                    Decimal(entry["fee"]),
+                    row.currency,
+                    "installment",
+                    [],  # Canonical fee posting is always untagged.
+                )
     return result

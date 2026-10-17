@@ -45,19 +45,23 @@ const LINEAR_HEALTH_STATES: Record<
 export function LinearGoalHealthStatus({
   health,
   showLabel = true,
+  label,
 }: {
   health?: GoalHealth | null
   showLabel?: boolean
+  label?: string
 }) {
   const state = LINEAR_HEALTH_STATES[health ?? 'unknown']
+
+  const displayLabel = label ?? state.label
 
   return (
     <span
       className="inline-flex shrink-0 items-center gap-2 rounded-full text-xs font-medium leading-normal whitespace-nowrap"
       data-health-state={state.state}
       style={{ color: state.color }}
-      aria-label={showLabel ? undefined : state.label}
-      title={showLabel ? undefined : state.label}
+      aria-label={showLabel ? undefined : displayLabel}
+      title={showLabel ? undefined : displayLabel}
     >
       <svg
         aria-hidden="true"
@@ -84,7 +88,7 @@ export function LinearGoalHealthStatus({
           <path fillRule="evenodd" clipRule="evenodd" fill="currentColor" d={state.path} />
         ) : null}
       </svg>
-      {showLabel ? <span>{state.label}</span> : null}
+      {showLabel ? <span>{displayLabel}</span> : null}
     </span>
   )
 }

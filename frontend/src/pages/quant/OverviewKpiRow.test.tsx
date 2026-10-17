@@ -47,6 +47,7 @@ const BUDGET_PLAN: BudgetPlanResponse = {
   daily_budget_amount: 322.22,
   pace: {
     status: 'reserve',
+    health: 'on_track',
     expected_amount: 300,
     expected_pct: 10,
     actual_pct: 3.33,
@@ -246,6 +247,7 @@ describe('buildExpenseKpiBlock', () => {
         deficit_amount: 1_981.71,
         historical_risk_pct: 61.81,
         historical_risk_band: 'high',
+        health: 'at_risk',
       },
     }
     const block = buildExpenseKpiBlock(null, deficitPlan, 'HKD')

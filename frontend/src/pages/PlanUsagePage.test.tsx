@@ -3,6 +3,8 @@ import {
   shiftUsageMonth,
   usageMonthBounds,
 } from '@/components/settings/planUsagePresentation'
+import UsageNotificationDetails from '@/features/notifications/UsageNotificationDetails'
+import type { Notification } from '@/shared/api/generated/model'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -52,6 +54,7 @@ const totals = {
   deepseek_credit_microcredits: 0,
 }
 const response = {
+  monthly_token_limit: 2_000_000_000,
   timezone: 'Asia/Hong_Kong',
   available_months: ['2026-10', '2026-09'],
   start_date: '2026-10-01',
@@ -73,14 +76,14 @@ const response = {
   page_size: 25,
 }
 
-function showPage() {
+function showPage(content: ReactNode = <PlanUsagePage />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>{children}</MemoryRouter>
     </QueryClientProvider>
   )
-  return render(<PlanUsagePage />, { wrapper })
+  return render(content, { wrapper })
 }
 
 describe('PlanUsagePage', () => {
@@ -255,17 +258,19 @@ describe('PlanUsagePage', () => {
     await screen.findByText('deepseek-v4-high')
     const segment = screen.getByRole('img', { name: 'deepseek-v4-high' })
     await userEvent.hover(segment)
-    expect(screen.getByRole('tooltip')).toHaveTextContent('deepseek-v4-high')
-    expect(screen.getByRole('tooltip')).toHaveTextContent('1.2B tokens · 75% of usage')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('deepseek-v4-high')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('1.2B tokens · 75% of usage')
     await userEvent.unhover(segment)
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     const otherSegment = screen.getByRole('img', { name: 'deepseek-v4-low' })
     await userEvent.hover(otherSegment)
-    expect(screen.getByRole('tooltip')).toHaveTextContent('deepseek-v4-low')
-    expect(screen.getByRole('tooltip')).toHaveTextContent('400M tokens · 25% of usage')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('deepseek-v4-low')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('400M tokens · 25% of usage')
     await userEvent.unhover(otherSegment)
     await userEvent.hover(screen.getByRole('img', { name: 'Remaining tokens' }))
-    expect(screen.getByRole('tooltip')).toHaveTextContent('400M tokens · 20% of included tokens')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      '400M tokens · 20% of included tokens'
+    )
   })
 
   it('keeps the current card mounted while another month loads', async () => {
@@ -358,4 +363,64 @@ describe('PlanUsagePage', () => {
     expect(earlyCycle.windowDays).toBe(2)
     expect(earlyCycle.dailyAverage).toBe(35)
   })
+
+  it('renders the shared usage card and its actions inside an allowance notification', async () => {
+    const item: Notification = {
+      id: 42,
+      event_key: 'usage:2026-10:2000000000:80',
+      category: 'usage',
+      title: 'AI allowance running low',
+      body: 'Old plain-text usage snapshot',
+      severity: 'warning',
+      href: '/settings/plan-usage',
+      occurred_at: '2026-10-10T12:00:00Z',
+      read_at: null,
+    }
+    showPage(<UsageNotificationDetails item={item} />)
+    expect(await screen.findByText('deepseek-v4-high')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: item.title })).toBeInTheDocument()
+    expect(screen.getByText('of 2B included tokens')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Daily usage' })).toBeInTheDocument()
+    expect(screen.queryByText(item.body)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View requests' })).toHaveAttribute(
+      'href',
+      '/settings/ai-usage?start_date=2026-10-01&end_date=2026-10-11'
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Enable on-demand usage' }))
+    expect(screen.getByRole('button', { name: 'On-demand usage enabled' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'See plans' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('All plans')
+  })
+
+  it.each([
+    ['usage:2026-08:2000000000:80', '2026-10-01T00:00:00Z', '2026-08-01', '2026-08-31'],
+    ['legacy-usage', '2026-09-30T18:00:00Z', '2026-10-01', '2026-10-11'],
+  ])(
+    'loads the notification cycle from its identity or local occurrence date',
+    async (eventKey, occurredAt, start, end) => {
+      showPage(
+        <UsageNotificationDetails
+          item={{
+            id: 43,
+            event_key: eventKey,
+            category: 'usage',
+            title: 'AI allowance running low',
+            body: '',
+            severity: 'warning',
+            href: '/settings/plan-usage',
+            occurred_at: occurredAt,
+            read_at: null,
+          }}
+        />
+      )
+      await screen.findByText('deepseek-v4-high')
+      expect(customFetch).toHaveBeenCalledWith(
+        `/ai/usage?start_date=${start}&end_date=${end}&page_size=25`
+      )
+      if (start === '2026-08-01') {
+        expect(screen.queryByText(/resets in/)).not.toBeInTheDocument()
+        expect(screen.queryByText(/Today, .* tokens so far/)).not.toBeInTheDocument()
+      }
+    }
+  )
 })

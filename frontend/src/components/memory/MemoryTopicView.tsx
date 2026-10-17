@@ -1,11 +1,9 @@
+import { MemorySourceDialogView } from './MemorySourceDialogView'
+import { cn } from '@/lib/utils'
 import { WorkspacePageTitle } from '@/components/common/WorkspacePageTitle'
-import { Button } from '@/components/ui/Button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { useMemoryFile } from '@/hooks/useMemoryFiles'
 import type { WikiPage, WikiSource } from '@/shared/api/generated/model'
-import { ConversationSourceLink } from './ConversationSourceLink'
-import { MemoryContent } from './MemoryContent'
+import { remarkMemoryRevision } from './memoryMarkdownRevision'
 import { MemoryMarkdownRenderer } from './MemoryMarkdownRenderer'
 
 export function MemoryTopicHeading({ title, updatedAt }: { title: string; updatedAt?: string }) {
@@ -26,27 +24,56 @@ export function MemoryTopicBody({
   pages,
   onOpenTopic,
   onOpenSource,
+  previousBody,
+  className,
+  previousSources = [],
 }: {
   page: Pick<WikiPage, 'body' | 'sources'> & Partial<Pick<WikiPage, 'title'>>
   pages: Pick<WikiPage, 'id' | 'title'>[]
   onOpenTopic: (id: string) => void
   onOpenSource: (source: WikiSource) => void
+  className?: string
+  previousBody?: string
+  previousSources?: WikiSource[]
 }) {
-  // Older pages repeated their title. Preserve all actual content headings.
-  const lines = page.body.split('\n')
-  if (page.title && lines[0]?.replace(/^#\s+/, '').trim() === page.title.trim()) {
-    lines.shift()
+  function prepare(markdown: string, previous = false) {
+    // Older pages repeated their title. Preserve all actual content headings.
+    const lines = markdown.split('\n')
+    if (page.title && lines[0]?.replace(/^#\s+/, '').trim() === page.title.trim()) {
+      lines.shift()
+    }
+    return lines
+      .join('\n')
+      .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => {
+        const target = pages.find((p) => p.id === id)
+        return target
+          ? `[${label ?? target.title}](#topic=${encodeURIComponent(id)})`
+          : (label ?? id)
+      })
+      .replace(/\[cite:(\d+)\]/g, (_, n) => {
+        const index = Number(n) - 1
+        if (!previous) return `[${n}](#evidence=${index})`
+        const source = previousSources[index]
+        const currentIndex = (page.sources ?? []).findIndex(
+          (item) =>
+            source &&
+            item.path === source.path &&
+            item.line_start === source.line_start &&
+            item.line_end === source.line_end &&
+            item.label === source.label
+        )
+        return currentIndex >= 0 && page.body.includes(`[cite:${currentIndex + 1}]`)
+          ? `[${currentIndex + 1}](#evidence=${currentIndex})`
+          : `[${n}](#removed-evidence=${index})`
+      })
   }
-  const body = lines
-    .join('\n')
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => {
-      const target = pages.find((p) => p.id === id)
-      return target ? `[${label ?? target.title}](#topic=${encodeURIComponent(id)})` : (label ?? id)
-    })
-    .replace(/\[cite:(\d+)\]/g, (_, n) => `[${n}](#evidence=${Number(n) - 1})`)
+  const body = prepare(page.body)
   return (
     <MemoryMarkdownRenderer
-      className="w-full max-w-[45rem] text-[15px] leading-7"
+      className={cn('w-full max-w-[45rem]', className)}
+      remarkPlugins={
+        previousBody === undefined ? [] : [[remarkMemoryRevision, prepare(previousBody, true)]]
+      }
       components={{
         a: ({ node: _node, href, children, ...props }) =>
           href?.startsWith('#topic=') ? (
@@ -57,6 +84,13 @@ export function MemoryTopicBody({
             >
               {children}
             </button>
+          ) : href?.startsWith('#removed-evidence=') ? (
+            <span
+              className="mx-0.5 inline text-xs text-muted-foreground"
+              title={previousSources[Number(href.slice(18))]?.label}
+            >
+              <sup>{children}</sup>
+            </span>
           ) : href?.startsWith('#evidence=') ? (
             <button
               type="button"
@@ -92,32 +126,14 @@ export function MemorySourceDialog({
 }) {
   const evidence = useMemoryFile(userId, source?.path ?? null, source?.line_start, source?.line_end)
   return (
-    <Dialog
-      open={source !== null}
-      onOpenChange={(value) => {
-        if (!value) onClose()
-      }}
-    >
-      <DialogContent className="max-w-2xl" showClose aria-describedby={undefined}>
-        <DialogTitle>{source?.label ?? 'Source'}</DialogTitle>
-        {source?.path.startsWith('sessions/') && source.path.endsWith('.jsonl') && (
-          <ConversationSourceLink sessionId={source.path.slice(9, -6)} />
-        )}
-        <div className="max-h-[65vh] overflow-y-auto whitespace-pre-wrap text-sm leading-7">
-          {evidence.isPending ? (
-            <Skeleton className="h-24 w-full" />
-          ) : evidence.error ? (
-            <p role="alert">
-              Could not load this source.{' '}
-              <Button variant="ghost" onClick={() => void evidence.refetch()}>
-                Retry
-              </Button>
-            </p>
-          ) : (
-            <MemoryContent content={evidence.data?.content ?? ''} path={source?.path ?? ''} />
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <MemorySourceDialogView
+      source={source}
+      onClose={onClose}
+      content={evidence.data?.content}
+      isPending={evidence.isPending}
+      isError={evidence.isError}
+      onRetry={() => void evidence.refetch()}
+      errorMessage="Could not load this source."
+    />
   )
 }

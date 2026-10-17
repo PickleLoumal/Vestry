@@ -1,16 +1,17 @@
-"""Calendar-day category forecasts over canonical, reporting-currency expense flows."""
+"""Shared budget forecast over canonical, reporting-currency expense flows."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, timedelta
-from decimal import ROUND_CEILING, Decimal
+from datetime import date
+from decimal import Decimal
 from typing import Any
 
+from vestry.ledger.budget_pace import BudgetHistoryMonth, BudgetPaceCalculator
 from vestry.ledger.currencies import quantize_currency_amount
 
 
-def category_budget_forecast(
+def budget_scope_forecast(
     *,
     period_start: date,
     period_end: date,
@@ -21,22 +22,21 @@ def category_budget_forecast(
     currency: str,
     daily_fixed_spend: Sequence[Decimal] | None = None,
     commitments: Sequence[dict[str, Any]] | None = (),
+    fixed_allowance: Decimal = Decimal(0),
+    history: Sequence[BudgetHistoryMonth] = (),
 ) -> dict[str, Any]:
-    """Use complete days for the rate, then add future days to all observed spend.
+    """One forecast adapter for total, category and business-tag budget caps.
 
-    Today is included in actuals but excluded from the rate. Estimates begin after
-    the as-of day, so we never invent the rest of today's spend. Negative actuals
-    are preserved; net refunds cannot produce a negative future spending rate.
-    Scheduled obligations are reported separately and never bend the current-rate
-    projection. Fixed actuals are excluded from the rate, not from total spend.
-    Allocation and expense inputs are already in the same canonical FX scope.
+    Complete-day variable spending excludes fixed tagged and settled recurring
+    transactions. Known pending occurrences enter once, on their due dates;
+    an unspent fixed allowance is a reserve, not an additional obligation.
     """
     days = (period_end - period_start).days + 1
     if days <= 0:
-        raise ValueError("category forecast requires a nonempty period")
+        raise ValueError("budget forecast requires a nonempty period")
     if not allocated.is_finite() or not spent.is_finite() or allocated < 0:
         raise ValueError(
-            "category forecast requires finite amounts and a nonnegative allocation"
+            "budget forecast requires finite amounts and a nonnegative allocation"
         )
     state = (
         "future"
@@ -60,18 +60,6 @@ def category_budget_forecast(
         return (
             None if value is None else float(quantize_currency_amount(value, currency))
         )
-
-    # Publish cumulative balances first and difference them so daily buckets add
-    # exactly to the published category total even with fractional FX amounts.
-    cumulative: list[float] | None = [] if daily is not None else None
-    published_daily: list[float] | None = [] if daily is not None else None
-    running = previous = Decimal(0)
-    for amount in daily or ():
-        running += amount
-        rounded = quantize_currency_amount(running, currency)
-        cumulative.append(float(rounded))
-        published_daily.append(float(rounded - previous))
-        previous = rounded
 
     fixed = (
         list(daily_fixed_spend)
@@ -108,51 +96,44 @@ def category_budget_forecast(
             sum((daily[i] - fixed[i] for i in range(completed)), Decimal(0))
             / Decimal(completed),
         )
-    projected = None
-    projected_series: list[float] = []
-    status = "pending"
-    exhaustion_day = None
-    exhaustion_date = None
-    if allocated <= 0:
-        status = "no_budget"
-    elif state == "future":
-        status = "not_started"
-    elif state == "past":
-        status = "period_complete"
-        projected = spent
-    else:
-        if rate is not None:
-            projected = spent + rate * remaining_days
-            projected_series = [
-                money(spent + rate * offset) for offset in range(1, remaining_days + 1)
-            ]
-            status = "within_budget"
-        if spent >= allocated:
-            status = "budget_reached"
-            # Use the last crossing that remains exhausted after any refunds.
-            crossing = observed
-            running = Decimal(0)
-            for index, amount in enumerate(daily or ()):
-                before = running
-                running += amount
-                if before < allocated <= running:
-                    crossing = index + 1
-            exhaustion_day = Decimal(crossing)
-        elif projected is not None and projected >= allocated and rate > 0:
-            exhaustion_day = Decimal(observed) + (allocated - spent) / rate
-            status = "runs_out"
-        if exhaustion_day is not None:
-            exhaustion_date = (
-                period_start
-                + timedelta(
-                    days=int(exhaustion_day.to_integral_value(rounding=ROUND_CEILING))
-                    - 1
-                )
-            ).isoformat()
+    pace = BudgetPaceCalculator.calculate(
+        period_start=period_start,
+        period_end=period_end,
+        as_of_date=as_of_date,
+        currency=currency,
+        total_amount=allocated,
+        spent=spent,
+        fixed_allowance=fixed_allowance,
+        fixed_spend=sum(fixed, Decimal(0)),
+        fixed_pending=pending or Decimal(0),
+        history=history,
+        daily_spend=daily,
+        variable_daily_rate=rate,
+        require_daily_rate=True,
+        commitments=list(unique.values())
+        if state == "current" and remaining_days > 0
+        else (),
+    )
+    progress = pace.pop("progress")
+    if pending is None and state == "current" and pace["health"] == "on_track":
+        # Missing schedule/FX evidence cannot certify a favorable outcome.
+        pace["health"] = "unknown"
+    projected = pace["projected_month_end_amount"]
+    status = {
+        "no_budget": "no_budget",
+        "not_started": "not_started",
+        "period_complete": "period_complete",
+        "already_over_budget": "budget_reached",
+        "runs_out_before_month_end": "runs_out",
+        "available_after_first_elapsed_day": "pending",
+        "lasts_until_month_end": "within_budget",
+    }[pace["eta_status"]]
 
     even_daily = allocated / days if allocated > 0 else None
     return {
-        "method": "fixed_adjusted_current_rate",
+        "method": pace["projection_method"],
+        "pace": pace,
+        **progress,
         "pending_amount": money(pending),
         "committed_amount": money(spent + pending) if pending is not None else None,
         "commitments_available": commitments is not None,
@@ -167,11 +148,7 @@ def category_budget_forecast(
         ],
         "period_state": state,
         "status": status,
-        "observed_day_count": observed,
         "rate_sample_day_count": completed if daily is not None else 0,
-        "daily_spend": published_daily,
-        "cumulative_spend": cumulative,
-        "projected_cumulative_spend": projected_series,
         "daily_rate": money(rate),
         "even_daily_amount": money(even_daily),
         "remaining_daily_amount": money(
@@ -182,14 +159,12 @@ def category_budget_forecast(
         and state == "current"
         and pending is not None
         else None,
-        "projected_month_end_amount": money(projected),
+        "projected_month_end_amount": projected,
         "utilization_pct": float(spent / allocated * 100) if allocated > 0 else None,
-        "projected_utilization_pct": float(projected / allocated * 100)
+        "projected_utilization_pct": float(Decimal(str(projected)) / allocated * 100)
         if allocated > 0 and projected is not None
         else None,
         "pace_ratio": float(rate / even_daily)
         if even_daily is not None and rate is not None
         else None,
-        "exhaustion_day": float(exhaustion_day) if exhaustion_day is not None else None,
-        "exhaustion_date": exhaustion_date,
     }

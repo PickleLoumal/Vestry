@@ -1,5 +1,4 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
 import { OverviewKpiCard, OverviewKpiValueRow } from '@/components/ui/OverviewKpiCard'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
@@ -12,20 +11,13 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
+import { BudgetHealthStatus } from './BudgetHealthStatus'
 
 const KPI_MONEY_OPTS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 function formatOneDecimalPercent(value: number): string {
   if (!Number.isFinite(value)) return '0.0%'
   return `${Math.abs(value).toFixed(1)}%`
-}
-
-function getPaceRiskHealth(
-  band: NonNullable<BudgetPlanPace['historical_risk_band']>
-): 'healthy' | 'at_risk' | 'critical' {
-  if (band === 'low') return 'healthy'
-  if (band === 'critical') return 'critical'
-  return 'at_risk'
 }
 
 function getPaceDailyAvailableMeta(
@@ -130,9 +122,7 @@ function buildPaceKpiCards(plan: BudgetPlanResponse): PaceKpiCard[] {
           label: 'Run-out risk',
           icon: Alert02Icon,
           value: formatOneDecimalPercent(pace.historical_risk_pct ?? 0),
-          hint: pace.historical_risk_band ? (
-            <LinearGoalHealthStatus health={getPaceRiskHealth(pace.historical_risk_band)} />
-          ) : null,
+          hint: pace.historical_risk_band ? <BudgetHealthStatus health={pace.health} /> : null,
         }
       : null,
   ]

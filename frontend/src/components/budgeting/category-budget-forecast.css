@@ -93,3 +93,44 @@
 .budget-daily-plot[data-hovering] .budget-daily-hit:not([data-active]) .budget-daily-bar { opacity: 0.45; }
 .budget-daily-even { position: absolute; left: 0; right: 0; z-index: 1; border-top: 1px dashed var(--muted-foreground); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .category-forecast-cell, .budget-daily-bar { transition: none; } }
+
+/* Notification details keep the selected timeline above its full detail panel. */
+.category-forecast-layout.category-forecast-focused {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.category-forecast-focused .category-forecast-detail {
+  border: 0;
+}
+.category-forecast-focused .category-forecast-button {
+  border-bottom: 0;
+}
+
+/* Size the detail split against its pane, not the app window beside the inbox. */
+.budget-notification-detail-container { container-type: inline-size; }
+.budget-notification-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+.budget-notification-statistics h4 { color: var(--muted-foreground); font-size: 12px; }
+.budget-notification-activity li { position: relative; }
+.budget-notification-activity li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 30px;
+  bottom: -4px;
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+@container (min-width: 860px) {
+  .budget-notification-detail-layout:has(> .budget-notification-statistics) {
+    grid-template-columns: minmax(0, 1fr) 256px;
+    gap: 40px;
+    align-items: start;
+  }
+}
+
+.category-forecast-focused .category-forecast-row {
+  grid-template-columns: minmax(0, 1fr) 168px;
+}
+.category-forecast-focused .category-forecast-button:hover {
+  background: transparent;
+}

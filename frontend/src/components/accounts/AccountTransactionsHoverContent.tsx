@@ -41,9 +41,9 @@ export function AccountTransactionsHoverContent({ account, loadData = true }: { 
           labelClassName="font-medium"
         />
       </div>
-      <hr className="my-1 h-px border-0 bg-border-strong" />
+      <hr className="my-1 h-px border-0 bg-border-soft dark:bg-[var(--session-hover-border)]" />
       <AccountHoverMetadata account={account} loadData={loadData} />
-      <hr className="my-1 h-px border-0 bg-border-strong" />
+      <hr className="my-1 h-px border-0 bg-border-soft dark:bg-[var(--session-hover-border)]" />
       <p className="text-xs font-normal leading-4 tracking-[-0.01em] text-[var(--session-hover-description)]">
         Recent transactions
       </p>
@@ -73,7 +73,7 @@ export function AccountTransactionsHoverContent({ account, loadData = true }: { 
                       >
                         <span aria-hidden className="flex size-4 items-center justify-center">
                           <span
-                            className={`relative z-10 size-1.5 rounded-full ${amount.incoming ? 'bg-emerald-ink' : 'bg-red-ink'}`}
+                            className={`relative z-10 size-1.5 rounded-full ${amount.incoming ? 'bg-[#40A876] dark:bg-emerald-ink' : 'bg-red-400 dark:bg-red-ink'}`}
                           />
                         </span>
                         <p className="min-w-0">

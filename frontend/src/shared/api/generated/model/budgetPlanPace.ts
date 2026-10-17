@@ -7,11 +7,13 @@
  */
 import type { BudgetPlanPaceEtaBasis } from './budgetPlanPaceEtaBasis'
 import type { BudgetPlanPaceExpectedBasis } from './budgetPlanPaceExpectedBasis'
+import type { BudgetPlanPaceHealth } from './budgetPlanPaceHealth'
 import type { BudgetPlanPaceHistoricalRiskBand } from './budgetPlanPaceHistoricalRiskBand'
 import type { BudgetPlanPaceProjectionMethod } from './budgetPlanPaceProjectionMethod'
 import type { BudgetPlanPaceStatus } from './budgetPlanPaceStatus'
 
 export interface BudgetPlanPace {
+  health?: BudgetPlanPaceHealth
   status: BudgetPlanPaceStatus
   expected_amount: number
   expected_pct: number

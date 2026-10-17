@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Notification } from '@/shared/api/generated/model'
+import './notification-detail-scroll.css'
 
 /** Keep the visible detail mounted until the replacement has finished rendering. */
 export function ReadyNotificationPanel({
@@ -44,7 +45,12 @@ export function ReadyNotificationPanel({
             ref={preparing ? pendingRef : undefined}
             aria-hidden={preparing || undefined}
             inert={preparing || undefined}
-            className={preparing ? 'invisible absolute inset-0 overflow-y-auto' : 'h-full overflow-y-auto'}
+            onScroll={(event) => {
+              const element = event.currentTarget
+              const scrolled = String(element.scrollTop > 1)
+              if (element.dataset.scrolled !== scrolled) element.dataset.scrolled = scrolled
+            }}
+            className={`notification-detail-scrollport ${preparing ? 'invisible absolute inset-0 overflow-y-auto' : 'h-full overflow-y-auto'}`}
           >
             {children(panel)}
           </div>

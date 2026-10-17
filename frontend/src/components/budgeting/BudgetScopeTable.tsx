@@ -1,18 +1,20 @@
-import { currencyMinorUnits } from '@/shared/currencyMoney'
-import { budgetAllocationStatsGroups } from '@/components/budgeting/budgetAllocationStats'
-import type { BudgetAllocationStatistics } from '@/shared/api/generated/model'
 import {
   BUDGET_COMPOSITION_BUFFER_COLOR,
   BudgetCompositionStrip,
   createBudgetCompositionColorMap,
   formatBudgetCompositionShare,
 } from '@/components/budgeting/BudgetCompositionStrip'
+import { budgetAllocationStatsGroups } from '@/components/budgeting/budgetAllocationStats'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { vestrySelectionMenuRadiusClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
+import type { BudgetCategoryForecast } from '@/shared/api/generated/model'
+import type { BudgetAllocationStatistics } from '@/shared/api/generated/model'
+import { currencyMinorUnits } from '@/shared/currencyMoney'
 import { InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { BudgetHealthStatus } from './BudgetHealthStatus'
 
 export type BudgetScopeTableRow = {
   key: string
@@ -31,6 +33,7 @@ export type BudgetScopeTableRow = {
   dailyBudget?: number | null
   periodDailyBudget?: number | null
   allocationStats?: BudgetAllocationStatistics | null
+  forecast?: BudgetCategoryForecast | null
 }
 
 type BudgetScopeTableProps = {
@@ -69,7 +72,14 @@ const UtilizationRing = ({ pct, over }: { pct: number; over: boolean }) => {
       aria-hidden
       role="presentation"
     >
-      <circle cx={8} cy={8} r={radius} fill="none" strokeWidth={2} className="stroke-progress-track" />
+      <circle
+        cx={8}
+        cy={8}
+        r={radius}
+        fill="none"
+        strokeWidth={2}
+        className="stroke-progress-track"
+      />
       <circle
         cx={8}
         cy={8}
@@ -129,6 +139,21 @@ function buildStatsGroups(row: BudgetScopeTableRow, shareTotal: number): StatsGr
       title: 'Pace',
       rows: (
         [
+          row.forecast?.pace
+            ? { label: 'Status', value: <BudgetHealthStatus health={row.forecast.pace.health} /> }
+            : null,
+          row.forecast?.projected_month_end_amount != null
+            ? {
+                label: 'Projected spend',
+                value: (
+                  <Money amount={row.forecast.projected_month_end_amount} currency={row.currency} />
+                ),
+              }
+            : null,
+          row.forecast?.pace?.historical_risk_pct != null
+            ? { label: 'Run-out risk', value: formatPercent(row.forecast.pace.historical_risk_pct) }
+            : null,
+
           row.periodDailyBudget != null
             ? {
                 label: 'Period / day',

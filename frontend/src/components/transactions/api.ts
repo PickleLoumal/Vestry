@@ -71,6 +71,7 @@ export const transactionKeys = {
   all: ['transactions'] as const,
   list: (params: {
     subscriptionId?: string
+    installmentId?: string
     accountId?: string
     page?: number
     limit?: number
@@ -205,6 +206,7 @@ export function useQuantOverviewPeriod(
  */
 type TransactionsListQueryParams = {
   subscriptionId?: string
+  installmentId?: string
   accountId?: string
   allPages?: boolean
   page?: number
@@ -227,6 +229,7 @@ export function transactionsListQueryOptions(params: TransactionsListQueryParams
     limit = 50,
     accountId,
     subscriptionId,
+    installmentId,
     startDate,
     endDate,
     tag,
@@ -246,6 +249,7 @@ export function transactionsListQueryOptions(params: TransactionsListQueryParams
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (subscriptionId) searchParams.set('subscription_id', subscriptionId)
+      if (installmentId) searchParams.set('installment_id', installmentId)
       if (accountId) searchParams.set('account_id', accountId)
       if (rootCategoryId) searchParams.set('root_category_id', rootCategoryId)
       if (endDate) searchParams.set('end_date', endDate)
@@ -288,7 +292,8 @@ export function useTransactionsList(params: TransactionsListQueryParams = {}) {
     ...transactionsListQueryOptions(params),
     enabled: params.enabled ?? true,
     // Never show the previous account's rows when switching account-scoped reads.
-    placeholderData: params.accountId || params.subscriptionId ? undefined : keepPreviousData,
+    placeholderData:
+      params.accountId || params.subscriptionId || params.installmentId ? undefined : keepPreviousData,
   })
 }
 

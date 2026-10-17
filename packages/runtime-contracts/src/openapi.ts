@@ -4085,6 +4085,23 @@ export interface paths {
         patch: operations["update_credit_card_current_cycle_accounts__account_id__current_cycle_patch"];
         trace?: never;
     };
+    "/notifications/{notification_id}/memory-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification Memory Source */
+        get: operations["notification_memory_source_notifications__notification_id__memory_source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5993,6 +6010,12 @@ export interface components {
         /** BudgetPlanPace */
         BudgetPlanPace: {
             /**
+             * Health
+             * @default unknown
+             * @enum {string}
+             */
+            health: "on_track" | "watch" | "at_risk" | "critical" | "exhausted" | "unknown" | "complete" | "not_started" | "no_budget";
+            /**
              * Status
              * @enum {string}
              */
@@ -6145,6 +6168,7 @@ export interface components {
             period_daily_budget_amount: number;
             /** Daily Budget Amount */
             daily_budget_amount: number;
+            forecast?: components["schemas"]["BudgetCategoryForecast"] | null;
             allocation_stats?: components["schemas"]["BudgetAllocationStatistics"] | null;
         };
         /**
@@ -7089,45 +7113,6 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /**
-         * CreditCardCycleSpendingProgress
-         * @description Cycle charges and current-rate projection, separate from payment obligations.
-         */
-        CreditCardCycleSpendingProgress: {
-            /** As Of Date */
-            as_of_date: string;
-            /** Period Day Count */
-            period_day_count: number;
-            /** Observed Day Count */
-            observed_day_count: number;
-            /** Credit Limit */
-            credit_limit: number | null;
-            /** Daily Spend */
-            daily_spend: number[] | null;
-            /** Cumulative Spend */
-            cumulative_spend: number[] | null;
-            /** Daily Payments */
-            daily_payments: number[] | null;
-            /** Cumulative Payments */
-            cumulative_payments: number[] | null;
-            /**
-             * Daily Statement Balances
-             * @description Canonical end-of-day statement balances through closing or today; null before ledger coverage.
-             */
-            daily_statement_balances: (number | null)[] | null;
-            /** Projected Cumulative Spend */
-            projected_cumulative_spend: number[];
-            /** Projected Due Date Amount */
-            projected_due_date_amount: number | null;
-            /** Closing Day */
-            closing_day: number;
-            /** Daily Average Amount */
-            daily_average_amount: number | null;
-            /** Exhaustion Day */
-            exhaustion_day: number | null;
-            /** Exhaustion Date */
-            exhaustion_date: string | null;
-        };
         /** CreditCardStatementResponse */
         CreditCardStatementResponse: {
             /** Id */
@@ -7265,12 +7250,6 @@ export interface components {
              */
             excluded_carry_amount: number;
             /**
-             * Excluded Carry Settlement Amount
-             * @description In-cycle credits applied to excluded old carry, not to this bill.
-             * @default 0
-             */
-            excluded_carry_settlement_amount: number;
-            /**
              * Manually Closed
              * @default false
              */
@@ -7324,6 +7303,14 @@ export interface components {
             recommendation_allowed: boolean;
             /** Notes */
             notes?: string | null;
+            /** @default null */
+            spending_progress: components["schemas"]["CreditCardCycleSpendingProgress"] | null;
+            /**
+             * Excluded Carry Settlement Amount
+             * @description In-cycle credits applied to excluded old carry, not to this bill.
+             * @default 0
+             */
+            excluded_carry_settlement_amount: number;
         };
         /** CsvImportAccountConfirmation */
         CsvImportAccountConfirmation: {
@@ -15782,6 +15769,16 @@ export interface components {
              * @default 0
              */
             sources_removed: number;
+            /** References */
+            references?: components["schemas"]["WikiRevisionReference"][];
+            /** Body Before */
+            body_before?: string | null;
+            /** Sources Before */
+            sources_before?: components["schemas"]["WikiSource"][];
+            /** Body After */
+            body_after?: string | null;
+            /** Sources After */
+            sources_after?: components["schemas"]["WikiSource"][];
         };
         /** WikiWrite */
         WikiWrite: {
@@ -15999,7 +15996,8 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "completed_day_average" | "fixed_adjusted_current_rate";
+            method: "completed_day_average" | "fixed_adjusted_current_rate" | "current_rate" | "historical";
+            pace?: components["schemas"]["BudgetPlanPace"] | null;
             /** Pending Amount */
             pending_amount?: number | null;
             /** Committed Amount */
@@ -16065,6 +16063,8 @@ export interface components {
              * @enum {string}
              */
             source: "subscription" | "installment";
+            /** Business Tag */
+            business_tag?: string | null;
         };
         /** CreditCardCycleUpdateRequest */
         CreditCardCycleUpdateRequest: {
@@ -16102,7 +16102,7 @@ export interface components {
         };
         /**
          * BudgetPlanProgress
-         * @description Total-plan actuals and a straight path to the canonical pace estimate.
+         * @description Total-plan actuals and the canonical forecast path and crossing date.
          */
         BudgetPlanProgress: {
             /** Observed Day Count */
@@ -16117,6 +16117,74 @@ export interface components {
             exhaustion_day: number | null;
             /** Exhaustion Date */
             exhaustion_date: string | null;
+        };
+        /**
+         * CreditCardCycleSpendingProgress
+         * @description Cycle charges and current-rate projection, separate from payment obligations.
+         */
+        CreditCardCycleSpendingProgress: {
+            /** As Of Date */
+            as_of_date: string;
+            /** Period Day Count */
+            period_day_count: number;
+            /** Observed Day Count */
+            observed_day_count: number;
+            /** Credit Limit */
+            credit_limit: number | null;
+            /** Daily Spend */
+            daily_spend: number[] | null;
+            /** Cumulative Spend */
+            cumulative_spend: number[] | null;
+            /** Daily Payments */
+            daily_payments: number[] | null;
+            /** Cumulative Payments */
+            cumulative_payments: number[] | null;
+            /**
+             * Daily Statement Balances
+             * @description Canonical end-of-day statement balances through closing or today; null before ledger coverage.
+             */
+            daily_statement_balances: (number | null)[] | null;
+            /** Projected Cumulative Spend */
+            projected_cumulative_spend: number[];
+            /** Projected Due Date Amount */
+            projected_due_date_amount: number | null;
+            /** Closing Day */
+            closing_day: number;
+            /** Daily Average Amount */
+            daily_average_amount: number | null;
+            /** Exhaustion Day */
+            exhaustion_day: number | null;
+            /** Exhaustion Date */
+            exhaustion_date: string | null;
+        };
+        /** WikiRevisionReference */
+        WikiRevisionReference: {
+            /** Path */
+            path: string;
+            /** Line Start */
+            line_start: number;
+            /** Line End */
+            line_end: number;
+            /** Label */
+            label: string;
+            /** Citation */
+            citation: number;
+            /**
+             * Added
+             * @default false
+             */
+            added: boolean;
+        };
+        /** ReadOutput */
+        ReadOutput: {
+            /** Path */
+            path: string;
+            /** Start Line Number */
+            start_line_number: number;
+            /** Content */
+            content: string;
+            /** Truncated */
+            truncated: boolean;
         };
     };
     responses: never;
@@ -18061,6 +18129,8 @@ export interface operations {
                 account_id?: string | null;
                 /** @description Filter by subscription before pagination */
                 subscription_id?: string | null;
+                /** @description Filter by installment plan, including principal, fees, adjustments and linked purchase, before pagination */
+                installment_id?: string | null;
                 /** @description Filter by start date */
                 start_date?: string | null;
                 /** @description Filter by end date */
@@ -25324,6 +25394,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreditCardStatementResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notification_memory_source_notifications__notification_id__memory_source_get: {
+        parameters: {
+            query: {
+                topic_id: string;
+                citation: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                notification_id: number;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadOutput"];
                 };
             };
             /** @description Validation Error */
