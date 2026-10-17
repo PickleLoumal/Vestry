@@ -5,7 +5,7 @@ import type { AccountResponse } from '@/shared/api'
 import { Invoice02Icon, Layers01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
-import { AccountNetworkMark } from './AccountNetworkMark'
+import { InlineCardNetworkLogo } from './InlineCardNetworkLogo'
 import { ACCOUNT_KIND_OPTIONS, CARD_NETWORK_OPTIONS } from './accountClassification'
 import { accountStatementsQueryOptions, currentAccountStatement } from './accountStatementsQuery'
 
@@ -94,13 +94,12 @@ export function AccountHoverMetadata({ account, loadData = true }: { account: Ac
             code={account.currency_code}
             variant="small"
             appearance="picker"
-            className="size-4"
           />
           {account.currency_code}
         </span>
         {network && network.value !== 'generic' && (
           <span className="inline-flex items-center gap-1.5">
-            <AccountNetworkMark account={account} iconSize={16} />
+            <InlineCardNetworkLogo network={network.value} />
             {network.label}
           </span>
         )}
