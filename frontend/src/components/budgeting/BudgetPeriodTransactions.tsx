@@ -1,5 +1,6 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { Button } from '@/components/ui/Button'
+import { cn } from '@/lib/utils'
 import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
@@ -11,9 +12,11 @@ import { budgetPeriodTransactionsQuery } from './budgetPeriodTransactionsQuery'
 export function BudgetPeriodTransactions({
   plan,
   categoryId,
+  variant = 'transactions',
 }: {
   plan: BudgetPlanResponse
   categoryId: string
+  variant?: 'transactions' | 'activity'
 }) {
   const options = budgetPeriodTransactionsQuery(plan, categoryId)
   const history = useInfiniteQuery(options)
@@ -32,12 +35,17 @@ export function BudgetPeriodTransactions({
 
   return (
     <section
-      className="mt-5 border-t border-border/50 pt-4"
-      aria-label="Period transactions"
+      className={cn(
+        'mt-5 border-t border-border/50 pt-4',
+        variant === 'activity' && 'budget-notification-activity mt-8 pt-5'
+      )}
+      aria-label={variant === 'activity' ? 'Period activity' : 'Period transactions'}
       aria-busy={loading}
     >
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-sm font-medium">Transactions</h4>
+        <h4 className="text-sm font-medium">
+          {variant === 'activity' ? 'Activity' : 'Transactions'}
+        </h4>
         <Link to={allUrl} className="text-sm text-muted-foreground hover:text-foreground">
           See all
         </Link>

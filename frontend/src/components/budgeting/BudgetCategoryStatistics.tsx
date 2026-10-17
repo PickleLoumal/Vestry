@@ -1,4 +1,5 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { cn } from '@/lib/utils'
 import type { BudgetPlanCategoryItem } from '@/shared/api/budgetPlan'
 import { currencyMinorUnits } from '@/shared/currencyMoney'
 import { budgetAllocationStatsGroups } from './budgetAllocationStats'
@@ -6,9 +7,11 @@ import { budgetAllocationStatsGroups } from './budgetAllocationStats'
 export function BudgetCategoryStatistics({
   category,
   currency,
+  className,
 }: {
   category: BudgetPlanCategoryItem
   currency: string
+  className?: string
 }) {
   const stats = category.allocation_stats
   if (!stats) return null
@@ -38,7 +41,7 @@ export function BudgetCategoryStatistics({
   ).filter((group) => group.title !== 'Budget read')
 
   return (
-    <section aria-label="Historical spending statistics" className="mt-5">
+    <section aria-label="Historical spending statistics" className={cn('mt-5', className)}>
       <h4 className="mb-3 text-sm font-normal text-foreground">Statistics</h4>
       <dl className="text-[13px] leading-5">
         {groups

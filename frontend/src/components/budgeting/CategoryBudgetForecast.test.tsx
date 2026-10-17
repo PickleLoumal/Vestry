@@ -92,6 +92,28 @@ const plan = {
 } as BudgetPlanResponse
 
 describe('category forecast selection', () => {
+  it('aligns Today with the timeline marker using the same date position', () => {
+    const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
+    const label = screen.getByText('Today · Oct 10')
+    const marker = container.querySelector<HTMLElement>('.category-forecast-now')
+    expect(label.style.left).toBe(marker?.style.left)
+    expect(label.style.left).toBe(`${(10 / 31) * 100}%`)
+  })
+
+  it('shows only the notification category timeline and its full detail panel', () => {
+    const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
+    expect(container.querySelectorAll('.category-forecast-button')).toHaveLength(1)
+    expect(screen.getByRole('region', { name: 'Travel forecast details' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Food forecast details' })).not.toBeInTheDocument()
+    expect(container.querySelector('.category-forecast-focused')).toBeInTheDocument()
+  })
+
+  it('does not substitute another category when the notification category is missing', () => {
+    render(<CategoryBudgetForecast plan={plan} focusedCategoryId="deleted" />)
+    expect(screen.queryByRole('region', { name: 'Food forecast details' })).not.toBeInTheDocument()
+    expect(screen.getByText('No budgetable categories to track.')).toBeInTheDocument()
+  })
+
   it('shows the selected category history and clears it when the next category has none', () => {
     const { container } = render(
       <CategoryBudgetForecast
