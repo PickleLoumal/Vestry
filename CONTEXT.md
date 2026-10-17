@@ -321,6 +321,33 @@ contract belongs to the plan-inventory read. The account-inventory model view
 owns balances; finalized bills, payments and open-cycle forecasts belong to the
 statement read. A derived statement retains its confirmation state in that view.
 
+### Credit-card carry boundaries
+
+`build_statement_drafts` owns the carry policy for all statement consumers.
+Disabling carry on an issued statement starts subsequent **derived** statements
+without that signed opening balance. It is a billing-segment control, not a
+payment, write-off, bank reconciliation, or ledger mutation. The source bill and
+posted account balance remain intact. A later bank-confirmed statement takes
+precedence and reanchors subsequent derived balances.
+
+At each observation date, the derived balance is the canonical posted debt plus
+the issuer reconciliation difference, minus the signed excluded carry still
+outstanding **at that date**. The same projection supplies the opening balance,
+closing amount, daily curve, settlement, and payment options. Later payments do
+not rewrite historical closing amounts or curves. Explicit payments to a newer
+bill bypass excluded debt; unbound credits use FIFO within the derived plan.
+Repayment assigned to excluded debt cannot also pay the new segment. This is
+Vestry's planning allocation, not a claim about an issuer's interest-rate or
+statutory payment allocation.
+
+`excluded_carry_amount` is already removed from the derived closing snapshot;
+never subtract it again from `remaining_due` or `planned_payment_amount`.
+`excluded_carry_settlement_amount` preserves the in-cycle add-back for raw
+payments/credits applied to excluded debt, so the breakdown reconciles without
+hiding posted transactions. Restoring carry recomputes from original postings
+and controls. Credit balances retain their sign; confirmed bank amounts remain
+authoritative. Manual-close/visibility rules remain separate from carry policy.
+
 ## Obligation query scope
 
 An Obligation query scope is the immutable identity of one upcoming-payments

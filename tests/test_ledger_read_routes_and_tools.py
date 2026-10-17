@@ -900,6 +900,7 @@ def _statement_history_payload():
         "remaining_due": Decimal("1100"),
         "minimum_payment_due": Decimal("200"),
         "excluded_carry_amount": Decimal("200"),
+        "excluded_carry_settlement_amount": Decimal("0"),
         "planned_payment_amount": Decimal("900"),
         "balance_correction_amount": Decimal("0"),
         "cycle_state": "naturally_closed",

@@ -1111,7 +1111,7 @@ class LedgerReadService:
 
         Manual close is the user's acknowledgement that a bill is handled. Its
         audit record stays in the account page, outside the assistant's facts.
-        A fully excluded open-cycle payment plan must not reintroduce those bills
+        A zero open-cycle forecast after a carry reset must not reintroduce those bills
         through the next cycle's carried accounting balance.
         """
         state = await read_credit_card_assistant_state(

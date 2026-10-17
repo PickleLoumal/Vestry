@@ -40,6 +40,7 @@ class DraftStatement:
     cash_payments: Money = Decimal("0.00")
     settlement_cash_payments: Money = Decimal("0.00")
     excluded_carry_amount: Money = Decimal("0.00")
+    excluded_carry_settlement_amount: Money = Decimal("0.00")
     statement_credits: Money = Decimal("0.00")
     balance_correction_amount: Money = Decimal("0.00")
     charge_transaction_ids: tuple[str, ...] = ()
@@ -456,9 +457,7 @@ def build_statement_drafts(
     # and settlement retain the real posting date, independently of this list.
     display_credits: list[list[dict[str, Any]]] = [[] for _ in cycles]
     cycle_index_by_closing = {cycle.closing_date: i for i, cycle in enumerate(cycles)}
-    cash_flows: list[tuple[date, Decimal]] = []
-    correction_flows: list[tuple[date, Decimal, date]] = []
-    credit_flows: list[tuple[date, Decimal]] = []
+    settlement_events: list[tuple[date, Decimal, bool, date | None, bool]] = []
     for flow in flows:
         day = flow.get("date")
         if day is None or day > as_of:
@@ -483,16 +482,18 @@ def build_statement_drafts(
                 or flow.get("record_kind") == "balance_adjustment"
             ),
         }
-        if cash:
-            cash_flows.append((day, amount))
-        elif item["correction"]:
-            # An account adjustment is not a payment. Only an explicitly
-            # statement-owned correction may settle that particular obligation.
-            target = flow.get("settlement_closing_date")
-            if target is not None:
-                correction_flows.append((day, amount, target))
-        elif amount > 0:
-            credit_flows.append((day, amount))
+        if amount > 0:
+            settlement_events.append(
+                (
+                    day,
+                    amount,
+                    cash,
+                    flow.get("settlement_closing_date")
+                    if item["correction"]
+                    else flow.get("payment_closing_date"),
+                    item["correction"],
+                )
+            )
         index = next(
             (
                 i
@@ -512,28 +513,81 @@ def build_statement_drafts(
             if display_index is not None:
                 display_credits[display_index].append(item)
 
-    def settlement_after(closing: date, *, cash_only: bool = False) -> Decimal:
-        # A later debit creates new debt; only a void/revision of the original
-        # payment can undo settlement. Do not net later debit corrections here.
-        candidates = (
-            cash_flows
-            if cash_only
-            else cash_flows
-            + credit_flows
-            + [
-                (day, amount)
-                for day, amount, target in correction_flows
-                if target == closing
-            ]
+    # Dates are the available precision. Cash precedes non-cash credits on the
+    # same date, so minimum-payment allocation is stable and conservative.
+    settlement_events.sort(key=lambda event: (event[0], not event[2]))
+    disabled_closings = carry_forward_disabled_closing_dates or set()
+
+    def separate_target(closing: date, target: date | None) -> bool:
+        if target is None or target <= closing:
+            return False
+        # A later confirmed bank bill reunites the account debt. Otherwise an
+        # intervening reset separates the target from all older snapshots.
+        confirmed_anchor = max(
+            (day for day in confirmed if closing < day <= target),
+            default=closing,
         )
+        return any(
+            max(closing, confirmed_anchor) <= day < target for day in disabled_closings
+        )
+
+    def settlement_after(closing: date, *, cash_only: bool = False) -> Decimal:
+        # Explicit payments to a separate, later bill cannot settle excluded
+        # debt as well. Otherwise retain the posting-date settlement contract.
         return sum(
-            (amount for day, amount in candidates if day > closing and amount > 0),
+            (
+                amount
+                for day, amount, cash, target, correction in settlement_events
+                if day > closing
+                and (not cash_only or cash)
+                and (not correction or target == closing)
+                and not separate_target(closing, target)
+            ),
+            Decimal(0),
+        )
+
+    allocations_by_boundary: dict[tuple[date, Decimal] | None, list[Decimal]] = {}
+
+    def excluded_allocations(boundary: tuple[date, Decimal] | None) -> list[Decimal]:
+        """Allocate each posted credit once within the excluded segment.
+
+        Explicit newer-bill payments bypass old carry; unbound credits use FIFO.
+        Credit carry stays signed: later spending does not settle a debit.
+        """
+        if boundary not in allocations_by_boundary:
+            residual = max(Decimal(0), boundary[1]) if boundary else Decimal(0)
+            allocations = []
+            for day, amount, _, target, correction in settlement_events:
+                allocated = Decimal(0)
+                if (
+                    boundary
+                    and day > boundary[0]
+                    and not separate_target(boundary[0], target)
+                    and (not correction or target == boundary[0])
+                ):
+                    allocated = min(residual, amount)
+                    residual -= allocated
+                allocations.append(allocated)
+            allocations_by_boundary[boundary] = allocations
+        return allocations_by_boundary[boundary]
+
+    def excluded_at(boundary: tuple[date, Decimal] | None, day: date) -> Decimal:
+        if boundary is None:
+            return Decimal(0)
+        return boundary[1] - sum(
+            (
+                allocated
+                for event, allocated in zip(
+                    settlement_events, excluded_allocations(boundary), strict=True
+                )
+                if event[0] <= day
+            ),
             Decimal(0),
         )
 
     drafts: list[DraftStatement] = []
     carried = _money(opening_owed, currency=currency)
-    closing_balances: dict[date, Decimal] = {}
+    carry_boundary: tuple[date, Decimal] | None = None
     issuer_difference = Decimal(0)
     for cycle, items, visible_credits in zip(
         cycles, activities, display_credits, strict=True
@@ -548,15 +602,6 @@ def build_statement_drafts(
         for item in items:
             if item["amount"] < 0 and not item["correction"]:
                 daily_charges[(item["date"] - cycle.cycle_start).days] -= item["amount"]
-        # Chart cash receipts by posting date across the billing and grace window.
-        # This does not change statement settlement allocation or activity ownership.
-        payment_end = min(cycle.due_date, as_of)
-        daily_payments = [Decimal(0)] * max(
-            0, (payment_end - cycle.cycle_start).days + 1
-        )
-        for day, amount in cash_flows:
-            if cycle.cycle_start <= day <= payment_end:
-                daily_payments[(day - cycle.cycle_start).days] += amount
         cash = sum((f["amount"] for f in items if f["cash"]), Decimal(0))
         credits = sum(
             (
@@ -567,13 +612,29 @@ def build_statement_drafts(
             Decimal(0),
         )
         corrections = sum((f["amount"] for f in items if f["correction"]), Decimal(0))
+        # Bank-confirmed amounts override the derived segment and establish a
+        # new authoritative anchor. Controls never rewrite an issuer statement.
+        if cycle.closing_date in confirmed:
+            carry_boundary = None
+        excluded_start = excluded_at(
+            carry_boundary, cycle.cycle_start - timedelta(days=1)
+        )
+        excluded = excluded_at(carry_boundary, min(cycle.closing_date, as_of))
+        previous_balance = carried - excluded_start
         balance = _money(
-            carried + charges - cash - credits - corrections, currency=currency
+            previous_balance
+            + charges
+            - cash
+            - credits
+            - corrections
+            + excluded_start
+            - excluded,
+            currency=currency,
         )
         ledger_balance = ledger_balances_by_date[min(cycle.closing_date, as_of)]
         ledger_owed = -ledger_balance if ledger_balance is not None else Decimal(0)
         authoritative_balance = _money(
-            ledger_owed + issuer_difference, currency=currency
+            ledger_owed + issuer_difference - excluded, currency=currency
         )
         balance_basis_adjustment = balance - authoritative_balance
         balance = authoritative_balance
@@ -586,7 +647,10 @@ def build_statement_drafts(
         daily_statement_balances = (
             [
                 _money(
-                    -ledger_balances_by_date[day] + issuer_difference, currency=currency
+                    -ledger_balances_by_date[day]
+                    + issuer_difference
+                    - excluded_at(carry_boundary, day),
+                    currency=currency,
                 )
                 if ledger_balances_by_date[day] is not None
                 else None
@@ -605,41 +669,50 @@ def build_statement_drafts(
             )
             if daily_statement_balances and cycle.closing_date <= as_of:
                 daily_statement_balances[-1] = balance
-        closing_balances[cycle.closing_date] = balance
-        excluded = Decimal(0)
-        if carry_forward_disabled_closing_dates:
-            boundary = max(
-                (
-                    day
-                    for day in (carry_forward_disabled_closing_dates or set())
-                    if day < cycle.closing_date and day in closing_balances
-                ),
-                default=None,
-            )
-            if boundary is not None:
-                # Exclude the residual at today's date, not the old gross balance.
-                # Payments settle old debt once; issuer snapshots stay intact.
-                excluded = max(
-                    Decimal(0),
-                    closing_balances[boundary] - settlement_after(boundary),
-                )
-        # Payment-plan exclusions never change accounting balances.
         billed = balance
-        # These payments were not yet present in this historical snapshot.
+        # Excluded debt settled after this snapshot must not also pay the new
+        # segment. Use the same dated allocation for cash/minimum and total due.
+        excluded_settled = Decimal(0)
+        excluded_cash = Decimal(0)
+        payment_end = min(cycle.due_date, as_of)
+        daily_payments = [Decimal(0)] * max(
+            0, (payment_end - cycle.cycle_start).days + 1
+        )
+        for event, allocated in zip(
+            settlement_events, excluded_allocations(carry_boundary), strict=True
+        ):
+            day, amount, cash_event, target, correction = event
+            if day > cycle.closing_date:
+                if cash_event:
+                    excluded_cash += allocated
+                if not correction or target == cycle.closing_date:
+                    excluded_settled += allocated
+            if (
+                cash_event
+                and cycle.cycle_start <= day <= payment_end
+                and not separate_target(cycle.closing_date, target)
+            ):
+                daily_payments[(day - cycle.cycle_start).days] += amount - allocated
         settled_cash = _money(
-            settlement_after(cycle.closing_date, cash_only=True), currency=currency
+            max(
+                Decimal(0),
+                settlement_after(cycle.closing_date, cash_only=True) - excluded_cash,
+            ),
+            currency=currency,
         )
         paid = _money(
             min(
                 max(billed, Decimal(0)),
-                settlement_after(cycle.closing_date),
+                max(
+                    Decimal(0), settlement_after(cycle.closing_date) - excluded_settled
+                ),
             ),
             currency=currency,
         )
         drafts.append(
             DraftStatement(
                 cycle=cycle,
-                previous_balance=carried,
+                previous_balance=_money(previous_balance, currency=currency),
                 new_charges=_money(charges, currency=currency),
                 payments_credits=_money(cash + credits, currency=currency),
                 statement_balance=billed,
@@ -651,8 +724,9 @@ def build_statement_drafts(
                 paid_amount=paid,
                 cash_payments=_money(cash, currency=currency),
                 settlement_cash_payments=settled_cash,
-                excluded_carry_amount=_money(
-                    min(excluded, max(billed - paid, Decimal(0))), currency=currency
+                excluded_carry_amount=_money(excluded, currency=currency),
+                excluded_carry_settlement_amount=_money(
+                    excluded_start - excluded, currency=currency
                 ),
                 statement_credits=_money(credits, currency=currency),
                 balance_correction_amount=_money(
@@ -702,5 +776,7 @@ def build_statement_drafts(
                 ),
             )
         )
-        carried = balance
+        carried = balance + excluded
+        if cycle.closing_date in disabled_closings:
+            carry_boundary = (cycle.closing_date, carried)
     return drafts

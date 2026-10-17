@@ -761,8 +761,9 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "is_confirmed=false means ledger-derived, not a bank-confirmed bill. "
             "Closing-day activity belongs to the cycle ending that day; the following cycle "
             "starts after that boundary. Do not sum overlapping carried balances. "
-            "Carry-forward controls change later payment plans only, not statement balances, "
-            "remaining_due, paid or card balance. Restore carry forward reverses the plan exclusion; "
+            "Disabling carry forward resets later derived statements and their daily balances; "
+            "it preserves the source bill, bank-confirmed amounts and account debt. "
+            "Repayment of excluded debt cannot also settle a new bill. Restore recomputes the carry; "
             "Manual close acknowledges a statement as handled; reopen makes it available to Chat again. Full closed history is available in the account page. Use propose_credit_card_statement_control for explicit user-requested controls."
         ),
         parameters={

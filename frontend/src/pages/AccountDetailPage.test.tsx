@@ -647,7 +647,7 @@ describe('AccountDetailPage', () => {
 
     expect(
       await screen.findByText(
-        'Carry excluded from your payment plan. Your statement balance and actual debt remain unchanged.'
+        'Following derived statements start without this balance. This statement, bank-confirmed amounts and account debt remain unchanged.'
       )
     ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore carry forward' }))
