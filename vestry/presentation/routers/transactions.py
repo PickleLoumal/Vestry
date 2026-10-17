@@ -311,6 +311,13 @@ async def list_transactions(
     subscription_id: UUID | None = Query(
         None, description="Filter by subscription before pagination"
     ),
+    installment_id: UUID | None = Query(
+        None,
+        description=(
+            "Filter by installment plan, including principal, fees, adjustments "
+            "and linked purchase, before pagination"
+        ),
+    ),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
     tag: list[str] | None = Query(
@@ -359,6 +366,8 @@ async def list_transactions(
         account_filter = {"account_id": str(account_id)} if account_id else {}
         if isinstance(subscription_id, UUID):
             account_filter["subscription_id"] = str(subscription_id)
+        if isinstance(installment_id, UUID):
+            account_filter["installment_id"] = str(installment_id)
         if isinstance(root_category_id, UUID):
             account_filter["root_category_id"] = str(root_category_id)
 

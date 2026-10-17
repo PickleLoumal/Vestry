@@ -649,3 +649,29 @@ describe('subscription payment history', () => {
     client.clear()
   })
 })
+
+describe('installment plan activity', () => {
+  it('loads older scoped pages and never shows another installment while switching', async () => {
+    const pending = deferred<unknown>()
+    apiMocks.customFetch.mockImplementation(async (url: string) => {
+      const params = new URL(url, 'http://localhost').searchParams
+      if (params.get('installment_id') === 'second') return pending.promise
+      const page = Number(params.get('page'))
+      return { transactions: [{ id: `payment-${page}` }], total: 2, page, limit: 1 }
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result, rerender } = renderHook(
+      ({ id }) => useTransactionsInfiniteList({ installmentId: id, limit: 1 }),
+      { initialProps: { id: 'first' }, wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children) }
+    )
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(1))
+    await act(() => result.current.fetchNextPage())
+    await waitFor(() => expect(result.current.data?.pages.flatMap((page) => page.transactions.map((tx) => tx.id))).toEqual(['payment-1', 'payment-2']))
+    expect(result.current.hasNextPage).toBe(false)
+    rerender({ id: 'second' })
+    expect(result.current.data).toBeUndefined()
+    await act(async () => pending.resolve({ transactions: [], total: 0, page: 1, limit: 1 }))
+    await waitFor(() => expect(result.current.data?.pages[0].transactions).toEqual([]))
+    client.clear()
+  })
+})

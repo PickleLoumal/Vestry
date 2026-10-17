@@ -1,0 +1,54 @@
+.installment-notification {
+  container-type: inline-size;
+}
+
+.installment-notification-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+}
+
+.installment-notification-timeline li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+}
+.installment-notification-timeline li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 9.5px;
+  top: 23px;
+  bottom: 3px;
+  border-left: 1px dashed var(--border-strong);
+}
+.installment-notification-timeline li[data-recorded="true"]:not(:last-child)::after {
+  border-left-style: solid;
+}
+.installment-notification-node {
+  display: flex;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-foreground);
+}
+.installment-notification-open-node {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 1.3125px dashed currentColor;
+  border-radius: 50%;
+}
+.installment-notification-timeline li[aria-current="step"] .installment-notification-node {
+  color: var(--foreground);
+}
+.installment-notification-timeline li:last-child > div {
+  padding-bottom: 0;
+}
+@container (min-width: 760px) {
+  .installment-notification-layout {
+    grid-template-columns: minmax(0, 1fr) 240px;
+    gap: 48px;
+    align-items: start;
+  }
+}

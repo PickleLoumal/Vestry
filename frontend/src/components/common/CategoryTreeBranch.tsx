@@ -12,12 +12,14 @@ type CategoryTreeTableGroupRailProps = {
   children: ReactNode
   gridClassName: string
   showRail: boolean
+  railClassName?: string
 }
 
 export function CategoryTreeTableGroupRail({
   children,
   gridClassName,
   showRail,
+  railClassName,
 }: CategoryTreeTableGroupRailProps) {
   return (
     <div className="relative" data-category-table-group>
@@ -29,7 +31,10 @@ export function CategoryTreeTableGroupRail({
           <span className="relative">
             <span
               data-category-spine
-              className="absolute left-[7.5px] top-[34px] bottom-8 w-px bg-border"
+              className={cn(
+                'absolute left-[7.5px] top-[34px] bottom-8 w-px bg-border',
+                railClassName
+              )}
             />
           </span>
         </div>
