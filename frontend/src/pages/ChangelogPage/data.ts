@@ -6565,4 +6565,43 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.3.32',
+    'October 17, 2026',
+    ['Notifications', 'Memory', 'Budgeting'],
+    'More useful notification details',
+    'Explore budget alerts, installment payments, usage and Memory updates directly from your inbox.',
+    [
+      group('Added', [
+        item(
+          'Budget alert details',
+          'Open the relevant month, category or business tag with its forecast, spending activity and budget status.'
+        ),
+        item(
+          'Installment payment details',
+          'See posted principal and fees, repayment progress, the payment timeline and plan details in one place.'
+        ),
+        item(
+          'Usage alert details',
+          'View the alert month’s model usage, daily activity and costs without leaving your inbox.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Memory update previews',
+          'Read additions and removals in formatted text, expand the full diff and inspect references from the published revision.'
+        ),
+        item(
+          'Inbox and account previews',
+          'Resize the notification list. Account previews have lighter separators and balanced brand icons, and account date controls sit beside the view tabs.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Consistent budget forecasts',
+          'Budget views and Chat now share the same health status, forecast and run-out date. Scheduled payments enter forecasts on their due dates, with refunds and uncategorized commitments included.'
+        ),
+      ]),
+    ]
+  ),
 ]
