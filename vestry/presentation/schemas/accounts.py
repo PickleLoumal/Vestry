@@ -288,7 +288,13 @@ class CreditCardStatementResponse(BaseModel):
     carry_forward_disabled: bool = False
     carry_forward_note: str | None = None
     carry_forward_updated_at: str | None = None
-    excluded_carry_amount: float = 0
+    excluded_carry_amount: float = Field(
+        0, description="Signed prior carry excluded from this derived closing snapshot."
+    )
+    excluded_carry_settlement_amount: float = Field(
+        0,
+        description="In-cycle credits applied to excluded old carry, not to this bill.",
+    )
     manually_closed: bool = False
     manual_close_date: date | None = None
     manual_close_note: str | None = None

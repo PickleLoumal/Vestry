@@ -531,6 +531,7 @@ class LedgerStatementHistoryItem(BaseModel):
     remaining_due: ExactDecimal
     minimum_payment_due: ExactDecimal
     excluded_carry_amount: ExactDecimal
+    excluded_carry_settlement_amount: ExactDecimal = Decimal(0)
     planned_payment_amount: ExactDecimal
     balance_correction_amount: ExactDecimal
     cycle_state: str

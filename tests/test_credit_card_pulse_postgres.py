@@ -214,15 +214,16 @@ async def test_csv_multi_cycle_close_carry_restore_and_fx_payment(pulse_case):
     rows = {r["closing_date"]: r for r in response.json()}
     assert len(rows) == 5  # Imports before account creation are included.
     june, september, october = (rows[f"2026-{m}-14"] for m in ("06", "09", "10"))
-    assert june["paid_amount"] == june["statement_balance"] == 282
-    assert june["payment_progress_paid_percent"] == 100
-    assert september["statement_balance"] == 494
-    assert september["remaining_due"] == 378
+    assert june["statement_balance"] == 282
+    assert june["paid_amount"] == 0
+    assert june["payment_progress_paid_percent"] == 0
+    assert september["statement_balance"] == 212
+    assert september["remaining_due"] == 96
     assert september["cash_paid_amount"] == 116
     assert october["cycle_cash_payments"] == 116
     assert october["cash_paid_amount"] == 0
     assert october["statement_credit_amount"] == 0
-    assert october["statement_balance"] == 1981.3
+    assert october["statement_balance"] == 1603.3
     assert (await accounts.get_account_by_id(card))["current_balance"] == D("-1981.30")
     for row in (june, september):
         result = await http.patch(
@@ -231,16 +232,16 @@ async def test_csv_multi_cycle_close_carry_restore_and_fx_payment(pulse_case):
         assert result.status_code == 200, result.text
     for disabled, expected_exclusion in (
         (True, 378),
-        (False, 0),
+        (False, 282),
         (True, 378),
-        (False, 0),
+        (False, 282),
     ):
         result = await http.patch(
             f"{url}/{september['id']}/carry-forward", json={"disabled": disabled}
         )
         assert result.status_code == 200, result.text
         current = (await http.get(url)).json()[0]
-        assert current["remaining_due"] == 1981.3
+        assert D(str(current["remaining_due"])) == D("1981.3") - expected_exclusion
         assert current["excluded_carry_amount"] == expected_exclusion
         assert (
             D(str(current["planned_payment_amount"]))
@@ -252,11 +253,11 @@ async def test_csv_multi_cycle_close_carry_restore_and_fx_payment(pulse_case):
         )
         assert result.status_code == 200, result.text
         result = result.json()
-        assert result["remaining_due"] == 378
+        assert result["remaining_due"] == 96
         assert result["manually_closed"] is closed
         assert result["cycle_state"] == "naturally_closed"
     future = await repo.list_statements(card, as_of=date(2026, 11, 15))
-    assert [r["statement_balance"] for r in future[:3]] == [D("1981.30")] * 3
+    assert [r["statement_balance"] for r in future[:3]] == [D("1699.30")] * 3
     assert (await accounts.get_account_by_id(card))["current_balance"] == D("-1981.30")
 
 
@@ -513,13 +514,16 @@ async def test_legacy_csv_calendar_correction_stays_internal_and_preserves_money
     assert october["new_charges"] == D("1977.30")
     assert october["cycle_cash_payments"] == 116
     assert october["cash_paid_amount"] == 0
-    assert october["statement_balance"] == D("1981.30")
+    assert october["statement_balance"] == D("1977.30")
     for disabled in (False, True, False):
         await repo.update_carry_forward(
             account_id=card, statement_id=september_id, disabled=disabled, as_of=TODAY
         )
         refreshed = await repo.list_statements(card, as_of=TODAY)
-        assert all(r["remaining_due"] == D("1981.30") for r in refreshed[:2])
+        assert all(
+            r["remaining_due"] == D("1977.30" if disabled else "1981.30")
+            for r in refreshed[:2]
+        )
         assert (await accounts.get_account_by_id(card))["current_balance"] == D(
             "-1981.30"
         )
@@ -665,7 +669,11 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
             "manually_closed" if control == "reminders" else "carry_forward_disabled"
         )
         assert row[field] is not enabled
-        assert {r["id"]: {f: r[f] for f in money_fields} for r in after} == baseline
+        # The source obligation remains intact; only later derived bills reset.
+        assert {f: row[f] for f in money_fields} == baseline[statement_id]
+        october = next(r for r in after if r["closing_date"] == "2026-10-14")
+        expected = "1699.30" if control == "carry_forward" and enabled else "1603.30"
+        assert october["statement_balance"] == D(expected)
         assert (await accounts.get_account_by_id(card))["current_balance"] == D(
             "-1981.30"
         )
@@ -819,8 +827,8 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
     reads = LedgerReadService(market_data_provider=PROVIDER)
     session = str(uuid.uuid4())
     for amount, debit, kind, before_state, after_state, remaining in (
-        ("100", "117", "under", "unpaid", "partially_paid", "1881.30"),
-        ("1881.30", "2201.12", "exact", "partially_paid", "paid", "0"),
+        ("100", "117", "under", "unpaid", "partially_paid", "1877.30"),
+        ("1877.30", "2196.44", "exact", "partially_paid", "paid", "0"),
     ):
         options = await reads.credit_card_payment_options(account_id=card, as_of=TODAY)
         selected = next(
@@ -879,8 +887,8 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
             assert cell["obligation_state"] == after_state
             assert cell["cycle_state"] == "naturally_closed"
             assert cell["reminder_state"] == row["reminder_state"]
-        assert (await accounts.get_account_by_id(card))["current_balance"] == -D(
-            remaining
+        assert (await accounts.get_account_by_id(card))["current_balance"] == -(
+            D(remaining) + D(4)
         )
         # Historical proposal evidence remains a preparation snapshot after posting.
         assert (
@@ -913,8 +921,8 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
         assert settled["obligation_state"] == "paid"
         assert settled["reminder_state"] == "resolved"
         assert D(str(settled["remaining_due"])) == 0
-        assert D(str(settled["paid_amount"])) == D("1981.30")
-        assert (await accounts.get_account_by_id(card))["current_balance"] == 0
+        assert D(str(settled["paid_amount"])) == D("1977.30")
+        assert (await accounts.get_account_by_id(card))["current_balance"] == -4
 
 
 async def test_handled_csv_statements_are_absent_from_tool_and_evidence(pulse_case):

@@ -536,7 +536,7 @@ export function BudgetForecastProgressChart({
                     y1="0"
                     x2="0"
                     y2="5"
-                    stroke="var(--muted-foreground)"
+                    stroke="var(--budget-progress-grace-stripe)"
                     strokeOpacity="0.16"
                     strokeWidth="2"
                   />

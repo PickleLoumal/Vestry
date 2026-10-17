@@ -7260,9 +7260,16 @@ export interface components {
             carry_forward_updated_at?: string | null;
             /**
              * Excluded Carry Amount
+             * @description Signed prior carry excluded from this derived closing snapshot.
              * @default 0
              */
             excluded_carry_amount: number;
+            /**
+             * Excluded Carry Settlement Amount
+             * @description In-cycle credits applied to excluded old carry, not to this bill.
+             * @default 0
+             */
+            excluded_carry_settlement_amount: number;
             /**
              * Manually Closed
              * @default false

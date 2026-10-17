@@ -73,7 +73,10 @@ export interface CreditCardStatementResponse {
   carry_forward_disabled?: boolean
   carry_forward_note?: string | null
   carry_forward_updated_at?: string | null
+  /** Signed prior carry excluded from this derived closing snapshot. */
   excluded_carry_amount?: number
+  /** In-cycle credits applied to excluded old carry, not to this bill. */
+  excluded_carry_settlement_amount?: number
   manually_closed?: boolean
   manual_close_date?: string | null
   manual_close_note?: string | null

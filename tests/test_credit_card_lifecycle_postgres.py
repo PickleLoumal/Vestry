@@ -482,7 +482,7 @@ async def test_carry_payment_void_and_restore_are_independent(card_case):
         assert past["statement_balance"] == 1000
         assert past["remaining_due"] == 800
         assert past["reminder_disposition"] == "active"
-        assert rows[0]["remaining_due"] == 1100
+        assert rows[0]["remaining_due"] == (300 if disabled else 1100)
         assert rows[0]["planned_payment_amount"] == (300 if disabled else 1100)
         assert (await c["accounts"].get_account_by_id(c["card"]))[
             "current_balance"
@@ -495,14 +495,14 @@ async def test_carry_payment_void_and_restore_are_independent(card_case):
         payment_date=TODAY,
         idempotency_key=str(uuid.uuid4()),
     )
-    assert D(str(new_payment["transaction"]["amount"])) == 1100
+    assert D(str(new_payment["transaction"]["amount"])) == 300
     rows = await c["repo"].list_statements(c["card"], as_of=TODAY)
     assert rows[0]["remaining_due"] == 0
-    assert next(row for row in rows if row["id"] == old["id"])["remaining_due"] == 0
+    assert next(row for row in rows if row["id"] == old["id"])["remaining_due"] == 800
     assert await c["transactions"].void(new_payment["transaction"]["id"])
     assert (await c["repo"].list_statements(c["card"], as_of=TODAY))[0][
         "remaining_due"
-    ] == 1100
+    ] == 300
     await c["repo"].update_carry_forward(
         account_id=c["card"], statement_id=old["id"], disabled=False, as_of=TODAY
     )

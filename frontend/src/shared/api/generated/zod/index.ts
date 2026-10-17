@@ -5618,6 +5618,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePayme
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarryAmountDefault = 0
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarrySettlementAmountDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManualCloseActionableDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseReminderDispositionDefault = `active`
@@ -5711,7 +5712,14 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
     .number()
     .default(
       listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarryAmountDefault
-    ),
+    )
+    .describe('Signed prior carry excluded from this derived closing snapshot.'),
+  excluded_carry_settlement_amount: zod
+    .number()
+    .default(
+      listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarrySettlementAmountDefault
+    )
+    .describe('In-cycle credits applied to excluded old carry, not to this bill.'),
   manually_closed: zod
     .boolean()
     .default(listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault),
@@ -5936,6 +5944,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarryAmountDefault = 0
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarrySettlementAmountDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManuallyClosedDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManualCloseActionableDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementReminderDispositionDefault = `active`
@@ -6031,7 +6040,14 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         .number()
         .default(
           payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarryAmountDefault
-        ),
+        )
+        .describe('Signed prior carry excluded from this derived closing snapshot.'),
+      excluded_carry_settlement_amount: zod
+        .number()
+        .default(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarrySettlementAmountDefault
+        )
+        .describe('In-cycle credits applied to excluded old carry, not to this bill.'),
       manually_closed: zod
         .boolean()
         .default(
@@ -6134,6 +6150,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarryAmountDefault = 0
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarrySettlementAmountDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManuallyClosedDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManualCloseActionableDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseReminderDispositionDefault = `active`
@@ -6228,7 +6245,14 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .number()
       .default(
         updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarryAmountDefault
-      ),
+      )
+      .describe('Signed prior carry excluded from this derived closing snapshot.'),
+    excluded_carry_settlement_amount: zod
+      .number()
+      .default(
+        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarrySettlementAmountDefault
+      )
+      .describe('In-cycle credits applied to excluded old carry, not to this bill.'),
     manually_closed: zod
       .boolean()
       .default(
@@ -6330,6 +6354,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
 
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarryAmountDefault = 0
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarrySettlementAmountDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManuallyClosedDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManualCloseActionableDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseReminderDispositionDefault = `active`
@@ -6424,7 +6449,14 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .number()
       .default(
         updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarryAmountDefault
-      ),
+      )
+      .describe('Signed prior carry excluded from this derived closing snapshot.'),
+    excluded_carry_settlement_amount: zod
+      .number()
+      .default(
+        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarrySettlementAmountDefault
+      )
+      .describe('In-cycle credits applied to excluded old carry, not to this bill.'),
     manually_closed: zod
       .boolean()
       .default(
@@ -39155,6 +39187,7 @@ export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
 
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseCarryForwardDisabledDefault = false
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarryAmountDefault = 0
+export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarrySettlementAmountDefault = 0
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseManuallyClosedDefault = false
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseManualCloseActionableDefault = false
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseReminderDispositionDefault = `active`
@@ -39249,7 +39282,14 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
       .number()
       .default(
         updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarryAmountDefault
-      ),
+      )
+      .describe('Signed prior carry excluded from this derived closing snapshot.'),
+    excluded_carry_settlement_amount: zod
+      .number()
+      .default(
+        updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseExcludedCarrySettlementAmountDefault
+      )
+      .describe('In-cycle credits applied to excluded old carry, not to this bill.'),
     manually_closed: zod
       .boolean()
       .default(

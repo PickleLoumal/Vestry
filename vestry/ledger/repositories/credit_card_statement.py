@@ -1273,7 +1273,10 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             if row.carry_forward_updated_at
             else None,
             "excluded_carry_amount": excluded,
-            "planned_payment_amount": max(remaining_due - excluded, Decimal(0)),
+            "excluded_carry_settlement_amount": (
+                activity.excluded_carry_settlement_amount
+            ),
+            "planned_payment_amount": remaining_due,
             "manually_closed": row.manual_close_date is not None,
             "manual_close_date": (
                 row.manual_close_date.isoformat()

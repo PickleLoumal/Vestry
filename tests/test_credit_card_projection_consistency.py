@@ -71,10 +71,17 @@ def test_payment_binding_owns_display_once_without_moving_posted_money(payment_d
             "cash_payments",
             "settlement_cash_payments",
             "payments_credits",
-            "daily_payments",
             "daily_statement_balances",
         ):
             assert getattr(before, field) == getattr(after, field), field
+        # Binding changes the chart's display ownership, not posted money.
+        expected = (
+            D("1000")
+            if after.cycle.closing_date == date(2026, 10, 14)
+            and after.cycle.cycle_start <= payment_date <= after.cycle.due_date
+            else D(0)
+        )
+        assert sum(after.daily_payments) == expected
 
 
 def test_unknown_payment_binding_falls_back_to_posting_cycle():

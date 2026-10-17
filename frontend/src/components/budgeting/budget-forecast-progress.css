@@ -1,8 +1,9 @@
 /* Linear's recovered burn-up geometry, scoped to the budget detail pane. */
 .budget-progress,
 .budget-progress-palette {
-  --budget-progress-budget: #66676a;
-  --budget-progress-projected: light-dark(#9d7800, lch(80% 90 85));
+  --budget-progress-budget: light-dark(#b6b8be, #66676a);
+  --budget-progress-projected: lch(80% 90 85);
+  --budget-progress-grace-stripe: light-dark(#b6b8be, var(--muted-foreground));
   /* Saturated mist blue for the actual spending series. */
   --budget-progress-spent: var(--budget-forecast-blue, #668fc4);
   --budget-progress-target: #d84b52;
@@ -61,9 +62,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-.budget-progress-legend [data-series="spent"] dd {
-  justify-content: flex-end;
 }
 .budget-progress-plot {
   position: relative;

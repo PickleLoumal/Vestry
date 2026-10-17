@@ -171,6 +171,11 @@ export function StatementBreakdownDialog({
                         <MoneyParts amount={statement.cycle_cash_payments} currency={currencyCode} sign="+" options={moneyOptions} />
                       } />
                     ) : null}
+                    {(statement.excluded_carry_settlement_amount ?? 0) !== 0 ? (
+                      <LedgerLine label="Applied to excluded prior balance" amount={
+                        <MoneyParts amount={-(statement.excluded_carry_settlement_amount ?? 0)} currency={currencyCode} options={moneyOptions} />
+                      } />
+                    ) : null}
                     {statement.balance_basis_adjustment !== 0 ? (
                       <LedgerLine label="Opening balance adjustment" amount={
                         <MoneyParts amount={statement.balance_basis_adjustment} currency={currencyCode} options={moneyOptions} />
@@ -254,9 +259,9 @@ export function StatementBreakdownDialog({
                     <MoneyParts amount={statement.ledger_difference} currency={currencyCode} options={moneyOptions} />
                   } />
                 ) : null}
-                {statement.excluded_carry_amount > 0 ? (
+                {statement.excluded_carry_amount !== 0 ? (
                   <>
-                    <LedgerLine label="Carry excluded from payment plan" amount={
+                    <LedgerLine label="Prior balance excluded" amount={
                       <MoneyParts amount={statement.excluded_carry_amount} currency={currencyCode} options={moneyOptions} />
                     } />
                     <LedgerLine label="Planned payment" amount={
@@ -294,7 +299,7 @@ export function StatementBreakdownDialog({
                 <div className="mt-4 flex flex-col gap-2 border-t border-border-soft pt-3 text-[12px] leading-4">
                   {statement.carry_forward_disabled ? (
                     <p className="text-muted-foreground">
-                      Carry excluded from your payment plan. Your statement balance and actual debt remain unchanged.
+                      Following derived statements start without this balance. This statement, bank-confirmed amounts and account debt remain unchanged.
                     </p>
                   ) : null}
                   {statement.manually_closed ? (

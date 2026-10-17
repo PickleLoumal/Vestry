@@ -31,7 +31,7 @@ _STATEMENT_COMPONENT_DEFINITIONS = {
     ),
     "remaining_due": (
         "Unsettled portion of the statement balance after payments, credits "
-        "and corrections; independent of reminder and carry-forward controls"
+        "and corrections allocated to that bill; excluded old debt is not paid twice"
     ),
     "paid_amount": (
         "Settlement against this statement, including payments, credits and "
@@ -41,10 +41,15 @@ _STATEMENT_COMPONENT_DEFINITIONS = {
         "Cash payments after closing, in card currency; "
         "used to satisfy the minimum payment"
     ),
+    "excluded_carry_settlement_amount": (
+        "In-cycle settlement applied to excluded old carry, added back when "
+        "reconciling "
+        "this bill from previous_balance plus charges minus raw payments and credits"
+    ),
     "excluded_carry_amount": (
-        "Still-unpaid older debt excluded from later payment plans; zero also "
-        "occurs after excluded debt is settled and does not identify the "
-        "per-statement carry-forward switch state"
+        "Signed older balance excluded at this derived snapshot date, already "
+        "removed from statement_balance; never subtract it again from remaining_due. "
+        "Zero does not identify the per-statement carry-forward switch state"
     ),
 }
 
@@ -1094,7 +1099,8 @@ def extract_credit_card_proposal_evidence(
                     "Pending user-approved control. Manual close acknowledges the "
                     "statement as handled and removes it from Chat statement reads "
                     "and payment choices; reopen restores its visibility. "
-                    "Carry-forward controls change later payment plans."
+                    "Carry-forward controls reset later derived statements while "
+                    "preserving bank-confirmed bills and account debt."
                 ),
                 group="credit_card_proposal",
                 metadata=metadata,
@@ -1772,6 +1778,7 @@ def extract_card_statement_read_evidence(
         "remaining_due": "settlement_remaining_due",
         "minimum_payment_due": "minimum_payment_due",
         "excluded_carry_amount": "excluded_carry_amount",
+        "excluded_carry_settlement_amount": "excluded_carry_settlement_amount",
         "planned_payment_amount": "planned_payment_amount",
         "balance_correction_amount": "balance_correction_amount",
     }
