@@ -15,6 +15,7 @@ vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/H
 vi.mock('@/hooks/usePrefersReducedMotion', () => ({ usePrefersReducedMotion: () => true }))
 
 vi.mock('@/components/transactions/api', () => ({
+  useTransactionsList: () => ({ data: { transactions: [] }, isPending: false }),
   useTransactionsInfiniteList: () => ({ data: { pages: [] }, isPending: false }),
   useTransactionAccounts: () => ({ data: { source_accounts: [] } }),
 }))
@@ -85,6 +86,21 @@ beforeEach(() => {
 })
 
 describe('notification inbox', () => {
+  it('shows the installment name and posted period in the inbox without loading each plan', async () => {
+    rows = [{
+      ...first, category: 'installment', title: 'Installment payment posted',
+      body: 'Installment: 消费分期 (7/12)', source_id: 'plan-1',
+    }]
+    setup()
+    const list = screen.getByRole('region', { name: 'Notification list' })
+    const row = await within(list).findByRole('button', { name: /消费分期/ })
+    expect(within(row).getByText('消费分期')).toBeVisible()
+    expect(within(row).getByText('Payment 7 of 12 posted')).toBeVisible()
+    expect(row).not.toHaveTextContent('Installment:')
+    expect(row).not.toHaveTextContent('Installment payment posted')
+    expect(fetcher.mock.calls.every(([url]) => !String(url).includes('/installments'))).toBe(true)
+  })
+
   it('groups unread first, preserves order, and collapses each group independently', async () => {
     rows = [
       { ...second, read_at: '2026-10-14T04:00:00Z' },
