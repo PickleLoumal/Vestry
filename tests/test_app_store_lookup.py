@@ -4,7 +4,16 @@ import pytest
 
 from vestry.application.services import subscription_icons
 from vestry.application.services.app_store import AppStoreMetadata, extract_app_store_id
-from vestry.application.services.subscription_icons import resolve_subscription_icon
+from vestry.application.services.subscription_icons import (
+    extract_domain,
+    resolve_subscription_icon,
+)
+
+MALFORMED_SOURCE_URLS = [
+    "https://[broken",
+    "https://[not-an-ip]/app",
+    "https://example.com\uff0fapp",
+]
 
 
 @pytest.mark.parametrize(
@@ -24,6 +33,31 @@ from vestry.application.services.subscription_icons import resolve_subscription_
 )
 def test_extract_app_store_id(source_url: str, expected: str | None) -> None:
     assert extract_app_store_id(source_url) == expected
+
+
+@pytest.mark.parametrize("source_url", MALFORMED_SOURCE_URLS)
+def test_url_extractors_reject_malformed_authority(source_url: str) -> None:
+    assert extract_app_store_id(source_url) is None
+    assert extract_domain(source_url) is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("source_url", MALFORMED_SOURCE_URLS)
+async def test_malformed_source_url_falls_back_without_lookup(
+    monkeypatch, source_url: str
+) -> None:
+    async def unexpected_lookup(_source_url: str) -> AppStoreMetadata:
+        pytest.fail("Malformed source URL must not trigger an App Store request")
+
+    monkeypatch.setattr(
+        subscription_icons, "lookup_app_store_metadata", unexpected_lookup
+    )
+
+    icon = await resolve_subscription_icon("Custom", source_url)
+
+    assert icon.icon_source == "monogram"
+    assert icon.icon_key is None
+    assert icon.icon_url is None
 
 
 @pytest.mark.anyio

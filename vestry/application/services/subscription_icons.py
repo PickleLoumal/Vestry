@@ -34,7 +34,10 @@ def extract_domain(value: str | None) -> str | None:
     candidate = value.strip()
     if not candidate:
         return None
-    parsed = urlparse(candidate if "://" in candidate else f"https://{candidate}")
+    try:
+        parsed = urlparse(candidate if "://" in candidate else f"https://{candidate}")
+    except ValueError:
+        return None
     return normalize_host(parsed.hostname or "") or None
 
 
