@@ -83,6 +83,11 @@ class WikiOrganization(BaseModel):
     failed_topics: dict[str, str] = Field(default_factory=dict)
 
 
+class WikiRevisionReference(WikiSource):
+    citation: int = Field(ge=1)
+    added: bool = False
+
+
 class WikiTopicChange(BaseModel):
     id: str
     title: str
@@ -90,6 +95,11 @@ class WikiTopicChange(BaseModel):
     diff: str
     sources_added: int = 0
     sources_removed: int = 0
+    references: list[WikiRevisionReference] = Field(default_factory=list)
+    body_before: str | None = None
+    sources_before: list[WikiSource] = Field(default_factory=list)
+    body_after: str | None = None
+    sources_after: list[WikiSource] = Field(default_factory=list)
 
 
 class WikiOrganizationHistory(WikiOrganization):

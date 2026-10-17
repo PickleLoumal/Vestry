@@ -496,12 +496,13 @@ def _topic_changes(repository: Path, commits: list[str]) -> list[dict]:
 
             def read(tree, path=path):
                 if path not in tree:
-                    return None
+                    return None, ""
                 return decode_page(
                     _git(repository, "cat-file", "blob", tree[path]).decode()
-                )[0]
+                )
 
-            before, after = read(before_tree), read(after_tree)
+            before, before_body = read(before_tree)
+            after, after_body = read(after_tree)
             meta = after or before
             old_sources = (
                 {s.model_dump_json() for s in before.sources} if before else set()
@@ -536,11 +537,100 @@ def _topic_changes(repository: Path, commits: list[str]) -> list[dict]:
                     if after is None
                     else "updated",
                     "diff": patch,
+                    "body_before": before_body if before is not None else None,
+                    "sources_before": [s.model_dump() for s in before.sources]
+                    if before
+                    else [],
+                    "body_after": after_body if after is not None else None,
+                    "sources_after": [s.model_dump() for s in after.sources]
+                    if after
+                    else [],
                     "sources_added": len(new_sources - old_sources),
                     "sources_removed": len(old_sources - new_sources),
+                    "references": _revision_references(
+                        before, before_body, after, after_body
+                    ),
                 }
             )
     return changes
+
+
+def _revision_references(
+    before, before_body: str, after, after_body: str
+) -> list[dict]:
+    """Citations in changed content, resolved against this revision's metadata."""
+    from difflib import SequenceMatcher
+
+    from .wiki import CITE
+
+    if after is None:
+        return []
+    old_lines, new_lines = before_body.splitlines(), after_body.splitlines()
+    cited = set()
+    for tag, _, _, start, end in SequenceMatcher(
+        None, old_lines, new_lines, autojunk=False
+    ).get_opcodes():
+        if tag in {"insert", "replace"}:
+            cited.update(int(n) for n in CITE.findall("\n".join(new_lines[start:end])))
+    old_sources = {s.model_dump_json() for s in before.sources} if before else set()
+    # A changed source mapping also changes evidence even if prose is unchanged.
+    cited.update(
+        int(n)
+        for n in CITE.findall(after_body)
+        if 1 <= int(n) <= len(after.sources)
+        and (
+            before is None
+            or int(n) > len(before.sources)
+            or before.sources[int(n) - 1] != after.sources[int(n) - 1]
+        )
+    )
+    return [
+        {
+            **source.model_dump(),
+            "citation": index,
+            "added": source.model_dump_json() not in old_sources,
+        }
+        for index, source in enumerate(after.sources, 1)
+        if index in cited
+    ]
+
+
+def published_revision_source(
+    repository: Path, commit: str, topic_id: str, citation: int
+) -> dict:
+    """Read only a cited range from the actor-owned notification revision."""
+    from .wiki import CITE
+
+    changes = published_revision_changes(repository, commit)
+    change = next((item for item in changes if item["id"] == topic_id), None)
+    source = (
+        change["sources_after"][citation - 1]
+        if change
+        and 1 <= citation <= len(change["sources_after"])
+        and str(citation) in CITE.findall(change["body_after"] or "")
+        else None
+    )
+    if source is None:
+        raise ValueError("Reference not found in this update")
+    path = source["path"]
+    if (
+        not path.startswith(("sessions/", "extensions/ad_hoc/notes/", "notes/user/"))
+        or ".." in Path(path).parts
+    ):
+        raise ValueError("Invalid evidence path")
+    tree = entries(repository, commit)
+    if path not in tree:
+        raise ValueError("Source unavailable at this revision")
+    lines = _git(repository, "cat-file", "blob", tree[path]).decode().splitlines()
+    start, end = source["line_start"], source["line_end"]
+    if not 1 <= start <= end <= len(lines):
+        raise ValueError("Source range unavailable at this revision")
+    return {
+        "path": path,
+        "start_line_number": start,
+        "content": "\n".join(lines[start - 1 : end]),
+        "truncated": False,
+    }
 
 
 def topic_diff_activity(patch: str) -> dict:
@@ -598,8 +688,10 @@ def topic_diff_activity(patch: str) -> dict:
                     heading = match.group(1)
                 elif bold:
                     heading = bold.group(1) or bold.group(2)
-                elif text and index + 1 < len(lines) and re.fullmatch(
-                    r"=+|-+", lines[index + 1].strip()
+                elif (
+                    text
+                    and index + 1 < len(lines)
+                    and re.fullmatch(r"=+|-+", lines[index + 1].strip())
                 ):
                     heading = text
             if heading:
@@ -612,7 +704,8 @@ def topic_diff_activity(patch: str) -> dict:
     new_meta, new_labels, new_titles = sections(new)
     changes = {}
     for lines, indices, labels, side in (
-        (old, removed, old_labels, 1), (new, added, new_labels, 0)
+        (old, removed, old_labels, 1),
+        (new, added, new_labels, 0),
     ):
         for index in sorted(indices):
             if index not in labels or not lines[index].strip():
@@ -628,15 +721,24 @@ def topic_diff_activity(patch: str) -> dict:
         else:
             label = f"「{title}」"
             action = (
-                "新增" if title not in old_titles else
-                "删除" if title not in new_titles else
-                "更新" if plus and minus else "补充" if plus else "删减"
+                "新增"
+                if title not in old_titles
+                else "删除"
+                if title not in new_titles
+                else "更新"
+                if plus and minus
+                else "补充"
+                if plus
+                else "删减"
             )
         descriptions.append(action + label)
     if not descriptions:
         names = {
-            "title": "标题", "summary": "摘要", "sources": "引用来源",
-            "aliases": "别名", "id": "标识",
+            "title": "标题",
+            "summary": "摘要",
+            "sources": "引用来源",
+            "aliases": "别名",
+            "id": "标识",
         }
         descriptions = [
             "调整引用来源" if key == "sources" else "更新" + label
@@ -655,7 +757,11 @@ def topic_diff_activity(patch: str) -> dict:
 
 
 def topic_revision_history(
-    repository: Path, page_id: str, *, offset: int = 0, limit: int = 30,
+    repository: Path,
+    page_id: str,
+    *,
+    offset: int = 0,
+    limit: int = 30,
     head: str | None = None,
 ) -> dict:
     """Read this topic's published Git history, pinned across page reads."""
@@ -680,18 +786,37 @@ def topic_revision_history(
 
 @lru_cache(maxsize=128)
 def _topic_revision_history_at_head(
-    repository_path: str, path: str, head: str, offset: int, limit: int,
+    repository_path: str,
+    path: str,
+    head: str,
+    offset: int,
+    limit: int,
 ) -> dict:
     """Bounded cache of immutable Git pages; ownership and ancestry checked above."""
     repository = Path(repository_path)
     # One bounded Git process returns metadata and patches for this page, instead
     # of spawning a separate full-file diff process for every activity row.
-    fields = _git(
-        repository, "log", "--format=%x00%H%x00%ct%x00%an%x00%s%x00",
-        "--root", "-p", "--unified=2147483647", "--no-renames",
-        "--no-ext-diff", "--no-textconv", "--no-color",
-        f"--skip={offset}", f"--max-count={limit + 1}", head, "--", path,
-    ).decode().split("\0")
+    fields = (
+        _git(
+            repository,
+            "log",
+            "--format=%x00%H%x00%ct%x00%an%x00%s%x00",
+            "--root",
+            "-p",
+            "--unified=2147483647",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            f"--skip={offset}",
+            f"--max-count={limit + 1}",
+            head,
+            "--",
+            path,
+        )
+        .decode()
+        .split("\0")
+    )
     items = [
         {
             "commit": fields[index].strip(),

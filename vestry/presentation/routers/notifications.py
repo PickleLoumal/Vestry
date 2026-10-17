@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field
 
+from vestry.memories.contracts import ReadOutput
 from vestry.memories.wiki import WikiTopicChange
 from vestry.notifications.store import Category, NotificationPage, NotificationStore
 from vestry.presentation.dependencies import CurrentUser, get_current_user
@@ -140,15 +141,7 @@ async def notification_memory_changes(
     from vestry.memories.publication import published_revision_changes
     from vestry.presentation.dependencies.providers import get_memories
 
-    async with get_runtime_store()._connection() as conn:
-        key = await conn.fetchval(
-            """SELECT event_key FROM memory.notifications
-            WHERE user_id=$1 AND id=$2 AND category='memory' AND deleted_at IS NULL""",
-            current_user.actor,
-            notification_id,
-        )
-    if not key:
-        raise HTTPException(status_code=404, detail="Memory notification not found")
+    key = await _memory_revision_key(notification_id, current_user.actor)
     root = get_memories().home(current_user.actor) / "memories"
     try:
         return await asyncio.to_thread(
@@ -159,4 +152,43 @@ async def notification_memory_changes(
     except (ValueError, subprocess.CalledProcessError) as exc:
         raise HTTPException(
             status_code=404, detail="Memory revision unavailable"
+        ) from exc
+
+
+async def _memory_revision_key(notification_id: int, actor: str) -> str:
+    async with get_runtime_store()._connection() as conn:
+        key = await conn.fetchval(
+            """SELECT event_key FROM memory.notifications
+            WHERE user_id=$1 AND id=$2 AND category='memory' AND deleted_at IS NULL""",
+            actor,
+            notification_id,
+        )
+    if not key:
+        raise HTTPException(status_code=404, detail="Memory notification not found")
+    return key
+
+
+@router.get("/{notification_id}/memory-source", response_model=ReadOutput)
+async def notification_memory_source(
+    notification_id: int,
+    topic_id: str,
+    citation: Annotated[int, Query(ge=1)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+):
+    from vestry.memories.publication import published_revision_source
+    from vestry.presentation.dependencies.providers import get_memories
+
+    key = await _memory_revision_key(notification_id, current_user.actor)
+    root = get_memories().home(current_user.actor) / "memories"
+    try:
+        return await asyncio.to_thread(
+            published_revision_source,
+            root,
+            key.removeprefix("memory:"),
+            topic_id,
+            citation,
+        )
+    except (ValueError, subprocess.CalledProcessError) as exc:
+        raise HTTPException(
+            status_code=404, detail="Memory source unavailable"
         ) from exc

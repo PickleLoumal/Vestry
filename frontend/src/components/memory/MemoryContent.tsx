@@ -107,9 +107,5 @@ export function MemoryContent({ content, path }: { content: string; path: string
     (_, id, label) =>
       `[${label ?? id.split('/').at(-1)?.replaceAll('-', ' ')}](/memory?topic=${encodeURIComponent(id)})`
   )
-  return (
-    <MemoryMarkdownRenderer className="prose-sm text-strong prose-headings:text-strong prose-p:leading-7">
-      {linked}
-    </MemoryMarkdownRenderer>
-  )
+  return <MemoryMarkdownRenderer>{linked}</MemoryMarkdownRenderer>
 }
