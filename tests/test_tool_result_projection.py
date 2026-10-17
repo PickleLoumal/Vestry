@@ -957,7 +957,7 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
         summary="Budget execution",
     )
     shopping = execution_prepared.model_output["categories"][0]
-    assert shopping["status"] == "overspent"
+    assert shopping["status"] == "unknown"  # No server health in this legacy fixture.
     assert set(shopping["metrics"]) >= {
         "budget",
         "spent",
@@ -983,6 +983,11 @@ def test_budget_execution_projection_groups_high_cardinality_evidence() -> None:
         categories.append(
             {
                 "category_id": f"cat-{index:02d}",
+                "forecast": {
+                    "pace": {
+                        "health": "exhausted" if spent >= allocated else "on_track"
+                    }
+                },
                 "category_name": f"Category {index:02d}",
                 "allocated_amount": allocated,
                 "spent": spent,
@@ -1075,7 +1080,7 @@ def test_budget_execution_projection_groups_high_cardinality_evidence() -> None:
         set(row["metrics"]) >= {"budget", "spent", "remaining", "utilization"}
         for row in grouped["categories"]
     )
-    assert grouped["categories"][0]["status"] == "overspent"
+    assert grouped["categories"][0]["status"] == "exhausted"
     assert "remaining_daily_budget" in grouped["categories"][0]["metrics"]
     assert "requested_focus" in grouped["categories"][5]["attention_reasons"]
     assert "remaining_daily_budget" in grouped["categories"][5]["metrics"]

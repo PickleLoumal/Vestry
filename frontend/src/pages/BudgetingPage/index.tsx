@@ -230,6 +230,7 @@ export function BudgetingPage() {
         dailyBudget: tag.daily_budget_amount,
         periodDailyBudget: tag.period_daily_budget_amount,
         allocationStats: tag.allocation_stats,
+        forecast: allocated === tag.allocated_amount ? tag.forecast : null,
         onBudgetInputChange: (value: string) =>
           setTagDrafts((current) => ({
             ...current,
@@ -241,7 +242,8 @@ export function BudgetingPage() {
 
   const allocatedAmount = roundToTwo(
     (plan?.categories ?? []).reduce(
-      (total, category) => total + (parseBudgetDraft(categoryDrafts[category.category_id] ?? '') ?? 0),
+      (total, category) =>
+        total + (parseBudgetDraft(categoryDrafts[category.category_id] ?? '') ?? 0),
       0
     )
   )

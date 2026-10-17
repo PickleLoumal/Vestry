@@ -14,6 +14,7 @@ import expertBackgroundRose from '@/assets/quant/expert-backgrounds/rose.jpg'
 import expertBackgroundSage from '@/assets/quant/expert-backgrounds/sage.jpg'
 import expertBackgroundSand from '@/assets/quant/expert-backgrounds/sand.jpg'
 import expertBackgroundSlate from '@/assets/quant/expert-backgrounds/slate.jpg'
+import { isBudgetCritical } from '@/components/budgeting/BudgetHealthStatus'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
@@ -187,10 +188,7 @@ function BudgetRingMarkerHotspot({
             className="size-3 cursor-help rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           />
         </TooltipTrigger>
-        <TooltipContent
-          side="top"
-          className="leading-relaxed whitespace-normal"
-        >
+        <TooltipContent side="top" className="leading-relaxed whitespace-normal">
           {description}
         </TooltipContent>
       </Tooltip>
@@ -772,9 +770,7 @@ export function OverviewExpertTeamView({
               className="text-subtle"
               aria-hidden
             />
-            <span className="block text-[13px] font-medium text-subtle">
-              Shape another expert
-            </span>
+            <span className="block text-[13px] font-medium text-subtle">Shape another expert</span>
           </Link>
         </VestryCard>
       </div>
@@ -1000,7 +996,7 @@ export function OverviewAutomationPreview({
           ? null
           : (budgetPlan?.pace.projected_month_end_amount ?? null)
       }
-      budgetCriticalRisk={budgetPlan?.pace.historical_risk_band === 'critical'}
+      budgetCriticalRisk={isBudgetCritical(budgetPlan?.pace.health)}
       isBudgetLoading={budgetPlanQuery.isLoading}
       avatarUrl={me?.avatarUrl}
       avatarLabel={me?.displayName?.trim() || me?.username || 'User'}

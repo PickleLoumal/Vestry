@@ -302,6 +302,7 @@ export const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
     projection_method: 'historical',
     historical_risk_pct: 91.7,
     historical_risk_band: 'critical',
+    health: 'critical',
     historical_sample_count: 6,
     historical_expected_sample_count: 6,
     historical_expected_required_sample_count: 3,

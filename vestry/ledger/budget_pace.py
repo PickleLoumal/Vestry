@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import date, timedelta
-from decimal import ROUND_CEILING, Decimal
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
 from typing import Any
 
+from vestry.ledger.budget_plan_progress import budget_plan_progress
 from vestry.ledger.currencies import quantize_currency_amount
 
 BUDGET_PACE_TOLERANCE_PCT = Decimal("2")
@@ -25,6 +26,8 @@ class BudgetHistoryMonth:
     month_start: date
     daily_total_spend: tuple[Decimal, ...]
     daily_fixed_spend: tuple[Decimal, ...]
+    categories: dict[str, BudgetHistoryMonth] = field(default_factory=dict)
+    tags: dict[str, BudgetHistoryMonth] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.daily_total_spend:
@@ -43,7 +46,7 @@ class BudgetHistoryMonth:
     @property
     def daily_variable_spend(self) -> tuple[Decimal, ...]:
         return tuple(
-            max(total - fixed, Decimal("0"))
+            total - fixed
             for total, fixed in zip(
                 self.daily_total_spend,
                 self.daily_fixed_spend,
@@ -74,6 +77,11 @@ class BudgetPaceCalculator:
         fixed_allowance: Decimal = Decimal("0"),
         fixed_spend: Decimal = Decimal("0"),
         history: Sequence[BudgetHistoryMonth] = (),
+        daily_spend: Sequence[Decimal] | None = None,
+        variable_daily_rate: Decimal | None = None,
+        require_daily_rate: bool = False,
+        fixed_pending: Decimal = Decimal("0"),
+        commitments: Sequence[dict[str, Any]] = (),
     ) -> dict[str, Any]:
         period_day_count = max((period_end - period_start).days + 1, 0)
         elapsed_day_count = cls._elapsed_day_count(
@@ -88,15 +96,16 @@ class BudgetPaceCalculator:
         )
 
         budget = max(total_amount, Decimal("0"))
-        actual_spend = max(spent, Decimal("0"))
+        actual_spend = spent
         normalized_fixed_allowance = min(max(fixed_allowance, Decimal("0")), budget)
-        normalized_fixed_spend = min(max(fixed_spend, Decimal("0")), actual_spend)
+        normalized_fixed_spend = fixed_spend
         fixed_pace_basis = min(
             max(normalized_fixed_allowance, normalized_fixed_spend),
             budget,
         )
         fixed_remaining = max(
-            normalized_fixed_allowance - normalized_fixed_spend,
+            normalized_fixed_allowance - max(normalized_fixed_spend, Decimal("0")),
+            fixed_pending,
             Decimal("0"),
         )
         variable_budget = max(budget - fixed_pace_basis, Decimal("0"))
@@ -187,6 +196,8 @@ class BudgetPaceCalculator:
             spent=actual_spend,
             variable_spent=current_variable_spend,
             fixed_remaining=fixed_remaining,
+            daily_rate=variable_daily_rate,
+            require_daily_rate=require_daily_rate,
         )
         historical = cls._historical_projection(
             period_start=period_start,
@@ -199,10 +210,8 @@ class BudgetPaceCalculator:
         )
 
         projection_method = "current_rate"
-        projected_month_end_amount = linear["projected_month_end_amount"]
-        eta_date = linear["eta_date"]
-        eta_status = linear["eta_status"]
-        eta_basis = linear["eta_basis"]
+        projected_month_end_amount = linear
+        variable_path = None
         historical_risk_pct: float | None = None
         historical_risk_band: str | None = None
         historical_eta_date: str | None = None
@@ -221,19 +230,13 @@ class BudgetPaceCalculator:
             historical_p25 = historical["p25"]
             historical_p50 = historical["p50"]
             historical_p75 = historical["p75"]
-            historical_eta_date = historical["eta_date"]
-            eta_date = historical["eta_date"]
-            eta_status = historical["eta_status"]
-            eta_basis = "historical"
+            variable_path = historical["variable_path"]
             if len(valid_history) >= BUDGET_HISTORY_RISK_SAMPLES:
                 historical_risk_pct = historical["risk_pct"]
                 historical_risk_band = cls._risk_band(Decimal(str(historical_risk_pct)))
                 historical_unavailable_reason = None
 
         if actual_spend >= budget > 0:
-            eta_date = as_of_date.isoformat()
-            eta_status = "already_over_budget"
-            eta_basis = "actual"
             projected_month_end_amount = max(
                 float(actual_spend),
                 projected_month_end_amount or 0.0,
@@ -242,6 +245,12 @@ class BudgetPaceCalculator:
                 historical_risk_pct = 100.0
                 historical_risk_band = "critical"
                 historical_unavailable_reason = None
+
+        if as_of_date >= period_end and budget > 0:
+            projected_month_end_amount = float(actual_spend)
+            historical_risk_pct = None
+            historical_risk_band = None
+            historical_unavailable_reason = "period_complete"
 
         projected_remaining_spend = max(
             Decimal(str(projected_month_end_amount or 0)) - actual_spend,
@@ -254,7 +263,52 @@ class BudgetPaceCalculator:
             else None
         )
 
+        progress = budget_plan_progress(
+            period_start=period_start,
+            period_end=period_end,
+            as_of_date=as_of_date,
+            budget=budget,
+            spent=actual_spend,
+            daily_spend=daily_spend,
+            projected_amount=projected_month_end_amount,
+            currency=currency,
+            commitments=commitments,
+            variable_path=variable_path,
+        )
+        eta_date = progress["exhaustion_date"]
+        if budget <= 0:
+            eta_status = "no_budget"
+        elif as_of_date < period_start:
+            eta_status = "not_started"
+        elif as_of_date > period_end:
+            eta_status = "period_complete"
+        elif actual_spend >= budget:
+            eta_status = "already_over_budget"
+            eta_date = eta_date or as_of_date.isoformat()
+        elif eta_date:
+            eta_status = "runs_out_before_month_end"
+        elif projected_month_end_amount is None:
+            eta_status = "available_after_first_elapsed_day"
+        else:
+            eta_status = "lasts_until_month_end"
+        eta_basis = (
+            "actual"
+            if actual_spend >= budget > 0
+            else projection_method
+            if projected_month_end_amount is not None
+            else "none"
+        )
+        historical_eta_date = eta_date if projection_method == "historical" else None
+        health = budget_health(
+            budget=budget,
+            spent=actual_spend,
+            status=status,
+            projected=projected_month_end_amount,
+            risk_band=historical_risk_band,
+        )
         return {
+            "health": health,
+            "progress": progress,
             "status": status,
             "expected_amount": cls._money(expected_amount, currency),
             "expected_pct": cls._pct(expected_pct),
@@ -317,7 +371,7 @@ class BudgetPaceCalculator:
     ) -> list[_WeightedHistoryMonth]:
         valid: list[_WeightedHistoryMonth] = []
         for month in history:
-            if month.month_start >= period_start or month.total_spend <= 0:
+            if month.month_start >= period_start:
                 continue
             age = cls._month_distance(month.month_start, period_start)
             if age <= 0:
@@ -348,15 +402,13 @@ class BudgetPaceCalculator:
         elapsed_days = max((as_of_date - period_start).days, 0)
         observed_days = min(elapsed_days + 1, period_days)
         current_fraction = cls._clamp(observed_days / period_days, 0.0, 1.0)
-        future_days = max((period_end - as_of_date).days, 0)
         committed_now = spent + fixed_remaining
 
         projections: list[float] = []
+        variable_paths: list[list[float]] = []
         weights: list[float] = []
         runout_weight = 0.0
         total_weight = 0.0
-        crossing_dates: list[float] = []
-        crossing_weights: list[float] = []
 
         for item in history:
             variable = item.month.daily_variable_spend
@@ -373,23 +425,25 @@ class BudgetPaceCalculator:
             projected_end = committed_now + future_variable
             projection = float(projected_end)
             projections.append(projection)
+            variable_paths.append(
+                [
+                    float(
+                        max(
+                            cls._cumulative_at_fraction(
+                                variable, (observed_days + step) / period_days
+                            )
+                            - current_historical,
+                            Decimal(0),
+                        )
+                    )
+                    for step in range(1, period_days - observed_days + 1)
+                ]
+            )
             weights.append(item.weight)
             total_weight += item.weight
 
             if projected_end >= budget:
                 runout_weight += item.weight
-                crossing_date = cls._scenario_crossing_date(
-                    as_of_date=as_of_date,
-                    period_days=period_days,
-                    observed_days=observed_days,
-                    future_days=future_days,
-                    starting_amount=committed_now,
-                    budget=budget,
-                    daily_variable_spend=variable,
-                )
-                if crossing_date is not None:
-                    crossing_dates.append(float(crossing_date.toordinal()))
-                    crossing_weights.append(item.weight)
 
         if total_weight <= 0:
             return None
@@ -399,58 +453,18 @@ class BudgetPaceCalculator:
             0.0,
             1.0,
         )
-        eta_date: str | None = None
-        eta_status = "lasts_until_month_end"
-        if committed_now >= budget:
-            eta_date = as_of_date.isoformat()
-            eta_status = "runs_out_before_month_end"
-        elif decision_probability >= 0.5 and crossing_dates:
-            ordinal = round(cls._weighted_median(crossing_dates, crossing_weights))
-            eta_date = date.fromordinal(ordinal).isoformat()
-            eta_status = "runs_out_before_month_end"
-
         return {
             "risk_pct": round(decision_probability * 100, 2),
-            "eta_date": eta_date,
-            "eta_status": eta_status,
+            "variable_path": [
+                cls._weighted_quantile(
+                    [path[index] for path in variable_paths], weights, 0.5
+                )
+                for index in range(period_days - observed_days)
+            ],
             "p25": cls._weighted_quantile(projections, weights, 0.25),
             "p50": cls._weighted_quantile(projections, weights, 0.50),
             "p75": cls._weighted_quantile(projections, weights, 0.75),
         }
-
-    @classmethod
-    def _scenario_crossing_date(
-        cls,
-        *,
-        as_of_date: date,
-        period_days: int,
-        observed_days: int,
-        future_days: int,
-        starting_amount: Decimal,
-        budget: Decimal,
-        daily_variable_spend: Sequence[Decimal],
-    ) -> date | None:
-        if starting_amount >= budget:
-            return as_of_date
-
-        amount = starting_amount
-        previous_fraction = cls._clamp(observed_days / period_days, 0.0, 1.0)
-        previous_cumulative = cls._cumulative_at_fraction(
-            daily_variable_spend,
-            previous_fraction,
-        )
-        for day_offset in range(1, future_days + 1):
-            fraction = cls._clamp(
-                (observed_days + day_offset) / period_days,
-                0.0,
-                1.0,
-            )
-            cumulative = cls._cumulative_at_fraction(daily_variable_spend, fraction)
-            amount += max(cumulative - previous_cumulative, Decimal("0"))
-            if amount >= budget:
-                return as_of_date + timedelta(days=day_offset)
-            previous_cumulative = cumulative
-        return None
 
     @classmethod
     def _linear_projection(
@@ -463,82 +477,27 @@ class BudgetPaceCalculator:
         spent: Decimal,
         variable_spent: Decimal,
         fixed_remaining: Decimal,
-    ) -> dict[str, Any]:
+        daily_rate: Decimal | None = None,
+        require_daily_rate: bool = False,
+    ) -> float | None:
         if budget <= 0:
-            return {
-                "projected_month_end_amount": None,
-                "eta_date": None,
-                "eta_status": "no_budget",
-                "eta_basis": "none",
-            }
+            return None
         if as_of_date < period_start:
-            return {
-                "projected_month_end_amount": float(fixed_remaining),
-                "eta_date": None,
-                "eta_status": "not_started",
-                "eta_basis": "none",
-            }
+            return None
         if as_of_date > period_end:
-            return {
-                "projected_month_end_amount": float(spent),
-                "eta_date": None,
-                "eta_status": "period_complete",
-                "eta_basis": "none",
-            }
-        if spent >= budget:
-            return {
-                "projected_month_end_amount": float(spent),
-                "eta_date": as_of_date.isoformat(),
-                "eta_status": "already_over_budget",
-                "eta_basis": "actual",
-            }
-        if as_of_date == period_start:
-            return {
-                "projected_month_end_amount": None,
-                "eta_date": None,
-                "eta_status": "available_after_first_elapsed_day",
-                "eta_basis": "none",
-            }
+            return float(spent)
+        if as_of_date == period_start or (require_daily_rate and daily_rate is None):
+            return None
 
         observed_days = max((as_of_date - period_start).days + 1, 1)
         future_days = max((period_end - as_of_date).days, 0)
-        daily_rate = variable_spent / Decimal(observed_days)
-        projected_end = spent + fixed_remaining + daily_rate * Decimal(future_days)
-        capacity_for_variable = budget - spent - fixed_remaining
-        if capacity_for_variable <= 0:
-            return {
-                "projected_month_end_amount": float(projected_end),
-                "eta_date": as_of_date.isoformat(),
-                "eta_status": "runs_out_before_month_end",
-                "eta_basis": "current_rate",
-            }
-        if daily_rate <= 0:
-            return {
-                "projected_month_end_amount": float(projected_end),
-                "eta_date": None,
-                "eta_status": "lasts_until_month_end",
-                "eta_basis": "current_rate",
-            }
-
-        days_until_runout = int(
-            (capacity_for_variable / daily_rate).to_integral_value(
-                rounding=ROUND_CEILING
-            )
+        daily_rate = (
+            daily_rate
+            if daily_rate is not None
+            else variable_spent / Decimal(observed_days)
         )
-        runout_date = as_of_date + timedelta(days=days_until_runout)
-        if runout_date <= period_end:
-            return {
-                "projected_month_end_amount": float(projected_end),
-                "eta_date": runout_date.isoformat(),
-                "eta_status": "runs_out_before_month_end",
-                "eta_basis": "current_rate",
-            }
-        return {
-            "projected_month_end_amount": float(projected_end),
-            "eta_date": None,
-            "eta_status": "lasts_until_month_end",
-            "eta_basis": "current_rate",
-        }
+        projected_end = spent + fixed_remaining + daily_rate * Decimal(future_days)
+        return float(projected_end)
 
     @staticmethod
     def _status(
@@ -676,3 +635,25 @@ __all__ = [
     "BudgetHistoryMonth",
     "BudgetPaceCalculator",
 ]
+
+
+def budget_health(*, budget, spent, status, projected, risk_band):
+    """One decision policy; pace deviation is not an exhaustion probability."""
+    if budget <= 0:
+        return "no_budget"
+    if status == "future":
+        return "not_started"
+    if spent >= budget:
+        return "exhausted"
+    if status == "past":
+        return "complete"
+    if risk_band is not None:
+        return {
+            "low": "on_track",
+            "watch": "watch",
+            "high": "at_risk",
+            "critical": "critical",
+        }[risk_band]
+    if projected is None:
+        return "unknown"
+    return "at_risk" if Decimal(str(projected)) >= budget else "on_track"

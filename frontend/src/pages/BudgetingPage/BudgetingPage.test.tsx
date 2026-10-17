@@ -151,6 +151,7 @@ const PLAN_PAYLOAD = {
     projection_method: 'historical',
     historical_risk_pct: 83.33,
     historical_risk_band: 'critical',
+    health: 'critical',
     historical_sample_count: 5,
     historical_expected_sample_count: 5,
     historical_expected_required_sample_count: 3,
@@ -341,9 +342,7 @@ describe('BudgetingPage', () => {
     expect(screen.queryByText('Details')).not.toBeInTheDocument()
   })
 
-  it.each([
-    { label: 'Fixed', collection: 'tags' as const, target: 3200 },
-  ])(
+  it.each([{ label: 'Fixed', collection: 'tags' as const, target: 3200 }])(
     'shows full history for $label and recomputes buffer need when editing',
     async ({ label, collection, target }) => {
       const statistics = {

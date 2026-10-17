@@ -1,8 +1,5 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { Button } from '@/components/ui/Button'
-import { Link } from 'react-router'
-import { setMonthlyBudgetChatHref } from './MonthlyPaceCard'
-import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
 import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
@@ -10,7 +7,10 @@ import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { PieChartIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { Link } from 'react-router'
 import { BudgetForecastProgressChart } from './BudgetForecastProgressChart'
+import { BudgetHealthStatus } from './BudgetHealthStatus'
+import { setMonthlyBudgetChatHref } from './MonthlyPaceCard'
 import { totalBudgetProgress } from './totalBudgetProgress'
 
 export type MonthlyBudgetHoverSummary = {
@@ -68,22 +68,18 @@ export function MonthlyBudgetHoverCard({
 
 function MonthlyBudgetDetails({ line }: { line: MonthlyBudgetHoverSummary }) {
   const projected = line.pace.projected_month_end_amount
-  const remaining = line.budget - line.spent
-  const atRisk = line.pace.status === 'deficit' || (projected != null && projected > line.budget)
-  const health =
-    remaining < 0 ? 'critical' : atRisk ? 'at_risk' : projected == null ? 'unknown' : 'healthy'
   const composition = budgetHoverComposition(line)
   const segments = [
-    { label: 'Total spent', amount: composition.spent, color: 'bg-amber-ink' },
+    { label: 'Total spent', amount: composition.spent, color: 'bg-amber-400 dark:bg-amber-ink' },
     {
       label: 'Projected spend',
       amount: composition.remainingSpend,
-      color: 'bg-rose-ink',
+      color: 'bg-rose-400 dark:bg-rose-ink',
     },
     {
       label: projected == null ? 'Budget left' : 'Projected left',
       amount: composition.remainingBudget,
-      color: 'bg-green-ink',
+      color: 'bg-emerald-400 dark:bg-green-ink',
     },
   ]
   const moneyOptions = currencyMoneyOptions(line.currency)
@@ -105,7 +101,7 @@ function MonthlyBudgetDetails({ line }: { line: MonthlyBudgetHoverSummary }) {
               />
               Budget
             </h3>
-            <LinearGoalHealthStatus health={health} />
+            <BudgetHealthStatus health={line.pace.health} />
           </div>
           <div
             className={cn(

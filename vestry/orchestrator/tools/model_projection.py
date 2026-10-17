@@ -1119,17 +1119,9 @@ _EXECUTION_DETAIL = {
 
 
 def _execution_status(item: dict[str, Any]) -> str:
-    allocated = float(item.get("allocated_amount") or 0)
-    spent = float(item.get("spent") or 0)
-    remaining = float(item.get("remaining") or 0)
-    utilization = float(item.get("utilization_pct") or 0)
-    if allocated <= 0 < spent:
-        return "unbudgeted_spend"
-    if remaining < 0 or utilization > 100:
-        return "overspent"
-    if utilization >= 90:
-        return "near_exhausted"
-    return "on_track"
+    forecast = item.get("forecast") or {}
+    pace = forecast.get("pace") or {}
+    return pace.get("health") or "unknown"
 
 
 def _project_execution_scopes(
@@ -1184,7 +1176,7 @@ def _project_execution_scopes(
             is_focused = scope_id.casefold() in focus
         status = _execution_status(item)
         reasons = []
-        if status != "on_track":
+        if status in {"watch", "at_risk", "critical", "exhausted"}:
             reasons.append(status)
         if position in top_positions:
             reasons.append("top_spend")
@@ -1229,7 +1221,7 @@ def _bound_execution_scopes(
 
 
 def project_budget_execution_for_model(output: Any) -> Any:
-    """Project current execution facts without publishing product-only forecasts."""
+    """Project execution facts and the same server health used by product surfaces."""
 
     if not isinstance(output, dict):
         return output
@@ -1245,6 +1237,7 @@ def project_budget_execution_for_model(output: Any) -> Any:
         projected["unavailable_reason"] = output.get("unavailable_reason")
         return projected
 
+    projected["health"] = (output.get("pace") or {}).get("health", "unknown")
     index = _metric_index(_materialized_evidence(output))
     raw_focus = output.get("projection_focus")
     raw_focus = raw_focus if isinstance(raw_focus, dict) else {}

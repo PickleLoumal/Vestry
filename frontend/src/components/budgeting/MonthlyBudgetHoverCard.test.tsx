@@ -1,6 +1,7 @@
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { BudgetPaceKpiRow } from './BudgetPaceKpiRow'
 import {
   MonthlyBudgetHoverCard,
   type MonthlyBudgetHoverSummary,
@@ -17,6 +18,7 @@ const summary = (spent: number, projected: number | null): MonthlyBudgetHoverSum
   pace: {
     projected_month_end_amount: projected,
     status: 'reserve',
+    health: 'on_track',
   } as MonthlyBudgetHoverSummary['pace'],
 })
 
@@ -32,6 +34,7 @@ describe('monthly budget hover', () => {
 
   it('shows overspend and never creates a negative bar segment', () => {
     const line = summary(21_000, 24_000)
+    line.pace.health = 'exhausted'
     expect(budgetHoverComposition(line)).toEqual({
       spent: 21_000,
       remainingSpend: 3_000,
@@ -39,7 +42,7 @@ describe('monthly budget hover', () => {
       total: 24_000,
     })
     render(<MonthlyBudgetHoverCard id="budget-hover" open line={line} />)
-    expect(screen.getByText('Off track')).toBeInTheDocument()
+    expect(screen.getByText('Budget reached')).toBeInTheDocument()
     expect(screen.queryByText(/over budget$/)).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: /Total spent:/ })).toHaveAttribute(
       'aria-label',
@@ -49,6 +52,7 @@ describe('monthly budget hover', () => {
 
   it('does not turn an unavailable forecast into zero or a favorable forecast', () => {
     const line = summary(5_000, null)
+    line.pace.health = 'unknown'
     expect(budgetHoverComposition(line)).toEqual({
       spent: 5_000,
       remainingSpend: null,
@@ -56,7 +60,7 @@ describe('monthly budget hover', () => {
       total: 20_000,
     })
     render(<MonthlyBudgetHoverCard id="budget-hover" open line={line} />)
-    expect(screen.getByText('No update')).toBeInTheDocument()
+    expect(screen.getByText('No estimate')).toBeInTheDocument()
     expect(screen.getByText('Projected spend · unavailable')).toBeInTheDocument()
     expect(screen.queryByText('Projected left')).not.toBeInTheDocument()
     expect(screen.getByText('Budget left')).toBeInTheDocument()
@@ -135,4 +139,31 @@ describe('monthly budget hover', () => {
     fireEvent.blur(chart)
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
+})
+
+it('uses the same server watch decision for the screenshot risk KPI and hover', () => {
+  const line = summary(13_654.15, 18_461.46)
+  line.budget = 25_000
+  line.pace = {
+    ...line.pace,
+    health: 'watch',
+    historical_risk_pct: 34.1,
+    historical_risk_band: 'watch',
+    reserve_amount: 0,
+    headroom_ratio: 2.36,
+  }
+  const plan = {
+    pace: line.pace,
+    currency: 'HKD',
+    daily_budget_amount: 756.39,
+  } as BudgetPlanResponse
+  render(
+    <>
+      <BudgetPaceKpiRow plan={plan} />
+      <MonthlyBudgetHoverCard id="same-risk" open line={line} />
+    </>
+  )
+  expect(screen.getAllByText('Watch')).toHaveLength(2)
+  expect(screen.getByText('34.1%')).toBeInTheDocument()
+  expect(screen.queryByText('On track')).not.toBeInTheDocument()
 })

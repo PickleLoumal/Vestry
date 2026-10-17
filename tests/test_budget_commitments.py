@@ -31,8 +31,6 @@ class Session:
         if model in (SubscriptionModel, CurrentTransactionModel, InstallmentModel):
             assert "ledger_id =" in sql
             assert self.ledger in statement.compile().params.values()
-        if model is InstallmentModel:
-            assert "exclude_from_budget IS false" in sql
         rows = self.rows.get(model, [])
         return Row(scalars=lambda: Row(all=lambda: rows))
 
@@ -46,7 +44,13 @@ def inventory():
     }
     rows = {
         SubscriptionModel: [
-            Row(id=sub, category_id=leaf, amount=Decimal("20"), currency="USD")
+            Row(
+                id=sub,
+                category_id=leaf,
+                amount=Decimal("20"),
+                currency="USD",
+                tags=["Fixed Expenses"],
+            )
         ],
         SubscriptionScheduleRevisionModel: [
             Row(
@@ -98,6 +102,9 @@ async def test_leaf_grouping_exact_fx_and_paid_date_dedup_across_revisions(inven
         )
     ]
     result = await read(i)
+    assert {r["business_tag"] for r in result.by_root[str(i.root)]} == {
+        "Fixed Expenses"
+    }
     assert str(transaction) in result.fixed_transaction_ids
     assert [r["due_date"].day for r in result.by_root[str(i.root)]] == [8, 15, 22, 29]
     assert sum(r["amount"] for r in result.by_root[str(i.root)]) == Decimal("624.0")
@@ -163,6 +170,8 @@ async def test_installment_principal_uses_schedule_paid_counter_and_occurrence_i
             installments_paid=1,
             installments_total=3,
             currency="HKD",
+            tags=["Daily Expenses"],
+            exclude_from_budget=False,
             total_amount=Decimal("330"),
             fee_total=Decimal("30"),
             schedule_snapshot=[
@@ -186,6 +195,12 @@ async def test_installment_principal_uses_schedule_paid_counter_and_occurrence_i
         result.by_root[str(i.root)][0]["amount"] == 100
     )  # fee is posted uncategorized
     assert result.by_root[str(i.root)][0]["due_date"].day == 21
+    assert sum(item["amount"] for item in result.unscoped) == 20
+    assert all(item["business_tag"] is None for item in result.unscoped)
+    i.rows[InstallmentModel][0].exclude_from_budget = True
+    excluded = await read(i)
+    assert not excluded.by_root
+    assert sum(item["amount"] for item in excluded.unscoped) == 20
 
 
 async def test_repair_required_schedule_marks_category_unavailable(inventory):
@@ -212,3 +227,16 @@ async def test_snapshot_reuses_outer_transaction_without_reconfiguring_it(monkey
         async with ledger_read_snapshot_scope(reuse_existing=True) as snapshot:
             assert snapshot is outer
     initialize.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_uncategorized_commitments_remain_in_total_and_keep_business_tag(
+    inventory,
+):
+    inventory.rows[SubscriptionModel][0].category_id = None
+    inventory.rows[SubscriptionModel][0].tags = ["Daily Expenses", "custom-label"]
+    result = await read(inventory)
+    assert not result.by_root
+    assert len(result.unscoped) == 5
+    assert {item["business_tag"] for item in result.unscoped} == {"Daily Expenses"}
+    assert sum(item["amount"] for item in result.unscoped) == Decimal("780")
