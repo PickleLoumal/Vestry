@@ -690,6 +690,11 @@ def build_statement_drafts(
             if (
                 cash_event
                 and cycle.cycle_start <= day <= payment_end
+                # Chart ownership follows the explicit bill binding, just like
+                # display_credits. Overlapping grace windows must not repeat a
+                # prior bill's payment on a newer bill's Payment curve. This
+                # does not change posting-date balances or settlement above.
+                and (target is None or target == cycle.closing_date)
                 and not separate_target(cycle.closing_date, target)
             ):
                 daily_payments[(day - cycle.cycle_start).days] += amount - allocated

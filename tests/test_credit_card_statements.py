@@ -560,3 +560,56 @@ def test_chart_statement_balances_use_canonical_snapshots_and_confirmations():
     # The issuer difference carries forward once, without rewriting earlier days.
     assert upcoming.daily_statement_balances[1] == Decimal(899)
     assert upcoming.daily_statement_balances[-1] == upcoming.statement_balance == 897
+
+
+@pytest.mark.parametrize("currency", ["HKD", "USD"])
+def test_chart_bound_payments_only_appear_on_their_statement(currency):
+    sept = date(2026, 9, 14)
+    oct_ = date(2026, 10, 14)
+    nov = date(2026, 11, 14)
+    flows = [
+        {
+            "date": date(2026, 9, 27),
+            "card_amount_signed": Decimal("4738.09"),
+            "card_currency": currency,
+            "entry_kind": "credit_card_payment",
+            "payment_closing_date": sept,
+            "transaction_id": "prior-payment",
+        },
+        {
+            "date": date(2026, 10, 17),
+            "card_amount_signed": Decimal("5800.39"),
+            "card_currency": currency,
+            "entry_kind": "credit_card_payment",
+            "payment_closing_date": oct_,
+            "transaction_id": "current-payment",
+        },
+        {
+            "date": date(2026, 10, 16),
+            "card_amount_signed": Decimal("-218"),
+            "card_currency": currency,
+            "entry_kind": "expense",
+            "transaction_id": "new-charge",
+        },
+    ]
+    rows = _build_statement_drafts(
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal("10538.48"),
+        first_cycle_start=date(2026, 8, 14),
+        as_of=date(2026, 10, 17),
+        currency=currency,
+        flows=flows,
+    )
+    by_date = {row.cycle.closing_date: row for row in rows}
+    assert sum(by_date[sept].daily_payments) == Decimal("4738.09")
+    assert sum(by_date[oct_].daily_payments) == Decimal("5800.39")
+    assert sum(by_date[nov].daily_payments) == 0
+    assert by_date[oct_].daily_payments[
+        (date(2026, 10, 17) - by_date[oct_].cycle.cycle_start).days
+    ] == Decimal("5800.39")
+    # Posting-date balance still includes the prior bill's payment.
+    assert by_date[nov].statement_balance == Decimal("218")
+    assert by_date[nov].daily_statement_balances[-1] == Decimal("218")
+    assert "current-payment" in by_date[oct_].credit_transaction_ids
+    assert "current-payment" not in by_date[nov].credit_transaction_ids
