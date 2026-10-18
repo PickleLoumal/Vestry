@@ -1,8 +1,10 @@
+import { AppearanceSettingsPage } from './AppearanceSettingsPage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ICON_STYLE_STORAGE_KEY } from '@/components/icons/iconStylePreference'
 import { GeneralSettingsPage } from './GeneralSettingsPage'
 
 const authMocks = vi.hoisted(() => ({
@@ -64,6 +66,7 @@ function renderGeneralPage() {
 
 describe('GeneralSettingsPage', () => {
   beforeEach(() => {
+    localStorage.removeItem(ICON_STYLE_STORAGE_KEY)
     authMocks.updateProfile.mockReset().mockResolvedValue(undefined)
     authMocks.uploadAvatar.mockReset()
     toastMocks.success.mockReset()
@@ -71,6 +74,18 @@ describe('GeneralSettingsPage', () => {
     apiMocks.useListAccountsAccountsGet.mockReset()
     apiMocks.mutateAsync.mockReset()
     apiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
+  })
+
+  it('persists the icon style selected from Appearance settings', async () => {
+    apiMocks.useListLedgersLedgersGet.mockReturnValue({ data: { items: [] } })
+    render(<AppearanceSettingsPage />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Icon style' }))
+    await user.click(screen.getByRole('button', { name: 'Classic', exact: true }))
+    expect(localStorage.getItem(ICON_STYLE_STORAGE_KEY)).toBe('classic')
+    await user.click(screen.getByRole('combobox', { name: 'Icon style' }))
+    await user.click(screen.getByRole('button', { name: 'Vestry', exact: true }))
+    expect(localStorage.getItem(ICON_STYLE_STORAGE_KEY)).toBe('vestry')
   })
 
   it('shows the full ISO catalog when reporting currency is already HKD', async () => {
@@ -192,4 +207,31 @@ describe('GeneralSettingsPage', () => {
     await userEvent.type(search, 'Tokyo')
     expect(screen.getByRole('button', { name: /Japan \/ Tokyo.*UTC\+09:00/i })).toBeInTheDocument()
   })
+})
+
+it('switches global typography and retains weight when switching back to Inter', async () => {
+  apiMocks.useListLedgersLedgersGet.mockReturnValue({ data: { items: [] } })
+  apiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
+  render(<AppearanceSettingsPage />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('combobox', { name: 'Font', exact: true }))
+  await user.click(screen.getByRole('button', { name: 'SF Pro Rounded', exact: true }))
+  expect(document.documentElement.dataset.font).toBe('rounded')
+  await user.click(screen.getByRole('combobox', { name: 'Font weight', exact: true }))
+  await user.click(screen.getByRole('button', { name: 'Slightly heavier', exact: true }))
+  expect(document.documentElement.style.getPropertyValue('--vestry-font-weight-offset')).toBe('15')
+  await user.click(screen.getByRole('combobox', { name: 'Font', exact: true }))
+  await user.click(screen.getByRole('button', { name: 'Inter (Default)', exact: true }))
+  expect(JSON.parse(localStorage.getItem('vestry-typography')!)).toEqual({ font: 'inter', weight: '15' })
+  await user.click(screen.getByRole('combobox', { name: 'Font weight', exact: true }))
+  await user.click(screen.getByRole('button', { name: 'Default', exact: true }))
+})
+
+it('keeps appearance controls out of General', () => {
+  apiMocks.useListLedgersLedgersGet.mockReturnValue({ data: { items: [] } })
+  apiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
+  renderGeneralPage()
+  for (const name of ['Appearance', 'Icon style', 'Font', 'Font weight']) {
+    expect(screen.queryByRole('combobox', { name, exact: true })).not.toBeInTheDocument()
+  }
 })

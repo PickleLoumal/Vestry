@@ -81,7 +81,7 @@ describe('MoneyParts', () => {
     const root = screen.getByLabelText('25,000 HKD')
     expect(root.className).toContain('vestry-type-money')
     expect(root.className).toContain('whitespace-nowrap')
-    expect(root.className).toContain('tabular-nums')
+    expect(root.className).not.toContain('tabular-nums')
     expect(root.className).not.toContain('[font-weight:inherit]')
     expect(root.className).not.toContain('[letter-spacing:inherit]')
 

@@ -26,7 +26,7 @@ export const vestrySelectionMenuRadiusClassName =
   'rounded-[14px] sm:rounded-[14px] supports-[corner-shape:squircle]:rounded-[25.2px] sm:supports-[corner-shape:squircle]:rounded-[25.2px] supports-[corner-shape:squircle]:[corner-shape:squircle]'
 
 export const vestrySelectionMenuOptionClassName =
-  '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-foreground transition-colors focus-visible:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
+  '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[calc(-0.01em+var(--vestry-font-tracking-adjustment,0em))] text-foreground transition-colors focus-visible:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong'
 
 export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-border/90 bg-popover px-3 pt-2 pb-1 text-popover-foreground shadow-[0_1px_2px_rgba(0,0,0,calc(0.05*var(--shadow-strength))),0_14px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))] dark:shadow-[0_8px_16px_-4px_#0000001f]`
 
@@ -104,7 +104,7 @@ export function VestrySelectionMenuContent({
 
 export function VestrySelectionMenuLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-1 font-normal text-[13px] leading-4 tracking-[-0.01em] text-subtle">
+    <p className="mb-1 font-normal text-[13px] leading-4 tracking-[calc(-0.01em+var(--vestry-font-tracking-adjustment,0em))] text-subtle">
       {children}
     </p>
   )
@@ -116,7 +116,7 @@ export function VestrySelectionMenuSearchInput({ className, ...props }: Componen
     <>
       <input
         className={cn(
-          'h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[-0.01em] text-foreground outline-none placeholder:text-subtle focus-visible:outline-none',
+          'h-8 w-full shrink-0 border-0 bg-transparent px-0.5 text-[13px] tracking-[calc(-0.01em+var(--vestry-font-tracking-adjustment,0em))] text-foreground outline-none placeholder:text-subtle focus-visible:outline-none',
           className
         )}
         {...props}
@@ -191,7 +191,7 @@ export function VestrySelectionMenuOption({
       ) : null}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {value != null && value !== '' ? (
-        <span className="min-w-0 shrink-0 truncate text-right text-[11px] tracking-[-0.01em] text-subtle tabular-nums">
+        <span className="min-w-0 shrink-0 truncate text-right text-[11px] tracking-[calc(-0.01em+var(--vestry-font-tracking-adjustment,0em))] text-subtle tabular-nums">
           {value}
         </span>
       ) : null}
@@ -464,7 +464,7 @@ export function VestryItemAlignedSelection({
                 value={option.value}
                 disabled={option.disabled}
                 className={cn(
-                  'relative flex h-7 w-full cursor-default select-none items-center whitespace-nowrap rounded-[10px] px-1 pr-6 text-[13px] font-normal tracking-[-0.01em] text-foreground outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted/90 data-[state=checked]:bg-muted/90',
+                  'relative flex h-7 w-full cursor-default select-none items-center whitespace-nowrap rounded-[10px] px-1 pr-6 text-[13px] font-normal tracking-[calc(-0.01em+var(--vestry-font-tracking-adjustment,0em))] text-foreground outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted/90 data-[state=checked]:bg-muted/90',
                   itemClassName
                 )}
               >
@@ -625,7 +625,7 @@ export function VestrySelectionMenuNavRow({
       type="button"
       aria-expanded={active}
       className={cn(
-        '-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] transition-colors focus-visible:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+        '-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[calc(-0.01em+var(--vestry-font-tracking-adjustment,0em))] transition-colors focus-visible:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
         active ? 'bg-accent/90' : 'hover:bg-accent/90',
         className
       )}
@@ -793,7 +793,7 @@ export function VestrySelectionMenuBackLabel({
     <button
       type="button"
       onClick={onBack}
-      className="-mx-2 mb-1 flex h-7 w-[calc(100%+1rem)] items-center gap-1 rounded-[10px] px-2 text-left text-[13px] font-normal leading-4 tracking-[-0.01em] text-subtle transition-colors hover:bg-muted/90 hover:text-secondary-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+      className="-mx-2 mb-1 flex h-7 w-[calc(100%+1rem)] items-center gap-1 rounded-[10px] px-2 text-left text-[13px] font-normal leading-4 tracking-[calc(-0.01em+var(--vestry-font-tracking-adjustment,0em))] text-subtle transition-colors hover:bg-muted/90 hover:text-secondary-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
     >
       <ChevronLeft className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
       <span>{children}</span>

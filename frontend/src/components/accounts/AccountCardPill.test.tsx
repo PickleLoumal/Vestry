@@ -129,7 +129,7 @@ describe('AccountCardPill', () => {
       height: 'auto',
       fontSize: '13px',
       lineHeight: `${(16 * 13) / 12}px`,
-      fontWeight: '500',
+      fontWeight: 'calc(500 + var(--vestry-font-weight-offset, 0))',
       paddingBlock: '4px',
       paddingInlineStart: `${(7 * 13) / 12}px`,
       paddingInlineEnd: `${(8 * 13) / 12}px`,

@@ -16,8 +16,8 @@ describe('OverviewKpiCard', () => {
     expect(card).toHaveClass(
       'h-full',
       'font-normal',
-      '[--vestry-type-money-weight:400]',
-      '[--vestry-type-small-weight:400]'
+      '[--vestry-type-money-weight:var(--font-weight-normal)]',
+      '[--vestry-type-small-weight:var(--font-weight-normal)]'
     )
     expect(card).toHaveClass(OVERVIEW_OUTER_CARD_SHADOW_CLASS)
     expect(screen.getByText('Cash').closest('.vestry-type-small')).toHaveClass(

@@ -3,7 +3,7 @@
 .vestry-feedback-actions :is([data-button], .vestry-button) {
   font-family: var(--font-family-sans);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: 16px;
   letter-spacing: 0;
 }

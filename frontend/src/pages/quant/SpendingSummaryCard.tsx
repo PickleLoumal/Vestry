@@ -1,3 +1,4 @@
+import { useTypography } from '@/components/settings/typographyPreferences'
 import '@/lib/chartjsLineRegister'
 import { useTransactionCategoryBreakdown } from '@/components/transactions/api'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
@@ -32,6 +33,19 @@ import { getRelativePosition } from 'chart.js/helpers'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Line } from 'react-chartjs-2'
 import { useTheme } from 'next-themes'
+
+// Canvas tick fonts must follow the device-local font preference.
+function spendingTickFont({ chart }: { chart: ChartJS }) {
+  const root = document.documentElement
+  const offset = Number.parseFloat(getComputedStyle(root).getPropertyValue('--vestry-font-weight-offset')) || 0
+  return {
+    size: 10,
+    family: root.dataset.font === 'rounded'
+      ? getComputedStyle(chart.canvas).fontFamily
+      : '"Inter Variable", ui-sans-serif, system-ui',
+    weight: 400 + offset,
+  }
+}
 
 const TOP_CATEGORY_COUNT = 5
 
@@ -541,12 +555,13 @@ export function SpendingSummaryCard({
   const { currency: savedReportingCurrency } = useReportingCurrency()
   const reportingCurrency = savedReportingCurrency ?? ''
   const { resolvedTheme } = useTheme()
+  const typography = useTypography()
   const chartRef = useRef<ChartJS<'line'>>(null)
   // Canvas colors are resolved from the same CSS tokens after the root theme changes.
   useEffect(() => {
     const frame = requestAnimationFrame(() => chartRef.current?.update('none'))
     return () => cancelAnimationFrame(frame)
-  }, [resolvedTheme])
+  }, [resolvedTheme, typography.font, typography.weight])
   const [flowMode, setFlowMode] = useState<SpendFlowMode>('expense')
   const [chartHoverPoint, setChartHoverPoint] = useState<ChartHoverPoint | null>(null)
   const chartHoverActiveRef = useRef(false)
@@ -851,7 +866,7 @@ export function SpendingSummaryCard({
         grid: { display: false },
         ticks: {
           color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--muted-foreground').trim(),
-          font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
+          font: spendingTickFont,
           maxRotation: 0,
           maxTicksLimit: period === '1w' ? 7 : period === '1m' ? 8 : undefined,
         },
@@ -864,7 +879,7 @@ export function SpendingSummaryCard({
         },
         ticks: {
           color: (context: { chart: ChartJS }) => getComputedStyle(context.chart.canvas).getPropertyValue('--muted-foreground').trim(),
-          font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
+          font: spendingTickFont,
           callback: (value: string | number) =>
             formatCurrency(
               Number(value),

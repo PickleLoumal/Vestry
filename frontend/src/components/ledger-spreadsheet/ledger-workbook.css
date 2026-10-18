@@ -51,7 +51,7 @@ body:has(.vestry-ledger-workbook) [role="tooltip"][class*="univer-"] {
   padding: 6px 10px;
   font-family: var(--font-family-sans);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: 1;
   box-shadow: 0 6px 18px -10px rgb(0 0 0 / calc(0.24 * var(--shadow-strength))), 0 1px 5px -3px rgb(0 0 0 / calc(0.16 * var(--shadow-strength)));
   filter: none;

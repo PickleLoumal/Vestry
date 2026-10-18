@@ -24,9 +24,9 @@
 
 .vestry-sidebar,
 .sidebar-menu-typography {
-  font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif);
   font-size: 13px;
-  font-weight: 450;
+  font-weight: calc(450 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: 0;
 }
@@ -35,7 +35,7 @@
   height: var(--sidebar-row-height);
   border-radius: 10px;
   font-size: 13px;
-  font-weight: 450;
+  font-weight: calc(450 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: 0;
   color: var(--sidebar-text);
@@ -61,7 +61,7 @@
 }
 .sidebar-section-title {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: 0;
   color: var(--sidebar-muted);
@@ -187,7 +187,7 @@
 }
 .sidebar-group-more {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   letter-spacing: 0;
   color: var(--muted-foreground);
 }
@@ -237,9 +237,9 @@
   background: var(--session-hover-surface);
   color: var(--session-hover-text);
   box-shadow: 0 0 0 .5px var(--session-hover-border), 0 8px 16px -4px #0000001f;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   font-size: 13px;
-  font-weight: 430;
+  font-weight: calc(430 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: normal;
   white-space: normal;
@@ -271,7 +271,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   font-size: 13px;
-  font-weight: 430;
+  font-weight: calc(430 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
 }
 .codex-session-hover-time {

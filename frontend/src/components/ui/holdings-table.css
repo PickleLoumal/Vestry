@@ -59,7 +59,7 @@
 .vestry-holdings-table thead th {
   background: var(--card);
   color: var(--holdings-muted);
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   font-size: var(--vestry-type-small-size);
   border-bottom: calc(var(--holdings-unit) * 1) solid var(--holdings-line);
 }
@@ -206,7 +206,7 @@
   border-radius: 5px;
   font-size: .78em;
   line-height: 1;
-  font-weight: 700;
+  font-weight: calc(700 + var(--vestry-font-weight-offset, 0));
 }
 .vestry-holdings-return[data-tone="positive"] .vestry-holdings-return-tag {
   background: var(--green-soft);

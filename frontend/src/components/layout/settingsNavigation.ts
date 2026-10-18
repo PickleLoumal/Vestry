@@ -13,6 +13,7 @@ import {
   Knowledge02Icon,
   SecurityCheckIcon,
   UserCircleIcon,
+  Sun03Icon,
 } from '@hugeicons/core-free-icons'
 
 type SidebarIcon = typeof UserCircleIcon
@@ -30,6 +31,7 @@ export type SettingsSearchResult = Pick<SettingsNavItem, 'text' | 'href' | 'icon
 }
 
 export const SETTINGS_PAGES = {
+  appearance: { text: 'Appearance', href: '/settings/appearance', icon: Sun03Icon },
   icons: { text: 'Icons', href: '/settings/icons', icon: Knowledge02Icon },
   general: { text: 'General', href: '/settings/general', icon: ComputerIcon },
   profile: { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
@@ -55,6 +57,13 @@ export const SETTINGS_FIELDS = {
     id: 'settings-appearance',
     text: 'Appearance',
     keywords: ['theme', 'light', 'dark', 'system', '外观'],
+  },
+  font: { id: 'settings-font', text: 'Font', keywords: ['字体', 'Inter', 'SF Pro Rounded', '圆润'] },
+  fontWeight: { id: 'settings-font-weight', text: 'Font weight', keywords: ['字重', '粗细', 'bold'] },
+  iconStyle: {
+    id: 'settings-icon-style',
+    text: 'Icon style',
+    keywords: ['icons', 'classic', 'vestry', '图标'],
   },
   timezone: { id: 'settings-timezone', text: 'Timezone', keywords: ['time zone', '时区'] },
   currency: { id: 'settings-currency', text: 'Reporting currency', keywords: ['currency', '币种'] },
@@ -240,12 +249,12 @@ export function buildSettingsSections(
         {
           ...p.general,
           settings: [
-            f.appearance,
             f.timezone,
             f.currency,
             ...(showDesktopSettings ? [f.menuBar] : []),
           ],
         },
+        { ...p.appearance, settings: [f.appearance, f.iconStyle, f.font, f.fontWeight] },
         { ...p.icons, keywords: ['icon', 'palette', 'gradient', 'color', '图标', '渐变', '配色'] },
         { ...p.profile, settings: [f.avatar, f.name, f.username, f.bookkeeping] },
         {

@@ -11,9 +11,9 @@
   --approval-radius: 16px;
   --approval-row-radius: 12px;
   color: var(--approval-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   font-size: 13px;
-  font-weight: 430;
+  font-weight: calc(430 + var(--vestry-font-weight-offset, 0));
   letter-spacing: normal;
   -webkit-app-region: no-drag;
 }
@@ -80,7 +80,7 @@
   max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
 }
 
 .codex-approval-beta {
@@ -89,7 +89,7 @@
   margin-left: 3px;
   color: var(--subtle);
   font-size: 8px;
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   line-height: 0;
   vertical-align: baseline;
 }

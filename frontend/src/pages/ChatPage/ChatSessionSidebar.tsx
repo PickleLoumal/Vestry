@@ -1175,7 +1175,7 @@ export function ChatSessionSidebar({
             <input
               ref={renameInputRef}
               type="text"
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-[450] leading-5 tracking-normal text-foreground outline-none [font-family:inherit] focus:outline-none focus:ring-0"
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-[calc(450+var(--vestry-font-weight-offset,0))] leading-5 tracking-normal text-foreground outline-none [font-family:inherit] focus:outline-none focus:ring-0"
               value={renameDraft}
               maxLength={200}
               aria-label="Session name"

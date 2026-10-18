@@ -8,8 +8,7 @@
   --globalnav-text-dim: var(--muted-foreground); /* zinc-500 */
   --globalnav-font-size: 13px;
   /* Match the app-wide Inter-based CJK sans stack */
-  --globalnav-font-family:
-    "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --globalnav-font-family: var(--font-family-sans);
   --globalnav-logo-font: "Niconne", cursive;
 
   position: fixed;
@@ -56,13 +55,13 @@
 }
 
 .globalnav-date-today {
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   color: var(--globalnav-text); /* zinc-900 */
   margin-bottom: 2px;
 }
 
 .globalnav-paper-link {
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   text-decoration: none;
   color: var(--subtle); /* zinc-400 */
 }
@@ -119,13 +118,13 @@
 
 .globalnav-market-label {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   color: var(--strong); /* zinc-700 */
 }
 
 .globalnav-market-change {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   font-variant-numeric: tabular-nums;
 }
 
@@ -162,7 +161,7 @@
 
 .globalnav-link {
   font-size: 13px;
-  font-weight: 600;
+  font-weight: calc(600 + var(--vestry-font-weight-offset, 0));
   color: var(--strong);
   text-decoration: none;
   text-transform: capitalize;
@@ -262,7 +261,7 @@
 
 .globalnav-submenu-header {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   color: var(--muted-foreground);
   margin-bottom: 12px;
   font-family: var(--globalnav-font-family);
@@ -282,7 +281,7 @@
 
 .globalnav-submenu-link {
   font-size: 24px;
-  font-weight: 600;
+  font-weight: calc(600 + var(--vestry-font-weight-offset, 0));
   color: var(--foreground);
   text-decoration: none;
   letter-spacing: -0.01em;
@@ -308,7 +307,7 @@
 .globalnav-submenu-link--coming-soon::after {
   content: "Coming Soon";
   font-size: 10px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   margin-left: 8px;
   color: var(--muted-foreground);
   vertical-align: middle;
@@ -384,7 +383,7 @@
 .globalnav-sidebar-section-title {
   font-size: 13px;
   line-height: 16px;
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   color: var(--subtle); /* zinc-400 */
   margin-bottom: 20px;
   font-family: var(--globalnav-font-family);
@@ -394,7 +393,7 @@
 
 .globalnav-sidebar .globalnav-submenu-link {
   font-size: 18px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   padding: 6px 0;
   display: block;
   color: var(--foreground); /* zinc-900 */

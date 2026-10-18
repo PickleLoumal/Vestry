@@ -68,7 +68,7 @@ function ToolbarMoneyFlow({
       amount={amount}
       currency={currency}
       options={currencyMoneyOptions(currency)}
-      className={cn('tabular-nums', className)}
+      className={className}
     />
   )
 }
@@ -93,7 +93,6 @@ function KpiCurrencyParts({
       options={currencyMoneyOptions(currency)}
       animated
       className={cn(
-        'tabular-nums',
         leadingToneClassName,
         // NumberFlow ignores integer/minor classNames; fade cents via ::part.
         fadeFractional && '[&::part(fraction)]:opacity-50 [&::part(decimal)]:opacity-50'
@@ -110,7 +109,7 @@ function KpiCurrencyParts({
 /** MoM percent: solid color for full value + % (parent flex gap does not split digits). */
 function KpiPctParts({ pct, sign, className }: { pct: string; sign?: string; className?: string }) {
   return (
-    <span className={cn('tabular-nums', className)}>
+    <span className={className}>
       {sign}
       {pct}%
     </span>
@@ -229,7 +228,7 @@ function KpiMomRow({
             value={flatRatio}
             locales={TOOLBAR_NUMBER_LOCALES}
             format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
-            className="tabular-nums text-foreground"
+            className="text-foreground"
           />
         ) : (
           <KpiPctParts pct={mom.pct} className="text-foreground" />
@@ -249,7 +248,7 @@ function KpiMomRow({
           value={trendRatio}
           locales={TOOLBAR_NUMBER_LOCALES}
           format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
-          className={cn('tabular-nums', trendCls)}
+          className={trendCls}
         />
       ) : (
         <KpiPctParts pct={mom.pct} className={trendCls} />

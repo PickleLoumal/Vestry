@@ -341,7 +341,7 @@ export function BudgetingPage() {
                 className="font-sans text-foreground [font-synthesis:none]"
                 style={{
                   fontSize: 24,
-                  fontWeight: 500,
+                  fontWeight: 'var(--font-weight-medium)',
                   lineHeight: 1.33,
                   letterSpacing: '-0.012em',
                 }}

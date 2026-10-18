@@ -164,6 +164,10 @@ describe('SettingsLayout', () => {
     expect(results.getByRole('link', { name: 'Organize memory Memory' })).toBeInTheDocument()
     expect(results.getByRole('link', { name: 'Use memory in answers Memory' })).toBeInTheDocument()
 
+    fireEvent.change(search, { target: { value: 'font weight' } })
+    expect(screen.getByRole('link', { name: 'Font weight Appearance' })).toHaveAttribute(
+      'href', '/settings/appearance#settings-font-weight'
+    )
     fireEvent.change(search, { target: { value: 'time zone' } })
     expect(screen.getByRole('link', { name: 'Timezone General' })).toHaveAttribute(
       'href',

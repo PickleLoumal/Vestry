@@ -141,6 +141,10 @@ export const DesktopSettingsPage = preloadable(() =>
   }))
 )
 
+export const AppearanceSettingsPage = preloadable(() =>
+  import('@/pages/AppearanceSettingsPage').then((module) => ({ default: module.AppearanceSettingsPage }))
+)
+
 export const IconSettingsPage = preloadable(() =>
   import('@/pages/IconSettingsPage').then((module) => ({ default: module.IconSettingsPage }))
 )
@@ -161,6 +165,7 @@ const menuPages = {
   '/mobile': MobilePage,
   '/settings/profile': ProfilePage,
   '/settings/general': DesktopSettingsPage,
+  '/settings/appearance': AppearanceSettingsPage,
   '/settings/icons': IconSettingsPage,
   '/settings/data-controls': PrivacyDiagnosticsPage,
   '/settings/ai-models': AiModelsPage,

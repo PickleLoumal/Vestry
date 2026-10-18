@@ -108,7 +108,7 @@ export function SubscriptionPreviewDialog({
             </DialogTitle>
 
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="vestry-type-money text-foreground [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] [--vestry-type-money-weight:400]">
+              <span className="vestry-type-money text-foreground [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] [--vestry-type-money-weight:var(--font-weight-normal)]">
                 <MoneyParts
                   amount={subscription.amount}
                   currency={subscription.currency}

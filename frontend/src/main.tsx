@@ -1,3 +1,4 @@
+import { initializeTypography } from './components/settings/typographyPreferences'
 import { ThemeProvider } from 'next-themes'
 import { type ComponentType, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -32,6 +33,8 @@ async function loadApp(): Promise<ComponentType> {
   }
   return (await import('./App')).default
 }
+
+initializeTypography()
 
 async function bootstrap() {
   const telemetry =

@@ -307,8 +307,8 @@ export function AnimatedAmountInput({
               style={{
                 order: 4,
                 fontSize: 'var(--amount-currency-size, 14px)',
-                fontWeight: 400,
-                letterSpacing: 0,
+                fontWeight: 'var(--font-weight-normal)',
+                letterSpacing: '0',
                 lineHeight: 1,
                 marginLeft: 6,
                 marginBottom: 2,

@@ -8,7 +8,7 @@ import { MetricCard, type MetricCardProps } from './MetricCard'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
 export const OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME =
-  '[--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] [--vestry-type-money-weight:400]'
+  '[--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] [--vestry-type-money-weight:var(--font-weight-normal)]'
 
 export const OVERVIEW_KPI_GRID_CLASS_NAME = cn(
   'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4',
@@ -36,7 +36,7 @@ export function OverviewKpiValueRow({
       {change != null ? (
         <div
           className={cn(
-            'ml-auto flex min-h-4 shrink-0 items-center gap-x-1 whitespace-nowrap text-[11px] font-normal tabular-nums',
+            'ml-auto flex min-h-4 shrink-0 items-center gap-x-1 whitespace-nowrap text-[11px] font-normal',
             changeClassName
           )}
         >
@@ -93,7 +93,7 @@ export function OverviewKpiCard({
       labelClassName={cn('vestry-type-small quant-overview-title', labelClassName)}
       contentClassName={cn('!h-auto pt-3 pb-2', contentClassName)}
       className={cn(
-        'relative h-full font-normal [--vestry-type-money-weight:400] [--vestry-type-small-weight:400]',
+        'relative h-full font-normal [--vestry-type-money-weight:var(--font-weight-normal)] [--vestry-type-small-weight:var(--font-weight-normal)]',
         OVERVIEW_OUTER_CARD_SHADOW_CLASS,
         className
       )}
