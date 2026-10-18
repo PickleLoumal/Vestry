@@ -12,6 +12,11 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, Depends
 
+from vestry.config import settings
+from vestry.infrastructure.clients.weatherkit import (
+    WeatherKitConfigurationError,
+    fetch_current_weather,
+)
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 
@@ -77,23 +82,36 @@ async def get_environment(
     """
     Return environment context for Hong Kong: city, timezone, temperature, weather.
 
-    Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
+    Weather fetched from the configured provider. Successful results cached for 5 min.
+    WeatherKit requires credentials on a trusted server. No automatic provider fallback.
     """
     global _cache
 
     # Weather is location-scoped and cacheable. Timezone is user-scoped and
     # must always come from the authenticated profile, never from this cache.
-    if _cache and (time.time() - _cache[0]) < _CACHE_TTL:
+    if (
+        _cache
+        and (time.time() - _cache[0]) < _CACHE_TTL
+        and _cache[1].get("provider") == settings.weather_provider
+    ):
         return {**_cache[1], "timezone": current_user.timezone}
 
     result: dict[str, Any] = {
         "city": _CITY,
         "temperature": None,
         "weather": None,
+        "provider": settings.weather_provider,
+        "status": "unavailable",
+        "attribution": None,
     }
 
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
+            if settings.weather_provider == "weatherkit":
+                result.update(await fetch_current_weather(client, settings, _LAT, _LON))
+                result["status"] = "ok"
+                _cache = (time.time(), result)
+                return {**result, "timezone": current_user.timezone}
             resp = await client.get(
                 "https://api.open-meteo.com/v1/forecast",
                 params={
@@ -109,8 +127,18 @@ async def get_environment(
                     code = cw.get("weathercode")
                     if isinstance(code, int):
                         result["weather"] = _weather_label(code)
-    except Exception as exc:
-        logger.warning("open-meteo.com request failed", error=str(exc))
+                    if (
+                        result["temperature"] is not None
+                        and result["weather"] is not None
+                    ):
+                        result["status"] = "ok"
+    except WeatherKitConfigurationError:
+        result["status"] = "not_configured"
+        logger.warning("weatherkit_not_configured")
+    except Exception:
+        # Never log upstream response bodies, tokens or private-key file paths.
+        logger.warning("weather_request_failed", provider=settings.weather_provider)
 
-    _cache = (time.time(), result)
+    if result["status"] == "ok":
+        _cache = (time.time(), result)
     return {**result, "timezone": current_user.timezone}
