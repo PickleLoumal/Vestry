@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { motion, useReducedMotion } from 'framer-motion'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from '@/components/icons/AppIcons'
 import { Link } from 'react-router'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import {

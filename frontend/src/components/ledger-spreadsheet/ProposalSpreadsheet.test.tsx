@@ -373,7 +373,7 @@ describe('spreadsheet confirmation handoff', () => {
     const approvalStatus = screen.getByLabelText('Approval status')
     expect(approvalStatus).toHaveTextContent('Pending review')
     expect(approvalStatus.nextElementSibling).toBe(open)
-    expect(screen.getByText('Spreadsheet · CSV')).toBeInTheDocument()
+    expect(screen.getByText('CSV')).toBeInTheDocument()
     fireEvent.click(open)
     await screen.findByTestId('proposal-workbook')
     fireEvent.click(screen.getByRole('button', { name: 'Close Review.csv tab' }))

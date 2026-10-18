@@ -1,3 +1,4 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { useSidebarHoverPreview } from '@/components/layout/useSidebarHoverPreview'
 import { SidebarHoverPreview } from '@/components/layout/SidebarHoverPreview'
 import { AnimatedSidebarRow as AnimatedSessionRow, AnimatedSidebarGroup as AnimatedSessionGroup } from '@/components/layout/AnimatedSidebarEntry'
@@ -417,8 +418,9 @@ function SessionMetadataHoverContent({ session, loadData }: { session: SessionIn
         <div className="mt-1.5 flex flex-col gap-1">
           {session.automationId ? (
             <div className="flex min-w-0 items-start gap-1.5">
-              <HugeiconsIcon
-                icon={WorkflowCircle06Icon}
+              <VestryIcon
+                name="ui_clock"
+                classicIcon={WorkflowCircle06Icon}
                 size={16}
                 strokeWidth={1.5}
                 className="mt-0.5 shrink-0 text-subtle"
@@ -509,7 +511,7 @@ function AutomationSessionIndicator({
       title={title}
       className="flex size-4 shrink-0 items-center justify-center text-subtle"
     >
-      <HugeiconsIcon icon={WorkflowCircle06Icon} size={14} strokeWidth={1.6} aria-hidden />
+      <VestryIcon name="ui_clock" classicIcon={WorkflowCircle06Icon} size={14} strokeWidth={1.6} aria-hidden />
     </span>
   )
 }
@@ -1336,8 +1338,9 @@ export function ChatSessionSidebar({
               }}
             >
               {pendingAction === 'archive' ? <RunningSpinner aria-label="Archiving chat" className="size-3.5" /> : (
-                <HugeiconsIcon
-                  icon={Archive03Icon}
+                <VestryIcon
+                  name="archive_box"
+                  classicIcon={Archive03Icon}
                   size={15}
                   strokeWidth={1.5}
                   className="size-[15px]"

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { formatDistanceStrict, formatDistanceToNowStrict } from 'date-fns'
-import { CircleX, Clock3, Play, Radio, CalendarDays } from 'lucide-react'
+import { CircleX, Clock3, Play, Radio, CalendarDays } from '@/components/icons/AppIcons'
 import { lazy, Suspense } from 'react'
 import { Button } from '@/components/ui/Button'
 import { VestryCard } from '@/components/ui/VestryCard'

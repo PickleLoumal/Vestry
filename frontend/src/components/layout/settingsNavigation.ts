@@ -30,6 +30,7 @@ export type SettingsSearchResult = Pick<SettingsNavItem, 'text' | 'href' | 'icon
 }
 
 export const SETTINGS_PAGES = {
+  icons: { text: 'Icons', href: '/settings/icons', icon: Knowledge02Icon },
   general: { text: 'General', href: '/settings/general', icon: ComputerIcon },
   profile: { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
   plan: { text: 'Plan & usage', href: '/settings/plan-usage', icon: CreditCardIcon },
@@ -245,6 +246,7 @@ export function buildSettingsSections(
             ...(showDesktopSettings ? [f.menuBar] : []),
           ],
         },
+        { ...p.icons, keywords: ['icon', 'palette', 'gradient', 'color', '图标', '渐变', '配色'] },
         { ...p.profile, settings: [f.avatar, f.name, f.username, f.bookkeeping] },
         {
           ...p.plan,

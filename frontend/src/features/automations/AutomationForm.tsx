@@ -41,7 +41,7 @@ import {
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ChevronDown, Loader2, Plus, X } from 'lucide-react'
+import { ChevronDown, Loader2, Plus, X } from '@/components/icons/AppIcons'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { improveAutomationInstruction } from './api'

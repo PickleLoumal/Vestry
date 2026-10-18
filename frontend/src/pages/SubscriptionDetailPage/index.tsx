@@ -30,7 +30,7 @@ import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import type { CategoryResponse, SubscriptionResponse } from '@/shared/api/generated/model'
-import { CircleSlash, Loader2, Pencil, Trash2, TrendingUp, Zap } from 'lucide-react'
+import { CircleSlash, Loader2, Pencil, Trash2, TrendingUp, Zap } from '@/components/icons/AppIcons'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 

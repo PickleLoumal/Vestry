@@ -1,6 +1,6 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { cn } from '@/lib/utils'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown } from '@/components/icons/AppIcons'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useLandingNavOverDark } from './use-landing-nav-over-dark'

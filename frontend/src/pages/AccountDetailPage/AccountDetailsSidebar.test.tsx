@@ -91,3 +91,14 @@ describe('AccountDetailsSidebar current cycle', () => {
     expect(screen.getByText('Asset')).toBeInTheDocument()
   })
 })
+
+it('uses colored account artwork while retaining the utilization indicator', () => {
+  const { container } = render(<AccountCardInformation account={{ ...account, credit_card: { ...account.credit_card, utilization_pct: 29.7 } }} />)
+  for (const id of ['fin_billfold', 'fin_payment_card', 'fin_credit_facility_candidate_c1', 'ui_calendar_move_left', 'ui_calendar_move']) {
+    const icon = container.querySelector(`[data-vestry-icon="${id}"]`) as HTMLElement
+    expect(icon).not.toBeNull()
+    expect(icon).toHaveAttribute('data-vestry-icon', id)
+  }
+  expect(screen.getByText('29.7%')).toBeInTheDocument()
+  expect(screen.getByText('Utilization').parentElement?.querySelector('svg')).not.toBeNull()
+})

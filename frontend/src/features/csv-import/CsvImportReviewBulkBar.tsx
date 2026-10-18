@@ -20,7 +20,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { LoaderCircle } from 'lucide-react'
+import { LoaderCircle } from '@/components/icons/AppIcons'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { listCsvImportAccountOptions, listCsvImportCategoryOptions } from './api'

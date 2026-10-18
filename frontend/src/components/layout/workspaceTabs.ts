@@ -1,21 +1,10 @@
 import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import {
-  BookOpen02Icon,
-  Notification03Icon,
-  Calendar03Icon,
-  CreditCardChangeIcon,
-  DashboardSpeed01Icon,
-  Home03Icon,
-  Layers01Icon,
-  PencilEdit02Icon,
-  Target02Icon,
-  TransactionIcon,
-  WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
-import type { IconSvgElement } from '@hugeicons/react'
+import type { NavigationIconSource } from '@/components/icons/NavigationIcon'
 
-type WorkspaceTabIcon = IconSvgElement
+type WorkspaceTabIcon = NavigationIconSource
 
 export type WorkspaceTab = {
   chatSessionId?: string
@@ -46,29 +35,29 @@ type WorkspaceRoutePresentation = {
 
 const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
   { label: 'Mobile', icon: AppleLogoIcon, matches: (path) => path === '/mobile' },
-  { label: 'Notifications', icon: Notification03Icon, matches: (path) => path === '/notifications' },
-  { label: 'Overview', icon: Home03Icon, matches: (path) => path.startsWith('/quant') },
+  { label: 'Notifications', icon: 'bell', matches: (path) => path === '/notifications' },
+  { label: 'Overview', icon: 'housing', matches: (path) => path.startsWith('/quant') },
   {
     label: 'Transactions',
-    icon: TransactionIcon,
+    icon: 'fin_exchange',
     matches: (path) => path.startsWith('/transactions'),
   },
-  { label: 'Accounts', icon: WalletCardsIcon, matches: (path) => path.startsWith('/accounts') },
-  { label: 'Categories', icon: Layers01Icon, matches: (path) => path.startsWith('/categories') },
+  { label: 'Accounts', icon: 'wallet_vertical_unified_stroke', matches: (path) => path.startsWith('/accounts') },
+  { label: 'Categories', icon: 'ui_categories', matches: (path) => path.startsWith('/categories') },
   {
     label: 'Budgeting',
-    icon: DashboardSpeed01Icon,
+    icon: 'ui_budget_gauge',
     matches: (path) => path.startsWith('/budgeting'),
   },
-  { label: 'Goals', icon: Target02Icon, matches: (path) => path.startsWith('/goals') },
+  { label: 'Goals', icon: 'fin_savings_goal', matches: (path) => path.startsWith('/goals') },
   {
     label: 'Subscriptions',
-    icon: Calendar03Icon,
+    icon: 'subscriptions',
     matches: (path) => path.startsWith('/subscriptions'),
   },
   {
     label: 'Installments',
-    icon: CreditCardChangeIcon,
+    icon: 'fin_installment_steps',
     matches: (path) => path.startsWith('/installments'),
   },
   {
@@ -78,7 +67,7 @@ const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
   },
   {
     label: 'Memory',
-    icon: BookOpen02Icon,
+    icon: 'ui_book_open',
     matches: (path) => path === '/memory',
   },
 ]
@@ -106,7 +95,7 @@ export function resolveWorkspaceTab(href: string): Omit<WorkspaceTab, 'id'> {
     return {
       chatSessionId,
       href: normalizedHref(url),
-      icon: PencilEdit02Icon,
+      icon: 'pencil',
       label: url.searchParams.get('fresh') === '1' ? 'New chat' : 'Ask Vestry',
     }
   }
@@ -114,7 +103,7 @@ export function resolveWorkspaceTab(href: string): Omit<WorkspaceTab, 'id'> {
   const presentation = WORKSPACE_ROUTE_PRESENTATIONS.find((item) => item.matches(url.pathname))
   return {
     href: normalizedHref(url),
-    icon: presentation?.icon ?? Home03Icon,
+    icon: presentation?.icon ?? 'housing',
     label: presentation?.label ?? 'Vestry',
   }
 }
@@ -128,7 +117,7 @@ export function createChatWorkspaceTab(id: string, sessionId: string, label: str
     id,
     chatSessionId: sessionId,
     href: workspaceChatHref(sessionId, true),
-    icon: PencilEdit02Icon,
+    icon: 'pencil',
     label,
   }
 }

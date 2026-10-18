@@ -1,7 +1,7 @@
 import proposalDemoBackgroundUrl from '@/assets/landing/solution-proposal-background.png'
 import { DemoProposalCard } from '@/components/landing/DemoProposalCard'
 import { motion, useScroll, useTransform } from 'framer-motion'
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp } from '@/components/icons/AppIcons'
 import { useEffect, useRef, useState } from 'react'
 import { DEMO_BOOKING_GROUP, DEMO_INSTALLMENT_GROUP, DEMO_SUBSCRIPTION_GROUP } from './mockData'
 

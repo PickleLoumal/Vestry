@@ -24,8 +24,7 @@ import { RunningSpinner } from '@/components/ui/spinner'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
-import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import * as Popover from '@radix-ui/react-popover'
 import {
   type MotionValue,
@@ -76,7 +75,7 @@ export function isCsvAttachment(file: Pick<ChatFileAttachment, 'name' | 'mediaTy
   return /\.csv$/i.test(file.name) || file.mediaType.split(';')[0].trim() === 'text/csv'
 }
 export function ChatAttachmentIcon({ file }: { file: ChatWorkspaceFile }) {
-  return <WorkspaceIcon name={workspaceFileIcon(file)} className="!size-6 shrink-0" />
+  return <WorkspaceIcon name={workspaceFileIcon(file)} className="size-6 shrink-0" />
 }
 export function CsvPreviewButton({ file }: { file: ChatWorkspaceFile }) {
   const workspace = useContext(PreviewContext)
@@ -103,7 +102,7 @@ export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
           {file.name}
         </span>
         <span className="truncate text-xs text-muted-foreground">
-          {csv ? 'Spreadsheet · CSV' : file.mediaType}
+          {csv ? 'CSV' : file.mediaType}
         </span>
       </span>
       {'proposals' in file && (
@@ -444,6 +443,7 @@ function ChatWorkspace({
       <WorkspaceRow
         key={file.id}
         icon={workspaceFileIcon(file)}
+        className="[&_.cw-icon]:scale-125"
         onClick={() => open(file)}
         title={file.name}
       >
@@ -549,8 +549,9 @@ function ChatWorkspace({
           else showArtifacts()
         }}
       >
-        <HugeiconsIcon
-          icon={visible ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
+        <NavigationIcon
+          icon={visible ? 'ui_sidebar_collapse' : 'ui_sidebar_expand'}
+          style={{ transform: 'scaleX(-1)' }}
           size={16}
           strokeWidth={1.6}
           aria-hidden

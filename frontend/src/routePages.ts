@@ -141,6 +141,10 @@ export const DesktopSettingsPage = preloadable(() =>
   }))
 )
 
+export const IconSettingsPage = preloadable(() =>
+  import('@/pages/IconSettingsPage').then((module) => ({ default: module.IconSettingsPage }))
+)
+
 // Exact menu destinations. Detail routes retain their own lazy entrypoints.
 const menuPages = {
   '/quant': QuantPage,
@@ -157,6 +161,7 @@ const menuPages = {
   '/mobile': MobilePage,
   '/settings/profile': ProfilePage,
   '/settings/general': DesktopSettingsPage,
+  '/settings/icons': IconSettingsPage,
   '/settings/data-controls': PrivacyDiagnosticsPage,
   '/settings/ai-models': AiModelsPage,
   '/settings/ai-providers': AiProviderKeysPage,

@@ -5,14 +5,14 @@ import {
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
 import { Moon02Icon, Sun03Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { useTheme } from 'next-themes'
 import { useId, useRef, useState } from 'react'
 
 const choices = [
-  { value: 'light', label: 'Light', icon: Sun03Icon },
-  { value: 'dark', label: 'Dark', icon: Moon02Icon },
-  { value: 'system', label: 'System', icon: ComputerIcon },
+  { value: 'light', label: 'Light', icon: Sun03Icon, vestryIcon: 'sun' },
+  { value: 'dark', label: 'Dark', icon: Moon02Icon, vestryIcon: 'moon_crescent' },
+  { value: 'system', label: 'System', icon: ComputerIcon, vestryIcon: 'electronics' },
 ] as const
 
 /** Device-local appearance, selected from the avatar menu's L2 panel. */
@@ -43,7 +43,7 @@ export function AppearanceSettings({ open: controlledOpen, onOpenChange }: {
         label="Appearance"
         className="sidebar-menu-typography h-[26px] gap-1.5"
         value={theme === 'system' ? `System (${resolvedTheme === 'dark' ? 'Dark' : 'Light'})` : current.label}
-        icon={<HugeiconsIcon icon={current.icon} size={15} strokeWidth={1.6} aria-hidden />}
+        icon={<NavigationIcon icon={current.vestryIcon} classicIcon={current.icon} size={15} strokeWidth={1.6} aria-hidden />}
         active={open}
         aria-controls={open ? optionsId : undefined}
         onSelect={() => setOpen(!open)}
@@ -70,12 +70,12 @@ export function AppearanceSettings({ open: controlledOpen, onOpenChange }: {
           }}
         >
           <div ref={panel} id={optionsId}>
-            {choices.map(({ value, label, icon }) => (
+            {choices.map(({ value, label, icon, vestryIcon }) => (
               <VestrySelectionMenuOption
                 key={value}
                 className="sidebar-menu-typography h-[26px] gap-1.5"
                 label={label}
-                icon={<HugeiconsIcon icon={icon} size={16} strokeWidth={1.6} aria-hidden />}
+                icon={<NavigationIcon icon={vestryIcon} classicIcon={icon} size={16} strokeWidth={1.6} aria-hidden />}
                 selected={theme === value}
                 onSelect={() => {
                   setTheme(value)

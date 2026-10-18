@@ -43,7 +43,7 @@ import {
 	LoaderCircle,
 	Utensils,
 	Landmark,
-} from "lucide-react";
+} from "../../../../frontend/src/components/icons/AppIcons";
 import "@fontsource-variable/inter/index.css";
 import "../vestryRemotion.css";
 

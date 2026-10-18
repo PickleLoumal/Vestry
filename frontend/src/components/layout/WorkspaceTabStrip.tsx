@@ -1,6 +1,5 @@
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
-import { Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import { type KeyboardEvent, forwardRef, useRef } from 'react'
 
@@ -60,7 +59,7 @@ const AnimatedWorkspaceTab = forwardRef<
         onClick={onSelect}
         onKeyDown={onKeyDown}
       >
-        <HugeiconsIcon icon={tab.icon} size={15} strokeWidth={1.6} className="shrink-0" />
+        <NavigationIcon icon={tab.icon} size={15} strokeWidth={1.6} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
       </button>
       <button
@@ -70,7 +69,7 @@ const AnimatedWorkspaceTab = forwardRef<
         className="electron-no-drag absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-subtle opacity-0 outline-none transition-[background-color,color,opacity] hover:bg-surface-pressed/60 hover:text-strong focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-border-strong group-hover/tab:opacity-100"
         onClick={onClose}
       >
-        <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={1.8} aria-hidden />
+        <NavigationIcon icon="ui_close" size={10} strokeWidth={1.8} aria-hidden />
       </button>
     </motion.div>
   )
@@ -158,7 +157,7 @@ export function WorkspaceTabStrip({
         className="electron-no-drag flex size-8 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground outline-none transition-colors hover:bg-surface-pressed/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-border-strong"
         onClick={() => focusTab(onCreateTab(), tabRefs.current)}
       >
-        <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.7} aria-hidden />
+        <NavigationIcon icon="ui_add" size={15} strokeWidth={1.7} aria-hidden />
       </button>
     </div>
   )

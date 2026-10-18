@@ -78,3 +78,17 @@ describe('InstallmentStatRail', () => {
     expect(screen.queryByLabelText('1,000.00 HKD')).not.toBeInTheDocument()
   })
 })
+
+it('uses colored Edition52 artwork for all four installment KPI titles', () => {
+  render(<InstallmentStatRail installments={[]} baseCurrency="HKD" />)
+  for (const [label, id] of [
+    ['Monthly equivalent', 'fin_recurring_payment'],
+    ['Outstanding', 'fin_invoice'],
+    ['Active plans', 'ui_calendar_confirm'],
+    ['Due in 7 days', 'calendar'],
+  ]) {
+    const icon = screen.getByText(label).parentElement?.querySelector('[data-vestry-icon]') as HTMLElement
+    expect(icon).toHaveAttribute('data-vestry-icon', id)
+    expect(icon).toHaveAttribute('data-vestry-icon', id)
+  }
+})

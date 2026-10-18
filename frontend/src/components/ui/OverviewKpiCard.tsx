@@ -1,3 +1,6 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import { KPI_ICON_MIGRATION } from '@/components/icons/kpiIconMigration'
+import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
@@ -52,17 +55,30 @@ export function OverviewKpiCard({
   contentClassName,
   children,
   ...props
-}: Omit<MetricCardProps, 'layout' | 'padding'> & { titleIcon?: IconSvgElement }) {
+}: Omit<MetricCardProps, 'layout' | 'padding'> & { titleIcon?: IconSvgElement | VestryIconName }) {
+  const vestryIcon =
+    typeof titleIcon === 'string' ? titleIcon : titleIcon && KPI_ICON_MIGRATION.get(titleIcon)
   const title =
     titleIcon && label ? (
       <span className="flex min-w-0 items-center gap-1.5">
-        <HugeiconsIcon
-          icon={titleIcon}
-          size={13}
-          strokeWidth={1.7}
-          className="size-[13px] shrink-0 text-subtle"
-          aria-hidden
-        />
+        {vestryIcon ? (
+          <VestryIcon
+            name={vestryIcon}
+            classicIcon={typeof titleIcon === 'string' ? undefined : titleIcon}
+            size={13}
+            mode="multicolor"
+            className="size-[13px] shrink-0"
+            style={{ scale: 1.2 }}
+          />
+        ) : (
+          <HugeiconsIcon
+            icon={titleIcon as IconSvgElement}
+            size={13}
+            strokeWidth={1.7}
+            className="size-[13px] shrink-0 text-subtle"
+            aria-hidden
+          />
+        )}
         <span className="truncate">{label}</span>
       </span>
     ) : (

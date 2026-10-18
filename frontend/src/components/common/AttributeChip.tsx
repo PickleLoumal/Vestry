@@ -1,9 +1,11 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { forwardRef, type ButtonHTMLAttributes, type ComponentProps } from 'react'
 
 export type AttributeChipProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value'> & {
-  icon?: ComponentProps<typeof HugeiconsIcon>['icon']
+  icon?: ComponentProps<typeof HugeiconsIcon>['icon'] | VestryIconName
   label: string
   previousValue?: string
   value?: string | null
@@ -36,7 +38,9 @@ export const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
     >
       {children ?? (
         <>
-          {icon ? (
+          {typeof icon === 'string' ? (
+            <VestryIcon name={icon} size={16} />
+          ) : icon ? (
             <HugeiconsIcon
               icon={icon}
               size={14}

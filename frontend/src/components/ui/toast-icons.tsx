@@ -25,7 +25,7 @@ import {
   Upload01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { CircleCheck } from 'lucide-react'
+import { CircleCheck } from '@/components/icons/AppIcons'
 import { ArrowReloadHorizontalIcon } from '@/components/common/sharpArrowIcons'
 
 const icon = (value: IconSvgElement) => (

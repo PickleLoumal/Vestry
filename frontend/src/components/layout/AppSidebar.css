@@ -1,10 +1,25 @@
 .vestry-sidebar {
   --sidebar-text: var(--strong);
-  --sidebar-muted: var(--muted-foreground);
-  --sidebar-hover: var(--muted);
-  --sidebar-selected: var(--accent);
+  --sidebar-muted: #77777f;
+  --sidebar-hover: #f2f2f4;
+  --sidebar-selected: #e9e9ed;
+  --sidebar-selected-hover: #e3e3e8;
+  --sidebar-active-text: var(--foreground);
+  --sidebar-hover-text: var(--foreground);
   --sidebar-row-height: 30px;
   color: var(--sidebar-text);
+}
+
+/* Sidebar roles are independent of content cards and popovers. */
+.dark .vestry-sidebar {
+  --sidebar-text: #969696;
+  --sidebar-muted: #969696;
+  --sidebar-hover: #191919;
+  --sidebar-selected: #242424;
+  --sidebar-selected-hover: #2a2a2a;
+  --sidebar-active-text: #ffffff;
+  --sidebar-hover-text: #dedede;
+  background-color: #0b0b0b;
 }
 
 .vestry-sidebar,
@@ -29,11 +44,15 @@
 .sidebar-row:hover,
 .sidebar-row:has(:focus-visible) {
   background: var(--sidebar-hover);
+  color: var(--sidebar-hover-text);
 }
 .sidebar-row[aria-current="page"],
 .sidebar-row[data-active="true"] {
   background: var(--sidebar-selected);
-  color: var(--foreground);
+  color: var(--sidebar-active-text);
+}
+.sidebar-row:is([aria-current="page"], [data-active="true"]):hover {
+  background: var(--sidebar-selected-hover);
 }
 .sidebar-row:focus-visible,
 .sidebar-row button:focus-visible {

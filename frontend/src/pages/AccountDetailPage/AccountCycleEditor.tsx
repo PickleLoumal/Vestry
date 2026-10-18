@@ -1,3 +1,5 @@
+import { CalendarCheckIn01Icon, CalendarCheckOut01Icon } from '@hugeicons/core-free-icons'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import type { AccountResponse } from '@/shared/api'
@@ -8,8 +10,6 @@ import {
 } from '@/shared/api/generated/endpoints/accounts/accounts'
 import {
   ArrowRight01Icon,
-  CalendarCheckIn01Icon,
-  CalendarCheckOut01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -65,7 +65,7 @@ export function AccountCycleEditor({ account }: { account: AccountResponse }) {
   function datePicker(
     field: keyof CycleDates,
     label: string,
-    icon: ComponentProps<typeof HugeiconsIcon>['icon']
+    icon: ComponentProps<typeof NavigationIcon>['icon']
   ) {
     const value = dates[field]
     const date = value ? parseISO(value) : null
@@ -80,8 +80,9 @@ export function AccountCycleEditor({ account }: { account: AccountResponse }) {
         triggerClassName={dateTriggerClassName}
         trigger={
           <>
-            <HugeiconsIcon
+            <NavigationIcon
               icon={icon}
+              classicIcon={field === 'closing_date' ? CalendarCheckIn01Icon : CalendarCheckOut01Icon}
               size={16}
               strokeWidth={1.7}
               className="shrink-0 text-muted-foreground"
@@ -103,7 +104,7 @@ export function AccountCycleEditor({ account }: { account: AccountResponse }) {
   return (
     <div className="min-w-0 space-y-3" aria-busy={busy}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        {datePicker('closing_date', 'Edit statement date', CalendarCheckIn01Icon)}
+        {datePicker('closing_date', 'Edit statement date', 'ui_calendar_move_left')}
         <HugeiconsIcon
           icon={ArrowRight01Icon}
           size={14}
@@ -111,7 +112,7 @@ export function AccountCycleEditor({ account }: { account: AccountResponse }) {
           className="shrink-0 text-muted-foreground"
           aria-hidden
         />
-        {datePicker('due_date', 'Edit payment due date', CalendarCheckOut01Icon)}
+        {datePicker('due_date', 'Edit payment due date', 'ui_calendar_move')}
       </div>
       {error && (
         <p role="alert" className="text-xs text-destructive">

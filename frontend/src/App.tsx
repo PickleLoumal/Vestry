@@ -38,6 +38,7 @@ import {
   ArchivedChatsPage,
   OnboardingPage,
   DesktopSettingsPage,
+  IconSettingsPage,
 } from './routePages'
 import { NavigationStateProvider } from './components/layout/NavigationState'
 import NotificationsPage from '@/features/notifications/NotificationsPage'
@@ -157,6 +158,7 @@ function AppContent() {
                 <Route index element={<Navigate to="general" replace />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="general" element={<DesktopSettingsPage />} />
+                <Route path="icons" element={<IconSettingsPage />} />
                 <Route path="desktop" element={<Navigate to="/settings/general" replace />} />
                 <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
                 <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />

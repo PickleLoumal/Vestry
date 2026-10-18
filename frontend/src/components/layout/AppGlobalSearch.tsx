@@ -1,3 +1,4 @@
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
@@ -39,7 +40,6 @@ import {
   WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -331,7 +331,7 @@ export function AppGlobalSearch({
         aria-keyshortcuts="Meta+K Control+K"
         title="Search Vestry · ⌘K"
       >
-        <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon={Search01Icon} size={16} style={{ scale: 1 }} strokeWidth={1.6} aria-hidden />
         {collapsed || triggerAppearance === 'icon' ? null : (
           <>
             <span className="min-w-0 flex-1 truncate">Search Vestry</span>
@@ -376,7 +376,7 @@ export function AppGlobalSearch({
                     className={COMMAND_ITEM_CLASS_NAME}
                     aria-keyshortcuts="Meta+T Control+T"
                   >
-                    <HugeiconsIcon
+                    <NavigationIcon
                       icon={TransactionIcon}
                       size={14}
                       strokeWidth={1.7}
@@ -392,7 +392,7 @@ export function AppGlobalSearch({
                     className={COMMAND_ITEM_CLASS_NAME}
                     aria-keyshortcuts="Meta+N Control+N"
                   >
-                    <HugeiconsIcon
+                    <NavigationIcon
                       icon={PencilEdit02Icon}
                       size={14}
                       strokeWidth={1.7}
@@ -451,7 +451,7 @@ export function AppGlobalSearch({
                               total={installmentProgress.installments_total}
                             />
                           ) : (
-                            <HugeiconsIcon
+                            <NavigationIcon
                               icon={presentation.icon}
                               size={14}
                               strokeWidth={1.7}
@@ -478,7 +478,7 @@ export function AppGlobalSearch({
                               {item.subtitle ? (
                                 <span className="flex min-w-0 items-center gap-1">
                                   {item.entity === 'subscription' ? (
-                                    <HugeiconsIcon
+                                    <NavigationIcon
                                       icon={RepeatIcon}
                                       size={8}
                                       strokeWidth={1.5}

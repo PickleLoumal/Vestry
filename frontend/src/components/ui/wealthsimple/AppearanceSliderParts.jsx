@@ -624,6 +624,8 @@ function AppearanceLinearSlider({
 }
 function AppearanceStepSlider({
   value: value,
+  includeEndpoints = false,
+  valueText,
   onChange: onChange,
   steps = 4,
   label: label,
@@ -647,7 +649,7 @@ function AppearanceStepSlider({
       bump: bump,
       kicking: kicking
     } = useBoundaryKick(!reducedMotion),
-    C = e => e / steps,
+    C = e => includeEndpoints ? (e - 1) / Math.max(1, steps - 1) : e / steps,
     track = useTrackSpring(C(value), dragging, !reducedMotion),
     press = useDiscreteSpring(dragging && !reducedMotion ? 1 : 0, PRESS_SPRING, !reducedMotion).value,
     speed = clamp(Math.abs(track.velocity) / VELOCITY_SCALE, 0, 1),
@@ -664,7 +666,7 @@ function AppearanceStepSlider({
         origin: t,
         travel: r
       } = geometry.current;
-      return clamp(Math.round((e - t) / r * steps), 1, steps);
+      return clamp(includeEndpoints ? Math.round((e - t) / r * (steps - 1)) + 1 : Math.round((e - t) / r * steps), 1, steps);
     },
     handlePointerDown = e => {
       e.preventDefault(), setKeyboardMode(!1), sliderRef.current?.focus(), measure(), held.current = !0, setDragging(!0), e.currentTarget.setPointerCapture?.(e.pointerId), onChange(stepAtPointer(e.clientX));
@@ -696,11 +698,12 @@ function AppearanceStepSlider({
       o === value && a !== value && bump(Math.sign(a - value)), onChange(o);
     },
     stretch = Math.max(clamp(Math.abs(overdrag) / MAX_OVERSHOOT, 0, 1), Math.abs(kick)),
-    segmentWidth = (trackWidth - SEGMENT_GAP * (steps - 1)) / steps,
+    segmentCount = includeEndpoints ? Math.max(1, steps - 1) : steps,
+    segmentWidth = (trackWidth - SEGMENT_GAP * (segmentCount - 1)) / segmentCount,
     filledWidth = track.fill * trackWidth,
     lens = lensGeometry(press, speed, Math.sign(track.velocity) || 1),
     segmentFraction = (segmentWidth + SEGMENT_GAP) / trackWidth;
-  return <div ref={sliderRef} role={`slider`} tabIndex={0} aria-label={label} aria-valuemin={1} aria-valuemax={steps} aria-valuenow={value} aria-valuetext={`${value} of ${steps}`} className={`ws-slider`} data-kb={keyboardMode ? `` : void 0} onKeyDown={handleKeyDown} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} style={sliderStyle({
+  return <div ref={sliderRef} role={`slider`} tabIndex={0} aria-label={label} aria-valuemin={1} aria-valuemax={steps} aria-valuenow={value} aria-valuetext={valueText ?? `${value} of ${steps}`} className={`ws-slider`} data-kb={keyboardMode ? `` : void 0} onKeyDown={handleKeyDown} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} style={sliderStyle({
     dragging: dragging,
     overN: stretch,
     stretchDir: overdrag < 0 || kick < 0 ? -1 : 1,
@@ -711,7 +714,7 @@ function AppearanceStepSlider({
       width: `100%`,
       height: TRACK_HEIGHT
     }}><RefractedTrack frac={track.thumb} lens={lens} trackW={trackWidth} kick={kick} filterId={`lens-stepped`} map={lensMap} glass={glass}>{Array.from({
-          length: steps
+          length: segmentCount
         }, (e, t) => {
           let n = t * (segmentWidth + SEGMENT_GAP);
           return <div style={{

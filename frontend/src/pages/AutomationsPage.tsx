@@ -1,3 +1,4 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
@@ -68,6 +69,7 @@ const SUGGESTIONS = [
     schedule: 'Weekdays at 8:00 AM',
     description: 'Start each weekday with a summary of your accounts, calendar, and priorities',
     icon: MessageNotification02Icon,
+    vestryIcon: 'sunrise',
     color: 'text-blue-ink',
   },
   {
@@ -75,6 +77,7 @@ const SUGGESTIONS = [
     schedule: 'Fridays at 4:00 PM',
     description: 'Turn your recent financial activity into a concise status update every Friday',
     icon: WorkflowCircle06Icon,
+    vestryIcon: 'ui_calendar_repeat',
     color: 'text-violet-ink',
   },
   {
@@ -82,6 +85,7 @@ const SUGGESTIONS = [
     schedule: 'Weekdays at 9:00 AM',
     description: 'Review recent activity and flag anything that needs your attention',
     icon: Calendar03Icon,
+    vestryIcon: 'ui_calendar_confirm',
     color: 'text-emerald-ink',
   },
 ] as const
@@ -257,11 +261,12 @@ export function AutomationsPage() {
                     }
                     className="group flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle"
                   >
-                    <HugeiconsIcon
-                      icon={suggestion.icon}
+                    <VestryIcon
+                      name={suggestion.vestryIcon}
+                      classicIcon={suggestion.icon}
                       size={16}
                       strokeWidth={1.8}
-                      className={`mt-0.5 shrink-0 ${suggestion.color}`}
+                      className={`mt-0.5 shrink-0 scale-125 ${suggestion.color}`}
                     />
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-baseline gap-x-2">

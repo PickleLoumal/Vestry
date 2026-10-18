@@ -649,6 +649,8 @@ describe('AccountTransactionCreateForm', () => {
     await user.click(screen.getByRole('button', { name: 'Date: Today' }))
 
     const customOption = screen.getByRole('button', { name: 'Custom…' })
+    expect(customOption.querySelector('svg[data-vestry-icon="calendar"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Date: Today' }).querySelector('svg[data-vestry-icon="calendar"]')).not.toBeNull()
     expect(customOption).toBeInTheDocument()
     expect(customOption.querySelector('svg')).toBeTruthy()
     expect(screen.getByRole('button', { name: /^Today/ })).toBeInTheDocument()

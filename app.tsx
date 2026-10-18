@@ -17,7 +17,7 @@ import {
   Clock,
   Circle,
   Activity
-} from 'lucide-react';
+} from './frontend/src/components/icons/AppIcons';
 
 /**
  * VESTRY TERMINAL v17.5 "THE SWISS INTELLIGENCE"

@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { PieChartIcon, WalletCardsIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { Link } from 'react-router'
 import { BudgetForecastProgressChart } from './BudgetForecastProgressChart'
 import { BudgetHealthStatus } from './BudgetHealthStatus'
@@ -93,8 +93,9 @@ function MonthlyBudgetDetails({ line }: { line: MonthlyBudgetHoverSummary }) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h3 className="flex items-center gap-2 text-[13px] font-medium text-foreground">
-              <HugeiconsIcon
-                icon={WalletCardsIcon}
+              <VestryIcon
+                name="ui_budget_gauge"
+                classicIcon={WalletCardsIcon}
                 size={17}
                 strokeWidth={1.7}
                 className="text-muted-foreground"
@@ -164,8 +165,9 @@ function MonthlyBudgetDetails({ line }: { line: MonthlyBudgetHoverSummary }) {
       <div className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-2 text-[13px] font-medium text-foreground">
-            <HugeiconsIcon
-              icon={PieChartIcon}
+            <VestryIcon
+              name="fin_asset_allocation_study_a1"
+              classicIcon={PieChartIcon}
               size={16}
               strokeWidth={1.7}
               className="text-muted-foreground"

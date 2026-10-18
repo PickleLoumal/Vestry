@@ -1,3 +1,7 @@
+import { VestryIcon } from "@/components/icons/VestryIcon";
+import type { VestryIconName } from "@/components/icons/vestryIconCatalog";
+import { useIconStyle } from "@/components/icons/iconStylePreference";
+import { NavigationIcon } from "@/components/icons/NavigationIcon";
 import { useVerticalScrollFade } from "@/hooks/useVerticalScrollFade";
 import {
 	VestrySelectionMenuLabel,
@@ -5,22 +9,23 @@ import {
 	VestrySelectionMenuOption,
 } from "@/components/ui/vestry-selection-menu";
 import { BookOpen02Icon, Chatting01Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+
 import {
 	AnimatePresence,
 	motion,
 	useAnimationControls,
 	useReducedMotion,
 } from "framer-motion";
-import { Calculator, ChevronDown, FileArchive, FileCode, FileImage, FileJson, FileSpreadsheet, FileText } from "lucide-react";
+import { ChevronDown, FileArchive, FileCode, FileImage, FileJson, FileSpreadsheet, FileText } from "@/components/icons/AppIcons";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import assets from "./codexWorkspaceAssets.json";
 import "./workspaceChrome.css";
 
-type FileIconName = "spreadsheet" | "text-file" | "json" | "code" | "image" | "pdf" | "archive";
+type FileIconName = "csv" | "spreadsheet" | "text-file" | "json" | "code" | "image" | "pdf" | "archive";
 export type WorkspaceIconName = keyof typeof assets | FileIconName | "memory" | "conversation" | "usage";
 const fileIcons = {
+  csv: { Icon: FileSpreadsheet, color: "text-[#518568] dark:text-[#84b59a]" },
   spreadsheet: { Icon: FileSpreadsheet, color: "text-green-700 dark:text-green-400" },
   json: { Icon: FileJson, color: "text-amber-700 dark:text-amber-400" },
   code: { Icon: FileCode, color: "text-violet-600 dark:text-violet-400" },
@@ -31,10 +36,22 @@ const fileIcons = {
   document: { Icon: FileText, color: "" },
 };
 
+const workspaceSymbols = {
+  csv: "ui_file_csv",
+  pdf: "ui_file_pdf",
+  json: "ui_file_json",
+  "text-file": "file",
+  document: "file",
+  archive: "archive_box",
+  memory: "ui_book_open",
+  conversation: "social",
+} satisfies Partial<Record<WorkspaceIconName, VestryIconName>>;
+
 /** One file-type mapping for attachment cards, artifact lists and preview tabs. */
 export function workspaceFileIcon({ name, mediaType }: { name: string; mediaType: string }): FileIconName {
   const type = mediaType.split(";")[0].trim().toLowerCase();
-  if (/\.(csv|tsv|xlsx?|ods)$/i.test(name) || ["text/csv", "text/tab-separated-values", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet"].includes(type)) return "spreadsheet";
+  if (/\.csv$/i.test(name) || type === "text/csv") return "csv";
+  if (/\.(tsv|xlsx?|ods)$/i.test(name) || ["text/csv", "text/tab-separated-values", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet"].includes(type)) return "spreadsheet";
   if (/\.(json|jsonl|ndjson)$/i.test(name) || type === "application/json" || type.endsWith("+json") || type === "application/x-ndjson") return "json";
   if (/\.pdf$/i.test(name) || type === "application/pdf") return "pdf";
   if (/\.(png|jpe?g|gif|webp|svg|avif|heic)$/i.test(name) || type.startsWith("image/")) return "image";
@@ -48,27 +65,20 @@ export function WorkspaceIcon({
 	className = "",
 }: { name: WorkspaceIconName; className?: string }) {
 	const id = useId().replace(/:/g, "");
+  const iconStyle = useIconStyle();
+  if (name === "conversation" || name === "memory")
+    return <NavigationIcon icon={name === "memory" ? "ui_book_open" : "social"}
+      classicIcon={name === "memory" ? BookOpen02Icon : Chatting01Icon}
+      className={`cw-icon ${className}`} size={16} style={{ scale: 1.25 }} />;
+  if (iconStyle !== "classic") {
+    const symbol = workspaceSymbols[name as keyof typeof workspaceSymbols];
+    if (symbol)
+      return <VestryIcon name={symbol} size={16} inheritColor={name === "csv"}
+        className={`cw-icon ${name === "csv" ? fileIcons.csv.color : ""} ${className}`} />;
+  }
 	if (name === "usage")
-		return <Calculator className={`cw-icon ${className}`} size={16} aria-hidden="true" />;
-	if (name === "conversation")
-		return (
-			<HugeiconsIcon
-				icon={Chatting01Icon}
-				className={`cw-icon ${className}`}
-				size={16}
-				aria-hidden="true"
-			/>
-		);
-	if (name === "memory")
-		return (
-			<HugeiconsIcon
-				icon={BookOpen02Icon}
-				className={`cw-icon ${className}`}
-				size={16}
-				aria-hidden="true"
-			/>
-		);
-	if (name === "spreadsheet" || name === "document" || name === "text-file" || name === "json" || name === "code" || name === "image" || name === "pdf" || name === "archive") {
+		return <NavigationIcon icon="fin_calculator_polished_r10" className={`cw-icon ${className}`} size={16} aria-hidden="true" />;
+	if (name === "csv" || name === "spreadsheet" || name === "document" || name === "text-file" || name === "json" || name === "code" || name === "image" || name === "pdf" || name === "archive") {
 		const { Icon, color } = fileIcons[name];
 		return (
 			<Icon
@@ -87,6 +97,8 @@ export function WorkspaceIcon({
 			focusable="false"
 			className={`cw-icon ${className}`}
 			viewBox={asset.viewBox}
+      width={16}
+      height={16}
 			fill="none"
 			// biome-ignore lint/security/noDangerouslySetInnerHtml: Static SVG bodies extracted from the authorized local ASAR; no user input.
 			dangerouslySetInnerHTML={{ __html: body }}

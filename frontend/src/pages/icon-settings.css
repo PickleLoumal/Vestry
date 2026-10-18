@@ -1,0 +1,63 @@
+.icon-editor-layout { display:grid; grid-template-columns:150px minmax(200px,1fr) 230px; gap:24px; align-items:start; }
+.icon-editor-categories { display:flex; flex-direction:column; gap:1px; max-height:65vh; overflow:auto; }
+.icon-editor-grid { position:relative; display:grid; grid-template-columns:repeat(auto-fill,minmax(80px,1fr)); gap:12px; max-height:64vh; overflow:auto; padding:0 3px 3px; margin-top:12px; }
+.icon-editor-tile { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:12px; height:108px; padding:0 4px 10px; border:1px solid transparent; border-radius:16px; background:transparent; }
+.icon-editor-tile > span:not(.icon-editor-custom) { font-size:10px; line-height:14px; max-width:100%; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.icon-editor-tile[aria-pressed=true] { background:color-mix(in srgb,currentColor 8%,transparent); }
+.icon-editor-tile:hover { background:color-mix(in srgb,currentColor 8%,transparent); }
+.icon-editor-custom { position:absolute; right:8px; top:8px; width:4px; height:4px; border-radius:50%; background:#6b919c; }
+.icon-editor-inspector { display:flex; flex-direction:column; gap:18px; }
+.icon-editor-preview { display:flex; flex-direction:column; align-items:center; gap:18px; padding:24px 12px; }
+[data-preview-theme=light] { background:#fafaf9; color:#252525; }
+[data-preview-theme=dark] { background:#363636; color:#eee; }
+.icon-editor-field { display:flex; flex-direction:column; gap:8px; font-size:13px; line-height:20px; }
+.icon-editor-layout button:focus-visible { outline:2px solid #6b919c; outline-offset:2px; }
+@media(max-width:1100px) { .icon-editor-layout { grid-template-columns:120px minmax(180px,1fr); } .icon-editor-inspector { grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:650px) { .icon-editor-layout { grid-template-columns:minmax(0,1fr); } .icon-editor-categories { display:flex; flex-direction:row; max-height:100px; overflow:auto; } .icon-editor-category { min-width:110px; } .icon-editor-categories > p { display:none; } .icon-editor-inspector { display:flex; } }
+
+/* Use the actual space between the title and save bar, not a viewport fraction. */
+@media (min-width:1101px) {
+  .icon-settings-page > main { display:flex; overflow:auto; padding-bottom:12px; }
+  .icon-settings-page > main > div { flex:1; min-height:0; }
+  .icon-settings-page > main > div > header { flex-shrink:0; }
+  .icon-editor-layout { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); align-items:stretch; }
+  /* Align tile surfaces with category rows; preserve the artwork inset. */
+  .icon-editor-inspector { margin-top:35px; }
+  .icon-editor-library { margin-top:29px; }
+  .icon-editor-tile { height:114px; padding-top:6px; }
+  .icon-editor-library { min-height:0; display:flex; flex-direction:column; }
+  .icon-editor-grid { flex:1; min-height:0; max-height:none; margin-top:0; align-content:start; row-gap:6px; }
+  .icon-editor-categories { min-height:0; max-height:none; overflow-y:auto; }
+  .icon-editor-inspector { min-height:0; max-height:none; overflow:visible; }
+}
+/* Independent fades allow both edges to remain visible mid-scroll. */
+.icon-editor-grid {
+  --icon-fade-top:0px;
+  --icon-fade-bottom:0px;
+  mask-image:linear-gradient(to bottom,transparent,#000 var(--icon-fade-top),#000 calc(100% - var(--icon-fade-bottom)),transparent);
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 var(--icon-fade-top),#000 calc(100% - var(--icon-fade-bottom)),transparent);
+}
+.icon-editor-grid[data-top-fade=true] { --icon-fade-top:40px; }
+.icon-editor-grid[data-bottom-fade=true] { --icon-fade-bottom:40px; }
+
+/* Extend the row surface left without shifting its text or clipping the hover. */
+@media (min-width:651px) {
+  .icon-editor-categories { margin-left:-10px; }
+  .icon-editor-categories > p { padding-left:10px; }
+}
+
+/* Keep scrolling and edge fades, without visible scrollbar tracks or thumbs. */
+.icon-settings-page > main,
+.icon-editor-categories,
+.icon-editor-grid,
+.icon-editor-inspector {
+  scrollbar-width:none;
+}
+.icon-settings-page > main::-webkit-scrollbar,
+.icon-editor-categories::-webkit-scrollbar,
+.icon-editor-grid::-webkit-scrollbar,
+.icon-editor-inspector::-webkit-scrollbar {
+  display:none;
+  width:0;
+  height:0;
+}
