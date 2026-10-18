@@ -10,7 +10,6 @@ import {
   useTransform,
 } from 'motion/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { useAccountArchived } from './AccountArchiveState'
 import { AccountArchiveSwitch } from './AccountArchiveSwitch'
 import { useAccountArchiveMutation } from './useAccountArchiveMutation'
 import { AccountCardDesignControl } from './AccountCardArtPicker'
@@ -25,7 +24,9 @@ export function useAccountCardArchive(initialAccount: AccountResponse) {
   const [optimisticArchived, setOptimisticArchived] = useState<boolean | null>(null)
   useEffect(() => setAccount(initialAccount), [initialAccount])
   const mutation = useAccountArchiveMutation()
-  const archived = useAccountArchived(account)
+  // The detail/mutation response is authoritative for this account. A summary
+  // list can omit it during refresh and must not undo a confirmed archive.
+  const archived = Boolean(account.archived_at)
   return {
     account,
     archived: optimisticArchived ?? archived,

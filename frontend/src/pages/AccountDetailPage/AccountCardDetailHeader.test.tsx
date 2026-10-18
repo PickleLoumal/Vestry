@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AccountArchiveStateProvider } from '@/components/accounts/AccountArchiveState'
+import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { AccountCardDetailHeader } from './AccountCardDetailHeader'
 
 const fetchMock = vi.hoisted(() => vi.fn())
@@ -100,4 +102,23 @@ describe('Account header card details', () => {
       2
     )
   })
+})
+
+it('keeps confirmed archive state when the summary list does not contain the account', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } })
+  const key = getListAccountsAccountsGetQueryKey({ archived: true })
+  client.setQueryData(key, { data: [], count: 0 })
+  const { container } = render(<QueryClientProvider client={client}><MemoryRouter><AccountArchiveStateProvider><AccountCardDetailHeader account={account}/></AccountArchiveStateProvider></MemoryRouter></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Show back of Visa Gold' }))
+  fetchMock.mockResolvedValueOnce({ account: { ...account, archived_at: '2026-10-17T00:00:00Z' } })
+  const toggle = screen.getByRole('switch', { name: 'Archive account' })
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle).toBeEnabled())
+  act(() => client.setQueryData(key, { data: [], count: 0 }))
+  await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'))
+  expect(container.querySelectorAll('[data-card-side] [data-card-frozen="true"]')).toHaveLength(2)
+  fetchMock.mockResolvedValueOnce({ account: { ...account, archived_at: null } })
+  fireEvent.click(toggle)
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/accounts/header-card/restore', { method: 'POST' }))
+  await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
 })
