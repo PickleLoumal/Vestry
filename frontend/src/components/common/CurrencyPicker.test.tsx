@@ -78,3 +78,15 @@ it("does not treat empty catalog entries as a selected currency", () => {
 	);
 	expect(screen.getByRole("combobox")).toHaveTextContent("Add currency");
 });
+
+it('reuses currency rows and cached search text while typing', () => {
+  render(<CurrencyPicker id="cached-currency" value="HKD" variant="pill" currencyCodes={['USD','HKD','CAD']} onValueChange={vi.fn()} />)
+  fireEvent.click(screen.getByRole('combobox'))
+  const row=screen.getByRole('button',{name:'USD'})
+  const input=screen.getByRole('textbox',{name:'Search currency'})
+  const normalize=vi.spyOn(String.prototype,'toLocaleLowerCase')
+  for(const value of ['u','us','usd']) fireEvent.change(input,{target:{value}})
+  expect(normalize.mock.calls.length).toBe(3)
+  expect(screen.getByRole('button',{name:'USD'})).toBe(row)
+  normalize.mockRestore()
+})

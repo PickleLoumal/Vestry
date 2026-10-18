@@ -2,13 +2,15 @@ import { ContextMenu } from '@base-ui/react/context-menu'
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon } from '@hugeicons/react'
 import * as SelectPrimitive from '@radix-ui/react-select'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '@/components/icons/AppIcons'
 import {
   type CSSProperties,
   type ComponentProps,
   type MouseEventHandler,
   type ReactNode,
   forwardRef,
+  memo,
+  useCallback,
   useId,
   useLayoutEffect,
   useMemo,
@@ -209,6 +211,18 @@ export interface VestrySelectionOption {
   disabled?: boolean
 }
 
+/** Stable item identity avoids repainting unchanged options while filtering. */
+const SelectionOptionRow = memo(function SelectionOptionRow({ option, selected, onSelectValue, className }: {
+  option: VestrySelectionOption
+  selected: boolean
+  onSelectValue: (value: string) => void
+  className?: string
+}) {
+  const select = useCallback(() => onSelectValue(option.value), [onSelectValue, option.value])
+  return <VestrySelectionMenuOption className={className} label={option.label} icon={option.icon}
+    selected={selected} disabled={option.disabled} onSelect={select} />
+})
+
 type VestrySelectionTriggerProps = Omit<
   ComponentProps<'button'>,
   'children' | 'id' | 'disabled' | 'aria-label'
@@ -312,6 +326,11 @@ export function VestrySelection({
     [options, value]
   )
 
+  const selectValue = useCallback((next: string) => {
+    onValueChange(next)
+    setOpen(false)
+  }, [onValueChange])
+
   useLayoutEffect(() => {
     if (!open) return
     const viewport = viewportRef.current
@@ -352,7 +371,7 @@ export function VestrySelection({
           contentClassName
         )}
       >
-        <div
+        {() => <div
           ref={viewportRef}
           data-vestry-selection-viewport
           className={cn('-mx-2 px-2', viewportClassName)}
@@ -360,19 +379,10 @@ export function VestrySelection({
           onTouchMoveCapture={(event) => event.stopPropagation()}
         >
           {options.map((option) => (
-            <VestrySelectionMenuOption
-              key={option.value}
-              label={option.label}
-              icon={option.icon}
-              selected={option.value === value}
-              disabled={option.disabled}
-              onSelect={() => {
-                onValueChange(option.value)
-                setOpen(false)
-              }}
-            />
+            <SelectionOptionRow key={option.value} option={option}
+              selected={option.value === value} onSelectValue={selectValue} />
           ))}
-        </div>
+        </div>}
       </VestrySelectionMenuContent>
     </Popover>
   )
@@ -518,18 +528,17 @@ export function VestrySearchableSelection({
     () => options.find((option) => option.value === value),
     [options, value]
   )
-  const filteredOptions = useMemo(
-    () =>
-      normalizedSearch
-        ? options.filter((option) =>
-            [option.label, option.value, ...(option.keywords ?? [])]
-              .join(' ')
-              .toLocaleLowerCase()
-              .includes(normalizedSearch)
-          )
-        : options,
-    [normalizedSearch, options]
-  )
+  const searchIndex = useMemo(() => options.map((option) => ({ option,
+    text: [option.label, option.value, ...(option.keywords ?? [])].join(' ').toLocaleLowerCase(),
+  })), [options])
+  const filteredOptions = useMemo(() => normalizedSearch
+    ? searchIndex.filter(({text}) => text.includes(normalizedSearch)).map(({option}) => option)
+    : options, [normalizedSearch, options, searchIndex])
+  const selectValue = useCallback((next: string) => {
+    onValueChange(next)
+    setOpen(false)
+    setSearch('')
+  }, [onValueChange])
 
   return (
     <Popover
@@ -547,6 +556,7 @@ export function VestrySearchableSelection({
           disabled={disabled}
           ariaLabel={ariaLabel}
           label={selectedOption?.label}
+          icon={selectedOption?.icon}
           placeholder={placeholder}
           triggerClassName={triggerClassName}
         />
@@ -563,7 +573,7 @@ export function VestrySearchableSelection({
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
       >
-        <div className="flex max-h-[min(20rem,var(--radix-popover-content-available-height,20rem))] flex-col">
+        {() => <div className="flex max-h-[min(20rem,var(--radix-popover-content-available-height,20rem))] flex-col">
           <VestrySelectionMenuSearchInput
             autoFocus
             value={search}
@@ -574,24 +584,14 @@ export function VestrySearchableSelection({
           <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
             {filteredOptions.length > 0 ? (
               filteredOptions.map((option) => (
-                <VestrySelectionMenuOption
-                  key={option.value}
-                  className="mx-0 w-full"
-                  label={option.label}
-                  selected={option.value === value}
-                  disabled={option.disabled}
-                  onSelect={() => {
-                    onValueChange(option.value)
-                    setOpen(false)
-                    setSearch('')
-                  }}
-                />
+                <SelectionOptionRow key={option.value} option={option} className="mx-0 w-full"
+                  selected={option.value === value} onSelectValue={selectValue} />
               ))
             ) : (
               <p className="px-2 py-3 text-[12px] text-subtle">{emptyText}</p>
             )}
           </div>
-        </div>
+        </div>}
       </VestrySelectionMenuContent>
     </Popover>
   )

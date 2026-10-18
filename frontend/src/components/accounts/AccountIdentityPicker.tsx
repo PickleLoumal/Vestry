@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type ComponentProps, useState } from 'react'
+import { type ComponentProps, memo, useCallback, useMemo, useState } from 'react'
 
 export function uniqueRealAssetAccounts(
   groups: Array<AccountOption[] | undefined>,
@@ -24,6 +24,17 @@ export function uniqueRealAssetAccounts(
   }
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
+
+const AccountIdentityRow = memo(function AccountIdentityRow({ account, selected, disabled, onSelectAccount }: {
+  account: AccountOption
+  selected: boolean
+  disabled: boolean
+  onSelectAccount: (account: AccountOption) => void
+}) {
+  const select = useCallback(() => onSelectAccount(account), [onSelectAccount, account])
+  return <AccountVestrySelectionOption account={account} className="mx-0 w-full" disabled={disabled}
+    title={disabled ? 'Already selected as source' : undefined} selected={selected} onSelect={select} />
+})
 
 export function AccountIdentityMenuContent({
   value,
@@ -48,16 +59,13 @@ export function AccountIdentityMenuContent({
 }) {
   const [search, setSearch] = useState('')
   const normalizedSearch = search.trim().toLocaleLowerCase()
-  const filteredAccounts =
-    searchable && normalizedSearch
-      ? accounts.filter((account) =>
-          [account.name, account.currency_code, account.card_last4, account.card_network]
-            .filter(Boolean)
-            .join(' ')
-            .toLocaleLowerCase()
-            .includes(normalizedSearch)
-        )
-      : accounts
+  const searchIndex = useMemo(() => searchable ? accounts.map((account) => ({ account,
+    text: [account.name, account.currency_code, account.card_last4, account.card_network]
+      .filter(Boolean).join(' ').toLocaleLowerCase(),
+  })) : [], [accounts, searchable])
+  const filteredAccounts = useMemo(() => searchable && normalizedSearch
+    ? searchIndex.filter(({text}) => text.includes(normalizedSearch)).map(({account}) => account)
+    : accounts, [accounts, searchable, normalizedSearch, searchIndex])
   return (
     <VestrySelectionMenuContent
       align="start"
@@ -92,20 +100,10 @@ export function AccountIdentityMenuContent({
               {filteredAccounts.length === 0 ? (
                 <p className="px-0.5 py-1.5 text-center text-[12px] text-subtle">{emptyMessage}</p>
               ) : (
-                filteredAccounts.map((account) => {
-                  const accountDisabled = account.id === disabledAccountId
-                  return (
-                    <AccountVestrySelectionOption
-                      key={account.id}
-                      account={account}
-                      className="mx-0 w-full"
-                      disabled={accountDisabled}
-                      title={accountDisabled ? 'Already selected as source' : undefined}
-                      selected={account.id === value}
-                      onSelect={() => onSelect(account)}
-                    />
-                  )
-                })
+                filteredAccounts.map((account) => (
+                  <AccountIdentityRow key={account.id} account={account} disabled={account.id === disabledAccountId}
+                    selected={account.id === value} onSelectAccount={onSelect} />
+                ))
               )}
             </div>
           </div>
