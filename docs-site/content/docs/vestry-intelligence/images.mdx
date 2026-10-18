@@ -1,7 +1,7 @@
 ---
 title: Images in Chat
 description: Add receipts, screenshots, and other images to a conversation and preserve their context in follow-ups.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Use images when the information you want Vestry to interpret is in a receipt, screenshot, or photographed document.
@@ -9,7 +9,7 @@ Use images when the information you want Vestry to interpret is in a receipt, sc
 ## Add images
 
 1. Open a Chat and select the **+** button in the composer.
-2. Choose the file action and select images.
+2. Choose **Files and folders** and select images.
 3. Inspect the attachment previews and remove any unintended image before sending.
 4. Describe the task, including the date, account, currency, or part of the image that matters.
 5. Check the selected model and send.
@@ -32,13 +32,13 @@ The image is part of the model request and may be processed by the selected prov
 
 Sent images remain associated with their Chat turn and can be restored with the conversation. Later questions can refer to that image within the active conversation. Editing or regenerating follows the same branch rules as text turns.
 
-Images can also accompany a [Financial Mission](/docs/vestry-intelligence/financial-missions). While a turn is active, the normal Queue or Steer behavior applies to follow-ups.
+While a turn is active, the normal Queue or Steer behavior applies to follow-ups.
 
 ## Import transaction files separately
 
-**Add files** also accepts ordinary files, including PDF, CSV, and text, into the Chat workspace. Send them with your instruction, open the file preview, and use **Download original** to retrieve the original file. Supported previews include images, PDF, CSV tables, and text.
+**Files and folders** also accepts ordinary files, including PDF, CSV, and text, into the Chat workspace. Send them with your instruction, open the file preview, and use **Download original** to retrieve the original file. Supported previews include images, PDF, CSV tables, and text.
 
-A CSV attached to Chat is task context. For explicit mapping and row-by-row posting review, use [CSV imports](/docs/ledger/csv-imports) and its separate confirmation gates. Chat can also analyze an attachment and prepare supported proposals; Unlimited permits direct execution with the broader [approval-mode boundary](/docs/vestry-intelligence/approval-modes#unlimited). Avoid importing the same rows through both routes without checking the ledger.
+A CSV attached to Chat is task context. Ask Vestry to compare it with a named account and period, then review the differences before authorizing changes. Chat can prepare supported proposals; Unlimited permits direct execution within its [approval-mode boundary](/docs/vestry-intelligence/approval-modes#unlimited). Check existing records before adding source rows again.
 
 ## Troubleshoot
 
@@ -55,3 +55,7 @@ A CSV attached to Chat is task context. For explicit mapping and row-by-row post
 If one file in a newly selected batch fails staging, that whole batch is discarded, including files that staged successfully. Earlier attachment batches remain. Fix the rejected file and reselect the batch before sending.
 
 A restored image can remain a placeholder after its source read fails; there is no dedicated retry control on that placeholder. Reopen the conversation to retry the source read, and reattach the original when necessary. Vision-model availability and saved-file retrieval are different failures.
+
+## Review a statement in Chat
+
+For a PDF or CSV comparison against existing accounts, follow [Review statements and reconcile records](/docs/vestry-intelligence/statement-review). It covers source checks, uncertain matches, approval-mode choices, and verification after a partial execution. File attachment, authorized bookkeeping, and account balance reconciliation remain separate actions.

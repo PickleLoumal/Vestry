@@ -1,7 +1,7 @@
 ---
 title: Troubleshoot subscriptions
-description: Diagnose schedule, matching, cost, currency, posting, and Vestry Intelligence proposal issues.
-lastUpdated: 2026-10-06
+description: Diagnose schedule, linked charges, cost, currency, posting, and Vestry Intelligence proposal issues.
+lastUpdated: 2026-10-17
 ---
 
 Start with the subscription definition, then inspect the owning ledger transactions. Changing the schedule should not be the first response to an unexplained charge.
@@ -15,7 +15,7 @@ Check:
 - active state;
 - subscription creation date;
 - paid occurrence dates;
-- recently matched transactions;
+- explicitly linked transactions;
 - profile timezone and ledger-local date.
 
 A month-end anchor can move to the last valid day of a shorter month. An overdue occurrence remains next until Vestry recognizes it as paid or the underlying definition is corrected.
@@ -32,7 +32,7 @@ If it exists, compare:
 - billing or original currency;
 - transaction date relative to the canonical occurrence.
 
-A transaction with different wording, amount, currency, or account may not satisfy conservative matching. Do not move the anchor solely to remove the warning.
+A matching description, amount, account, or date does not mark an occurrence paid. Vestry requires an explicit link to that subscription occurrence. Check whether the existing charge belongs to the expected occurrence before creating another entry. Do not move the anchor solely to remove the warning.
 
 If no provider charge exists, determine whether the service was cancelled, payment failed, auto-post was disabled, or the scheduled date is incorrect.
 
@@ -48,7 +48,7 @@ Confirm that the subscription is:
 
 For cross-currency subscriptions, verify that Vestry can obtain an occurrence-date FX rate for the billing and account currencies.
 
-Check whether a transaction was already created before changing the schedule. Recurring passes are idempotent for exact recognized occurrences, but a manually entered charge that does not match the canonical occurrence date can still leave the schedule open.
+Check whether a transaction was already created before changing the schedule. Recurring passes preserve the identity of processed occurrences. A manually entered charge without the occurrence link can leave the schedule open even when its date and amount match exactly.
 
 ## Several subscriptions posted together
 
@@ -71,7 +71,7 @@ Determine whether one charge came from:
 - another import or bookkeeping workflow;
 - a second subscription definition for the same provider.
 
-Auto-posted occurrences use stable identifiers. Manual activity only suppresses a scheduled occurrence when it satisfies the matching rules and is recorded on the canonical occurrence date. A nearby manual date may be associated in Vestry Intelligence's payment projection without suppressing the stricter auto-post occurrence.
+Auto-posted occurrences use stable identifiers and explicit transaction links. Similar manual or imported activity does not automatically settle the scheduled occurrence, including when recorded on the exact due date. Verify the existing occurrence link and provider charge before retrying a posting action.
 
 Correct or remove the unintended transaction through the transaction workflow. Then verify the subscription's paid occurrence and next charge. Do not delete the subscription merely to conceal the duplicate.
 
@@ -92,9 +92,9 @@ A `+` beside the total means only part of the active set was converted. **—** 
 
 ## Paid totals look incomplete
 
-Paid-this-year and lifetime values depend on transactions carrying the subscription identity and on the history available to the client. Older or imported activity without that identity is not automatically matched by description or nearby date.
+Paid-this-year, lifetime and monthly charge-history figures currently use the first page of up to **500 transactions across the whole ledger**, then select linked subscription charges from that page. This is not 500 charges per subscription. Older linked charges can be missing from these totals; imported activity without subscription identity is also not automatically matched by description or nearby date.
 
-Inspect the ledger transaction view for a complete manual investigation. A failed history read can appear empty; confirm a successful read before treating **No recent charges** as an absence of payments.
+Use [Transactions](/docs/ledger/transactions) with an explicit date range and account to investigate the relevant period, reviewing all pages when pagination is available. A failed history read can appear empty; confirm a successful read before treating **No recent charges** as an absence of payments.
 
 ## Price drift looks wrong
 

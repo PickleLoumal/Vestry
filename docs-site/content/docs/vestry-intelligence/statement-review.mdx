@@ -1,0 +1,73 @@
+---
+title: Review statements and reconcile records
+description: Compare PDF statements or CSV exports with the ledger, investigate differences, and verify any changes made in Chat.
+lastUpdated: 2026-10-17
+---
+
+Attach a PDF statement or CSV export in Chat when you want Vestry to compare external records with your accounts. You can ask it to identify missing entries, possible duplicates, unmatched transfers, fees, refunds, and differences in recorded balances. Start with a read-only review, then decide which corrections to make.
+
+Uploading a file does not import its rows or reconcile an account. The selected model, available tools, file readability, and execution mode determine what can complete.
+
+## Prepare the source and account scope
+
+Keep the original file. Identify:
+
+- the exact Vestry account and its native currency;
+- the statement period and whether the file uses transaction dates or posting dates;
+- the opening and closing balances, when supplied;
+- whether pending transactions are included;
+- any previous import of the same period;
+- the treatment of credit-card repayments, transfers, refunds, and fees.
+
+Do not combine two accounts solely because their names or currencies look alike. A statement total, a running account balance, and the amount due on a credit card are different figures.
+
+## Attach the statement
+
+1. Open the intended Chat and select **+ → Files and folders**.
+2. Select the PDF, CSV, or other source files.
+3. Check the attachment names and remove unintended files.
+4. Name the target account and period in your request.
+5. Ask for a comparison before authorizing writes.
+
+For example:
+
+> Compare this PDF statement with my Visa HKD account for October 1–31. Match by date, amount, currency and reference where available. Separate confirmed matches, possible duplicates, missing entries, fees and unresolved differences. Explain the opening-to-closing balance. Do not change the ledger.
+
+A PDF preview does not establish that all rows were extracted accurately. If a scan, password protection, incomplete pages, or an unfamiliar layout prevents a reliable read, supply a readable export or clearer source. Ask Vestry to identify unreadable sections instead of filling in missing amounts.
+
+Use the limits and accepted file types shown by the Chat attachment control. Limits from the retired manual CSV importer do not describe Chat. Read an upload or execution error before splitting or resending files.
+
+## Review the comparison
+
+Ask Vestry to distinguish exact matches from uncertain candidates. Similar amounts on nearby dates are not sufficient by themselves to prove that two records are duplicates.
+
+For a difference, inspect:
+
+| Difference | What to compare |
+| --- | --- |
+| Missing transaction | Source row, account, date, amount, currency, and whether it was already imported under another description |
+| Possible duplicate | Both saved records, source reference, transfer legs, and existing import or recurring identity |
+| Foreign-currency amount | Original purchase amount and actual account settlement, rather than an indicative conversion |
+| Card repayment | Funding transfer, linked issued statement, and posting date; do not count the repayment as another purchase |
+| Subscription or installment | Existing generated entries and occurrence bindings before adding an ordinary transaction |
+| Closing balance | Opening snapshot, covered activity, corrections, and whether the issuer includes pending items or other commitments |
+
+Retain unresolved rows in the report. A difference that cannot be explained is not permission to create an arbitrary balancing transaction. Use the [account reconciliation workflow](/docs/ledger/accounts/balances-and-reconciliation) only for a defensible remaining discrepancy against a known source balance.
+
+## Choose how to apply corrections
+
+Use **Ask for approval** when you want supported financial changes prepared as cards for review. **Approve for me** can process new valid proposals automatically. **Unlimited** permits direct interactive execution without ordinary proposal cards; it does not promise that a multi-step job is atomic or that every source format can be interpreted.
+
+For a scoped Unlimited request, state the exact changes authorized and what must remain unresolved. For example:
+
+> Add only the five confirmed missing entries listed in this review to the named account. Preserve the source dates, native amounts and actual settlements. Leave possible duplicates and unmatched transfers unchanged. Report each created record and any rejected entry.
+
+The former Settings CSV mapping and row-review workspace is no longer available. Work from the comparison in Chat, specify the changes you authorize, and verify each saved result. An attachment does not itself post transactions.
+
+## Verify the result and keep the report
+
+After changes, reopen the affected account and Transactions period. Compare the saved records, both sides of transfers, the native account balance, and any statement settlement. Confirm which records succeeded and which remain unresolved.
+
+A stopped run or failed final answer does not undo earlier committed writes. Before retrying, inspect saved records and continue only unfinished work. See [Verify a write before retrying](/docs/vestry-intelligence/approval-modes#verify-a-write-before-retrying).
+
+Ask for a downloadable comparison table containing source references, matched ledger records, decisions, and remaining differences. Check that it appears in [Artifacts](/docs/vestry-intelligence/analysis-files), and download important outputs before deleting the conversation. A saved report reflects that review’s source period; it does not refresh automatically when the ledger changes.

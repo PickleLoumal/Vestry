@@ -1,7 +1,7 @@
 ---
 title: Runs and memory
 description: Review Automation runs, linked Chat attempts, retries, approvals, trigger Evidence, and persistent memory.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open an Automation to review **Previous runs** and **Automation memory**.
@@ -31,7 +31,7 @@ The Run freezes the definition used for that occurrence, including instructions,
 | Queued | The Run is waiting to begin or waiting for an automatic retry |
 | Running | An Attempt is active |
 | Needs approval | A required permission interrupted the Attempt |
-| Succeeded | The final answer and required memory update completed |
+| Succeeded | The Run completed its published result; inspect the separate memory outcome to confirm persistence |
 | Failed | The Run could not complete after its applicable recovery path |
 | Cancelled | The Run became obsolete or was replaced before execution |
 
@@ -74,7 +74,7 @@ Each retry:
 - retains the frozen Run definition;
 - can read failure context preserved for the Automation.
 
-Vestry also recovers an Attempt whose worker stopped responding after its execution lease expired.
+Vestry also recovers an Attempt whose worker stopped responding after its execution lease expired. A failure to persist failure-context memory can stop automatic retry; inspect both the execution error and memory error before starting another Run.
 
 Do not treat retries as a substitute for a clear Automation definition. Repeated missing context, invalid access, or ambiguous instructions should be fixed in the Automation.
 
@@ -114,7 +114,7 @@ Inspect that Evidence before relying on a conclusion produced by an event-trigge
 
 ## How Automation memory works
 
-Automation memory is a concise record that later Attempts can read. It is separate from general Memory, Dream, and Chat history.
+Automation memory is a concise record that later Attempts can read. It is separate from general Memory and Chat history.
 
 An Attempt can stage concise memory for completion. Publication and memory persistence have separate results: missing bullets or an append failure can leave Run/Attempt Succeeded with a failed memory status.
 

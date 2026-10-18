@@ -1,7 +1,7 @@
 ---
 title: Approval modes
 description: Choose manual review, automatic proposal approval, or direct execution, and inspect what actually changed.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open the approval-mode control beside **+** at the bottom of the Chat composer. Its current label is **Ask for approval**, **Approve for me**, or **Unlimited**. The preference is saved with your account and applies across your Chats; it is separate from the model and reasoning-effort selectors.
@@ -53,4 +53,4 @@ For stale or failed proposal cards, follow [proposal recovery](/docs/ledger/tran
 
 Approval mode, [Evidence](/docs/vestry-intelligence/evidence), and [Skills](/docs/vestry-intelligence/skills) answer different questions. The mode controls execution authority; Evidence records support for claims and values; a skill supplies the method. A verified number does not authorize a financial write.
 
-Automations retain their own saved capabilities, grants, and frozen Run configuration. Do not assume a composer change widens an Automation's access or resolves an existing approval interruption. Review the [Automation's configuration and linked Chat](/docs/automations/manage-and-troubleshoot#diagnose-an-approval-pause).
+Automations retain their own saved capabilities, grants, and frozen Run configuration. Interactive Unlimited database/network access is not inherited by an Automation. Its newly created proposals still use the account’s approval preference: Approve for me can approve them automatically, while manual review can leave them pending. Changing the mode does not widen its capability list or resolve an existing approval interruption. Review the [Automation's configuration and linked Chat](/docs/automations/manage-and-troubleshoot#diagnose-an-approval-pause).

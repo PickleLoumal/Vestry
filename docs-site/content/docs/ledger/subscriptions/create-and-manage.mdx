@@ -1,7 +1,7 @@
 ---
 title: Create and manage subscriptions
 description: Record a recurring service, maintain its billing definition, and preserve its transaction history.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Select **New subscription** from the Subscriptions page.
@@ -92,7 +92,7 @@ An effective-dated schedule change closes the earlier revision for future projec
 
 When Vestry Intelligence prepares a subscription change, the permission card distinguishes metadata from cadence changes and shows the typed schedule and canonical next due date. The later proposal carries the source version and business date you reviewed. Approval rechecks that version; it does not silently overwrite a newer edit.
 
-Subscriptions confirmed during CSV import and subscriptions created during onboarding use the same typed schedule contract. They do not translate through a separate billing-anchor format, so their revisions, occurrences, calendar state, and auto-post behavior follow the same rules.
+Previously imported subscriptions retain their saved schedule and occurrence identity. Review the current subscription record and linked charges before changing its schedule or adding a replacement; retiring an import interface does not erase posted history.
 
 The Python and Node command-line clients use this contract as well. They can create typed schedule rules, change future schedules, edit metadata, and pause or resume with explicit dates and version checks. A CLI write that carries an older version is rejected under the same concurrency rule as the app and a Chat proposal.
 
@@ -111,6 +111,10 @@ Automatically posted transactions retain the exact occurrence key, schedule revi
 ## Delete a subscription
 
 Delete only when the recurring definition should no longer exist in Vestry.
+
+Find the subscription in global search and open its detail page. Choose **Delete**, review **Delete subscription?**, then confirm **Delete**. A successful deletion returns you to Subscriptions. Selecting a row on the main Subscriptions page opens the edit form instead.
+
+Deletion checks the version of the subscription you opened. If it fails after another edit or posting operation, refresh and review the latest record before retrying. The error message alone does not establish whether the failure was a version conflict.
 
 Deletion removes the subscription plan but does not remove its historical transactions or journal entries. It also does not cancel the provider service. Prefer pause when the service may resume or when you want the definition to remain visible.
 

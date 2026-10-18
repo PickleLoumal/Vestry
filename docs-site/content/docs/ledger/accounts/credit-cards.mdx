@@ -1,7 +1,7 @@
 ---
 title: Credit-card accounts
 description: Configure card identity, limits, cycle settings, exposure, repayment preferences, and funding defaults.
-lastUpdated: 2026-10-06
+lastUpdated: 2026-10-17
 ---
 
 A credit-card account combines a liability position with a billing-cycle and repayment workflow. The card's current position, open-cycle forecast, finalized statement, and remaining amount due are related but not interchangeable.
@@ -15,9 +15,9 @@ A credit-card account combines a liability position with a billing-cycle and rep
 | Credit limit | The configured borrowing limit |
 | Utilization | Current card exposure relative to the configured limit |
 | Open-cycle forecast | An estimate of what the next statement may contain if the cycle closed using current activity |
-| Statement balance | The amount fixed for a finalized billing cycle |
+| Statement balance | The closing-date balance; derived statements can refresh after historical corrections, while bank-confirmed amounts remain authoritative |
 | Remaining due | Finalized statement balance less attributed payments or credits |
-| Minimum due | The configured minimum payment for the finalized statement |
+| Minimum due | The unpaid portion of the supported minimum target, limited by the remaining obligation |
 
 An open-cycle forecast is not an amount currently due and cannot be overdue. A statement balance does not automatically equal the card's current exposure because later charges, payments, credits, or installments can exist.
 

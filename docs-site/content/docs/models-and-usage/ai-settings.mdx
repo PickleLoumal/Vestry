@@ -1,22 +1,24 @@
 ---
 title: AI settings
-description: Set new-chat defaults, choose models shown in the picker, and configure supporting AI features.
-lastUpdated: 2026-10-15
+description: Set the default model and reasoning effort for new chats, and configure supported background AI tasks.
+lastUpdated: 2026-10-17
 ---
 
 Open **Settings → AI models**. Chat defaults and supporting-feature settings have separate save behavior. Automations retain their own model configuration, and [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) has its own Settings page.
 
-## New-chat defaults and model visibility
+<span id="new-chat-defaults-and-model-visibility" />
+
+## Default model for new chats
 
 Choose a default Chat model and a supported reasoning effort. These choices apply to new conversations; an existing conversation can keep its selected model, and you can still change a turn's model in the composer.
 
-Search the model list or filter it to the enabled or reasoning models. Enable the models you want shown in the Chat picker and hide those you do not use. The default model stays enabled. **Add model** lets you add supported catalog choices; it does not connect an arbitrary provider endpoint.
+This settings section now contains **Default model** and its supported reasoning-effort control. It no longer provides a separate model-enablement list, search/filter controls or an Add model dialog. Choose an available model in the actual picker; saved defaults do not create provider credentials.
 
 These Chat preferences save immediately for the signed-in account in this device's local storage. They are separate from the **Save changes** button for supporting features below and are not a promise of cross-device synchronization. If saving fails, allow local storage and retry.
 
 ## What these settings control
 
-The supporting sections show the configurable tasks in the current catalog, such as skill matching, session titles, transaction assistance, and optional CSV analysis. A row may provide a model picker, an enable switch, or a fixed model label. Use the controls actually shown; not every internal AI task is configurable.
+The supporting sections show the configurable tasks in the current catalog, such as skill matching, session titles, and transaction assistance. A row may provide a model picker, an enable switch, or a fixed model label. Use the controls actually shown; not every internal AI task is configurable.
 
 Memory extraction and consolidation use internal fixed configurations. Suggested-prompt model, sources, instructions, and scheduling are maintained under **Settings → Suggested prompts**, independently of this page.
 
@@ -32,11 +34,17 @@ Turning off an optional feature prevents future runs of that supporting task. It
 
 Use the modes offered by the selected model. Stronger reasoning can take longer and produce more token activity; not every model supports every effort level. Review [Analytics](/docs/models-and-usage/ai-usage) to inspect actual recorded usage.
 
+## Unsaved supporting-feature changes
+
+Changes to supporting rows remain a draft until **Save changes** succeeds. A background refresh of saved preferences preserves a dirty draft rather than overwriting it. A failed save leaves that draft available to correct or retry. **Reset to default** is different: on success it replaces the draft with the returned defaults.
+
+If the page reports **Could not load model preferences**, use **Retry**. The independently stored new-chat default can still be visible; it does not prove the supporting-feature settings loaded successfully.
+
 ## When a feature is unavailable
 
 Check that the feature is enabled, its changes saved, and its selected model still appears in the current catalog. Confirm that the matching [API key](/docs/models-and-usage/provider-keys) is valid, then try a small request.
 
-The model picker uses loaded credential status. A selectable model or catalog entry does not guarantee provider entitlement, quota, or a usable key. Model visibility preferences do not supply credentials.
+The model picker uses loaded credential status. A selectable model or catalog entry does not guarantee provider entitlement, quota, or a usable key. A saved model preference does not supply credentials.
 
 ## Model availability and images
 
@@ -50,6 +58,6 @@ Image attachment requires a supported vision profile. Chat defaults and supporti
 
 A model answers with its available reasoning and tools; [approval mode](/docs/vestry-intelligence/approval-modes) controls how authorized changes execute. Selecting a stronger model does not select Unlimited or purchase a larger token plan.
 
-New-chat defaults, the active composer's model, supporting task settings, Suggested prompts, and each Automation have separate ownership. To diagnose an unexpected request in Analytics, first identify which feature produced it, then change that feature's configuration. Hiding a model from the Chat picker does not stop a saved Automation or a supporting task that uses it.
+New-chat defaults, the active composer's model, supporting task settings, Suggested prompts, and each Automation have separate ownership. To diagnose an unexpected request in Analytics, first identify which feature produced it, then change that feature's configuration. Changing the new-chat default does not change the model saved on an Automation or supporting task.
 
-Use [Troubleshoot AI features](/docs/models-and-usage/troubleshooting) to distinguish credentials, model visibility, supporting-task configuration, permission waits, and a failed publication.
+Use [Troubleshoot AI features](/docs/models-and-usage/troubleshooting) to distinguish credentials, model selection, supporting-task configuration, permission waits, and a failed publication.

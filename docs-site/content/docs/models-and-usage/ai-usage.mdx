@@ -1,7 +1,7 @@
 ---
 title: AI usage and Analytics
 description: Inspect recorded requests, tokens, provider costs, and expandable request groups in one date range.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open **Settings → Analytics**. The route remains `/settings/ai-usage`. For a monthly overview and model distribution, use [Plan & usage](/docs/models-and-usage/plan-usage).
@@ -20,7 +20,7 @@ A date filter selects records in that period; it does not delete older usage. Wa
 
 The summary shows **Requests**, **Total tokens**, and **Provider cost**. Requests counts individual recorded model calls, even when several calls appear as one expandable row below.
 
-The token chart distinguishes input, cached input, output, and reasoning where the provider records them. Cached tokens can be a subset of input and reasoning can be included in output; do not add every displayed category to recompute the total. Missing token detail is not proof that the model performed no reasoning.
+The token chart distinguishes input, cached input, output, and reasoning where the provider records them. Its **Input** segment subtracts cached input from the recorded input total; **Cached input** shows that portion separately. Cached tokens can be a subset of input and reasoning can be included in output; do not add every displayed category to recompute the total. Missing token detail is not proof that the model performed no reasoning.
 
 <span id="understand-tokens-and-costs" />
 
@@ -42,13 +42,15 @@ Calls from the same run, session, provider, model, reasoning effort, and task ty
 
 Grouping does not use a simple time threshold. Unrelated requests made within the same second remain separate, and records without a run identity remain individual rows. Filtering is applied before grouping, so the group represents calls inside the selected period. The summary date is the latest request in that group.
 
+Use **Rows** to choose **25**, **50**, **100**, or **200** groups per page; the initial choice is 100. Changing it returns to the first page. Use Previous and Next to browse the remaining groups.
+
 Pagination counts groups; the Requests summary counts individual calls. Expanding a group neither reruns the model nor changes the usage records.
 
 <span id="investigate-unusually-high-or-missing-usage" />
 
 ## What produces usage
 
-Chat, supporting AI features, CSV analysis, Automations, Memory processing, and personalized suggestion preparation can produce recorded requests. A background request can appear even when you did not send a new Chat message.
+Chat, supporting AI features, Automations, Memory processing, and personalized suggestion preparation can produce recorded requests. A background request can appear even when you did not send a new Chat message.
 
 Changing a model setting affects future work rather than removing earlier usage. See [AI settings](/docs/models-and-usage/ai-settings), [Suggested prompts](/docs/vestry-intelligence/suggested-prompts), and [API keys](/docs/models-and-usage/provider-keys) for their separate controls.
 

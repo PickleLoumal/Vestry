@@ -1,7 +1,7 @@
 ---
 title: Balances and reconciliation
 description: Understand opening, current, native, and reporting balances, then reconcile a known difference without rewriting history.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 An account balance is a dated financial position. To interpret it correctly, identify which balance is being shown, its currency, and which activity is included.
@@ -10,8 +10,8 @@ An account balance is a dated financial position. To interpret it correctly, ide
 
 | Term | Meaning |
 | --- | --- |
-| Opening balance | The account position already true at the end of its as-of date |
-| Current balance | Opening position plus eligible later activity and adjustments |
+| Opening balance | A saved starting position with an as-of date |
+| Current balance | Opening position plus eligible activity not already represented in that snapshot |
 | Native balance | The current position in the account's own currency |
 | Reporting value | The position converted into the profile reporting currency for consolidation |
 | Net movement | Inflow minus outflow over a selected period; not the same as the full current balance |
@@ -41,6 +41,8 @@ Do not use an opening balance for:
 - a card payment;
 - a transfer between owned accounts;
 - a later correction whose date and reason should remain visible.
+
+For snapshots that record when they were saved, Vestry distinguishes activity already recorded at that moment from transactions entered or revised later. A newly entered backdated transaction can therefore change the current balance even when its business date is on or before the opening date. Edits and voids to included transactions can also change it. Older snapshots without that saved-time boundary use activity after the opening date.
 
 Do not add historical transactions that are already included in the opening snapshot. If you need complete transaction history, import or enter that history and choose an opening approach that does not duplicate it.
 

@@ -1,7 +1,7 @@
 ---
 title: Account details
 description: Read one account's identity, balance, movement, activity, and available actions.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open **Accounts**, then select an account. The detail page adapts to the account type while preserving one account identity and history.
@@ -117,7 +117,7 @@ Correct the record that owns the error. Do not reconcile a classification mistak
 
 ## Read the activity trend with its period
 
-In **Overview**, choose a period below the balance chart or select custom dates. The displayed change is the difference between the first and last available balances in that period. A percentage is unavailable when the starting balance is zero. In **Historical Data**, the selected dates filter transaction history; switch back to Overview to read the chart.
+Choose a period beside the **Overview / Historical Data** tabs, or select custom dates. In **Overview**, the displayed change is the difference between the first and last available balances in that period. A percentage is unavailable when the starting balance is zero. In **Historical Data**, the selected dates filter transaction history; switch back to Overview to read the chart.
 
 History begins at the account's known coverage date. Missing earlier history is not a zero balance. Wider ranges can sample observations rather than displaying every posting; use the transaction list to inspect individual movements. Credit-card history can also depend on dated installment exposure.
 
@@ -125,14 +125,30 @@ Account visibility in historical analysis follows financial business dates. Newl
 
 ## Projected monthly spending
 
-**Overview → Projected monthly spending** compares the previous five calendar months, the current month, and the next five months in the account's native currency. The reference estimate is the average of earlier months with sufficient coverage in that window.
+**Overview → Projected monthly spending** compares the previous five calendar months, the current month, and the next five months in the account's native currency. The reference estimate is the average of earlier months with sufficient coverage in that window. Covered months with no spending contribute zero; unavailable months are omitted rather than treated as zero.
+
+This eleven-month window is anchored to today in your saved profile timezone. Changing the balance/history period above does not move the spending forecast to that earlier period.
 
 - Completed months show recorded spending for that month.
-- The current month combines actual spending with an estimated remainder. Its projected total is never lower than spending already recorded.
+- The current month’s projected total is the greater of spending already recorded and the historical monthly estimate. The estimated remainder is that total minus recorded spending; it is not a daily-pace extrapolation.
 - Future months repeat the available historical monthly estimate; they are reference projections, not scheduled payments.
 
-For non-card accounts, spending uses outgoing expense transactions and excludes reconciliation entries. Transfers are not ordinary spending. Foreign-currency activity needs an amount in the account currency or a recorded settlement amount.
+For non-card accounts, spending uses outgoing expense transactions and excludes reconciliation entries. Transfers are not ordinary spending. This estimate sums outgoing expense amounts; it does not subtract income/refund rows or apply the income/expense-analysis and budget exclusion switches. It can therefore differ from a net-spending report or Budgeting even with the same dates. Foreign-currency activity needs an amount in the account currency or a recorded settlement amount.
 
 Credit-card spending uses the charges and amounts associated with the relevant statements. Missing statement coverage or missing charge records makes the month unavailable. It does not turn the missing amount into zero.
 
 **Not enough spending history to estimate** means Vestry lacks usable inputs. This chart is a historical estimate, not a full simulation of future income, bills, interest, or liquidity. Confirm known commitments on Subscriptions, Installments, and credit-card statements before deciding how much to spend.
+
+## Favorite accounts and hover previews
+
+Favorite an account to keep it in the sidebar. Hover over its entry to inspect account identity, recent transactions and credit-card repayment progress where applicable. Select it to open the full detail page. Favorites are shortcuts to the same account, not duplicate ledger records. The list is saved locally for the signed-in user on this device/browser; it is not a cloud-synced favorite list. Archived accounts are hidden from Favorites until restored. If browser storage is blocked, navigation can still work for the current session, but the preference may not survive a reload.
+
+Account cards, mentions in Chat and supported completed-proposal results also open the full account details. In the card’s settings, **Last four digits** has a copy control when that value is present. Wait for **Copied**; **Unable to copy** means the clipboard write failed.
+
+Flip the account card to edit supported properties; structural fields can remain protected once history exists.
+
+## Read balances after each transaction
+
+**Historical Data** shows the balance after covered transactions in the account’s native currency. Date filtering is applied before pagination and counting, so the page count describes the selected range. An unavailable balance means the historical coverage is insufficient; it is not zero.
+
+A transaction’s post-entry balance is different from the period-end headline and from the current account balance. For transfers, check both account legs and their actual currencies before comparing results.

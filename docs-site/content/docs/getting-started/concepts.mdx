@@ -1,7 +1,7 @@
 ---
 title: Concepts
 description: Understand the financial model behind Vestry and how its records, plans, intelligence, evidence, and controlled actions work together.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Vestry combines a structured financial system of record with an intelligence layer that can interpret that record and work through controlled capabilities.
@@ -163,7 +163,6 @@ Vestry uses several forms of context with different lifecycles:
 
 - **conversation context** carries the active discussion;
 - **Memory** stores curated facts and preferences;
-- **DREAM**—Durable, Revisioned, Evidence-backed, Adaptive Memory—maintains an editable, consolidated long-term profile;
 - **Automation memory** preserves continuity for one recurring job;
 - files and permitted web sources provide task-specific information.
 
@@ -196,7 +195,7 @@ An automation is a saved, repeatable form of Vestry Intelligence work. It combin
 
 The Automation is the standing definition. A Run is one scheduled, event-triggered, or manual occurrence. An Attempt is one execution of that Run in an independent Chat session; a retried Run can therefore contain more than one Attempt.
 
-An Automation Run uses the same underlying financial records and Evidence principles as an interactive conversation. Its Automation memory belongs to that Automation and does not become general Memory or Dream automatically.
+An Automation Run uses the same underlying financial records and Evidence principles as an interactive conversation. Its Automation memory belongs to that Automation and does not become general Memory automatically.
 
 Triggers determine when work should run. They do not widen its access, approve a proposal, or convert a projected result into a posted transaction.
 
@@ -204,7 +203,7 @@ Triggers determine when work should run. They do not widen its access, approve a
 
 ### Direct actions and permissions
 
-Some capabilities directly change product state, such as editing Memory, Dream, or an automation. Vestry can request permission before running one of these actions.
+Some capabilities directly change product state, such as editing Memory or an automation. Vestry can request permission before running one of these actions.
 
 Permission authorizes the named capability for the presented operation. It is not a general instruction to make unrelated changes.
 

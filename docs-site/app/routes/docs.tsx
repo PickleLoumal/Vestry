@@ -7,6 +7,7 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/layouts/docs/page";
+import { redirect } from "react-router";
 import { DocsFooter } from "@/components/docs-footer";
 import { DocsMobileHeader } from "@/components/docs-mobile-header";
 import { DocsPageActions } from "@/components/docs-page-actions";
@@ -20,12 +21,15 @@ import {
 } from "@/components/docs-toc";
 import { getMDXComponents } from "@/components/mdx";
 import { baseOptions } from "@/lib/layout.shared";
+import { retiredDocsDestination } from "@/lib/retired-routes";
 import { getPageImagePath } from "@/lib/shared";
 import { getPageMarkdownUrl, source } from "@/lib/source";
 import { WebGLHero } from "../../../frontend/src/components/welcome/LeviathanHero";
 import type { Route } from "./+types/docs";
 
 export async function loader({ params }: Route.LoaderArgs) {
+  const destination = retiredDocsDestination(params["*"]);
+  if (destination) throw redirect(destination, 301);
   const slugs = params["*"].split("/").filter((v) => v.length > 0);
   const page = source.getPage(slugs);
   if (!page) throw new Response("Not found", { status: 404 });

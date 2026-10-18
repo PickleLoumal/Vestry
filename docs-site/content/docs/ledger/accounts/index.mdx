@@ -1,7 +1,7 @@
 ---
 title: Accounts
 description: Understand account identity, balance meaning, opening snapshots, currencies, and the settings that shape Vestry's financial views.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 An account represents one persistent place where value is held or owed. It is more than a label: its type, native currency, opening snapshot, and activity determine how Vestry reads balances and includes them in financial views.
@@ -158,7 +158,9 @@ Type, currency, and opening balance are structural. Vestry restricts structural 
 
 ## Archive, restore, or delete an account
 
-Archive an account when it should leave active balances and account pickers without losing its identity or history. Open the account settings and select **Archive account**. Vestry returns to the active account list after the archive completes.
+Archive an account when it should leave active balances and account pickers without losing its identity or history. Open the account card’s settings and turn on **Archive account**. The switch saves immediately; there is no separate Save action and it does not automatically navigate back to the account list. Wait for the request to finish. If it fails, read the inline error and confirm the returned switch state before retrying.
+
+System accounts cannot be archived. Archiving does not delete recurring definitions or other records linked to the account; review those commitments separately.
 
 Archived accounts:
 
@@ -166,7 +168,11 @@ Archived accounts:
 - retain their opening snapshot, transactions, statements, reconciliation history, and dependencies;
 - can be restored from **Accounts → Archived accounts**.
 
+Open **Accounts → Archived accounts**, locate the account and select **Restore**. Selecting its name instead opens its detail page while it remains archived.
+
 Restore an account before using it for new activity. Restoring makes the same account identity active again; it does not create a copy or rewrite history.
+
+To permanently delete an eligible archived account, use its delete icon in **Archived accounts**, review the warning, then select **Delete permanently**. This confirmation is separate from the reversible archive switch.
 
 Permanent deletion is a different operation. Vestry allows it only when the account has no protected financial history or active dependencies. Transactions, postings, confirmed statements, reconciliation history, or protected dependencies can block deletion. An unconfirmed forecast alone is not the same deletion dependency as a confirmed statement. Structural editing can have broader statement protection than deletion.
 

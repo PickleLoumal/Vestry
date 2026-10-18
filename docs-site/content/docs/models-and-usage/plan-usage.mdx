@@ -1,7 +1,7 @@
 ---
 title: Plan and usage
 description: Review monthly tokens, model distribution, daily usage, projections, and the limits of beta plan controls.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open **Settings → Plan & usage**. This page combines recorded AI activity with a **BETA** plan preview.
@@ -25,7 +25,9 @@ Select **View requests** to open [Analytics](/docs/models-and-usage/ai-usage) wi
 
 ## Understand projections
 
-Current-month projections use the last seven days, or the elapsed portion of the cycle when fewer days are available. Future daily bars and a projected allowance-exhaustion date are estimates based on that pace. They are not extra requests, invoices, or a guarantee that usage will continue at the same rate.
+Current-month projections use the last seven days, or the elapsed portion of the cycle when fewer days are available. The averaging window includes today’s usage so far and calendar days with no recorded requests as zero; it is not an average of only active days or seven completed days. The projected month total is recorded usage plus that daily average for the remaining days.
+
+Future daily bars and a projected allowance-exhaustion date are estimates based on that pace. They are not extra requests, invoices, or a guarantee that usage will continue at the same rate.
 
 Prior months show recorded history. A quota warning uses the configured account allowance. It is a usage signal and should not be interpreted as an actual provider-side block or proof that billing is active.
 
@@ -48,3 +50,9 @@ The account menu shows a lightweight current-month token summary using your save
 A Chat session's token total covers that session's recorded requests. The account cycle also includes other recorded AI activity, such as background work. These counters therefore need not match. For request-level attribution, dates, model names, and historical cost, open [Analytics](/docs/models-and-usage/ai-usage).
 
 Supported usage-threshold events can appear in [Notifications](/docs/account-and-app/notifications). Reading, deleting, or snoozing such a notification does not stop requests or change a provider's quota.
+
+## Open the same details from a usage notification
+
+Select an AI-usage notification to open its month’s usage card inside Notifications. Review model share, daily activity and available costs, then use **View requests** for that month’s request list. The event month is preserved even when the current calendar month has changed.
+
+This panel shares the settings card’s allowance, preview-pricing and local-preference rules. Missing cost remains unknown; opening or snoozing the alert does not enforce a provider quota.

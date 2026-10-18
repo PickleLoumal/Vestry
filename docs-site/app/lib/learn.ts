@@ -68,8 +68,8 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "What Vestry adds",
             paragraphs: [
-              "Vestry connects a reasoning model to your ledger, specialized financial tools, DREAM, selected memories, evidence, and approval boundaries.",
-              "The ledger establishes current financial facts. DREAM gives Vestry durable direction. Memory carries useful personal context, such as a preference for conservative assumptions or a responsibility that should shape future recommendations.",
+              "Vestry connects a reasoning model to your ledger, specialized financial tools, selected memories, evidence, and approval boundaries.",
+              "The ledger establishes current financial facts. Memory carries useful personal context, such as a preference for conservative assumptions or a responsibility that should shape future recommendations.",
               "The result is not simply a more confident answer. It is an answer whose important facts and calculations can be inspected, and whose suggested actions remain under your control.",
             ],
             takeaway:
@@ -136,7 +136,7 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "Think about a working desk",
             paragraphs: [
-              "Imagine laying everything for a decision on one desk. Your ledger contains current financial records. The conversation contains the question you are working through. DREAM explains longer-term direction. Memory carries selected preferences. Skills provide methods. Files and web sources add material for this particular task.",
+              "Imagine laying everything for a decision on one desk. Your ledger contains current financial records. The conversation contains the question you are working through. Memory carries selected preferences. Skills provide methods. Files and web sources add material for this particular task.",
               "Vestry can work across the whole desk without pretending every document is the same kind of truth.",
             ],
           },
@@ -145,7 +145,7 @@ export const learnChapters: LearnChapter[] = [
             bullets: [
               "Use the ledger for current balances, transactions, budgets, goals, and obligations.",
               "Use the conversation for the current request and temporary assumptions.",
-              "Use DREAM for durable direction and constraints.",
+              "Explain durable goals and constraints in Chat, and review what is saved in Memory.",
               "Use Memory for selected preferences and reusable context.",
               "Use Skills for a repeatable way to approach the work.",
               "Use files and web sources for task-specific or external information.",
@@ -157,7 +157,7 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "Context should stay current",
             paragraphs: [
-              "For a major plan, Vestry might combine current liquidity and cash flow from the ledger with a reserve preference from DREAM and a target date from the conversation.",
+              "For a major plan, Vestry might combine current liquidity and cash flow from the ledger with a reserve preference from Memory and a target date from the conversation.",
               "That separation lets Vestry update the financial facts without losing the intention behind them.",
             ],
             takeaway:
@@ -308,21 +308,21 @@ export const learnChapters: LearnChapter[] = [
     lessons: [
       {
         number: "07",
-        title: "Start with DREAM",
+        title: "Build useful Memory",
         description:
           "Help Vestry carry personal context forward, follow your preferences, and adapt as your life changes.",
-        slug: "start-with-dream",
-        docsHref: "/docs/vestry-intelligence/dream",
-        docsTitle: "DREAM",
+        slug: "build-useful-memory",
+        docsHref: "/docs/vestry-intelligence/memory",
+        docsTitle: "Memory",
         introduction: [
           "A new financial conversation should not require you to introduce yourself from scratch.",
-          "DREAM gives Vestry a longer-term understanding of your goals, circumstances, preferences, and constraints. This helps future guidance start from shared context instead of only the question in front of you.",
+          "Memory gives Vestry a longer-term understanding of your goals, circumstances, preferences, and constraints. This helps future guidance start from shared context instead of only the question in front of you.",
         ],
         sections: [
           {
             title: "Carry useful context forward",
             paragraphs: [
-              "DREAM works best for personal context that should remain useful across many decisions.",
+              "Memory works best for personal context that should remain useful across many decisions.",
               "You might explain, “Money felt unpredictable when I was growing up, so a stable financial foundation matters more to me than reaching a goal as quickly as possible.” Vestry can carry that context forward instead of asking you to restate it whenever a new opportunity appears.",
             ],
           },
@@ -331,18 +331,18 @@ export const learnChapters: LearnChapter[] = [
             paragraphs: [
               "Personal context becomes useful when it changes the answer.",
               "If Vestry knows, “I want work to become a choice while my children are still young because being present for them matters more to me than maximizing my income,” it can weigh flexibility and time differently when comparing a higher-paying role, a large purchase, or an investment plan.",
-              "The same option may look affordable from the numbers alone. With DREAM, Vestry can also recognize whether it fits the life those numbers are meant to support.",
+              "The same option may look affordable from the numbers alone. With Memory, Vestry can also recognize whether it fits the life those numbers are meant to support.",
             ],
           },
           {
             title: "Stay current as life changes",
             paragraphs: [
               "Personal context can become stale. A career transition ends, children grow older, responsibilities shift, and a goal that once mattered may become less important.",
-              "DREAM is revisioned so Vestry can update that understanding over time instead of accumulating conflicting versions of you.",
-              "Current balances, transactions, and spending still come from the ledger. DREAM carries forward the personal context that helps Vestry interpret those facts.",
+              "Open Memory to inspect published topics and their sources, correct outdated content, or forget a topic. Learning from conversations and using Memory in answers have separate settings.",
+              "Current balances, transactions, and spending still come from the ledger. Memory carries forward the personal context that helps Vestry interpret those facts.",
             ],
             takeaway:
-              "DREAM helps Vestry remember what matters to you, apply it when relevant, and revise its understanding as your life changes.",
+              "Memory helps Vestry remember what matters to you, apply it when relevant, and revise its understanding as your life changes.",
           },
         ],
       },
@@ -534,7 +534,7 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "Automate a job you understand",
             paragraphs: [
-              "Run the review manually first. This shows which records are required, which calculations matter, what the output should contain, and which capabilities the saved Automation should receive. Its access is configured separately from the Chat approval selector.",
+              "Run the review manually first. This shows which records are required, which calculations matter, what the output should contain, and which capabilities the saved Automation should receive. Its capabilities are configured separately from interactive Unlimited access. New financial proposals can still follow the account’s Approve for me preference, so inspect that setting before scheduling writes.",
               "For example: review progress after each completed month, recalculate reserve coverage and cash-flow headroom, and report material deviations without changing any records.",
             ],
           },
@@ -585,7 +585,7 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "Read the period before the headline",
             paragraphs: [
-              "Account Overview shows the last available balance inside the selected range and its covered change. A past range can therefore show a past balance rather than today’s balance. Historical Data lists the transactions in the selected range.",
+              "Account Overview shows the last available balance inside the selected range and its covered change. A past range can therefore show a past balance rather than today’s balance. Choose dates beside the Overview / Historical Data tabs. Historical Data lists transactions in that range, with the balance after each transaction and pagination for longer histories.",
               "Use the same native currency and business dates when comparing that result with an external statement.",
             ],
           },
@@ -668,7 +668,7 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "Check independently saved work",
             paragraphs: [
-              "Memory organization can publish a reviewed topic before another topic fails. Compatible checkpoints and cumulative budgets let later organization continue without treating every restart as a fresh allowance.",
+              "Memory organization can publish a reviewed topic before another topic fails. Compatible checkpoints and cumulative budgets let automatic recovery continue within the existing allowance. When the budget is exhausted, explicitly choosing Continue grants a fresh allowance for unfinished work.",
               "Automation memory and its financial task can also have separate outcomes. The Run and Attempt explain execution; a successful memory update alone does not establish that the financial task succeeded.",
             ],
           },
@@ -718,6 +718,82 @@ export const learnChapters: LearnChapter[] = [
             ],
             takeaway:
               "A completed review states both what is established and what remains unresolved.",
+          },
+        ],
+      },
+      {
+        number: "17",
+        title: "Review a credit-card statement",
+        description:
+          "Match charges and repayments to the right statement before recording a payment.",
+        slug: "review-a-credit-card-statement",
+        docsHref: "/docs/ledger/accounts/credit-card-statements",
+        docsTitle: "Credit-card statements",
+        introduction: [
+          "Open the credit-card account and expand a statement in Statement activity. Start with its closing date and due date, then compare its records with the bank statement.",
+          "The account balance, statement amount, and remaining amount due answer different questions. Keep them separate during the review.",
+        ],
+        sections: [
+          {
+            title: "Check which statement owns the payment",
+            paragraphs: [
+              "Read Charges and Payments & credits together with the statement curve. A payment made after a closing date can settle that closed statement; its posting date alone does not make it a payment toward the next statement.",
+              "Compare the payment amount, date, and statement association. A refund is a credit, but it is not another repayment or another purchase.",
+            ],
+          },
+          {
+            title: "Record a payment for the current issued statement",
+            paragraphs: [
+              "Make a payment is available for the current eligible issued statement with an amount remaining. Open the payment overview, then enter the funding account, amount, and date in the payment form. Review the details before recording.",
+              "An open cycle is an estimate, not an issued bill. Historical statements remain readable, but paying or handling the current bill does not make an older bill the current payment target. Check the saved payment before retrying after an interruption.",
+            ],
+          },
+          {
+            title: "Review carry-forward separately from payment",
+            paragraphs: [
+              "Turning off carry-forward excludes that issued statement’s balance from subsequent derived statements. It does not pay the old bill or change the posted account balance. Later bank-confirmed statements provide their own balance anchor.",
+              "After changing carry-forward, inspect the next derived statement and its curve. Restore the setting to recalculate from the original records when the exclusion is no longer intended.",
+            ],
+            takeaway:
+              "A correct payment belongs to the intended issued statement, even when its date falls inside the next cycle.",
+          },
+        ],
+      },
+      {
+        number: "18",
+        title: "Follow a notification to its evidence",
+        description:
+          "Use Budget, installment, usage, and Memory details to understand what changed.",
+        slug: "review-notification-evidence",
+        docsHref: "/docs/account-and-app/notifications",
+        docsTitle: "Notifications",
+        introduction: [
+          "Open Notifications and select an item to read its details. Identify the event’s month, installment period, or Memory revision before comparing it with another screen.",
+          "Some details show records saved with the event; others load the current state for the event’s scope.",
+        ],
+        sections: [
+          {
+            title: "Read Budget and usage in the correct month",
+            paragraphs: [
+              "A Budget notification opens details for the affected month and category or tag. It uses the available budget data for that month, so later edits can change the displayed forecast. It is not a frozen copy of the original warning.",
+              "A usage notification shows the relevant month’s allowance and usage. Follow the request details when available to inspect the activity behind the total.",
+            ],
+          },
+          {
+            title: "Separate the notified installment from its schedule",
+            paragraphs: [
+              "The installment detail highlights the period that produced the notification. Read its posted principal and fee before reviewing the full schedule. Later payments do not move the notification’s focus to a newer period.",
+              "The schedule can reflect later changes. A canceled future period is not a posted payment, and an unavailable plan should not be treated as evidence that a payment never occurred.",
+            ],
+          },
+          {
+            title: "Read Memory changes with their original references",
+            paragraphs: [
+              "Memory details show the topic change and its associated revision. Open the topic title to inspect the topic, or expand the raw diff when you need the full change.",
+              "References belong to the historical change. If those references are unavailable, do not substitute today’s topic references as proof of what the older change used.",
+            ],
+            takeaway:
+              "Match the notification’s scope and time before interpreting its details.",
           },
         ],
       },

@@ -162,6 +162,9 @@ def http_check(docs, base, compare):
         "Web research and public links": "/docs/vestry-intelligence/web-research",
         "Compare financial metrics": "/docs/reference/financial-metric-scopes",
         "Review a completed month": "/docs/getting-started/month-end-review",
+        "Review statements and reconcile records": "/docs/vestry-intelligence/statement-review",
+        "Explore a category budget": "/docs/ledger/budgeting/category-forecasts",
+        "Set up your workspace": "/docs/getting-started/setup",
     }
     paths = list(docs)
     lessons = learn_documents()

@@ -1,7 +1,7 @@
 ---
 title: Notifications
 description: Review activity, filter the inbox, manage read status and snooze, and inspect the source of each notification.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open **Notifications** from the app navigation. The inbox brings together supported subscription, installment, budget, AI usage, Memory, and Automation activity. Notifications describe events and results; receiving or reading one does not approve a financial proposal.
@@ -23,13 +23,13 @@ Filters combine. **No unreads** means the current view has no matching unread en
 | Type | What to inspect |
 | --- | --- |
 | Subscriptions | Service, renewal date, recorded amount and native currency, and linked charge information |
-| Installments | The stated payment or schedule event; confirm the current plan and posted records on Installments |
-| Budget | The reported period and threshold; inspect current allocations and spending in Budgeting |
-| AI usage | The reported threshold and cycle; check current usage and configured allowance in Plan & usage |
-| Memory | Published topic changes and before-and-after differences |
+| Installments | Posted principal and fee, payment period, repayment progress, remaining amount, schedule, account and category |
+| Budget | The event’s month and total/category/tag scope, with current forecast, activity and health for that scope |
+| AI usage | The alert month’s plan-usage card, model distribution, daily activity, costs and request details |
+| Memory | Formatted additions/removals, full diff, changed topics and sources from the published revision |
 | Automations | Run title, summary, trigger, timing, saved answer or error, and its linked Attempt |
 
-An earlier notification preserves the meaning of its event. Later edits to a source do not turn that notification into a live financial total. A failed or missing detail read does not prove the source operation failed; retry the read and inspect the owning page.
+The notification identifies the original event, but detail sections have different time scopes. Budget and usage panels read the event’s month using available data now; they are not frozen copies of the original threshold calculation. An installment’s selected posted amount comes from its historical entry while the surrounding schedule can show the current plan. Memory references belong to the published revision. A failed detail read does not prove the source operation failed.
 
 ## Manage a notification
 
@@ -43,7 +43,8 @@ Open a row's context menu, usually with a right-click:
 | Snooze | Hides the entry until the selected time; Show snoozed can reveal it earlier |
 | Delete notification | Removes the notification; it does not delete its transaction, subscription, Memory topic, or Automation |
 | Copy link, title, or notification | Copies the selected reference or text |
-| Open in new tab / Open in new window | Opens the notification's linked source |
+| Open in new tab | Opens the linked source in a new app workspace tab |
+| Open in new window | Opens the linked source in a separate window |
 
 Read, favorite, snooze, and deletion state are saved with the signed-in account. Wait for success and retry a reported failure before assuming the state changed.
 
@@ -58,3 +59,31 @@ Snooze changes inbox visibility. It does not reschedule a subscription charge, p
 A Memory detail can show the revisions published for that event. Read current topics in [Memory](/docs/vestry-intelligence/memory); a historical diff is not an undo control.
 
 An Automation detail can show its saved summary and answer, as well as a failure. Follow the source into [Runs and memory](/docs/automations/runs-and-memory) to inspect the frozen Run, Attempt, approvals, and separate memory outcome. Marking its notification read is not the same action as approving work in Chat.
+
+## Budget alert details
+
+Open a budget row to inspect its month and total, category or business-tag scope. Category details include forecast progress, daily spending, subcategory contributions, period transactions and historical statistics. Read the scope before comparing the notification with the Budgeting page.
+
+If the alert cannot be matched, its original text remains available. A different ledger or removed category is not substituted. Missing plans, incomplete evidence and failed requests have separate states. See [Budget pace and risk](/docs/ledger/budgeting/pace-forecasts-and-risk).
+
+## Installment payment details
+
+The row identifies the plan and posted period. In the detail panel, compare the original-currency principal and fee with the highlighted installment period, then review the current remaining amount and schedule. Later recorded payments do not move the highlight away from the selected event.
+
+A fee entry is not added a second time as another fee. Cancelled future periods are not marked paid. If the plan was removed or the historical payment is unavailable, the notification remains readable without inventing an old amount from today’s schedule. Retry a failed request before interpreting it as missing data. See [Schedules, payments and fees](/docs/ledger/installments/schedules-payments-and-fees).
+
+## Usage alert details
+
+The detail panel uses the same usage card as **Settings → Plan & usage**, scoped to the month carried by the alert. Review model share, daily tokens, available costs and **View requests**. A historical threshold event can remain even if later data changes the month’s totals.
+
+Plan catalog values and on-demand preferences retain their [preview and local-storage boundaries](/docs/models-and-usage/plan-usage); opening a usage notification does not purchase a plan.
+
+## Review a Memory update
+
+Read additions and removals in formatted text, then expand the full diff when exact wording matters. Toggle line wrapping for long lines. The topic and reference sidebar helps you move between changed material and the evidence supporting it.
+
+Open a reference to inspect the excerpt saved for that revision and follow the source conversation when available. An unavailable old source stays unavailable; it is not replaced with a newer topic’s evidence. Viewing this history does not restore an old revision. See [Memory](/docs/vestry-intelligence/memory#review-published-changes-and-references).
+
+## Adjust the reading layout
+
+Drag the divider to change the notification-list width while preserving room for details. The existing panel stays in place while a new selection loads; rapid selection changes should resolve to the latest selection. Read/unread badges follow acknowledged saves, so a failed update does not silently clear unread state.

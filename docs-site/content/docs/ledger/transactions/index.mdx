@@ -1,7 +1,7 @@
 ---
 title: Transactions
 description: Read the activity behind balances, cash flow, budgets, and financial analysis.
-lastUpdated: 2026-10-06
+lastUpdated: 2026-10-17
 ---
 
 Transactions are the dated financial events that move your accounts. They provide the activity record behind income, expenses, transfers, budgets, subscriptions, installments, and Vestry Intelligence analysis.
@@ -14,7 +14,7 @@ The workspace combines a period summary with the activity included in that perio
 
 At the top, Vestry shows:
 
-- **Expense** — expense transactions in the selected period;
+- **Expenses** — expense transactions in the selected period;
 - **Income** — income transactions in the selected period;
 - **Balance** — selected-period income minus selected-period expense;
 - **Entries** — the income and expense records included in the summary.
@@ -31,11 +31,13 @@ Use a preset such as **30d**, **MTD**, **Last month**, **3M**, **6M**, or **YTD*
 
 Period boundaries use the workspace timezone. Stored transaction business dates do not shift across days when you change that timezone.
 
-Short periods load the available activity directly. Longer custom periods are paginated, so move through the pages when the visible list does not contain the entire range.
+Presets, including 3M, 6M and YTD, and custom ranges of up to 62 days display at most **500 records** without pagination. Custom ranges longer than 62 days use **100 records per page**, with Previous and Next when more records exist.
+
+The top summary covers the full selected range and filters, independently of the displayed page. For a busy period that reaches the 500-record limit, narrow the dates or account/category filters, or choose a custom range longer than 62 days to browse its pages.
 
 ## Read the activity
 
-Transactions are grouped by date. Each date group shows its daily income and expense totals.
+Transactions are grouped by date. Each date group shows income and expense subtotals for the rows loaded on that page. These are not a second copy of the full-period summary: a date can span pages, and the group subtotals do not apply the summary’s income/expense exclusions.
 
 A row can include:
 
@@ -86,4 +88,4 @@ Credit-card repayments, Goal funding, subscription charges, installment activity
 
 A transaction stores a business date, not a timestamp reinterpreted across timezones. Profile timezone determines today and selected period boundaries; changing it does not move an already stored transaction to another date.
 
-Use the account filter to narrow activity to one account and the untagged option to find records without tags. Clear these filters when investigating missing transactions.
+Use the account filter to narrow activity to one account and the untagged option to find records without a canonical budget tag, even if they have other custom labels. Clear these filters when investigating missing transactions.

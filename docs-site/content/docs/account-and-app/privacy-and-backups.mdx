@@ -1,7 +1,7 @@
 ---
 title: Data controls and backups
 description: Review data flows, manage optional diagnostics, report problems, reset installation identity, and export or restore local data.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open **Settings → Data controls**. The former Privacy and diagnostics link redirects here.
@@ -20,27 +20,33 @@ Shares pseudonymous feature-use and reliability information. Vestry does not use
 
 Shares technical diagnostic information when enabled. Exceptions and request context can contain financial values, file paths, response text, and uploaded bytes. Do not assume all free-form content or credentials are automatically filtered. Review what you send and keep sensitive material out of support records.
 
-### Include diagnostics by default
+<span id="include-diagnostics-by-default" />
 
-Preselects diagnostics in the feedback form. You can still review and remove them before sending.
+### Feedback diagnostics
 
-Each toggle saves immediately; there is no separate Save changes step. Confirm the updated switch state and any save error. These preferences are local to this device and app storage, not synchronized across devices.
+The current Data controls page no longer has a feedback-diagnostics default switch. Explicit feedback includes diagnostics automatically; its inclusion is separate from the analytics and crash-report switches above.
+
+The available automatic-telemetry toggles save immediately. Confirm the updated state and any save error. These preferences remain local to the device and app storage.
 
 ## Report a problem
 
-Open **Help → Contact us**. Your submitted report goes directly to Sentry and includes your account identity, category, and message. This explicit submission works independently of the automatic crash-reporting preference. Session and tool references are included only when you select **Include diagnostics**.
+Open **Help → Contact us**. Your submitted report goes directly to Sentry and includes your account identity, category, and message. This explicit submission works independently of the automatic crash-reporting preference. The current feedback form includes diagnostics and related session/tool references automatically when available; there is no per-report diagnostics toggle.
 
-Retryable delivery failures, including timeouts, rate limits, and server errors, can be queued locally. Use **Refresh** to inspect pending and rejected counts. The outbox holds at most 20 items, which expire after seven days. Sign in before submitting. Missing feedback configuration and non-retryable rejections require resolving the stated cause; they are not automatically queued. Avoid duplicate submissions when delivery status is uncertain.
+Retryable delivery failures, including timeouts, rate limits, and server errors, can be queued locally. Use **Refresh status** to inspect pending and failed counts. The outbox holds at most 20 items, which expire after seven days. Sign in before submitting. Missing feedback configuration and non-retryable rejections require resolving the stated cause; they are not automatically queued. Avoid duplicate submissions when delivery status is uncertain.
 
 ## Reset the pseudonymous installation ID
 
 Select **Reset ID** to replace the pseudonymous identifier used for product analytics and crash reports on the device.
 
+Signed-in crash reports remain linked to your account. Resetting the random installation identifier does not anonymize that account identity or delete reports already sent.
+
 This does not delete your account, ledger, conversations, or provider credentials.
 
 ## Export an encrypted backup
 
-Desktop backup is available in the supported desktop environment.
+Desktop backup is available in the supported desktop environment. Export requires the local database to be running. Restore requires Vestry to manage its own local database; a connection to an externally managed backend is not sufficient.
+
+Only one desktop data operation can run at a time. If Vestry is applying a runtime update, restarting services or already exporting/restoring, wait for that operation to finish before retrying.
 
 ### Select Export backup
 
@@ -48,7 +54,7 @@ The backup covers the local database and configured portable files, including Me
 
 ### Enter a passphrase
 
-Use at least 12 characters. Vestry cannot recover a forgotten backup passphrase.
+Use 12–256 characters. Vestry cannot recover a forgotten backup passphrase.
 
 ### Confirm the passphrase
 
@@ -56,7 +62,7 @@ Both values must match.
 
 ### Choose a location
 
-Store the backup file in a secure location separate from the device.
+The exported portable file uses **.vestrybackup**. Store it in a secure location separate from the device. Local **.vestrysnapshot** safety snapshots are permission-restricted archives, not encrypted portable exports. They can contain database records, portable files and the local credential-encryption key. Keep them protected as local application data; use **.vestrybackup** for encrypted transfer.
 
 ### Verify completion
 
@@ -74,11 +80,13 @@ Select the intended Vestry backup, not an unrelated archive.
 
 ### Review the replacement warning
 
-Restore replaces current local data. Vestry creates and verifies a safety snapshot before replacement.
+Vestry verifies the selected file and passphrase before showing **Restore this encrypted backup?**. Choose **Restore backup** only after checking the intended file. Cancelling the file picker or this confirmation leaves current data unchanged.
+
+Restore replaces current local data. After confirmation, Vestry verifies the backup again, stops its local service and creates a verified safety snapshot before replacement.
 
 ### Confirm and wait
 
-Keep the app open until restore reports completion.
+Keep the app open until restore reports completion. The local service restarts and the app reloads after replacement; wait for both before checking the restored workspace.
 
 ### Validate the restored workspace
 
@@ -90,11 +98,13 @@ Restore is a data-replacement operation. Export a fresh backup of the current wo
 
 | Problem | Resolution |
 | --- | --- |
-| Passphrase rejected | Use the exact export passphrase; it cannot be recovered by Vestry |
+| Passphrase or damaged-file error | Use the exact export passphrase and an intact copy of the file; this error can mean either a wrong passphrase or damaged encrypted content |
 | Export passphrases do not match | Re-enter both values |
-| Backup action is unavailable | Use the supported desktop environment |
+| Backup action is unavailable | Use the desktop app; export needs a running local database and restore needs a Vestry-managed local database |
+| Runtime operation already in progress | Wait for the current backup, restore, update or service restart to finish |
 | Backup was made by a newer version | Upgrade Vestry before restoring; do not bypass compatibility checks |
-| Restore fails verification | Keep current data, preserve the file, and report the error |
+| Initial file verification fails | Replacement has not started; preserve the file and review its passphrase, integrity and version |
+| Replacement or service restart fails | Wait for any safety-snapshot recovery and restart attempt to finish, then inspect the final error and workspace; do not assume a failed status proves the old data was restored |
 | Restored models cannot run | Check provider credential status and provider-side validity |
 
 ## Reset Vestry data
@@ -113,8 +123,8 @@ There is no Undo for reset. A rejected reset while Chat is active has not comple
 
 Export and restore show operation stages, including file selection, verification, snapshot creation, encryption, restore, and service restart as applicable. The desktop process retains the active operation status while the renderer refreshes. Reopening the interface can therefore reconnect to an operation already in progress.
 
-Wait for the final **Encrypted backup exported**, **Backup restored**, failure, or cancellation state. A renderer refresh is not proof that the operation stopped, and does not justify starting another restore. A failed restore can enter a safety-snapshot recovery stage; inspect its final status before checking the workspace.
+Wait for the final **Encrypted backup exported**, **Backup restored**, failure, or cancellation state. A renderer refresh is not proof that the operation stopped, and does not justify starting another restore. If database or portable-file replacement fails, Vestry attempts to restore the safety snapshot and restart its local service. Recovery or restart can also fail. A failed final status alone does not identify which data is now active; preserve the backup and error, and verify the workspace once the service is available.
 
 Progress measures stages rather than a guaranteed completion time. Retained renderer status does not promise recovery after the whole desktop process or computer exits. Preserve the backup file and report a failure before attempting another replacement.
 
-For per-report diagnostic consent, delivery receipts, offline expiry, and pending or failed feedback, see [Feedback and support](/docs/account-and-app/feedback-and-support).
+For automatically included feedback diagnostics, delivery receipts, offline expiry, and pending or failed feedback, see [Feedback and support](/docs/account-and-app/feedback-and-support).

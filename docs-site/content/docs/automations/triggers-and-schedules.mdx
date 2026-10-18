@@ -1,7 +1,7 @@
 ---
 title: Triggers and schedules
 description: Choose when an Automation runs, from recurring and one-time schedules to supported ledger transaction events.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 A trigger defines when Vestry should create a Run. It is separate from the instructions that define what the Run should do.
@@ -16,7 +16,11 @@ An Automation can use:
 
 ## Recurring schedules
 
-Manual setup accepts a five-field cron expression:
+In **Manual setup**, choose **Schedule**, a **Starting** date, a frequency from **1 to 12**, a day/week/month interval, and the local run time. Weekly choices include weekdays, weekends, and individual weekdays. These are anchored calendar intervals, not a delay measured from the previous Run’s completion.
+
+Monthly intervals retain the starting day where possible and use the last valid day in shorter months. For example, a monthly interval anchored on January 31 can run on February 28 and return to March 31.
+
+For a custom cron definition prepared through Chat or retained from an existing Automation, the schedule uses five fields:
 
 ```text
 minute hour day-of-month month day-of-week
@@ -30,7 +34,7 @@ For example:
 
 This runs at 09:00 from Monday through Friday in your Vestry profile timezone.
 
-Use the presets on the Automation detail page for common daily and weekly schedules. A custom expression remains visible as a custom schedule when it does not match a preset.
+The detail page also offers common schedule presets. Review the resulting next run after changing one: a preset is not necessarily equivalent to an existing anchored interval. A custom expression can remain visible as a custom schedule.
 
 When both day-of-month and day-of-week are restricted, Vestry follows standard cron behavior: the occurrence can match either field.
 
@@ -62,7 +66,9 @@ Vestry can respond to supported ledger transaction events:
 - transaction updated;
 - transaction deleted.
 
-The manual form currently focuses on recurring and one-time schedules. Ask Vestry Intelligence to create or update an event-triggered Automation, then review the generated trigger preview and confirmation before applying it.
+In **Manual setup**, choose **Transaction**, then **created**, **updated**, or **deleted**. Add filters for Description, Type, Amount, Category, Currency or Tag. Multiple filters within this transaction trigger are combined with AND. Without a filter, any event of the selected transaction-event type can match.
+
+Other supported fields, such as account or reporting amount, can be configured through Chat. Existing definitions that the form cannot represent appear as **Event or compound trigger** and remain unchanged when other settings are saved; use Chat to revise those conditions.
 
 Event conditions can inspect supported transaction context such as:
 
@@ -78,7 +84,9 @@ Conditions can compare values for equality, difference, order, membership, or co
 
 ## Conditions over a time window
 
-An event trigger can evaluate more than one event.
+Choose **Signal accumulation** in the manual form to evaluate more than one event. Select created, updated or deleted events, **count** or **sum**, a window of **1–12 hours, days or weeks**, a comparison and a threshold. Sum uses reporting amounts, not mixed original currencies.
+
+The manual Signal accumulation row does not provide the Transaction row’s category or account filters. Use Chat to prepare a filtered aggregate condition and review its preview when the threshold should apply only to a subset of activity.
 
 Supported aggregate conditions include:
 
@@ -101,11 +109,13 @@ Examples include:
 - run when either a material transaction is created or a daily review time arrives;
 - wait until several related transactions satisfy an aggregate threshold.
 
-Use Vestry Intelligence to prepare combined triggers. Review its human-readable preview before confirming the Automation.
+Use **Add trigger** to combine supported trigger rows with **AND** or **OR**. The manual AND combination uses a **24-hour matching window**; it does not require events to occur at the exact schedule instant. Use Chat for a different supported window or a more complex condition, and review its preview before confirming.
 
 ## Event coalescing
 
 Related events can arrive close together. Vestry uses a coalescing window to combine matching events into one queued Run instead of starting overlapping work for every event.
+
+Transaction and Signal accumulation triggers created by the manual form use a **five-minute coalescing window**. A matching event therefore need not start a Run immediately; inspect queued work before creating a duplicate manual Run.
 
 The Run records:
 
@@ -164,4 +174,4 @@ After editing a trigger, use **Run now** to test the updated definition and veri
 
 ## Multiple schedule conditions
 
-Manual setup's **Add trigger** combines schedule conditions with AND/OR in one definition. Verify the combined condition rather than expecting an independent job for each row. Dispatch of local work depends on Vestry being open and online.
+Manual setup's **Add trigger** combines supported schedule, transaction and signal conditions with AND/OR in one definition. Verify the combined condition rather than expecting an independent job for each row. Dispatch of local work depends on Vestry being open and online.

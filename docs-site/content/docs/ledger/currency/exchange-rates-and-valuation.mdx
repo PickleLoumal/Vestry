@@ -1,7 +1,7 @@
 ---
 title: Exchange rates and valuation
 description: Understand dated rates, current valuation, future projections, conversion paths, and missing-rate behavior.
-lastUpdated: 2026-10-06
+lastUpdated: 2026-10-17
 ---
 
 An exchange rate is meaningful only with its currency direction, effective time, and purpose. Vestry uses different rate timing for a historical event, a current position, and a future projection.
@@ -12,7 +12,7 @@ An exchange rate is meaningful only with its currency direction, effective time,
 
 Posted income, expense, and other dated activity are converted using the transaction date.
 
-Vestry first uses an eligible stored rate no later than that date. For dated lookups, the stored snapshot must fall within the bounded historical window. If the required pair remains unavailable, Vestry requests historical market data for the requested date.
+Vestry first uses an eligible stored rate no later than that date. For dated lookups, the stored snapshot must be no more than seven days before the requested date. If the required pair remains unavailable, Vestry requests historical market data for the requested date.
 
 A live current quote is not backdated and presented as though it were the historical settlement rate.
 

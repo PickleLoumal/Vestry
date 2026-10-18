@@ -1,7 +1,7 @@
 ---
 title: Pace, forecasts, and risk
 description: Read budget utilization, expected pace, month-end projections, daily allowance, and historical run-out risk.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 The Budgeting workspace compares an effective monthly plan with eligible posted expense activity through an explicit as-of date. It separates the amount already spent from the model used to estimate what may happen next.
@@ -22,11 +22,11 @@ Vestry treats a small difference around expected pace as **On pace** rather than
 
 ## Read budget history
 
-The utilization history loads the selected month range in one server read. Each point carries its month, actual spend, effective or explicitly assumed total, utilization, query scope, and whether the period is complete or still current.
+The spending chart is anchored to **today’s month**: six completed previous months, the current month and five following months. Choosing an older budget plan does not re-anchor this overview chart.
 
-Months without a saved plan can be displayed against an explicit assumed total for comparison. An assumed plan is read-only: it keeps real posted spending visible but cannot be converted into a writable budget definition. Create or save a real plan before editing allocations.
+Historical bars show recorded spending. The current month combines spending to date with its available month-end projection. Later months use the completed-month average, not future posted transactions or a full forecast of every later obligation. Hover for the amount, currency and budget context; unavailable estimates remain explicit.
 
-The reference average uses completed months only. Select or focus a history bar to inspect that month; the projected marker on the current month remains a forecast, not posted spend.
+A historical month without a saved plan can retain an **Assumed budget** reference. This is read-only comparison context, not a saved allocation. Create a real plan before editing allocations.
 
 ## How expected pace is calculated
 
@@ -95,7 +95,7 @@ Risk is conditional on the transactions, tags, classifications, exclusions, and 
 
 ## Remaining daily allowance
 
-The overall daily allowance divides the unspent global capacity across the remaining days.
+Read the daily amount together with its label and scope. Overall pacing uses the global plan; category forecast remaining allowance reserves known pending commitments before dividing remaining capacity across the remaining days.
 
 Each category and business-tag row can also show:
 
@@ -162,10 +162,37 @@ For a plan-level recommendation that combines these execution metrics with compl
 
 ## Assumed comparison totals
 
-For a historical month without a saved plan, the current utilization comparison uses an assumed **20,000** total. The tooltip identifies **No saved plan · budget assumed 20,000**. This read-only comparison is not your authored budget or an automatically recommended target. Judge its utilization on that stated denominator.
+Historical comparison reads can use an assumed **20,000** total when no saved plan exists. The spending tooltip labels this **Assumed budget**. It is not an authored allocation or a recommended target; use the displayed amount and currency when interpreting the comparison.
 
 ## Compare different forecasts carefully
 
 [Account projected spending](/docs/ledger/accounts/account-details#projected-monthly-spending) uses that account's covered calendar-month spending in native currency. Budget pace uses the effective ledger-wide plan, eligible expense activity, fixed/variable tags, and its own historical trajectory rules. The two estimates need not match, even when both mention the same month.
 
 To investigate a difference, align account coverage, currency, date, excluded activity, and the saved plan first. Do not change a transaction or budget merely to make two forecasts equal. Neither forecast is a future posted transaction.
+
+## One health result across budget views
+
+Budgeting, category and tag detail, Overview previews and notifications use the shared forecast for the same plan and scope. Chat’s budget execution read also receives that server health, with selected metrics rather than every plotted forecast point. A separately requested Chat scenario can use different assumptions. Health is not a second interpretation based only on how much of the budget has already been used.
+
+| State | Reading |
+| --- | --- |
+| On track | Available evidence supports staying within the allocation |
+| Watch / At risk / Off track | Increasing concern under the available historical risk or projection |
+| Budget reached | Actual net spending has reached the allocation |
+| No estimate | Evidence is insufficient to establish a forecast |
+| Complete / Not started | The period has ended or has not begun |
+| No allocation | No positive budget is assigned to this scope |
+
+When historical risk is available it informs health, even if the median projection is below budget. Missing daily history, exchange rates or commitment evidence cannot certify a favorable outcome.
+
+## Scheduled commitments, refunds and zero-spend months
+
+Known pending payments enter the forecast on their due dates. Remaining fixed allowance and scheduled commitments are combined without counting the same obligation twice before or after posting. Eligible uncategorized fixed commitments and installment fees remain in total-budget calculations.
+
+Covered months with no spending remain part of the sample. Refunds retain their negative sign and can move the latest actual budget crossing. A refund against a fixed expense does not invent a replacement bill. Review the transaction and schedule before changing a budget just to explain a forecast movement.
+
+## Explore a category forecast
+
+Select the category in Budgeting to review actual spend, committed amounts, variable-spending estimates and the expected exhaustion date. Inspect daily activity, subcategories and period transactions without changing the selected scope. Saved allocation statistics include averages, variation, P75/P90/P95 and the history coverage used; these describe the sample rather than guaranteed limits.
+
+The [category forecast guide](/docs/ledger/budgeting/category-forecasts) walks through this view and its unavailable states.

@@ -1,12 +1,12 @@
 ---
 title: Subscriptions with Vestry Intelligence
 description: Audit recurring commitments, inspect upcoming charges, and prepare controlled subscription changes for approval.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 The proposal procedures on this page describe **Ask for approval** and **Approve for me**. **Unlimited · BETA** permits direct analysis/database changes without ordinary preview cards. Choose the intended [approval mode](/docs/vestry-intelligence/approval-modes) before starting and confirm applied changes on the owning product page.
 
-Vestry Intelligence can read the authoritative subscription ledger, analyze recurring commitments, and prepare subscription-definition changes. It does not cancel provider services or bypass proposal approval.
+Vestry Intelligence can read the authoritative subscription ledger, analyze recurring commitments, and prepare subscription-definition changes. It does not cancel provider services. Proposal-based work follows the saved approval preference.
 
 ## Ask for an audit
 
@@ -132,7 +132,7 @@ The proposal card is the approval surface. For an existing record, it can show:
 
 For deletion, approval removes only the subscription definition. Historical transactions and journal entries remain.
 
-No create, update, pause, resume, or delete occurs until the proposal is approved. A chat message saying “yes” is not a substitute for the proposal approval action.
+In the proposal workflow, create, update, pause, resume, and delete apply when approval succeeds. Ask for approval requires your card decision; Approve for me can process a new valid proposal automatically. A Chat message saying “yes” does not press a pending card’s approval control.
 
 ## Understand what approval changes
 
@@ -158,7 +158,7 @@ An Automation can repeat a subscription review, for example:
 
 The Automation must have the required capabilities and access. Its run remains inspectable through the linked Chat and Evidence.
 
-An Automation does not replace the subscription schedule. It also cannot approve its own financial proposal. If a run prepares a subscription change, the proposal remains pending until you review it.
+An Automation does not replace the subscription schedule or grant itself approval authority. A subscription proposal follows the account’s saved approval preference. Under Ask for approval it waits for review; under Approve for me a new valid proposal can execute automatically. Inspect the item’s actual result.
 
 Use the subscription's **Auto-post** setting for deterministic due-charge creation. Use an **Automation** for repeatable analysis, monitoring, or proposal preparation.
 

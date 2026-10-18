@@ -1,7 +1,7 @@
 ---
 title: Skills
 description: Understand the specialized operating methods Vestry loads for complex financial, reasoning, and planning work.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Skills give Vestry a reliable way to approach specialized work.
@@ -81,7 +81,7 @@ Naming a skill does not force it to operate outside its purpose. Vestry should e
 
 Open **Settings → Skills** to browse the built-in catalog.
 
-Use search to find a skill by name or purpose. Domain filters group related entries for browsing; they do not change which tools Vestry can use or create a permission boundary.
+Use search to find a skill by its ID, display name, description, stated use or domain label. Search and the selected domain filter apply together; choose **All domains** if a search appears unexpectedly empty. This search does not scan the full protocol or every supporting file. Domain filters do not change tool access.
 
 Select a skill to inspect:
 
@@ -96,6 +96,12 @@ The file tree shows how the method is assembled. The main protocol establishes t
 
 The catalog is currently a built-in Vestry library. **Settings → Skills** is for discovery and inspection; it is not a global enable-and-disable screen, and the product does not currently install or edit skills from this page.
 
+## Catalog and preview loading problems
+
+**No skills found** can mean the current search/domain combination has no matches. Check for a catalog-loading error on the same page before concluding that no skills exist. Clear the search and select **All domains** to inspect the visible catalog.
+
+The main protocol and supporting files can load separately. Seeing the skill card or main protocol does not prove that a selected supporting file loaded successfully. Read any file error, then reopen the preview or select the file again after connectivity is restored. The preview is read-only; editing or installing a skill is not offered here.
+
 ## Skills and other Vestry capabilities
 
 These parts of Vestry work together but have different responsibilities.
@@ -105,13 +111,12 @@ These parts of Vestry work together but have different responsibilities.
 | **Skill** | A just-in-time method, workflow, and quality standard | New data access, permanent memory, or permission |
 | **Capability or tool** | An operation such as reading ledger data, calculating, researching, or preparing a change | The complete method for solving a specialized task |
 | **Memory** | User facts and preferences that remain useful across conversations | A task-specific workflow |
-| **DREAM** | Revisioned personal financial circumstances, preferences, and constraints | A scheduler or monitoring executor |
 | **Automation** | A repeatable instruction, trigger, schedule, and run history | The specialized method used inside the run |
 | **Evidence** | Inspectable support for claims, values, calculations, and sources | The choice of workflow or permission to change financial data |
 
 A capability tells Vestry what operation is available. A skill tells Vestry how to use relevant operations as part of a coherent job.
 
-Memory and DREAM provide context about you and your financial life. Skills provide the method applied to that context. Automations decide when a repeatable task runs; a selected skill can define how that task should be performed.
+Memory provides context about you and your financial life. Skills provide the method applied to that context. Automations decide when a repeatable task runs; a selected skill can define how that task should be performed.
 
 ## Use skills in automations
 
@@ -137,7 +142,7 @@ Skills do not bypass Vestry's control systems.
 
 A skill may recommend using a capability, but actual tool availability is determined by the current chat or automation configuration. If a tool requires permission, Vestry must still request it.
 
-A skill may instruct Vestry to prepare a financial change, but the resulting proposal remains reviewable. It is not applied until the required approval is completed.
+A skill supplies a method, not a separate approval mode. In Ask for approval, supported changes wait for proposal review. Approve for me can process new valid proposals automatically; Unlimited permits direct interactive execution without ordinary cards. Inspect the selected mode and saved results rather than treating a skill’s instructions as additional permission.
 
 Evidence remains responsible for connecting claims and exact values to their supporting records, calculations, or sources. A skill can require stronger evidence practices for a task, but it cannot mark unsupported information as verified.
 

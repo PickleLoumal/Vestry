@@ -1,7 +1,7 @@
 ---
 title: Categories
 description: Organize transactions, budgets, and recurring obligations with a consistent income and expense taxonomy.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Categories describe the economic purpose of money entering or leaving your ledger. They organize transactions, support budget and spending analysis, and give recurring financial records a stable classification.
@@ -55,7 +55,7 @@ Descriptions help human maintenance and search, not automatic classification rul
 
 Ordinary manual Expense/Income creation requires a category of the matching type. Expenses require a ledger tag; income can have no tag. Parent and child categories are both selectable there. Transfers do not use categories.
 
-Subscription creation allows **No category**. The installment form allows No category or an expense category with no children. A root with children is not offered there. CSV review follows its own readiness checks. Both parent and child categories can be assigned to transactions.
+Subscription creation allows **No category**. The installment form allows No category or an expense category with no children. A root with children is not offered there. Both parent and child categories can be assigned to transactions.
 
 Changing Expense to Income clears incompatible classification. Use complete paths for similarly named choices.
 
@@ -180,14 +180,14 @@ A success notification can provide **Undo** to restore the exact removal. Bulk r
 
 ## Categories and tags
 
-Use a category for the transaction's primary economic purpose. Use a tag for a secondary analytical dimension.
+Use a category for the transaction's primary economic purpose. The manual **Ledger tag** picker supplies the cross-category budget group: **Fixed**, **Daily**, or **Unexpected**.
 
 For example:
 
 - category: **Food / Dining out**
-- tag: **Business**
+- ledger tag: **Daily**
 
-This keeps the financial taxonomy stable while allowing the same business or personal dimension to span transport, software, dining, and other categories.
+This keeps the financial taxonomy stable while allowing the same budget group to span transport, software, dining, and other categories. Additional custom labels can exist on records, but the manual Ledger tag picker and its untagged filter operate on the canonical budget groups; they do not create or manage arbitrary labels.
 
 Do not create parallel categories solely to reproduce a dimension already represented by a tag.
 
