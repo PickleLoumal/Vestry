@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react'
+import type { AppIconComponent } from '@/components/icons/AppIcons'
 import {
   Archive,
   Banknote,
@@ -17,7 +17,7 @@ import {
   TrainFront,
   Users,
   Wallet,
-} from 'lucide-react'
+} from '@/components/icons/AppIcons'
 import type { CategoryOption, TransactionType } from './types'
 
 /**
@@ -36,16 +36,16 @@ export function normalizeCategoryLedgerType(c: {
   return null
 }
 
-/** Default display for category Lucide icons (1.25px stroke, 20px size, absolute stroke). */
+/** Default display for category icons (1.25px stroke, 20px size, absolute stroke). */
 export const CATEGORY_ICON_DISPLAY = {
   size: 20,
   strokeWidth: 1.25,
   absoluteStrokeWidth: true,
 } as const
 
-export type CategoryIcon = LucideIcon
+export type CategoryIcon = AppIconComponent
 
-/** @deprecated Renamed for Lucide-era imports; same as `CategoryIcon`. */
+/** @deprecated Renamed for legacy imports; same as `CategoryIcon`. */
 export type RadixIcon = CategoryIcon
 
 export const CATEGORY_ICON_MAP: Record<string, CategoryIcon> = {

@@ -1,6 +1,5 @@
 import {
   CategoryTreeChildConnector,
-  CategoryTreeMarker,
   CategoryTreeTableGroupRail,
 } from '@/components/common/CategoryTreeBranch'
 import { Button } from '@/components/ui/Button'
@@ -12,9 +11,9 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { type FormEvent, useId, useRef, useState } from 'react'
-import { CategoryColorPicker } from './CategoryColorPicker'
+import { CategoryIconPicker } from './CategoryIconPicker'
+import { CategoryIconPreview } from './categoryIcons'
 import { CategoryNameInput } from './CategoryNameInput'
-import { CATEGORY_COLORS, defaultColorForName } from './categoryTree'
 import type { CategoryCreateInput, CategoryRecord, CategoryType } from './types'
 
 export type CategoryCreateDraft = {
@@ -38,7 +37,8 @@ export function CategoryCreateDialog({
   const nameRef = useRef<HTMLInputElement>(null)
   const savingRef = useRef(false)
   const [name, setName] = useState('')
-  const [color, setColor] = useState<string>(CATEGORY_COLORS[0])
+  const [color, setColor] = useState<string | null>(null)
+  const [iconKey, setIconKey] = useState<string | null>(null)
   const [categoryType, setCategoryType] = useState<CategoryType>(draft.defaultType)
   const [parentId, setParentId] = useState(
     () => roots.find((root) => root.id === draft.defaultParentId)?.id ??
@@ -66,7 +66,8 @@ export function CategoryCreateDialog({
         name: name.trim(),
         category_type: resolvedType,
         parent_id: isSubcategory ? parentId : null,
-        color,
+        icon_key: iconKey,
+        ...(color ? { color } : {}),
       })
       onClose()
     } catch (cause) {
@@ -90,11 +91,13 @@ export function CategoryCreateDialog({
           connectorClassName="left-[7.5px] top-1/2 h-3 w-2 -translate-y-full rounded-bl-[8px]"
         />
       ) : null}
-      <CategoryColorPicker
-        value={color}
-        group={!isSubcategory}
+      <CategoryIconPicker
+        value={iconKey}
+        name={name}
         disabled={saving}
-        onChange={setColor}
+        onChange={setIconKey}
+        color={color}
+        onColorChange={setColor}
       />
       <CategoryNameInput
         ref={nameRef}
@@ -160,14 +163,11 @@ export function CategoryCreateDialog({
             <CategoryTreeTableGroupRail gridClassName="grid-cols-1" showRail>
               <div className="relative z-[2] flex h-11 min-w-0 items-center gap-2">
                 <span className="mr-1.5 flex size-4 shrink-0 items-center justify-center">
-                  <CategoryTreeMarker
-                    color={parent?.color ?? defaultColorForName(parent?.name ?? '')}
-                    group
-                  />
+                  <CategoryIconPreview iconKey={parent?.icon_key} name={parent?.name ?? ''} color={parent?.color} />
                 </span>
                 <VestrySearchableSelection
                   ariaLabel="Category"
-                  options={roots.map((root) => ({ value: root.id, label: root.name }))}
+                  options={roots.map((root) => ({ value: root.id, label: root.name, icon: <CategoryIconPreview iconKey={root.icon_key} name={root.name} color={root.color} size={20} /> }))}
                   value={parent?.id}
                   onValueChange={(value) => {
                     setParentId(value)

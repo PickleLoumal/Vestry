@@ -1,3 +1,5 @@
+import { BalanceScaleIcon, Calendar03Icon, Coins01Icon } from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
 import {
   TransactionAccountPill,
   TransactionCategoryPill,
@@ -7,9 +9,11 @@ import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { BalanceScaleIcon, Calendar03Icon, Coins01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { Pencil, Trash2 } from '@/components/icons/AppIcons'
 import { type KeyboardEvent, memo } from 'react'
 import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
@@ -18,8 +22,7 @@ import { RecurringChargeCount } from '../subscriptions/RecurringChargeCount'
 import { SubscriptionBrandMark } from '../subscriptions/SubscriptionBrandMark'
 import { useSubscriptionYearChargeCount } from '../subscriptions/ledger'
 import { useDeleteTransaction } from './api'
-import { resolveCategoryIcon } from './categoryResolve'
-import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from './categoryUi'
+import { splitCategoryPath } from './categoryUi'
 import {
   type TransactionResponse,
   isBalanceReconciliationTransaction,
@@ -54,7 +57,7 @@ function resolveInstallmentProgress(
 
 interface TransactionCardProps {
   transaction: TransactionResponse
-  categoryColor?: string | null
+  categoryIconKey?: string | null
   accountsById?: ReadonlyMap<string, TransactionAccountMeta>
   onEdit?: (transaction: TransactionResponse) => void
   className?: string
@@ -77,11 +80,9 @@ function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: strin
  * Leading mark — the row's identity at a glance:
  * subscription charges show the vendor brand icon, installments a schedule glyph,
  * transfers the exchange glyph, reconciliations a scale; everything else falls
- * back to its category icon. Category marks use the journal's muted steel-blue
- * rounded-square identity surface; special journal marks use the same geometry
- * with their own restrained semantic tones.
+ * back to its category icon. Vestry marks sit directly on the row surface.
  */
-function TransactionMark({ transaction }: { transaction: TransactionResponse }) {
+function TransactionMark({ transaction, iconKey }: { transaction: TransactionResponse; iconKey?: string | null }) {
   const kind = transaction.entry_kind ?? ''
   const type = transaction.type
 
@@ -101,40 +102,40 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
 
   let specialMark:
     | {
-        icon: IconSvgElement
+        icon: VestryIconName
+        classicIcon: IconSvgElement
         kind: 'installment' | 'installment_fee' | 'installment_adjustment' | 'reconciliation' | 'transfer'
-        className: string
       }
     | undefined
   if (transaction.installment_kind === 'charge' || kind === 'installment_charge') {
     specialMark = {
-      icon: Calendar03Icon,
+      icon: 'fin_installment_steps',
+      classicIcon: Calendar03Icon,
       kind: 'installment',
-      className: 'bg-purple-soft text-purple-ink',
     }
   } else if (transaction.installment_kind === 'fee') {
     specialMark = {
-      icon: Coins01Icon,
+      icon: 'bank_financial_fees',
+      classicIcon: Coins01Icon,
       kind: 'installment_fee',
-      className: 'bg-sky-soft text-sky-ink',
     }
   } else if (transaction.installment_kind === 'adjustment') {
     specialMark = {
-      icon: BalanceScaleIcon,
+      icon: 'fin_reconciliation_candidate_c1',
+      classicIcon: BalanceScaleIcon,
       kind: 'installment_adjustment',
-      className: 'bg-blue-soft text-blue-ink',
     }
   } else if (kind === 'reconciliation') {
     specialMark = {
-      icon: BalanceScaleIcon,
+      icon: 'fin_reconciliation_candidate_c1',
+      classicIcon: BalanceScaleIcon,
       kind: 'reconciliation',
-      className: 'bg-amber-soft text-amber-ink',
     }
   } else if (type === 'transfer' || kind === 'fx_exchange') {
     specialMark = {
-      icon: ArrowLeftRightIcon,
+      icon: 'fin_exchange',
+      classicIcon: ArrowLeftRightIcon,
       kind: 'transfer',
-      className: 'bg-blue-soft text-blue-ink',
     }
   }
 
@@ -142,15 +143,12 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
     return (
       <span
         data-transaction-special-mark={specialMark.kind}
-        className={cn(
-          'flex size-6 shrink-0 items-center justify-center rounded-md',
-          specialMark.className
-        )}
+        className="flex size-6 shrink-0 items-center justify-center"
         role="img"
         aria-label={specialMark.kind.replaceAll('_', ' ')}
         title={specialMark.kind.replaceAll('_', ' ')}
       >
-        <HugeiconsIcon icon={specialMark.icon} size={12} strokeWidth={1.7} />
+        <VestryIcon name={specialMark.icon} size={20} classicIcon={specialMark.classicIcon} classicSize={12} />
       </span>
     )
   }
@@ -158,17 +156,13 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
-  const CategoryIcon = resolveCategoryIcon({
-    iconKey: transaction.category_icon_key,
-    label: categoryMeta?.parent,
-  })
   return (
     <span
       data-transaction-category-mark
-      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-transaction-icon-surface"
+      className="flex size-6 shrink-0 items-center justify-center"
       aria-hidden
     >
-      <CategoryIcon {...CATEGORY_ICON_DISPLAY} size={12} className="text-sky-ink" />
+      <CategoryIconPreview iconKey={iconKey ?? transaction.category_icon_key} name={categoryMeta?.child ?? categoryMeta?.parent ?? ''} size={20} />
     </span>
   )
 }
@@ -182,7 +176,7 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
  */
 export const TransactionCard = memo(function TransactionCard({
   transaction,
-  categoryColor,
+  categoryIconKey,
   accountsById,
   onEdit,
   className,
@@ -254,7 +248,7 @@ export const TransactionCard = memo(function TransactionCard({
       onClick={handleOpenEdit}
       onKeyDown={handleOpenEditKeyDown}
     >
-      <TransactionMark transaction={transaction} />
+      <TransactionMark transaction={transaction} iconKey={categoryIconKey} />
 
       {/* Transaction identity and metadata share one line. */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -297,7 +291,7 @@ export const TransactionCard = memo(function TransactionCard({
           className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle"
           data-transaction-meta
         >
-          <TransactionCategoryPill display={categoryDisplay} color={categoryColor} />
+          <TransactionCategoryPill display={categoryDisplay} iconKey={categoryIconKey ?? transaction.category_icon_key} />
           {readOnly || transaction.installment_kind === 'adjustment' ? (
             <TransactionAccountPill
               account={systemEntryUsesDestination ? destinationAccount : sourceAccount}
@@ -311,12 +305,7 @@ export const TransactionCard = memo(function TransactionCard({
                 accountId={transaction.source_account_id}
                 fallback={transaction.source_account}
               />
-              <HugeiconsIcon
-                icon={ArrowLeftRightIcon}
-                className="size-3 shrink-0"
-                strokeWidth={1.5}
-                aria-hidden
-              />
+              <VestryIcon name="fin_exchange" size={12} classicIcon={ArrowLeftRightIcon} className="shrink-0" />
               {hasDestinationAccount ? (
                 <TransactionAccountPill
                   account={destinationAccount}

@@ -21010,7 +21010,7 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
                                   .describe(
-                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                    'Persisted category icon key; matches transaction list'
                                   ),
                               })
                               .describe(
@@ -21041,7 +21041,7 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
                                   .describe(
-                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                    'Persisted category icon key; matches transaction list'
                                   ),
                               })
                               .describe(
@@ -21118,7 +21118,7 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
                                   .describe(
-                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                    'Persisted category icon key; matches transaction list'
                                   ),
                               })
                               .describe(
@@ -21149,7 +21149,7 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                                   .union([zod.string(), zod.null()])
                                   .optional()
                                   .describe(
-                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                    'Persisted category icon key; matches transaction list'
                                   ),
                               })
                               .describe(

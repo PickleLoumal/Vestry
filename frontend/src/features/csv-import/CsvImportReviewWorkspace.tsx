@@ -2,7 +2,7 @@ import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignment
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyDisplayParts, MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
@@ -39,7 +39,6 @@ import {
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
-import { defaultColorForName } from '@/features/categories/categoryTree'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord } from '@/features/categories/types'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -2512,7 +2511,7 @@ function RowDetail({
                 onConfirm={() => onAcceptSuggestion(categorySuggestion)}
                 onDismiss={() => onRejectSuggestion(categorySuggestion.id)}
               >
-                <CategoryTreeMarker color={defaultColorForName(suggestedCategoryName)} />
+                <CategoryIconPreview name={suggestedCategoryName} size={20} />
                 <span>{suggestedCategoryName}</span>
                 {proposedCategory?.reference_kind === 'pending_category' ? (
                   <span className="font-normal text-subtle">New</span>
@@ -2526,7 +2525,10 @@ function RowDetail({
             <div className="flex w-full min-w-0 items-start gap-2">
               <div className="min-w-0 flex-1">
                 <CategoryPathPreview
-                  category={row.category}
+                  category={{ ...row.category,
+                    iconKey: categoryOptions.find((item) => item.id === row.category?.id)?.icon_key,
+                    parentIconKey: categoryOptions.find((item) => item.id === categoryOptions.find((selected) => selected.id === row.category?.id)?.parent_id)?.icon_key,
+                  }}
                   parentTestId="csv-category-parent-pill"
                   leafSlot={
                     <CategoryPicker
@@ -2553,10 +2555,9 @@ function RowDetail({
                           }
                           leading={
                             <span className="flex size-4 shrink-0 items-center justify-center">
-                              <CategoryTreeMarker
-                                color={defaultColorForName(
-                                  row.category.path?.at(-1) || row.category.name
-                                )}
+                              <CategoryIconPreview
+                                iconKey={categoryOptions.find((item) => item.id === row.category?.id)?.icon_key}
+                                name={row.category.path?.at(-1) || row.category.name} size={20}
                               />
                             </span>
                           }

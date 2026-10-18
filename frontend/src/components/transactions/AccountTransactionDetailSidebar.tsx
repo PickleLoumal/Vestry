@@ -1,8 +1,9 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import {
   type AccountAssignmentLedgerAccount,
   AccountAssignmentPicker,
 } from '@/components/accounts/AccountAssignmentPicker'
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import {
@@ -35,7 +36,6 @@ import {
   VestrySelectionMenuContent,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
-import { defaultColorForName } from '@/features/categories/categoryTree'
 import type { CategoryRecord } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -590,13 +590,7 @@ export function AccountTransactionDetailSidebar({
                     })
                   }}
                 />
-                <HugeiconsIcon
-                  icon={ArrowLeftRightIcon}
-                  size={12}
-                  strokeWidth={1.7}
-                  className="shrink-0 text-subtle"
-                  aria-hidden
-                />
+                <VestryIcon name="fin_exchange" size={12} classicIcon={ArrowLeftRightIcon} className="shrink-0" />
                 <MoneyValuePill
                   amount={transaction.settled_amount ?? transaction.amount}
                   currency={transaction.settled_currency || transaction.currency}
@@ -661,13 +655,7 @@ export function AccountTransactionDetailSidebar({
                   disabledAccountId={transaction.destination_account_id}
                   onSelect={(option) => void assignAccount('source', option)}
                 />
-                <HugeiconsIcon
-                  icon={ArrowLeftRightIcon}
-                  size={12}
-                  strokeWidth={1.7}
-                  className="shrink-0 text-subtle"
-                  aria-hidden
-                />
+                <VestryIcon name="fin_exchange" size={12} classicIcon={ArrowLeftRightIcon} className="shrink-0" />
                 <AccountAssignmentPicker
                   label={transaction.destination_account?.trim() || 'Add account'}
                   filled={Boolean(transaction.destination_account?.trim())}
@@ -726,7 +714,10 @@ export function AccountTransactionDetailSidebar({
         <ReviewDetailSection id="account-tx-category-title" title="Category" className="mt-8">
           {categoryName ? (
             <CategoryPathPreview
-              category={{ name: categoryName, path: categoryPath }}
+              category={{ name: categoryName, path: categoryPath,
+                iconKey: categoryOptions.find((item) => item.id === transaction.category_id)?.icon_key,
+                parentIconKey: categoryOptions.find((item) => item.id === categoryOptions.find((selected) => selected.id === transaction.category_id)?.parent_id)?.icon_key,
+              }}
               leafSlot={
                 <CategoryPicker
                   value={transaction.category_id ?? ''}
@@ -741,7 +732,7 @@ export function AccountTransactionDetailSidebar({
                       label={categoryName}
                       leading={
                         <span className="flex size-4 shrink-0 items-center justify-center">
-                          <CategoryTreeMarker color={defaultColorForName(categoryName)} />
+                          <CategoryIconPreview iconKey={categoryOptions.find((item) => item.id === transaction.category_id)?.icon_key} name={categoryName} size={20} />
                         </span>
                       }
                       aria-label="Change category"

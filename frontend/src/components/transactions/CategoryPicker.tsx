@@ -1,6 +1,6 @@
 import { AttributeChip } from '@/components/common/AttributeChip'
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
-import { defaultColorForName } from '@/features/categories/categoryTree'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuCascade,
@@ -12,8 +12,6 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import type { CategoryRecord, CategoryType } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
-import { Layers01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import {
   type ButtonHTMLAttributes,
   type ChangeEvent,
@@ -36,6 +34,7 @@ type CategoryPickerModel = {
   groups: CategoryCascadeGroup[]
   rootLeaves: CategoryRecord[]
   categories: CategoryRecord[]
+  searchText: Map<string, string>
 }
 
 const ROW_CLASS = 'mx-0 w-full'
@@ -82,6 +81,9 @@ function buildCategoryPickerModel(categories: CategoryRecord[]): CategoryPickerM
       .sort((a, b) => compareCategories(a.parent, b.parent)),
     rootLeaves: rootLeaves.sort(compareCategories),
     categories: [...categories].sort(compareCategories),
+    searchText: new Map(categories.map((category) => [category.id,
+      `${category.full_path || category.name} ${category.name}`.toLocaleLowerCase(),
+    ])),
   }
   categoryModels.set(categories, model)
   return model
@@ -112,9 +114,9 @@ const DefaultCategoryTrigger = forwardRef<
     className={className}
   >
     {category ? (
-      <CategoryTreeMarker color={category.color || defaultColorForName(category.name)} group={!category.is_leaf} />
+      <CategoryIconPreview iconKey={category.icon_key} name={category.name} color={category.color} size={16} />
     ) : (
-      <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
+      <VestryIcon name="ui_categories" size={16} className="shrink-0" />
     )}
     {previousValue ? (
       <del title={previousValue} className="min-w-0 truncate text-subtle decoration-disabled">
@@ -156,7 +158,7 @@ const CategoryOption = memo(function CategoryOption({
   return (
     <VestrySelectionMenuOption
       className={className}
-      icon={<CategoryTreeMarker color={category.color || defaultColorForName(category.name)} group={!category.is_leaf} />}
+      icon={<CategoryIconPreview iconKey={category.icon_key} name={category.name} color={category.color} size={20} />}
       label={label}
       selected={selected}
       onMouseEnter={onHoverOption}
@@ -189,7 +191,7 @@ const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
   return (
     <VestrySelectionMenuNavRow
       data-category-group={groupId}
-      icon={<CategoryTreeMarker color={category.color || defaultColorForName(category.name)} group />}
+      icon={<CategoryIconPreview iconKey={category.icon_key} name={category.name} color={category.color} size={20} />}
       className={className}
       label={label}
       value={value}
@@ -308,9 +310,7 @@ export function CategoryPicker({
   const searchResults = useMemo(() => {
     if (!normalizedSearch) return null
     return model.categories.filter((category) =>
-      `${category.full_path || category.name} ${category.name}`
-        .toLocaleLowerCase()
-        .includes(normalizedSearch)
+      model.searchText.get(category.id)!.includes(normalizedSearch)
     )
   }, [model, normalizedSearch])
 
@@ -565,17 +565,18 @@ export function CategoryPicker({
                     })}
                   </>
                 ) : (
-                  <>
-                    {allowClear ? (
+                  [
+                    allowClear ? (
                       <VestrySelectionMenuOption
+                        key="clear-category"
                         className={ROW_CLASS}
                         label="No category"
                         selected={selectedIds.size === 0}
                         onMouseEnter={clearCascade}
                         onSelect={clearCategory}
                       />
-                    ) : null}
-                    {model.rootLeaves.map((category) => (
+                    ) : null,
+                    ...model.rootLeaves.map((category) => (
                       <CategoryOption
                         key={category.id}
                         id={category.id}
@@ -586,8 +587,8 @@ export function CategoryPicker({
                         onHoverOption={clearCascade}
                         className={ROW_CLASS}
                       />
-                    ))}
-                    {model.groups.map((group) => (
+                    )),
+                    ...model.groups.map((group) => (
                       <CategoryGroupNavRow
                         key={group.parent.id}
                         groupId={group.parent.id}
@@ -599,8 +600,8 @@ export function CategoryPicker({
                         onHoverGroup={showCascade}
                         className={ROW_CLASS}
                       />
-                    ))}
-                  </>
+                    )),
+                  ]
                 )}
               </div>
 

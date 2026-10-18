@@ -51,7 +51,7 @@ describe('TransactionCard category identity', () => {
     expect(deleteTransaction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'tx-reconciliation' }))
   })
 
-  it('renders the resolved category icon on the light-blue rounded-square mark', () => {
+  it('renders the resolved category icon without a background', () => {
     const { container } = render(
       <TransactionCard
         transaction={{
@@ -68,15 +68,17 @@ describe('TransactionCard category identity', () => {
           destination_account: '',
           destination_account_id: null,
           category_name: 'Dining',
+          category_icon_key: 'vestry:food',
           tags: [],
         }}
       />
     )
 
     const categoryMark = container.querySelector('[data-transaction-category-mark]')
-    expect(categoryMark).toHaveClass('size-6', 'rounded-md', 'bg-transaction-icon-surface')
-    expect(categoryMark?.querySelector('svg')).toHaveClass('text-sky-ink')
-    expect(categoryMark?.querySelector('svg')).toHaveAttribute('width', '12')
+    expect(categoryMark).toHaveClass('size-6')
+    expect(categoryMark).not.toHaveClass('bg-transaction-icon-surface')
+    expect(categoryMark?.querySelector('[data-vestry-icon="food"]')).toHaveAttribute('width', '20')
+    expect(container.querySelector('[data-transaction-category-pill] [data-vestry-icon="food"]')).toHaveAttribute('width', '16')
   })
 
   it.each([
@@ -110,7 +112,7 @@ describe('TransactionCard category identity', () => {
       'text-blue-ink',
     ],
   ] as const)(
-    'renders the %s mark in the shared rounded-square geometry',
+    'renders the %s mark without a colored background',
     (label, markKind, variant, bg, ink) => {
       const { container } = render(
         <TransactionCard
@@ -134,8 +136,9 @@ describe('TransactionCard category identity', () => {
       )
 
       const mark = container.querySelector(`[data-transaction-special-mark="${markKind}"]`)
-      expect(mark).toHaveClass('size-6', 'rounded-md', bg, ink)
-      expect(mark?.querySelector('svg')).toHaveAttribute('width', '12')
+      expect(mark).toHaveClass('size-6')
+      expect(mark).not.toHaveClass(bg, ink)
+      expect(mark?.querySelector('[data-vestry-icon]')).toHaveAttribute('width', '20')
     }
   )
 })

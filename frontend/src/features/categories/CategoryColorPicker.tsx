@@ -1,9 +1,10 @@
+import { cn } from '@/lib/utils'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { VestrySelectionMenuContent } from '@/components/ui/vestry-selection-menu'
 import { AppearanceLinearSlider } from '@/components/ui/wealthsimple/AppearanceSliderParts.jsx'
-import { Check, Pipette } from 'lucide-react'
+import { Check, Pipette } from '@/components/icons/AppIcons'
 import { type PointerEvent, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { CATEGORY_COLORS } from './categoryTree'
@@ -219,11 +220,15 @@ function CustomColorEditor({
 export function CategoryColorPicker({
   value,
   group = false,
+  triggerClassName,
+  markerClassName,
   disabled = false,
   onChange,
 }: {
   value: string
   group?: boolean
+  triggerClassName?: string
+  markerClassName?: string
   disabled?: boolean
   onChange: (value: string) => void
 }) {
@@ -243,9 +248,9 @@ export function CategoryColorPicker({
           type="button"
           disabled={disabled}
           aria-label="Change color"
-          className="mr-1.5 flex size-4 shrink-0 items-center justify-center rounded-sm bg-transparent transition-transform focus-visible:scale-110 focus-visible:outline-none"
+          className={cn("mr-1.5 flex size-4 shrink-0 items-center justify-center rounded-sm bg-transparent transition-transform focus-visible:scale-110 focus-visible:outline-none", triggerClassName)}
         >
-          <CategoryTreeMarker color={value} group={group} />
+          <CategoryTreeMarker color={value} group={group} className={markerClassName} />
         </button>
       </PopoverTrigger>
       <VestrySelectionMenuContent

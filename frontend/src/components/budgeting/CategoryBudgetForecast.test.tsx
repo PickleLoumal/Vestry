@@ -177,14 +177,8 @@ describe('category forecast selection', () => {
   it('switches chart and daily spending details by category ID and recovers from removed categories', () => {
     const { rerender } = render(<CategoryBudgetForecast plan={plan} />)
     expect(screen.getByRole('region', { name: 'Food forecast details' })).toBeInTheDocument()
-    const foodMarker = screen
-      .getByRole('button', { name: /Food/ })
-      .querySelector('[data-category-marker="group"]')
-    expect(foodMarker?.firstElementChild).toHaveStyle({ backgroundColor: '#26B5CE' })
-    expect(
-      screen.getByRole('heading', { name: 'Food' }).querySelector('[data-category-marker="group"]')
-        ?.firstElementChild
-    ).toHaveStyle({ backgroundColor: '#26B5CE' })
+    expect(screen.getByRole('button', { name: /Food/ }).querySelector('[data-vestry-icon="food"]')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Food' }).querySelector('[data-vestry-icon="food"]')).toBeInTheDocument()
     const graph = screen.getByRole('img')
     const travel = screen.getByRole('button', { name: /Travel/ })
     fireEvent.click(travel)
@@ -194,8 +188,8 @@ describe('category forecast selection', () => {
     expect(
       screen
         .getByRole('heading', { name: 'Travel' })
-        .querySelector('[data-category-marker="label"]')
-    ).toHaveStyle({ backgroundColor: '#4CB782' })
+        .querySelector('[data-vestry-icon="travel"]')
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('img', { name: /Travel: 67% used. Runs out Oct 15/ })
     ).toBeInTheDocument()

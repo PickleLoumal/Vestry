@@ -1,6 +1,6 @@
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { VestryAccountPill as AccountCardPill } from '@/components/accounts/VestryAccountPill'
-import { defaultColorForName } from '@/features/categories/categoryTree'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { splitCategoryPath } from './categoryUi'
 import type { AccountOption } from './types'
 
@@ -46,28 +46,21 @@ export function TransactionAccountPill({
 
 export function TransactionCategoryPill({
   display,
-  color,
+  iconKey,
 }: {
   display?: string | null
-  color?: string | null
+  iconKey?: string | null
 }) {
   const category = splitCategoryPath(display)
   const label = category ? [category.parent, category.child].filter(Boolean).join(' · ') : display
   if (!label) return null
   return (
     <span
-      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-transparent px-2.5 py-0.5 text-[12px] font-medium leading-4 text-secondary-text"
+      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-transparent pl-2 pr-2.5 py-0.5 text-[12px] font-medium leading-4 text-secondary-text"
       title={label}
       data-transaction-category-pill
     >
-      <span
-        aria-hidden
-        className="size-1.5 shrink-0 rounded-full"
-        style={{
-          backgroundColor:
-            color || defaultColorForName(category?.child ?? category?.parent ?? label),
-        }}
-      />
+      <CategoryIconPreview iconKey={iconKey} name={category?.child ?? category?.parent ?? label} size={16} />
       <span className="min-w-0 truncate">{label}</span>
     </span>
   )

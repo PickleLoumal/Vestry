@@ -1,3 +1,4 @@
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { AccountIdentityPicker } from '@/components/accounts/AccountIdentityPicker'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
@@ -274,6 +275,7 @@ export function InstallmentCreateForm({
         value: category.id,
         label: category.full_path ?? category.name,
         keywords: [category.type, category.name],
+        icon: <CategoryIconPreview iconKey={category.icon_key} name={category.name} size={20} />,
       })),
     ],
     [expenseCategories]

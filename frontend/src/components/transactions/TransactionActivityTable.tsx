@@ -351,7 +351,7 @@ export function TransactionActivityTable({
 }: {
   transactions: TransactionResponse[]
   accounts?: AccountAssignmentLedgerAccount[] | null
-  categories?: readonly Pick<CategoryRecord, 'id' | 'color'>[] | null
+  categories?: readonly Pick<CategoryRecord, 'id' | 'color' | 'icon_key'>[] | null
   amountBasis?: TransactionActivityAmountBasis
   loading?: boolean
   activeTransactionId?: string | null
@@ -371,8 +371,8 @@ export function TransactionActivityTable({
   emptyMessage?: string
   className?: string
 }) {
-  const categoryColors = useMemo(
-    () => new Map((categories ?? []).map((category) => [category.id, category.color])),
+  const categoryIcons = useMemo(
+    () => new Map((categories ?? []).map((category) => [category.id, category.icon_key])),
     [categories]
   )
   const compact = density === 'compact'
@@ -623,10 +623,10 @@ export function TransactionActivityTable({
                     {category ? (
                       <TransactionCategoryPill
                         display={category}
-                        color={
-                          transaction.category_id
-                            ? categoryColors.get(transaction.category_id)
-                            : undefined
+                        iconKey={
+                          transaction.category_icon_key ?? (transaction.category_id
+                            ? categoryIcons.get(transaction.category_id)
+                            : undefined)
                         }
                       />
                     ) : (

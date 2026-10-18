@@ -1013,8 +1013,8 @@ export const TransactionList = memo(function TransactionList({
                       <TransactionCard
                         key={tx.id}
                         transaction={tx}
-                        categoryColor={
-                          tx.category_id ? categoriesById.get(tx.category_id)?.color : undefined
+                        categoryIconKey={
+                          tx.category_id ? categoriesById.get(tx.category_id)?.icon_key : undefined
                         }
                         accountsById={accountsById}
                         onEdit={onEdit}

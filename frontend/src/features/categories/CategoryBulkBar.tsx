@@ -1,3 +1,4 @@
+import { CategoryIconPreview } from './categoryIcons'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -6,7 +7,6 @@ import {
   CommandIcon,
   Delete02Icon,
   FolderMinusIcon,
-  FolderTransferIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
@@ -109,13 +109,7 @@ export function CategoryBulkBar({
                   aria-label={`Move selected to ${root.name}`}
                   className="flex h-9 w-full items-center gap-2 rounded-[10px] px-2 text-left text-[12px] text-strong transition-colors hover:bg-surface-soft disabled:opacity-50"
                 >
-                  <HugeiconsIcon
-                    icon={FolderTransferIcon}
-                    size={14}
-                    strokeWidth={1.7}
-                    className="text-subtle"
-                    aria-hidden
-                  />
+                  <CategoryIconPreview iconKey={root.icon_key} name={root.name} color={root.color} size={20} />
                   <span className="min-w-0 flex-1 truncate">{root.name}</span>
                 </button>
               ))}

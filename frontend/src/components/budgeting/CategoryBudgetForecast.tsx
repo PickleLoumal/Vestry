@@ -1,10 +1,9 @@
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
-import { defaultColorForName } from '@/features/categories/categoryTree'
 import { useCategories } from '@/features/categories/hooks'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanCategoryItem, BudgetPlanResponse } from '@/shared/api/budgetPlan'
@@ -227,9 +226,10 @@ export function CategoryBudgetForecast({
   const categoryMarker = (category: BudgetPlanCategoryItem) => {
     const record = categoriesById.get(category.category_id)
     return (
-      <CategoryTreeMarker
-        color={record?.color || defaultColorForName(category.category_name)}
-        group={record ? !record.is_leaf : true}
+      <CategoryIconPreview
+        iconKey={record?.icon_key}
+        name={category.category_name}
+        size={16}
       />
     )
   }

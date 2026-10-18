@@ -88,7 +88,7 @@ class ExpenseOverviewDayCategory(BaseModel):
     icon_key: str | None = Field(
         default=None,
         description=(
-            "Persisted Lucide icon name from Category row; matches transaction list"
+            "Persisted category icon key; matches transaction list"
         ),
     )
 

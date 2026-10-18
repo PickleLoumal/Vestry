@@ -8868,7 +8868,7 @@ export interface components {
             category_id?: string | null;
             /**
              * Icon Key
-             * @description Persisted Lucide icon name from Category row; matches transaction list
+             * @description Persisted category icon key; matches transaction list
              */
             icon_key?: string | null;
         };

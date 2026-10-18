@@ -1,3 +1,5 @@
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
+import type { ReactNode } from 'react'
 import type {
   TransactionAccounts,
   CategoryOption,
@@ -94,7 +96,7 @@ const draftControlClass =
 
 const PROPOSAL_SELECT_EMPTY = '__vestry_proposal_select_none__'
 
-type ProposalDraftSelectOption = { value: string; label: string }
+type ProposalDraftSelectOption = { value: string; label: string; icon?: ReactNode }
 
 export function ProposalDraftSelect(props: {
   id?: string
@@ -120,7 +122,7 @@ export function ProposalDraftSelect(props: {
     trimmed !== '' && !options.some((o) => o.value === trimmed)
       ? [{ value: trimmed, label: 'Current value' as const }]
       : []
-  const merged = [...options, ...orphan]
+  const merged: ProposalDraftSelectOption[] = [...options, ...orphan]
 
   const selectedValue =
     trimmed === ''
@@ -143,7 +145,7 @@ export function ProposalDraftSelect(props: {
           {allowEmpty ? <SelectItem value={PROPOSAL_SELECT_EMPTY}>{emptyLabel}</SelectItem> : null}
           {merged.map((o) => (
             <SelectItem key={o.value} value={o.value}>
-              {o.label}
+              <span className="inline-flex items-center gap-2">{o.icon}{o.label}</span>
             </SelectItem>
           ))}
         </SelectGroup>
@@ -227,6 +229,7 @@ export function renderCreateTransactionDraftControl(
         options={opts.map((c) => ({
           value: c.id,
           label: c.full_path ?? c.name,
+          icon: <CategoryIconPreview iconKey={c.icon_key} name={c.name} size={20} />,
         }))}
       />
     )
@@ -300,6 +303,7 @@ export function renderInstallmentDraftControl(
         options={ledger.categoryOptions.map((c) => ({
           value: c.id,
           label: c.full_path ?? c.name,
+          icon: <CategoryIconPreview iconKey={c.icon_key} name={c.name} size={20} />,
         }))}
       />
     )
@@ -371,6 +375,7 @@ export function renderSubscriptionDraftControl(
         options={ledger.categoryOptions.map((c) => ({
           value: c.id,
           label: c.full_path ?? c.name,
+          icon: <CategoryIconPreview iconKey={c.icon_key} name={c.name} size={20} />,
         }))}
       />
     )
