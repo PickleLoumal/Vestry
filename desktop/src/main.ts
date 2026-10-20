@@ -1,12 +1,17 @@
+import { readWorkspaceState, writeWorkspaceState, visibleBounds, restorableRoute, type WorkspaceState } from './workspace-state'
+import { waitForHealth } from './health'
+import { startRendererServer } from './renderer-server'
 import { installRendererRecovery } from './renderer-recovery'
 import { randomBytes } from 'node:crypto'
 import type { DesktopBackupStatus, DesktopBackupStage } from '../../packages/runtime-contracts/src/desktop-backup'
-import { BusinessUpdates } from './business-updates'
+import { confirmUpdateBoot } from './update-journal'
+import { parseUpdatePreferences, readUpdatePreferences, writeUpdatePreferences } from './update-preferences'
+import { RuntimeLifecycle } from './runtime-lifecycle'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import * as os from 'node:os'
 import * as tls from 'node:tls'
-import { autoUpdater } from 'electron-updater'
-import * as Sentry from '@sentry/electron/main'
+import type * as SentrySdk from '@sentry/electron/main'
 import {
   BrowserWindow,
   type IpcMainInvokeEvent,
@@ -17,6 +22,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  screen,
   session,
   shell,
 } from 'electron'
@@ -52,10 +58,9 @@ import {
   isTrustedRendererUrl,
   originOf,
 } from './security'
-import { SidecarManager, readSidecarLog, resolvePackagedApiPort } from './sidecar'
+import { SidecarManager, readSidecarLog, resolvePackagedApiPort, type SidecarStatus } from './sidecar'
 import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
-import { setupAutoUpdater } from './updater'
-import { ChannelGitHubProvider } from './github-update-provider'
+import type { DesktopUpdaterController } from './updater'
 
 const isHeadlessCi = process.env.CI === 'true' && process.env.VESTRY_DESKTOP_HEADLESS === '1'
 const headlessCiDataHome = isHeadlessCi ? process.env.VESTRY_DESKTOP_DATA_HOME?.trim() : undefined
@@ -72,40 +77,42 @@ if (headlessCiDataHome) {
 
 const runtimePaths = resolveRuntimePaths()
 const appConfig = loadAppConfig(runtimePaths.appConfigFile)
+// The configured SDK still initializes synchronously before Electron ready.
+// Disabled builds have no reporting capability to initialize.
+const Sentry: typeof SentrySdk | undefined = appConfig.sentry?.enabled && appConfig.sentry.desktopDsn
+  ? require('@sentry/electron/main') : undefined
 // Signed update E2E uses an isolated home and a local HTTPS fixture. It cannot
 // override the trust root embedded in the app, or run against the user's home.
 const updateE2EFile = isHeadlessCi && headlessCiDataHome
   ? path.join(path.resolve(headlessCiDataHome), 'update-test.json') : null
 const updateE2E = updateE2EFile && process.env.VESTRY_DESKTOP_UPDATE_E2E === '1'
   ? JSON.parse(fs.readFileSync(updateE2EFile, 'utf8')) as {
-    repositoryUrl: string; caFile: string; appRepositoryUrl?: string; visible?: boolean
+    caFile: string; appRepositoryUrl?: string; visible?: boolean; action?: 'quit' | 'install'
   } : null
+let probeUpdateConfig: string | null = null
 if (updateE2E) {
   if (path.dirname(path.resolve(updateE2E.caFile)) !== path.resolve(headlessCiDataHome!)) throw new Error('E2E CA must be inside its isolated home')
   tls.setDefaultCACertificates([...tls.getCACertificates('default'), fs.readFileSync(updateE2E.caFile, 'utf8')])
-  if (appConfig.businessUpdates) appConfig.businessUpdates.repositoryUrl = updateE2E.repositoryUrl
   if (updateE2E.appRepositoryUrl) {
     if (!isLoopbackHttpUrl(updateE2E.appRepositoryUrl)) throw new Error('Full-update E2E feed must be on loopback')
-    autoUpdater.setFeedURL({ provider: 'generic', url: updateE2E.appRepositoryUrl })
+    // electron-updater does not derive its cache from Electron userData.
+    // Give isolated probes their own public update config and cache as well.
+    probeUpdateConfig = path.join(path.resolve(headlessCiDataHome!), 'update-feed.json')
+    fs.writeFileSync(probeUpdateConfig, JSON.stringify({
+      provider: 'generic', url: updateE2E.appRepositoryUrl,
+      updaterCacheDirName: path.relative(path.join(os.homedir(), 'Library', 'Caches'),
+        path.join(path.resolve(headlessCiDataHome!), 'cache', 'updater')),
+    }), { mode: 0o600 })
   }
 }
 let desktopStartupToken = ''
-let businessUpdates: BusinessUpdates | null = null
-let businessSourceSha: string | null = null
-let businessBundleId: string | null = null
-let businessUpdateInProgress = false
+let runtimeLifecycle: RuntimeLifecycle | null = null
+let updaterController: DesktopUpdaterController | null = null
 let desktopDataOperation = false
+let quitAllowed = false
 
 function assertRuntimeAvailable(): void {
-  if (businessUpdateInProgress || desktopDataOperation || sidecar?.isRestarting()) throw new Error('Vestry is completing a runtime operation. Try again shortly.')
-}
-
-function releaseBusinessAdmission(): void {
-  businessUpdateInProgress = false
-  if (shuttingDown || sidecar?.getStatus().state !== 'ready') return
-  void fetch(`http://127.0.0.1:${sidecar.getStatus().apiPort}/_desktop/business-update/cancel`, {
-    method: 'POST', headers: { 'X-Vestry-Update-Token': desktopStartupToken }, signal: AbortSignal.timeout(5000),
-  }).catch(() => {})
+  if (shuttingDown || desktopDataOperation || sidecar?.isRestarting()) throw new Error('Vestry is completing a runtime operation. Try again shortly.')
 }
 const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
 
@@ -199,7 +206,7 @@ const DISALLOWED_SENTRY_INTEGRATIONS = new Set([
 ])
 
 function initializeDesktopSentry(): void {
-  if (sentryInitialized || !appConfig.sentry?.enabled || !appConfig.sentry.desktopDsn) {
+  if (!Sentry || sentryInitialized || !appConfig.sentry?.enabled || !appConfig.sentry.desktopDsn) {
     return
   }
   Sentry.init({
@@ -238,6 +245,8 @@ let mainWindow: BrowserWindow | null = null
 let menuBarTray: Tray | null = null
 let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
+let backendAdmission: Promise<SidecarStatus> | undefined
+let rendererServer: Awaited<ReturnType<typeof startRendererServer>> | undefined
 let manualUpdateCheck: (() => void) | null = null
 let shuttingDown = false
 let quittingRequested = false
@@ -285,51 +294,80 @@ initializeDesktopSentry()
 // Window
 // ---------------------------------------------------------------------------
 
-const SPLASH_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
-<html><head><meta charset="utf-8"><style>
-  html,body{height:100%;margin:0;background:#F3F3F4;color-scheme:light dark;
-    display:flex;align-items:center;justify-content:center;
-    -webkit-app-region:drag;-webkit-user-select:none;user-select:none}
-  @media (prefers-color-scheme:dark){html,body{background:#141414}}
-  .logo{width:64px;height:auto;overflow:visible;
-    filter:drop-shadow(0 2px 3px rgb(0 0 0 / 0.06))}
-  .shimmer{animation:shimmer 1700ms cubic-bezier(0.4,0,0.2,1) infinite;
-    transform:translateX(-125%);will-change:transform}
-  @keyframes shimmer{
-    0%,12%{transform:translateX(-125%)}
-    76%,100%{transform:translateX(300%)}
+let workspaceState: WorkspaceState = {}
+let workspaceSaveTimer: ReturnType<typeof setTimeout> | undefined
+const rendererBootstraps = new Map<number, (successful?: boolean) => void>()
+const launchStartedAt = performance.now()
+let updaterStarted = false
+
+function saveWorkspace(): void {
+  if (workspaceSaveTimer) clearTimeout(workspaceSaveTimer)
+  workspaceSaveTimer = undefined
+  try { writeWorkspaceState(path.join(app.getPath('userData'), 'workspace-state.json'), workspaceState) }
+  catch (error) { console.warn('[vestry] workspace state could not be saved', error) }
+}
+
+function scheduleWorkspaceSave(): void {
+  if (workspaceSaveTimer) clearTimeout(workspaceSaveTimer)
+  workspaceSaveTimer = setTimeout(saveWorkspace, 400)
+}
+
+async function startUpdaterAfterBootstrap(): Promise<void> {
+  const win = getLiveMainWindow()
+  if (updaterStarted || quittingRequested || shuttingDown || !win) return
+  updaterStarted = true
+  if (!app.isPackaged || !appConfig.updates?.enabled) return
+  try {
+    const [{ autoUpdater }, { setupAutoUpdater }] = await Promise.all([
+      import('electron-updater'), import('./updater'),
+    ])
+    if (quittingRequested || shuttingDown || win.isDestroyed()) return
+    if (probeUpdateConfig && updateE2E?.appRepositoryUrl) {
+      autoUpdater.updateConfigPath = probeUpdateConfig
+      autoUpdater.setFeedURL({ provider: 'generic', url: updateE2E.appRepositoryUrl })
+    }
+    const controller = await setupAutoUpdater(
+      appConfig.updates,
+      win,
+      path.join(app.getPath('logs'), 'vestry-updates.log'),
+      (error) => Sentry?.captureException(error, { tags: { stage: 'desktop_update' } }),
+      publishDesktopUpdateStatus,
+      async () => { await runtimeLifecycle!.prepare(); quitAllowed = true },
+      () => runtimeLifecycle!.recover(),
+      {
+        preferences: currentUpdatePreferences(),
+        configureChannel: (channel) => {
+          if (updateE2E?.appRepositoryUrl) return
+          autoUpdater.setFeedURL({
+            provider: 'generic',
+            url: `https://github.com/PickleLoumal/Vestry-Releases/releases/download/channel-${channel}/`,
+            channel: channel === 'stable' ? 'latest' : 'beta',
+          })
+        },
+      },
+    )
+    if (quittingRequested || shuttingDown || win.isDestroyed()) { controller.dispose(); return }
+    updaterController = controller
+    manualUpdateCheck = controller.checkForUpdates
+    installApplicationMenu()
+  } catch (error) {
+    Sentry?.captureException(error, { tags: { stage: 'desktop_update_setup' } })
   }
-  @media (prefers-reduced-motion:reduce){.shimmer{animation:none;opacity:0}}
-</style></head><body>
-<svg class="logo" viewBox="0 0 348 417" role="img" aria-label="Vestry is loading">
-  <defs>
-    <g id="vestry-mark">
-      <path d="M74.6995 116.022C76.999 117.308 84.886 119.541 88.0285 120.604C95.6417 123.18 103.877 126.004 111.399 128.616C116.355 130.338 131.789 134.782 135.379 136.939C136.547 137.641 142.523 158.623 143.391 161.4L158.701 210.797C163.113 224.37 167.394 237.987 171.541 251.645C173.326 257.527 175.174 263.39 177.085 269.232C178.095 272.352 180.512 278.812 180.748 281.847C182.297 301.727 180.432 321.862 181.152 341.802C178.005 340.792 173.746 338.98 170.6 337.717L151.125 329.765L99.967 308.8C91.7747 305.447 82.3007 301.305 74.1552 298.285C74.0167 297.762 73.9165 296.697 73.8552 296.697C73.7032 295.397 73.698 293.945 73.7007 292.632C73.7255 279.897 73.451 267.127 73.8877 254.402C73.9427 252.797 74.009 251.255 74.0155 249.648L74.011 148.894C74.0085 140.078 73.8312 125.809 74.221 116.624C74.4082 116.389 74.5675 116.188 74.6995 116.022Z"/>
-      <path d="M297.87 119.167C298.065 119.773 297.668 141.853 297.675 144.683L297.613 217.5C297.785 243.179 297.74 268.86 297.473 294.54C297.453 295.753 297.39 297.222 296.983 298.362C293.445 300.13 289.153 301.522 285.403 303.08C256.75 314.98 228.103 326.857 199.287 338.362C196.389 339.52 193.536 340.962 190.59 341.9C190.29 340.897 190.318 331.155 190.316 329.503C190.234 318.705 190.352 307.907 190.672 297.115C190.794 292.982 190.79 288.222 191.157 284.142C194.975 282.035 218.223 273.707 219.526 271.622C225.297 262.387 231.241 249.708 236.262 239.782L267.958 177.314L287.673 138.97C291.16 132.218 294.578 126.084 297.87 119.167Z"/>
-      <path d="M199.157 140.944C200.601 136.743 206.429 126.226 208.67 121.71L219.023 100.54C220.035 98.4515 224.727 87.916 226.153 87.093C228.556 87.45 238.952 91.2698 241.744 92.2335L277.2 104.5C280.742 105.711 289.205 108.886 292.38 109.691C291.342 112.883 287.245 119.614 285.44 123.101L269.315 154.413L242.012 207.87C237.438 217.135 232.796 226.367 228.089 235.565C226.911 237.819 216.883 257.318 216.388 257.57C215.589 255.995 215.784 254.173 215.525 252.483C215.688 249.363 215.467 243.971 215.459 240.639L215.351 212.307L215.352 183.207C215.371 176.578 215.55 168.82 215.129 162.282C215.056 161.638 214.985 160.75 214.856 160.138C212.226 156.976 200.392 143.595 199.157 140.944Z"/>
-      <path d="M184.879 73.5227C188.076 73.2632 208.466 81.6902 214.005 82.6902C208.774 86.392 201.041 90.6442 195.314 94.0872L157.807 116.361C153.966 118.629 150.151 120.941 146.363 123.295C144.077 124.713 141.092 126.731 138.671 127.749C131.861 125.682 125.113 123.416 118.435 120.957C115.167 119.874 82.7585 109.012 82.5505 108.799C82.979 108.269 84.0352 107.742 84.6825 107.554C90.9587 105.728 97.1042 103.523 103.276 101.393L184.879 73.5227Z"/>
-      <path d="M211.054 95.2441C211.198 95.3826 211.169 95.4719 211.236 95.7331C206.722 104.558 202.295 113.428 197.955 122.34C196.002 126.382 192.266 135.999 189.75 138.974C188.086 140.941 157.485 159.685 154.045 161.112C152.943 160.41 152.101 156.96 151.659 155.562C149.486 148.087 147.432 143.035 145.56 134.9C149.831 131.944 156.546 128.323 161.187 125.533L194.999 105.223C199.791 102.343 206.705 98.4366 211.054 95.2441Z"/>
-    </g>
-    <clipPath id="vestry-clip"><use href="#vestry-mark"/></clipPath>
-    <linearGradient id="shimmer-gradient">
-      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
-      <stop offset=".24" stop-color="#fff" stop-opacity=".12"/>
-      <stop offset=".5" stop-color="#fff" stop-opacity=".94"/>
-      <stop offset=".76" stop-color="#fff" stop-opacity=".12"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <use href="#vestry-mark" fill="#d4d4d8"/>
-  <g clip-path="url(#vestry-clip)">
-    <rect class="shimmer" x="0" y="0" width="202" height="417" fill="url(#shimmer-gradient)"/>
-  </g>
-</svg>
-</body></html>`)}`
+}
+
+function updatePreferencesFile(): string {
+  return path.join(app.getPath('userData'), 'update-preferences.json')
+}
+
+function currentUpdatePreferences() {
+  return readUpdatePreferences(updatePreferencesFile(), appConfig.updates?.channel === 'stable' ? 'stable' : 'beta')
+}
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
+    ...visibleBounds(workspaceState.bounds, screen.getAllDisplays()),
     minWidth: 1024,
     minHeight: 640,
     show: false,
@@ -345,7 +383,7 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: MACOS_TRAFFIC_LIGHT_POSITION }
       : {}),
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#F3F3F4',
+    backgroundColor: workspaceState.backgroundColor ?? (nativeTheme.shouldUseDarkColors ? '#141414' : '#fcfcfc'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -357,11 +395,22 @@ function createWindow(): BrowserWindow {
     },
   })
 
+  const captureWindow = () => {
+    if (win !== mainWindow || win.isDestroyed()) return
+    workspaceState.bounds = win.getNormalBounds()
+    workspaceState.maximized = win.isMaximized()
+    scheduleWorkspaceSave()
+  }
+  win.on('resize', captureWindow)
+  win.on('move', captureWindow)
+  win.on('close', () => { captureWindow(); if (win === mainWindow) saveWorkspace() })
+  const contentsId = win.webContents.id
   win.once('closed', () => {
+    rendererBootstraps.delete(contentsId)
     if (mainWindow === win) mainWindow = null
   })
   if (!isHeadlessCi || updateE2E?.visible) {
-    win.once('ready-to-show', () => win.show())
+    win.once('ready-to-show', () => { if (win !== mainWindow) win.show() })
   }
 
   // Reuse the secured app window factory for same-app source links.
@@ -375,13 +424,17 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (event, url) => {
-    if (!isTrustedRendererUrl(url, trustedRendererOrigins(), SPLASH_HTML)) {
+    if (!isTrustedRendererUrl(url, trustedRendererOrigins())) {
       event.preventDefault()
       openExternalSafely(url)
     }
   })
   const publishNavigationState = () => {
     if (win.isDestroyed() || !isTrustedAppNavigationUrl(win.webContents.getURL())) return
+    if (win === mainWindow) {
+      const route = restorableRoute(win.webContents.getURL())
+      if (route) { workspaceState.route = route; scheduleWorkspaceSave() }
+    }
     win.webContents.send(
       DESKTOP_NAVIGATION_CHANNELS.stateChanged,
       getDesktopNavigationState(win.webContents.navigationHistory, isTrustedAppNavigationUrl)
@@ -389,11 +442,34 @@ function createWindow(): BrowserWindow {
   }
   win.webContents.on('did-navigate', publishNavigationState)
   win.webContents.on('did-navigate-in-page', publishNavigationState)
-  installRendererRecovery(win.webContents, {
+  const recovery = installRendererRecovery(win.webContents, {
+    bootstrap: {
+      isAppUrl: url => win === mainWindow && isTrustedAppNavigationUrl(url),
+      hostReady: waitForBackendAdmission,
+      ready: (successful) => {
+        console.info(`[vestry] startup stage=${successful ? 'renderer_bootstrap' : 'renderer_recovery'} elapsed_ms=${Math.round(performance.now() - launchStartedAt)}`)
+        if (!isHeadlessCi || updateE2E?.visible) {
+          if (workspaceState.maximized && win === mainWindow) win.maximize()
+          win.show()
+        }
+        if (successful && win === mainWindow) setImmediate(startUpdaterAfterBootstrap)
+      },
+      unavailable: () => {
+        if (win.isDestroyed() || quittingRequested || shuttingDown) return
+        const url = getAppUrl(sidecar?.preferredApiPort() ?? null, workspaceState.route ?? '/quant')
+        if (!url) return
+        const href = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+        const background = workspaceState.backgroundColor ?? '#fcfcfc'
+        const html = `<!doctype html><meta charset="utf-8"><title>Vestry</title><body style="margin:0;background:${background};color:#888;font:16px system-ui;display:grid;place-content:center;height:100vh"><main><h1>Vestry could not open this page.</h1><p>Try loading the page again to continue.</p><a style="color:inherit" href="${href}">Reload page</a></main></body>`
+        void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).then(() => {
+          if (!win.isDestroyed() && (!isHeadlessCi || updateE2E?.visible)) win.show()
+        }).catch(error => console.error('[vestry] recovery page failed', error))
+      },
+    },
     canReload: () => !quittingRequested && !shuttingDown && !win.isDestroyed() &&
       isTrustedAppNavigationUrl(win.webContents.getURL()),
     report: (details) => {
-      Sentry.captureMessage('Renderer process exited', {
+      Sentry?.captureMessage('Renderer process exited', {
         level: 'error',
         tags: { reason: details.reason, exit_code: String(details.exitCode) },
         contexts: { renderer: { url: win.webContents.getURL() }, backend: { ...sidecar?.getStatus() } },
@@ -401,6 +477,7 @@ function createWindow(): BrowserWindow {
     },
   })
 
+  rendererBootstraps.set(win.webContents.id, recovery.bootstrapComplete)
   return win
 }
 
@@ -414,6 +491,14 @@ function publishDesktopUpdateStatus(state: DesktopUpdateState): void {
     ...state,
     sequence: desktopUpdateStatus.sequence + 1,
   } as DesktopUpdateStatus
+  installApplicationMenu()
+  // Explicit isolated signed-package drill only; never enabled in a user profile.
+  if (state.phase === 'ready' && updateE2E?.action) {
+    setImmediate(() => {
+      if (updateE2E.action === 'quit') app.quit()
+      else void updaterController?.install()
+    })
+  }
   const win = getLiveMainWindow()
   if (!win) return
   win.webContents.send('update:status', desktopUpdateStatus)
@@ -445,11 +530,9 @@ function focusOrCreateMainWindow(navigationPath?: string): void {
   mainWindow = win
   const status = sidecar.getStatus()
   if (status.state === 'ready' && status.apiPort) {
-    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? '/quant')
+    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? workspaceState.route ?? '/quant')
     pendingNavigationPath = null
-    void win.loadURL(appUrl ?? SPLASH_HTML)
-  } else {
-    void win.loadURL(SPLASH_HTML)
+    if (appUrl) void win.loadURL(appUrl).catch(error => console.error('[vestry] renderer load failed', error))
   }
 }
 
@@ -472,8 +555,7 @@ function trustedRendererOrigins(): ReadonlySet<string> {
 }
 
 function isTrustedAppNavigationUrl(url: string): boolean {
-  // Deliberately exclude SPLASH_HTML: the user must never navigate back from
-  // the app into the transient startup document.
+  // Recovery documents are not application history entries.
   return isTrustedRendererUrl(url, trustedRendererOrigins())
 }
 
@@ -496,6 +578,17 @@ function getAppUrl(apiPort: number | null, navigationPath = '/quant'): string | 
   const baseUrl = devRendererUrl ?? (apiPort ? `http://127.0.0.1:${apiPort}/` : null)
   if (!baseUrl) return null
   return new URL(navigationPath, baseUrl).href
+}
+
+/** One readiness check per runtime generation, shared by boot and renderer reloads. */
+function waitForBackendAdmission(): Promise<SidecarStatus> {
+  if (!sidecar) return Promise.reject(new Error('Backend has not been started'))
+  return backendAdmission ??= sidecar.waitUntilReady().then(async status => {
+    if (!status.apiPort) throw new Error('Backend reported ready without an API port')
+    if (process.env.VESTRY_STARTUP_TRACE === '1') console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_ready', main_ms: performance.now() - launchStartedAt }))
+    await waitForHealth(`http://127.0.0.1:${status.apiPort}/ready`)
+    return status
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -567,6 +660,20 @@ function registerTrustedIpcHandler(channel: string, handler: TrustedIpcHandler):
 }
 
 function registerIpc(): void {
+  registerTrustedIpcHandler('startup:phase', (_event, phase: unknown, rendererMs: unknown) => {
+    if (process.env.VESTRY_STARTUP_TRACE !== '1') return
+    if (typeof phase !== 'string' || !/^[a-z_]{1,50}$/.test(phase) || typeof rendererMs !== 'number') return
+    console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase, renderer_ms: rendererMs, main_ms: performance.now() - launchStartedAt }))
+  })
+  registerTrustedIpcHandler('workspace:bootstrap', (event, successful = true) => {
+    rendererBootstraps.get(event.sender.id)?.(successful === true)
+  })
+  registerTrustedIpcHandler('workspace:background', (_event, color: unknown) => {
+    if (typeof color !== 'string' || !/^#[\da-f]{6}$/i.test(color)) return
+    workspaceState.backgroundColor = color
+    getLiveMainWindow()?.setBackgroundColor(color)
+    scheduleWorkspaceSave()
+  })
   registerTrustedIpcHandler('appearance:set-theme', (_event, theme: unknown) => {
     if (theme !== 'light' && theme !== 'dark' && theme !== 'system') {
       throw new Error('Invalid appearance preference')
@@ -575,10 +682,11 @@ function registerIpc(): void {
   })
   nativeTheme.on('updated', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141414' : '#F3F3F4')
+      mainWindow.setBackgroundColor(workspaceState.backgroundColor ?? (nativeTheme.shouldUseDarkColors ? '#141414' : '#fcfcfc'))
     }
   })
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
+  registerTrustedIpcHandler('backend:wait-ready', () => waitForBackendAdmission().then(() => undefined))
   registerTrustedIpcHandler('data-backup:status:get', () => desktopBackupStatus)
   registerTrustedIpcHandler('data-backup:status:ack', (_event, operationId: unknown) => {
     if (desktopBackupStatus.phase !== 'idle' && desktopBackupStatus.phase !== 'running' &&
@@ -733,12 +841,12 @@ function registerIpc(): void {
 
   registerTrustedIpcHandler('telemetry:user:set', (_event, user: unknown) => {
     const identity = parseDiagnosticUser(user)
-    const scope = Sentry.getIsolationScope()
-    if (scope.getUser()?.id !== identity?.id) {
+    const scope = Sentry?.getIsolationScope()
+    if (scope && scope.getUser()?.id !== identity?.id) {
       scope.clearBreadcrumbs()
       scope.setLastEventId(undefined)
     }
-    Sentry.setUser(identity)
+    Sentry?.setUser(identity)
   })
   registerTrustedIpcHandler('telemetry:preferences:get', () => readTelemetryPreferences())
   registerTrustedIpcHandler('telemetry:preferences:set', (_event, value: unknown) => {
@@ -778,6 +886,26 @@ function registerIpc(): void {
     menuBarSnapshot = normalizeMenuBarSnapshot(value)
   })
   registerTrustedIpcHandler('update:status:get', () => desktopUpdateStatus)
+  registerTrustedIpcHandler('update:preferences:get', () => ({
+    ...currentUpdatePreferences(), supported: updaterController !== null,
+  }))
+  registerTrustedIpcHandler('update:preferences:set', (_event, value: unknown) => {
+    const next = parseUpdatePreferences(value)
+    if (!updaterController) throw new Error('Updates are not available in this installation.')
+    const previous = currentUpdatePreferences()
+    writeUpdatePreferences(updatePreferencesFile(), next)
+    try { updaterController.setPreferences(next) }
+    catch (error) {
+      writeUpdatePreferences(updatePreferencesFile(), previous)
+      throw error
+    }
+    return { ...next, supported: true }
+  })
+  registerTrustedIpcHandler('update:check', () => {
+    if (!updaterController) throw new Error('Updates are not available in this installation.')
+    updaterController.checkForUpdates()
+  })
+  registerTrustedIpcHandler('update:install', () => updaterController?.install())
 
   registerTrustedIpcHandler('session-context-menu:show', (event, options: unknown) => {
     const window = BrowserWindow.fromWebContents(event.sender)
@@ -826,10 +954,8 @@ function sidecarEnvironment(): Record<string, string | undefined> {
   const devOrigin = originOf(getDevRendererUrl() ?? '')
   return {
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
-    VESTRY_DESKTOP_BUSINESS_UPDATES: businessUpdates ? '1' : undefined,
-    VESTRY_BUSINESS_SOURCE_SHA: businessSourceSha ?? businessUpdates?.baselineSourceSha,
-    VESTRY_BUSINESS_BUNDLE_ID: businessBundleId ?? undefined,
-    VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
+    VESTRY_DESKTOP_LIFECYCLE: app.isPackaged ? '1' : undefined,
+    VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : process.env.VESTRY_DESKTOP_DEV ?? '1',
     VESTRY_RUNTIME_MODE: 'local_app',
     // The packaged backend has no .env files; without this the sidecar cannot
     // verify Supabase access tokens and /auth/session returns 503.
@@ -841,19 +967,6 @@ function sidecarEnvironment(): Record<string, string | undefined> {
     CORS_ALLOWED_ORIGINS: encodeCorsAllowedOrigins([devOrigin ?? sidecarOrigin()]),
     VESTRY_DESKTOP_STARTUP_TOKEN: desktopStartupToken,
   }
-}
-
-async function restartBusinessCode(backendRoot: string, sourceSha: string | null, bundleId: string | null): Promise<void> {
-  businessSourceSha = sourceSha
-  businessBundleId = bundleId
-  Sentry.setTag('business_bundle', bundleId ?? 'bundled')
-  Sentry.setTag('business_source_sha', sourceSha ?? businessUpdates?.baselineSourceSha ?? 'bundled')
-  await sidecar!.restart(sidecarEnvironment(), backendRoot)
-  const url = `http://127.0.0.1:${sidecar!.getStatus().apiPort}/ready`
-  await waitForHealth(url)
-  const response = await fetch(url, { signal: AbortSignal.timeout(5000) })
-  const ready = await response.json()
-  if (!response.ok || ready.business_bundle !== (bundleId ?? 'bundled')) throw new Error('Business package did not pass runtime readiness')
 }
 
 async function installDesktopStartupCookies(apiPort: number): Promise<void> {
@@ -1051,9 +1164,13 @@ function installApplicationMenu(): void {
               ...(app.isPackaged && appConfig.updates?.enabled
                 ? [
                     {
-                      label: 'Check for Updates…',
+                      label: desktopUpdateStatus.phase === 'available' ? 'Download Update'
+                        : desktopUpdateStatus.phase === 'ready' ? 'Restart to Update' : 'Check for Updates…',
                       enabled: manualUpdateCheck !== null,
-                      click: () => manualUpdateCheck?.(),
+                      click: () => {
+                        if (desktopUpdateStatus.phase === 'ready') void updaterController?.install()
+                        else manualUpdateCheck?.()
+                      },
                     },
                     { type: 'separator' as const },
                   ]
@@ -1099,12 +1216,13 @@ async function boot(): Promise<void> {
     ? await resolvePackagedApiPort(dataHome, backendLogFile)
     : undefined
   let previousBackendState = 'stopped'
-  let businessBootRoot = runtimePaths.backendRoot
   sidecar = new SidecarManager(
     { ...runtimePaths },
     dataHome,
     {
       onStateChange: (status) => {
+        if (status.state !== previousBackendState && status.state !== 'ready') backendAdmission = undefined
+        if (process.env.VESTRY_STARTUP_TRACE === '1' && status.state === 'starting' && status.pid) console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_process_started', pid: status.pid, main_ms: performance.now() - launchStartedAt }))
         if (status.state === 'failed' && previousBackendState !== 'failed' && !shuttingDown) {
           captureSidecarFailure(new Error(status.lastError ?? 'Backend failed'), 'desktop_backend', previousBackendState)
         }
@@ -1114,52 +1232,80 @@ async function boot(): Promise<void> {
           win.webContents.send('backend:event', status)
         }
       },
-      onLog: () => {},
+      onLog: (line) => {
+        if (process.env.VESTRY_STARTUP_TRACE !== '1') return
+        const stage = /^VESTRY_DESKTOP_STAGE stage=(\w+) elapsed_ms=(\d+)$/.exec(line)
+        if (stage) console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: `backend_${stage[1]}`, python_ms: Number(stage[2]), main_ms: performance.now() - launchStartedAt }))
+      },
     },
     backendLogFile,
     preferredApiPort,
-    !app.isPackaged
+    !app.isPackaged,
+    process.platform === 'win32' ? undefined : path.join(dataHome, 'backend.sock')
   )
 
-  if (app.isPackaged && appConfig.businessUpdates?.enabled && (!isHeadlessCi || updateE2E)) {
-    businessUpdates = new BusinessUpdates(runtimePaths.backendRoot,
-      path.join(dataHome, 'business-updates', app.getVersion(), appConfig.updates?.channel ?? 'beta'),
-      appConfig.businessUpdates, {
-        isStopping: () => shuttingDown,
-        complete: releaseBusinessAdmission,
-        prepare: async () => {
-          if (shuttingDown || businessUpdateInProgress || desktopDataOperation || sidecar!.isRestarting() ||
-              sidecar!.getStatus().state !== 'ready' || !sidecar!.isProcessOwner()) return false
-          businessUpdateInProgress = true
-          try {
-            const response = await fetch(`http://127.0.0.1:${sidecar!.getStatus().apiPort}/_desktop/business-update/prepare`, {
-              method: 'POST', headers: { 'X-Vestry-Update-Token': desktopStartupToken }, signal: AbortSignal.timeout(5000),
-            })
-            if (response.status === 409) { businessUpdateInProgress = false; return false }
-            if (!response.ok) throw new Error(`Backend update preparation failed: ${response.status}`)
-            if (shuttingDown) { businessUpdateInProgress = false; return false }
-            return true
-          } catch (error) { releaseBusinessAdmission(); throw error }
-        },
-        restart: restartBusinessCode,
-        onEvent: (event, fields) => {
-          const log = path.join(app.getPath('logs'), 'vestry-business-updates.log')
-          try {
-            fs.mkdirSync(path.dirname(log), { recursive: true })
-            fs.appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`, { mode: 0o600 })
-          } catch { /* Logging cannot interrupt a code selection or recovery. */ }
-          if (event.endsWith('failed') || event.endsWith('restored') || event.endsWith('rejected')) {
-            Sentry.captureMessage(`business_update_${event}`, { level: 'warning', extra: fields })
-          }
-        },
-      })
-    const selected = businessUpdates.boot()
-    // Sidecar was constructed but has not spawned yet.
-    businessSourceSha = selected.sourceSha
-    businessBundleId = selected.bundleId
-    businessBootRoot = selected.backendRoot
+  // Refuse to restart a runtime from a bundle replaced during native handoff.
+  const bundleFile = app.isPackaged ? path.join(process.resourcesPath, 'app.asar') : __filename
+  const bundleIdentity = () => {
+    const stat = fs.statSync(bundleFile)
+    return `${stat.ino}:${stat.size}:${stat.mtimeMs}`
   }
+  const originalBundle = bundleIdentity()
+  runtimeLifecycle = new RuntimeLifecycle({
+    changed: stopping => { shuttingDown = stopping; if (!stopping) quittingRequested = false },
+    prepare: async remainingMs => {
+      if (desktopDataOperation || sidecar!.isRestarting()) throw new Error('A data operation is still running')
+      if (sidecar!.getStatus().state === 'stopped') return true
+      if (!sidecar!.isProcessOwner() || sidecar!.getStatus().state !== 'ready') throw new Error('Backend is not ready to quit safely')
+      const response = await fetch(`http://127.0.0.1:${sidecar!.getStatus().apiPort}/_desktop/lifecycle/prepare`, {
+        method: 'POST', headers: { 'X-Vestry-Startup-Token': desktopStartupToken,
+          'X-Vestry-Deadline-Ms': String(Math.floor(remainingMs)) },
+        signal: AbortSignal.timeout(Math.max(1, Math.min(5000, Math.floor(remainingMs)))),
+      })
+      if (response.status === 409) return false
+      if (!response.ok) throw new Error(`Runtime preparation failed: ${response.status}`)
+      return true
+    },
+    stop: async remainingMs => { await sidecar!.stopGracefully(remainingMs) },
+    recover: async () => {
+      quitAllowed = false
+      if (bundleIdentity() !== originalBundle) throw new Error('The application bundle changed; reopen Vestry to recover safely')
+      await sidecar!.recoverAfterExit(sidecarEnvironment())
+      const status = await waitForBackendAdmission()
+      const response = await fetch(`http://127.0.0.1:${status.apiPort}/_desktop/lifecycle/cancel`, {
+        method: 'POST', headers: { 'X-Vestry-Startup-Token': desktopStartupToken }, signal: AbortSignal.timeout(5000),
+      })
+      if (!response.ok) throw new Error('Runtime admission could not be restored')
+      await installDesktopStartupCookies(status.apiPort!)
+    },
+  })
 
+  if (process.env.VESTRY_STARTUP_TRACE === '1') console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_begin', main_ms: performance.now() - launchStartedAt }))
+  await sidecar.ensureReady(sidecarEnvironment())
+  if (process.platform !== 'win32') rendererServer = await startRendererServer({
+    port: sidecar.preferredApiPort(), socketPath: path.join(dataHome, 'backend.sock'),
+    staticRoot: runtimePaths.staticDir, startupToken: desktopStartupToken,
+  })
+  if (process.env.VESTRY_STARTUP_TRACE === '1') {
+    const starts = new Map<number, number>()
+    session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+      starts.set(details.id, performance.now())
+      callback({})
+    })
+    session.defaultSession.webRequest.onCompleted(details => {
+      const start = starts.get(details.id)
+      starts.delete(details.id)
+      if (start === undefined) return
+      const duration = performance.now() - start
+      if (details.resourceType !== 'xhr' && details.resourceType !== 'mainFrame' && duration < 200) return
+      const url = new URL(details.url)
+      console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'request', path: url.pathname, type: details.resourceType, status: details.statusCode, duration_ms: duration, main_ms: performance.now() - launchStartedAt }))
+    })
+    session.defaultSession.webRequest.onErrorOccurred(details => {
+      starts.delete(details.id)
+      console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'request_error', path: new URL(details.url).pathname, error: details.error }))
+    })
+  }
   installCsp()
   installPermissionPolicy()
   registerIpc()
@@ -1169,79 +1315,37 @@ async function boot(): Promise<void> {
   })
   installApplicationMenu()
 
+  workspaceState = readWorkspaceState(path.join(app.getPath('userData'), 'workspace-state.json'))
   mainWindow = createWindow()
-  void mainWindow.loadURL(SPLASH_HTML)
-  if (app.isPackaged && appConfig.updates?.enabled) {
-    if (!updateE2E?.appRepositoryUrl) {
-      autoUpdater.setFeedURL({
-        provider: 'custom', updateProvider: ChannelGitHubProvider,
-        owner: 'PickleLoumal', repo: 'Vestry-Releases',
-        channel: appConfig.updates.channel === 'stable' ? 'latest' : 'beta',
-      })
-    }
-    void setupAutoUpdater(
-      appConfig.updates,
-      mainWindow,
-      path.join(app.getPath('logs'), 'vestry-updates.log'),
-      (error) => {
-        Sentry.captureException(error, { tags: { stage: 'desktop_update' } })
-      },
-      publishDesktopUpdateStatus,
-      async () => {
-        assertRuntimeAvailable()
-        shuttingDown = true
-        businessUpdates?.stop()
-        try {
-          await sidecar?.stop()
-          if (sidecar && sidecar.getStatus().state !== 'stopped') throw new Error('Backend did not finish shutting down')
-        }
-        catch (error) {
-          shuttingDown = false
-          businessUpdates?.start()
-          throw error
-        }
-      }
-    )
-      .then((controller) => {
-        manualUpdateCheck = controller.checkForUpdates
-        installApplicationMenu()
-      })
-      .catch((error) => {
-        Sentry.captureException(error, { tags: { stage: 'desktop_update_setup' } })
-      })
+
+
+  const admitted = waitForBackendAdmission()
+  const loadRenderer = async () => {
+    const apiPort = sidecar!.preferredApiPort()
+    const appUrl = getAppUrl(apiPort, pendingNavigationPath ?? workspaceState.route ?? '/quant')
+    pendingNavigationPath = null
+    if (!appUrl) throw new Error('No renderer URL is available')
+    const devRendererOrigin = originOf(getDevRendererUrl() ?? '')
+    if (devRendererOrigin && (!rendererServer || new URL(devRendererOrigin).port !== String(apiPort))) await waitForHealth(`${devRendererOrigin}/`)
+    await installDesktopStartupCookies(apiPort)
+    const win = getLiveMainWindow()
+    if (win) await win.loadURL(appUrl).catch(error => console.error('[vestry] renderer load failed; recovery page owns retry', error))
+  }
+  // Parse frontend modules while the backend prepares. The renderer's trusted
+  // readiness call still gates the business tree on the complete HTTP check.
+  await Promise.all([admitted, rendererServer || getDevRendererUrl() ? loadRenderer() : admitted.then(loadRenderer)])
+  const updateLog = path.join(app.getPath('logs'), 'vestry-updates.log')
+  if (app.isPackaged && confirmUpdateBoot(`${updateLog}.pending`, app.getVersion())) {
+    try {
+      fs.appendFileSync(updateLog, `${JSON.stringify({ at: new Date().toISOString(), event: 'installed-and-healthy', version: app.getVersion() })}\n`, { mode: 0o600 })
+    } catch { /* Diagnostics cannot block a healthy boot. */ }
   }
 
-  // Dev/tsup restarts Electron often; attach to a healthy API when present
-  // so Vite's proxy never sees a cold-boot ECONNREFUSED window.
-  if (businessBundleId) {
-    try {
-      await restartBusinessCode(businessBootRoot, businessSourceSha, businessBundleId)
-    } catch (error) {
-      businessUpdates!.rejectActive()
-      const restored = businessUpdates!.boot()
-      await restartBusinessCode(restored.backendRoot, restored.sourceSha, restored.bundleId)
-      Sentry.captureException(error, { tags: { stage: 'business_update_boot_restored' } })
-    }
-  } else await sidecar.ensureReady(sidecarEnvironment())
-  const status = await sidecar.waitUntilReady()
-  if (!status.apiPort) throw new Error('Backend reported ready without an API port')
-  const backendUrl = `http://127.0.0.1:${status.apiPort}/`
-  await waitForHealth(`${backendUrl}ready`)
-
-  const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? '/quant')
-  pendingNavigationPath = null
-  if (!appUrl) throw new Error('No renderer URL is available')
-  const devRendererOrigin = originOf(getDevRendererUrl() ?? '')
-  if (devRendererOrigin) await waitForHealth(`${devRendererOrigin}/`)
-  await installDesktopStartupCookies(status.apiPort)
-  const win = getLiveMainWindow()
-  if (win) await win.loadURL(appUrl)
-  businessUpdates?.start()
 }
 
 function captureSidecarFailure(error: unknown, stage: string, previousState?: string): void {
   const log = readSidecarLog(path.join(app.getPath('logs'), 'vestry-backend.log'))
-  Sentry.captureException(error, {
+  Sentry?.captureException(error, {
     captureContext: {
       tags: { stage, ...(stage === 'desktop_backend' ? { error_code: 'backend_failed' } : {}) },
       contexts: { backend: { ...sidecar?.getStatus(), previous_state: previousState } },
@@ -1263,22 +1367,15 @@ function handleDesktopBootFailure(error: unknown): void {
       `${message}\n\nLog file: ${path.join(app.getPath('logs'), 'vestry-backend.log')}`
     )
   }
-  app.quit()
+  updaterController?.dispose()
+  shuttingDown = true
+  // Startup failure has no admitted user work. Reap only this launcher's owned
+  // runtime, then bypass the interactive drain which requires a healthy backend.
+  void (sidecar?.stop() ?? Promise.resolve()).catch(error => {
+    Sentry?.captureException(error, { tags: { stage: 'desktop_boot_cleanup' } })
+  }).finally(() => { quitAllowed = true; app.quit() })
 }
 
-async function waitForHealth(healthUrl: string, timeoutMs = 60_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(healthUrl)
-      if (response.ok) return
-    } catch {
-      // Backend still binding — retry.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 300))
-  }
-  throw new Error('Backend health check timed out')
-}
 
 app.whenReady().then(() => boot().catch(handleDesktopBootFailure))
 
@@ -1291,20 +1388,18 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', () => { quittingRequested = true })
-
-app.on('will-quit', (event) => {
-  if (shuttingDown || !sidecar) return
-  // Unpackaged/dev: leave the sidecar running so tsup --watch Electron
-  // restarts can attach instantly. Packaged builds always tear it down.
-  if (!app.isPackaged) return
+app.on('before-quit', (event) => {
+  if (!app.isPackaged || !runtimeLifecycle || quitAllowed) { quittingRequested = true; return }
   event.preventDefault()
-  shuttingDown = true
-  businessUpdates?.stop()
-  void sidecar
-    .stop()
-    .catch((error: unknown) => {
-      console.error(`[vestry] backend shutdown failed: ${String(error)}`)
-    })
-    .finally(() => app.exit(0))
+  if (shuttingDown) return
+  quittingRequested = true
+  void runtimeLifecycle.prepare().then(() => {
+    quitAllowed = true
+    app.quit()
+  }).catch(error => {
+    Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown' } })
+    void dialog.showMessageBox({ type: 'error', message: 'Vestry could not finish quitting safely.',
+      detail: String(error), buttons: ['OK'] })
+  })
 })
+app.on('quit', () => { updaterController?.dispose(); void rendererServer?.close() })

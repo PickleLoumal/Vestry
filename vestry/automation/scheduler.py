@@ -195,12 +195,17 @@ class AutomationScheduler:
         return request
 
     async def run_forever(self, *, stop: asyncio.Event) -> None:
+        from vestry.desktop.lifecycle import admission
+
         while not stop.is_set():
             self._wake_event.clear()
             dispatched = 0
             try:
                 while dispatched < self._max_dispatches_per_cycle:
-                    request = await self.run_once(relay_events=dispatched == 0)
+                    with admission.background_activity() as admitted:
+                        if not admitted:
+                            break
+                        request = await self.run_once(relay_events=dispatched == 0)
                     if request is None:
                         break
                     dispatched += 1

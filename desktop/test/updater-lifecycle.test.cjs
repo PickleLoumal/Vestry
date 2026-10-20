@@ -1,54 +1,132 @@
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
-const { EventEmitter } = require('node:events')
-const { Module } = require('node:module')
-const { buildSync } = require('esbuild')
 const test = require('node:test')
+const { EventEmitter } = require('node:events')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const load = require('./source-module.cjs')
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate) }
+async function fixture(t, { prepare, install, preferences } = {}) {
+  const updater = new EventEmitter(), native = new EventEmitter(), power = new EventEmitter()
+  native.getFeedURL = () => 'http://127.0.0.1:32123/'
+  const states = [], dialogs = [], errors = []
+  const counts = { checks: 0, downloads: 0, stopped: 0, recovered: 0, installs: 0 }
+  const channels = []
+  updater.checkForUpdates = async () => { counts.checks++; updater.emit('update-available', { version: '1.1.0' }); return null }
+  updater.downloadUpdate = async () => { counts.downloads++ }
+  updater.quitAndInstall = () => { counts.installs++; install?.(updater) }
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-updater-'))
+  const { setupAutoUpdater } = load('updater', { 'electron-updater': { autoUpdater: updater }, electron: {
+    autoUpdater: native, powerMonitor: power, dialog: { showMessageBox: async (_win, options) => { dialogs.push(options); return { response: 0 } } },
+  } })
+  const controller = await setupAutoUpdater({ enabled: true, channel: 'beta' }, { isDestroyed: () => false },
+    path.join(directory, 'updates.log'), e => errors.push(e), s => states.push(s),
+    async () => { counts.stopped++; await prepare?.() }, async () => { counts.recovered++ },
+    preferences ? { preferences, configureChannel: channel => channels.push(channel) } : undefined)
+  t.after(() => { controller.dispose(); fs.rmSync(directory, { recursive: true, force: true }) })
+  async function downloaded() { controller.checkForUpdates(); await flush(); updater.emit('update-downloaded', { version: '1.1.0' }) }
+  async function ready() { await downloaded(); native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip'); await flush() }
+  return { updater, native, power, states, dialogs, errors, counts, channels, controller, downloaded, ready }
+}
 
-test('polling does not stack dialogs and native installation waits for runtime shutdown', async () => {
-  const updater = new EventEmitter()
-  let downloads = 0, installs = 0, finishShutdown
-  updater.downloadUpdate = async () => { downloads++ }
-  updater.quitAndInstall = () => { installs++ }
-  updater.checkForUpdates = async () => {}
-  const dialogs = []
-  const mod = new Module(path.resolve(__dirname, '../src/updater-fixture.cjs'))
-  mod.filename = mod.id
-  mod.paths = Module._nodeModulePaths(path.resolve(__dirname, '../src'))
-  const realRequire = mod.require.bind(mod)
-  mod.require = name => name === 'electron-updater' ? { autoUpdater: updater }
-    : name === 'electron' ? { dialog: { showMessageBox: (_window, options) => new Promise(resolve => dialogs.push({ options, resolve })) } }
-      : realRequire(name)
-  mod._compile(buildSync({ entryPoints: [path.resolve(__dirname, '../src/updater.ts')], bundle: true,
-    platform: 'node', format: 'cjs', write: false, external: ['electron', 'electron-updater'], logLevel: 'silent' }).outputFiles[0].text, mod.filename)
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-updater-lifecycle-'))
-  const flush = () => new Promise(setImmediate)
-  try {
-    const controller = await mod.exports.setupAutoUpdater({ enabled: true, channel: 'beta', checkIntervalMinutes: 10 }, {},
-      path.join(directory, 'updates.log'), error => { throw error }, () => {},
-      () => new Promise(resolve => { finishShutdown = resolve }))
-    updater.emit('update-available', { version: '0.2.97' })
-    updater.emit('update-available', { version: '0.2.97' })
-    assert.equal(dialogs.length, 1)
-    dialogs[0].resolve({ response: 1 })
-    await flush()
-    assert.equal(downloads, 1)
-    updater.emit('update-available', { version: '0.2.97' })
-    updater.emit('update-downloaded', { version: '0.2.97' })
-    updater.emit('update-downloaded', { version: '0.2.97' })
-    assert.equal(dialogs.length, 2)
-    dialogs[1].resolve({ response: 0 })
-    await flush()
-    assert.equal(installs, 0)
-    controller.checkForUpdates()
-    assert.equal(dialogs.length, 3, 'manual action can reopen the ready-to-install prompt')
-    dialogs[2].resolve({ response: 1 })
-    await flush()
-    assert.equal(installs, 0, 'native updater cannot replace an app with its runtime still running')
-    finishShutdown()
-    await flush()
-    assert.equal(installs, 1)
-  } finally { fs.rmSync(directory, { recursive: true, force: true }) }
+test('downloads automatically, distinguishes native staging, never stops runtime before ready', async t => {
+  const f = await fixture(t)
+  assert.equal(f.updater.autoDownload, true); assert.equal(f.updater.autoInstallOnAppQuit, true)
+  await f.downloaded()
+  assert.equal(f.states.at(-1).phase, process.platform === 'darwin' ? 'staging' : 'ready')
+  assert.equal(f.dialogs.length, 0); assert.equal(f.counts.stopped, 0)
+  if (process.platform === 'darwin') {
+    await f.controller.install(); assert.equal(f.counts.installs, 0)
+    f.native.emit('update-downloaded', {}, '', '', new Date(), 'http://127.0.0.1:31111/stale.zip')
+    assert.equal(f.states.at(-1).phase, 'staging')
+    f.native.emit('update-downloaded', {}, '', '1.0.9', new Date(), 'http://127.0.0.1:32123/current.zip'); assert.equal(f.states.at(-1).phase, 'staging')
+  }
+  f.native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip')
+  await f.controller.install()
+  assert.equal(f.counts.stopped, 1); assert.equal(f.counts.installs, 1)
+  assert.equal(f.counts.checks, 1, 'restart must not make another network request')
+})
+
+test('single flight and repeated ready events cannot cause duplicate installs', async t => {
+  let release
+  const f = await fixture(t, { prepare: () => new Promise(resolve => { release = resolve }) })
+  await f.ready()
+  const first = f.controller.install(), second = f.controller.install()
+  assert.equal(first, second)
+  f.updater.emit('update-downloaded', { version: '1.1.0' })
+  f.native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip')
+  release(); await first
+  await f.controller.install()
+  assert.equal(f.counts.installs, 1)
+})
+
+test('asynchronous native install error restores runtime and permits retry', async t => {
+  const f = await fixture(t, { install: updater => setImmediate(() => updater.emit('error', new Error('native failed'))) })
+  await f.ready(); await f.controller.install(); await flush()
+  assert.equal(f.states.at(-1).phase, 'failed'); assert.equal(f.counts.recovered, 1)
+  f.controller.checkForUpdates(); await flush()
+  assert.equal(f.counts.checks, 2)
+})
+
+test('drain rejection never invokes native installation and recovers', async t => {
+  const f = await fixture(t, { prepare: async () => { throw new Error('busy') } })
+  await f.ready(); await f.controller.install(); await flush()
+  assert.equal(f.counts.installs, 0); assert.equal(f.counts.recovered, 1)
+})
+
+test('native preparation error leaves runtime running; a rejected check is retryable', async t => {
+  const f = await fixture(t)
+  await f.downloaded(); f.updater.emit('error', new Error('staging failure')); await flush()
+  assert.equal(f.counts.recovered, 0); assert.equal(f.counts.stopped, 0)
+  f.updater.checkForUpdates = async () => { f.counts.checks++; throw new Error('offline') }
+  f.controller.checkForUpdates(); await flush()
+  assert.equal(f.states.at(-1).phase, 'failed'); assert.equal(f.counts.checks, 2)
+  f.controller.dispose(); f.power.emit('resume'); f.updater.emit('update-available', { version: '2.0.0' })
+  assert.equal(f.states.at(-1).phase, 'failed')
+})
+
+test('disabling automatic checks suppresses wake checks while allowing manual checks', async t => {
+  const preferences = { autoCheck: false, autoDownload: false, channel: 'stable' }
+  const f = await fixture(t, { preferences })
+  f.power.emit('resume'); await flush()
+  assert.equal(f.counts.checks, 0)
+  f.controller.checkForUpdates(); await flush()
+  assert.equal(f.counts.checks, 1)
+  assert.equal(f.states.at(-1).phase, 'available')
+  assert.equal(f.counts.downloads, 0)
+  f.controller.checkForUpdates(); await flush()
+  assert.equal(f.counts.downloads, 1)
+  assert.equal(f.states.at(-1).phase, 'downloading')
+  assert.equal(f.counts.checks, 1, 'manual download uses the selected candidate')
+})
+
+test('automatic checks can discover an update without downloading it', async t => {
+  const f = await fixture(t, { preferences: { autoCheck: true, autoDownload: false, channel: 'beta' } })
+  f.power.emit('resume'); await flush()
+  assert.equal(f.counts.checks, 1)
+  assert.equal(f.states.at(-1).phase, 'available')
+  assert.equal(f.updater.autoDownload, false)
+  f.controller.setPreferences({ autoCheck: true, autoDownload: true, channel: 'beta' })
+  await flush()
+  assert.equal(f.counts.downloads, 1)
+})
+
+test('release channel selection invalidates an undownloaded candidate and never allows downgrade', async t => {
+  const f = await fixture(t, { preferences: { autoCheck: true, autoDownload: false, channel: 'beta' } })
+  f.controller.checkForUpdates(); await flush()
+  f.controller.setPreferences({ autoCheck: true, autoDownload: false, channel: 'stable' })
+  assert.deepEqual(f.channels, ['beta', 'stable'])
+  assert.equal(f.updater.channel, 'latest')
+  assert.equal(f.updater.allowPrerelease, false)
+  assert.equal(f.updater.allowDowngrade, false)
+  assert.equal(f.states.at(-1).phase, 'idle')
+  f.controller.checkForUpdates(); await flush()
+  assert.equal(f.counts.checks, 2)
+  assert.equal(f.counts.downloads, 0)
+})
+
+test('channel cannot change during download or after native preparation', async t => {
+  const f = await fixture(t)
+  await f.downloaded()
+  assert.throws(() => f.controller.setPreferences({ autoCheck: true, autoDownload: true, channel: 'stable' }), /current update/)
+  f.native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip')
+  assert.throws(() => f.controller.setPreferences({ autoCheck: true, autoDownload: true, channel: 'stable' }), /current update/)
 })

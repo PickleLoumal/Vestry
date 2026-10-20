@@ -1,3 +1,4 @@
+import { DesktopWorkspaceBridge } from './components/desktop/DesktopWorkspaceBridge'
 import { AccountArchiveStateProvider } from './components/accounts/AccountArchiveState'
 import { NavigationDataWarmup } from './components/layout/navigationPrefetch'
 import {
@@ -94,6 +95,7 @@ function DesktopAuthenticatedBridge() {
   return (
     <>
       <NavigationStateProvider>
+        <DesktopWorkspaceBridge />
         <NavigationDataWarmup />
         <DesktopMenuBarBridge />
         <SettingsShortcut />

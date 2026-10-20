@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -174,15 +175,24 @@ class EmbeddedPostgres:
             reused_existing=False,
         )
 
-    def stop(self, timeout_seconds: float = 20.0) -> None:
+    def stop(self, timeout_seconds: float = 20.0, *, force: bool = True) -> None:
         """Terminate the postgres child process if this launcher owns one."""
         process = self._process
         if process is None or process.poll() is not None:
             return
-        process.terminate()
+        if force:
+            process.terminate()
+        else:
+            # PostgreSQL fast shutdown closes remaining clients and rolls back
+            # their transactions; unlike SIGKILL it preserves WAL integrity.
+            process.send_signal(signal.SIGINT)
         try:
             process.wait(timeout=timeout_seconds)
         except subprocess.TimeoutExpired:
+            if not force:
+                raise EmbeddedPostgresError(
+                    "PostgreSQL did not complete orderly shutdown"
+                ) from None
             process.kill()
             process.wait(timeout=5.0)
 

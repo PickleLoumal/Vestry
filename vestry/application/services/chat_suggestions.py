@@ -920,7 +920,7 @@ class ChatSuggestionService:
         return False
 
     async def run_forever(self) -> None:
-        from vestry.desktop.business_updates import admission
+        from vestry.desktop.lifecycle import admission
 
         while True:
             self._wake.clear()

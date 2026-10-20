@@ -5,18 +5,18 @@ import time
 
 import pytest
 
-from vestry.desktop.business_updates import (
-    BusinessUpdateAdmissionMiddleware,
-    UpdateAdmission,
+from vestry.desktop.lifecycle import (
+    RuntimeAdmission,
+    RuntimeAdmissionMiddleware,
 )
 
 
-def scope(path="/_desktop/business-update/prepare", token="secret", method="POST"):
+def scope(path="/_desktop/lifecycle/prepare", token="secret", method="POST"):
     return {
         "type": "http",
         "path": path,
         "method": method,
-        "headers": [(b"x-vestry-update-token", token.encode())],
+        "headers": [(b"x-vestry-startup-token", token.encode())],
     }
 
 
@@ -40,8 +40,8 @@ async def ordinary_app(_scope, _receive, send):
 
 @pytest.mark.asyncio
 async def test_requires_electron_secret_and_rejects_new_work_after_idle_drain():
-    gate = UpdateAdmission()
-    middleware = BusinessUpdateAdmissionMiddleware(
+    gate = RuntimeAdmission()
+    middleware = RuntimeAdmissionMiddleware(
         ordinary_app, runtime_app=None, token="secret", gate=gate, busy=lambda: False
     )
     assert await invoke(middleware, scope(token="wrong")) == 403
@@ -53,14 +53,12 @@ async def test_requires_electron_secret_and_rejects_new_work_after_idle_drain():
     assert await invoke(middleware, scope(path="/ready")) == 200
     assert (
         await invoke(
-            middleware, scope(path="/_desktop/business-update/cancel", token="wrong")
+            middleware, scope(path="/_desktop/lifecycle/cancel", token="wrong")
         )
         == 403
     )
     assert gate.draining
-    assert (
-        await invoke(middleware, scope(path="/_desktop/business-update/cancel")) == 200
-    )
+    assert await invoke(middleware, scope(path="/_desktop/lifecycle/cancel")) == 200
     assert not gate.draining
     assert await invoke(middleware) == 200
     gate.deadline = time.monotonic() - 1
@@ -69,21 +67,21 @@ async def test_requires_electron_secret_and_rejects_new_work_after_idle_drain():
 
 @pytest.mark.asyncio
 async def test_busy_owner_does_not_cancel_or_freeze_current_work():
-    gate = UpdateAdmission()
-    middleware = BusinessUpdateAdmissionMiddleware(
+    gate = RuntimeAdmission()
+    middleware = RuntimeAdmissionMiddleware(
         ordinary_app, runtime_app=None, token="secret", gate=gate, busy=lambda: True
     )
     assert await invoke(middleware) == 409
-    assert not gate.draining
+    assert gate.draining
     with gate.background_activity() as admitted:
-        assert admitted
+        assert not admitted
         assert await invoke(middleware) == 409
     assert gate.active == 0
 
 
 @pytest.mark.asyncio
 async def test_stream_is_busy_until_the_last_response_byte():
-    gate = UpdateAdmission()
+    gate = RuntimeAdmission()
     started, finish = asyncio.Event(), asyncio.Event()
 
     async def stream(_scope, _receive, send):
@@ -92,7 +90,7 @@ async def test_stream_is_busy_until_the_last_response_byte():
         await finish.wait()
         await send({"type": "http.response.body", "body": b"done"})
 
-    middleware = BusinessUpdateAdmissionMiddleware(
+    middleware = RuntimeAdmissionMiddleware(
         stream, runtime_app=None, token="secret", gate=gate, busy=lambda: False
     )
     work = asyncio.create_task(invoke(middleware, scope(path="/transactions")))
@@ -106,7 +104,7 @@ async def test_stream_is_busy_until_the_last_response_byte():
 
 @pytest.mark.asyncio
 async def test_idle_websocket_cannot_submit_a_late_turn_after_drain():
-    gate = UpdateAdmission()
+    gate = RuntimeAdmission()
     waiting, arrival = asyncio.Event(), asyncio.Event()
     sent, accepted = [], []
 
@@ -123,7 +121,7 @@ async def test_idle_websocket_cannot_submit_a_late_turn_after_drain():
     async def send(message):
         sent.append(message)
 
-    middleware = BusinessUpdateAdmissionMiddleware(
+    middleware = RuntimeAdmissionMiddleware(
         app, runtime_app=None, token="secret", gate=gate, busy=lambda: False
     )
     socket = asyncio.create_task(
@@ -142,10 +140,10 @@ async def test_idle_websocket_cannot_submit_a_late_turn_after_drain():
 async def test_background_suggestions_wait_for_idle_and_pause_generation(monkeypatch):
     from types import SimpleNamespace
 
-    import vestry.desktop.business_updates as updates
+    import vestry.desktop.lifecycle as updates
     from vestry.application.services.chat_suggestions import ChatSuggestionService
 
-    gate = UpdateAdmission()
+    gate = RuntimeAdmission()
     monkeypatch.setattr(updates, "admission", gate)
     entered, finish = asyncio.Event(), asyncio.Event()
     calls = []
@@ -158,7 +156,7 @@ async def test_background_suggestions_wait_for_idle_and_pause_generation(monkeyp
 
     service = SimpleNamespace(_wake=asyncio.Event(), run_once=run_once)
     task = asyncio.create_task(ChatSuggestionService.run_forever(service))
-    middleware = BusinessUpdateAdmissionMiddleware(
+    middleware = RuntimeAdmissionMiddleware(
         ordinary_app, runtime_app=None, token="secret", gate=gate, busy=lambda: False
     )
     try:

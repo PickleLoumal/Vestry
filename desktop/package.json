@@ -22,16 +22,17 @@
   },
   "dependencies": {
     "@sentry/electron": "7.15.0",
+    "cookie": "1.0.2",
     "electron-updater": "6.8.9",
+    "http-proxy-3": "2.0.1",
     "semver": "7.8.5",
-    "tuf-js": "5.0.1"
+    "serve-static": "2.2.1"
   },
   "devDependencies": {
     "@sentry/cli": "3.4.2",
-    "@tufjs/canonical-json": "2.0.0",
-    "@tufjs/models": "4.1.1",
     "@types/node": "^22.13.0",
     "@types/semver": "7.8.0",
+    "@types/serve-static": "2.2.0",
     "electron": "43.2.0",
     "electron-builder": "26.15.3",
     "tsup": "^8.4.0",

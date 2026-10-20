@@ -669,37 +669,10 @@ jobs:
           tail -n 100 "$update_log" >&2 || echo "(no updater log written)" >&2
           exit 1
 
-      - name: Initialize signed business feed for the installed runtime
+      - name: Verify retired business patches are included in this full release
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
-          TARGETS_KEY: ${{ secrets.BUSINESS_UPDATES_TARGETS_KEY }}
-          SNAPSHOT_KEY: ${{ secrets.BUSINESS_UPDATES_SNAPSHOT_KEY }}
-          TIMESTAMP_KEY: ${{ secrets.BUSINESS_UPDATES_TIMESTAMP_KEY }}
-        run: |
-          set -euo pipefail
-          contract='desktop/release/mac-arm64/Vestry.app/Contents/Resources/backend/business-update-contract.json'
-          if [[ ! -f "$contract" ]]; then
-            echo 'Legacy signed recovery has no business loader; keeping its existing release contract.'
-            exit 0
-          fi
-          tag="business-${RELEASE_CHANNEL}-${RELEASE_VERSION}"
-          feed_exists="$(node desktop/scripts/publish-business-release.mjs exists "$RELEASE_REPOSITORY" "$tag" timestamp.json)"
-          if [[ "$feed_exists" == 'true' ]]; then
-            echo 'Business feed already exists; preserving its approved code and freshness state.'
-            exit 0
-          fi
-          umask 077
-          keys="$(mktemp -d)"
-          trap 'rm -rf "$keys"' EXIT
-          test -n "$TARGETS_KEY" && test -n "$SNAPSHOT_KEY" && test -n "$TIMESTAMP_KEY"
-          printf '%s' "$TARGETS_KEY" > "$keys/targets.pem"
-          printf '%s' "$SNAPSHOT_KEY" > "$keys/snapshot.pem"
-          printf '%s' "$TIMESTAMP_KEY" > "$keys/timestamp.pem"
-          output='desktop/business-update-output'
-          sequence="$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT))"
-          node desktop/scripts/business-updates.mjs publish . "$RELEASE_SOURCE_SHA" "$RELEASE_SOURCE_SHA" "$RELEASE_VERSION" \
-            "$output" "$(dirname "$contract")/business-update-root.json" "$keys" "$sequence"
-          node desktop/scripts/publish-business-release.mjs publish "$RELEASE_REPOSITORY" "$tag" "$output"
+        run: node desktop/scripts/check-retired-business-releases.mjs "$RELEASE_REPOSITORY" "$RELEASE_SOURCE_SHA"
 
       - name: Publish GitHub release and updater feed
         env:
@@ -723,7 +696,22 @@ jobs:
             "desktop/release/${manifest}"
           )
           if gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber --repo "$RELEASE_REPOSITORY"
+            # Existing versioned binaries are immutable; retries may only fill
+            # missing assets or update the rollout metadata.
+            existing="$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name')"
+            verify="$(mktemp -d)"
+            trap 'rm -rf "$verify"' EXIT
+            for asset in "${assets[@]}"; do
+              name="$(basename "$asset")"
+              if [[ "$name" == "$manifest" ]]; then continue; fi
+              if echo "$existing" | grep -Fxq "$name"; then
+                gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$verify"
+                cmp "$asset" "$verify/$name"
+              else
+                gh release upload "$tag" "$asset" --repo "$RELEASE_REPOSITORY"
+              fi
+            done
+            gh release upload "$tag" "desktop/release/${manifest}" --clobber --repo "$RELEASE_REPOSITORY"
             if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
               gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
                 --draft=false --prerelease=false --latest --title "Vestry ${tag}" \
@@ -746,6 +734,24 @@ jobs:
             fi
             gh release create "$tag" "${assets[@]}" "${release_args[@]}"
           fi
+
+      - name: Advance standard updater channel after publishing artifacts
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
+          output="${RUNNER_TEMP}/vestry-channel/${manifest}"
+          node desktop/scripts/prepare-channel-feed.mjs "desktop/release/${manifest}" "$output" "$RELEASE_REPOSITORY" "$RELEASE_TAG"
+          channel_tag="channel-${RELEASE_CHANNEL}"
+          if ! gh release view "$channel_tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$channel_tag" --repo "$RELEASE_REPOSITORY" --prerelease --latest=false --title "${RELEASE_CHANNEL} updater feed" --notes "Channel metadata; application artifacts live in immutable version releases."
+          fi
+          gh release upload "$channel_tag" "$output" --clobber --repo "$RELEASE_REPOSITORY"
+          verify="${RUNNER_TEMP}/vestry-channel-readback"
+          mkdir -p "$verify"
+          gh release download "$channel_tag" --repo "$RELEASE_REPOSITORY" --pattern "$manifest" --dir "$verify" --clobber
+          cmp "$output" "$verify/$manifest"
 
       - name: Finalize immutable source tag
         run: |

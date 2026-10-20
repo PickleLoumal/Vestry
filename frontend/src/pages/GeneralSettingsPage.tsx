@@ -3,6 +3,7 @@ import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
 import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
 import { MenuBarSetting } from '@/components/settings/MenuBarSetting'
+import { UpdateSettings } from '@/components/settings/UpdateSettings'
 import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -137,6 +138,7 @@ export function GeneralSettingsPage() {
           </div>
         </section>
       )}
+      <UpdateSettings />
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

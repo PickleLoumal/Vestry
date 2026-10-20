@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { transformSync } = require('../../frontend/node_modules/esbuild')
 
-function fixture() {
+function fixture(bootstrap) {
   let clock = 0
   let allowed = true
   const timers = new Map()
@@ -22,6 +22,7 @@ function fixture() {
   contents.reload = () => { reloads += 1 }
   const dispose = compiled.exports.installRendererRecovery(contents, {
     now: () => clock,
+    bootstrap,
     canReload: () => allowed,
     report: () => { throw new Error('reporting failure must not block recovery') },
   })
@@ -64,4 +65,65 @@ test('never reloads normal exits, untrusted/closing windows, or after destructio
   f.setAllowed(true); f.gone(); f.contents.emit('destroyed')
   assert.equal(f.timers.size, 0)
   assert.equal(f.contents.listenerCount('render-process-gone'), 0)
+})
+
+
+test('bootstrap cancels blank-page deadline, never counts in-page navigation as a fresh boot', () => {
+  let ready = 0, failed = 0
+  const f = fixture({ isAppUrl: url => url.startsWith('http://localhost'), ready: () => ready++, unavailable: () => failed++ })
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/quant', false, true)
+  assert.equal(f.timers.size, 1)
+  f.dispose.bootstrapComplete()
+  f.dispose.bootstrapComplete()
+  assert.equal(ready, 1)
+  assert.equal(f.timers.size, 0)
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/chat', true, true)
+  assert.equal(f.timers.size, 0)
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/chat', false, true)
+  f.fire()
+  assert.equal(failed, 1)
+  f.dispose()
+})
+
+test('failed main-frame document opens recovery; canceled/subframe loads do not', () => {
+  let failed = 0
+  const f = fixture({ isAppUrl: url => url.startsWith('http://localhost'), ready: () => {}, unavailable: () => failed++ })
+  f.contents.emit('did-fail-load', {}, -3, 'aborted', 'http://localhost/quant', true)
+  f.contents.emit('did-fail-load', {}, -2, 'failed', 'http://localhost/frame', false)
+  assert.equal(failed, 0)
+  f.contents.emit('did-fail-load', {}, -2, 'failed', 'http://localhost/quant', true)
+  assert.equal(failed, 1)
+  f.dispose()
+})
+
+test('renderer deadline begins after slow host preparation without displaying early', async () => {
+  let release
+  let ready = 0
+  const host = new Promise(resolve => { release = resolve })
+  const f = fixture({ isAppUrl: () => true, hostReady: () => host, ready: () => ready++, unavailable: () => {} })
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/quant', false, true)
+  f.advance(45_000)
+  assert.equal(f.timers.size, 0, 'migration time must not consume the renderer deadline')
+  assert.equal(ready, 0)
+  release()
+  await Promise.resolve()
+  assert.equal([...f.timers.values()][0].delay, 30_000)
+  f.dispose.bootstrapComplete()
+  assert.equal(ready, 1)
+  assert.equal(f.timers.size, 0)
+  f.dispose()
+})
+
+test('stale host completions cannot arm another navigation or a disposed window', async () => {
+  const releases = []
+  const f = fixture({ isAppUrl: () => true, hostReady: () => new Promise(resolve => releases.push(resolve)), ready: () => {}, unavailable: () => {} })
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/quant', false, true)
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/accounts', false, true)
+  releases[0]()
+  await Promise.resolve()
+  assert.equal(f.timers.size, 0)
+  f.dispose()
+  releases[1]()
+  await Promise.resolve()
+  assert.equal(f.timers.size, 0)
 })

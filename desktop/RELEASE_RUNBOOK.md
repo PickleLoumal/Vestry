@@ -124,13 +124,14 @@ Before widening a beta rollout:
    representative local ledger plus one uploaded file.
 2. Export an encrypted backup and verify that it can be selected for restore.
 3. Publish the new beta at 10%, launch the old build, and confirm it reads the
-   GitHub `beta-mac.yml` feed. The app must ask before downloading and again
-   before restarting; withdrawing a release must therefore leave existing
-   installs on their current version.
-4. Confirm the downloaded app is signed by the expected Developer ID, choose
-   restart, verify the app starts as the tagged version, a pre-migration
-   snapshot exists when the schema changed, and the ledger/upload remain
-   readable.
+   channel-beta `beta-mac.yml` feed. Download and native staging run in the
+   background. Confirm no download prompt appears and the optional restart
+   action becomes available only after native staging finishes.
+4. Confirm the downloaded app is signed by the expected Developer ID. Test
+   both normal quit followed by reopening and the optional Restart to Update
+   action in separate isolated homes. Verify the new version, healthy backend,
+   preserved ledger/upload, and pre-migration snapshot when the schema changed.
+   Record drain, native handoff and healthy-start times separately.
 5. Repeat once offline: the old build must continue to start and must not
    modify or remove the pending update.
 
@@ -145,10 +146,10 @@ release. Do not relabel a beta artifact as stable.
 
 ## Rollback and hotfix
 
-Compatible Python fixes use [signed business updates](BUSINESS_UPDATES.md)
-after the one-time desktop bootstrap upgrade. The full app still handles
-renderer, native runtime, dependency, API and schema changes. Full release
-checks remain mandatory.
+All fixes ship in the signed full application. The separate Python business
+loader and publisher are retired; see [desktop update architecture](../docs/architecture/desktop-updates.md).
+Before publishing, the release guard checks that every published business
+release source is an ancestor of this release so older hotfixes cannot be lost.
 
 The runtime cache contains only Python, PostgreSQL/dylibs and the fixed Node
 runtime. Its key uses the runtime lockfiles and assembly scripts, excluding
@@ -160,8 +161,8 @@ the same source SHA; signing, notarization and installed-runtime gates remain.
 The ZIP blockmap is required for Mac differential downloads. A first update
 after installing from DMG still needs the complete ZIP; subsequent updates can
 reuse Electron updater's cached `update.zip`. Never promise differential
-downloads to clients without that cache. New full releases check every ten
-minutes; already-installed 0.2.96 retains its embedded polling configuration.
+downloads to clients without that cache. New builds check hourly and on resume with throttling. Previously installed
+builds retain their embedded update policy until upgraded.
 
 Never downgrade the installed binary or database schema. If a release is bad:
 

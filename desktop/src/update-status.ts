@@ -9,7 +9,7 @@ export type DesktopUpdateState =
       total: number
       bytesPerSecond: number
     }
-  | { phase: 'ready'; version: string }
+  | { phase: 'staging' | 'ready' | 'draining' | 'handing-off'; version: string }
   | { phase: 'failed' }
 
 export type DesktopUpdateStatus = DesktopUpdateState & { sequence: number }

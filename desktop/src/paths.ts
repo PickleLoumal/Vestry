@@ -75,11 +75,7 @@ export interface AppConfig {
     checkIntervalHours?: number
     checkIntervalMinutes?: number
   }
-  businessUpdates?: {
-    enabled: boolean
-    repositoryUrl: string
-    checkIntervalSeconds?: number
-  }
+
 }
 
 export function loadAppConfig(configFile: string): AppConfig {

@@ -1,8 +1,0 @@
-{
-  "format": 1,
-  "maxCompressedBytes": 20971520,
-  "maxExpandedBytes": 83886080,
-  "extensions": [".py", ".json", ".md", ".txt", ".csv", ".html", ".jinja", ".j2", ".yaml", ".yml", ".toml"],
-  "frozenPrefixes": ["vestry/desktop/", "vestry/infrastructure/runtime_store/", "vestry/memories/sql/", "alembic/", "supabase/migrations/", "desktop/src/", "frontend/src/shared/api/", "packages/runtime-contracts/"],
-  "frozenFiles": ["vestry/memories/store.py", "vestry/ledger/models.py", "vestry/imports/models.py", "vestry/mission/schema.py", "vestry/automation/schema.py", "vestry/runtime/accounting_barrier.py", "pyproject.toml", "uv.lock", "alembic.ini", "desktop/requirements-runtime.lock", "desktop/requirements-runtime-build.lock", "desktop/package.json", "desktop/package-lock.json", "desktop/config/business-update-policy.json", "desktop/config/business-update-root.json"]
-}

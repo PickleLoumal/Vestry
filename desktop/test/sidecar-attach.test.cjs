@@ -11,7 +11,7 @@ const {
   DEFAULT_API_PORT,
   desktopRuntimeEnvironment,
   findAvailableLoopbackPort,
-} = require('../dist/sidecar.js')
+} = require('./source-module.cjs')('sidecar')
 
 function makeManager(preferredApiPort, backendRoot = process.cwd()) {
   return new SidecarManager(

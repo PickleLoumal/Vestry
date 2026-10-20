@@ -291,7 +291,7 @@ async def _run_recurring_auto_post_once() -> dict[str, object]:
 
 async def _recurring_auto_post_loop() -> None:
     """Account maintenance: recurring posting and durable notification projection."""
-    from vestry.desktop.business_updates import admission
+    from vestry.desktop.lifecycle import admission
     from vestry.notifications.monitor import refresh_notifications
 
     next_post_at = 0.0
@@ -682,7 +682,6 @@ def create_app() -> FastAPI:
                             f"stage=app_ready elapsed_ms={elapsed_ms}",
                             flush=True,
                         )
-                print(f"VESTRY_DESKTOP_READY port={api_port}", flush=True)
         app.state.durable_recovery_task = asyncio.create_task(
             _recover_durable_intents_after_ready(session_manager),
             name="durable-intent-recovery",
@@ -690,6 +689,32 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     async def shutdown_event():
+        from vestry.desktop.lifecycle import admission
+
+        if admission.deadline:
+            # Leave time for the launcher to close its PostgreSQL child last.
+            import time
+
+            remaining = max(0.1, admission.deadline - time.monotonic() - 3.0)
+            try:
+                async with asyncio.timeout(remaining):
+                    await shutdown_resources()
+            except TimeoutError:
+                admission.shutdown_failed = True
+                logger.error("desktop_shutdown_deadline_exceeded")
+        else:
+            await shutdown_resources()
+
+    async def settle_shutdown_task(task):
+        try:
+            await task
+        except asyncio.CancelledError:
+            # Suppress cancellation of the child, never the enclosing deadline.
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise
+
+    async def shutdown_resources():
         """Clean up resources on shutdown."""
         app.state.startup_complete = False
         app.state.runtime_schema_ok = False
@@ -702,34 +727,29 @@ def create_app() -> FastAPI:
             task = getattr(app.state, "recurring_auto_post_task", None)
             if task is not None:
                 task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
+                await settle_shutdown_task(task)
 
             suggestions_task = getattr(app.state, "chat_suggestions_task", None)
             if suggestions_task is not None:
                 suggestions_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await suggestions_task
+                await settle_shutdown_task(suggestions_task)
 
             session_manager = getattr(app.state, "session_manager", None)
 
             durable_recovery_task = getattr(app.state, "durable_recovery_task", None)
             if durable_recovery_task is not None and not durable_recovery_task.done():
                 durable_recovery_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await durable_recovery_task
+                await settle_shutdown_task(durable_recovery_task)
 
             automation_stop = getattr(app.state, "automation_stop_event", None)
             if automation_stop is not None:
                 automation_stop.set()
             automation_task = getattr(app.state, "automation_scheduler_task", None)
             if automation_task is not None:
-                with contextlib.suppress(asyncio.CancelledError):
-                    await automation_task
+                await settle_shutdown_task(automation_task)
             memory_task = getattr(app.state, "memory_maintenance_task", None)
             if memory_task is not None:
-                with contextlib.suppress(asyncio.CancelledError):
-                    await memory_task
+                await settle_shutdown_task(memory_task)
 
             invalidation_stop = getattr(
                 app.state,
@@ -744,8 +764,7 @@ def create_app() -> FastAPI:
                 None,
             )
             if invalidation_task is not None:
-                with contextlib.suppress(asyncio.CancelledError):
-                    await invalidation_task
+                await settle_shutdown_task(invalidation_task)
 
             if session_manager is not None:
                 with contextlib.suppress(Exception):
@@ -756,8 +775,7 @@ def create_app() -> FastAPI:
             )
             if provider_prewarm_task is not None and not provider_prewarm_task.done():
                 provider_prewarm_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await provider_prewarm_task
+                await settle_shutdown_task(provider_prewarm_task)
 
             # Drain in-flight turn-coordinator background tasks (post-turn
             # memory extraction etc.) with a hard 30s ceiling so a stuck
@@ -809,6 +827,9 @@ def create_app() -> FastAPI:
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")
         except Exception as e:
+            from vestry.desktop.lifecycle import admission
+
+            admission.shutdown_failed = True
             logger.warning("shutdown_cleanup_failed", error=str(e))
 
     logger.info(

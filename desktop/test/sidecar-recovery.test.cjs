@@ -25,7 +25,7 @@ function fixturePython() {
 }
 
 async function fixture() {
-  const { SidecarManager, findAvailableLoopbackPort } = require('../dist/sidecar.js')
+  const { SidecarManager, findAvailableLoopbackPort } = require('./source-module.cjs')('sidecar')
   const port = await findAvailableLoopbackPort()
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-recovery-'))
   const packageDirectory = path.join(directory, 'vestry/desktop')
@@ -116,10 +116,50 @@ test('an already running child can crash and be recovered on the same port', { t
     }
     assert.equal(f.manager.getStatus().state, 'failed')
     assert.match(f.manager.getStatus().lastError, /code 9/)
+    await assert.rejects(f.manager.waitUntilReady(30_000), /code 9/)
+    assert.equal(f.manager.readyResolvers.length, 0)
     fs.unlinkSync(path.join(f.directory, 'crash'))
     await f.manager.restart({})
     assert.equal(f.manager.getStatus().state, 'ready')
     assert.equal(f.manager.getStatus().apiPort, f.port)
     assert.notEqual(f.manager.getStatus().pid, originalPid)
   } finally { await f.cleanup() }
+})
+
+
+test('aborted quit recovery preserves the owned live process and active work', async () => {
+  const f = await fixture()
+  try {
+    fs.writeFileSync(path.join(f.directory, 'release'), '')
+    await f.manager.ensureReady({ VESTRY_DESKTOP_DEV: '1' })
+    const before = await f.manager.waitUntilReady()
+    await f.manager.recoverAfterExit({ VESTRY_DESKTOP_DEV: '1' })
+    assert.equal(f.manager.getStatus().pid, before.pid)
+    assert.equal(fs.readFileSync(path.join(f.directory, 'starts'), 'utf8'), 'start\n')
+  } finally { await f.cleanup() }
+})
+
+test('Unix-socket backend recovery preserves the Electron-owned TCP renderer host', { timeout: 20_000 }, async () => {
+  const f = await fixture()
+  const { SidecarManager } = require('./source-module.cjs')('sidecar')
+  const host = http.createServer((_req, res) => res.end('renderer'))
+  const manager = new SidecarManager(
+    f.manager.paths, f.directory, { onStateChange() {}, onLog() {} },
+    path.join(f.directory, 'socket-backend.log'), f.port, false,
+    path.join(f.directory, 'backend.sock')
+  )
+  try {
+    await new Promise(resolve => host.listen(f.port, '127.0.0.1', resolve))
+    fs.writeFileSync(path.join(f.directory, 'release'), '')
+    await manager.ensureReady({ VESTRY_DESKTOP_DEV: '1' })
+    await manager.waitUntilReady(5000)
+    await manager.restart({ VESTRY_DESKTOP_DEV: '1' })
+    assert.equal(host.listening, true)
+    assert.equal(await (await fetch(`http://127.0.0.1:${f.port}`)).text(), 'renderer')
+    assert.equal(fs.readFileSync(path.join(f.directory, 'starts'), 'utf8'), 'start\nstart\n')
+  } finally {
+    await manager.stop(2000)
+    await new Promise(resolve => host.close(resolve))
+    await f.cleanup()
+  }
 })

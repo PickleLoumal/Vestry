@@ -139,6 +139,26 @@ export const SETTINGS_FIELDS = {
   timezone: { id: 'settings-timezone', text: 'Timezone', keywords: ['time zone', '时区'] },
   currency: { id: 'settings-currency', text: 'Reporting currency', keywords: ['currency', '币种'] },
   menuBar: { id: 'settings-menu-bar', text: 'Show in menu bar', keywords: ['菜单栏'] },
+  autoCheckUpdates: {
+    id: 'settings-auto-check-updates',
+    text: 'Automatically check for updates',
+    keywords: ['updates', '自动检查更新'],
+  },
+  autoDownloadUpdates: {
+    id: 'settings-auto-download-updates',
+    text: 'Automatically download updates',
+    keywords: ['updates', '自动下载更新'],
+  },
+  releaseChannel: {
+    id: 'settings-release-channel',
+    text: 'Release channel',
+    keywords: ['production', 'beta', '发布渠道'],
+  },
+  checkUpdates: {
+    id: 'settings-check-updates',
+    text: 'Check for updates',
+    keywords: ['updates', '检查更新'],
+  },
   avatar: { id: 'settings-avatar', text: 'Change profile photo', keywords: ['avatar', '头像'] },
   name: { id: 'settings-display-name', text: 'Display name', keywords: ['姓名', '昵称'] },
   username: { id: 'settings-username', text: 'Username', keywords: ['用户名'] },
@@ -323,7 +343,9 @@ export function buildSettingsSections(
           settings: [
             f.timezone,
             f.currency,
-            ...(showDesktopSettings ? [f.menuBar] : []),
+            ...(showDesktopSettings
+              ? [f.menuBar, f.autoCheckUpdates, f.autoDownloadUpdates, f.releaseChannel, f.checkUpdates]
+              : []),
           ],
         },
         { ...p.appearance, settings: [f.appearance, f.iconStyle, f.font, f.fontWeight] },

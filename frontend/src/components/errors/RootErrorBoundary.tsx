@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { copyTextToClipboard } from '@/pages/ChatPage/clipboard'
 import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, type ErrorInfo, type ReactNode, useEffect } from 'react'
 import { toast } from 'sonner'
 
 type RootErrorBoundaryProps = {
@@ -55,6 +55,9 @@ export function RootFatalErrorScreen({
   stage?: 'startup' | 'render'
   onReload?: () => void
 }) {
+  useEffect(() => {
+    void window.vestryDesktop?.reportBootstrap?.(false).catch(console.warn)
+  }, [])
   const reload = onReload ?? (() => window.location.reload())
   const phase = stage === 'startup' ? 'Application startup' : 'Rendering this view'
   const component = componentStack?.trim().split('\n')[0]?.trim()
