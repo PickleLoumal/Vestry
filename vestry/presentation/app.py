@@ -236,9 +236,9 @@ async def _run_recurring_auto_post_once() -> dict[str, object]:
     owner_results: list[dict[str, object]] = []
     profile_service = ProfileService()
     if settings.runtime_mode == "local_app":
-        from vestry.presentation.dependencies.providers import get_automation_update_bus
+        from vestry.presentation.dependencies.providers import get_app_update_bus
 
-        connections = get_automation_update_bus()
+        connections = get_app_update_bus()
         owner_user_ids = connections.authenticated_user_ids()
     else:
         owner_user_ids = await profile_service.list_active_ledger_owner_ids()
@@ -405,7 +405,9 @@ def create_app() -> FastAPI:
     app.include_router(search.router, prefix="/search", tags=["Search"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(automations.router, tags=["Automations"])
-    app.include_router(automations.updates_router, tags=["Automations"])
+    from vestry.presentation.routers import updates
+
+    app.include_router(updates.router, tags=["Updates"])
     app.include_router(financial_missions.router, tags=["Financial Missions"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
@@ -500,13 +502,13 @@ def create_app() -> FastAPI:
             await initialize_runtime_store()
             app.state.runtime_schema_ok = True
             from vestry.presentation.dependencies.providers import (
-                get_automation_update_bus,
+                get_app_update_bus,
             )
 
-            automation_updates = get_automation_update_bus()
-            if automation_updates is None:
-                raise RuntimeError("Automation update transport is unavailable")
-            await automation_updates.verify_transport()
+            app_updates = get_app_update_bus()
+            if app_updates is None:
+                raise RuntimeError("Application update transport is unavailable")
+            await app_updates.verify_transport()
             app.state.recurring_auto_post_task = asyncio.create_task(
                 _recurring_auto_post_loop(), name="account-maintenance",
             )
@@ -519,7 +521,7 @@ def create_app() -> FastAPI:
 
                 if session_manager is not None:
                     session_manager.set_background_availability(
-                        automation_updates.online_user_ids
+                        app_updates.online_user_ids
                     )
                     app.state.session_manager = session_manager
                     app.state.session_eviction_task = (
@@ -555,7 +557,7 @@ def create_app() -> FastAPI:
                             ).run_once,
                             max_dispatches_per_cycle=1,
                             dispatch_batch_delay_seconds=1.0,
-                            online_user_ids=automation_updates.online_user_ids,
+                            online_user_ids=app_updates.online_user_ids,
                         )
                         app.state.automation_scheduler = automation_scheduler
                         from vestry.presentation.dependencies.providers import (
@@ -579,7 +581,7 @@ def create_app() -> FastAPI:
                             await memories.set_online(user_id, online)
                             automation_scheduler.wake()
 
-                        automation_updates.set_presence_listener(
+                        app_updates.set_presence_listener(
                             background_presence_changed
                         )
                         app.state.memory_maintenance_task = asyncio.create_task(
@@ -796,13 +798,13 @@ def create_app() -> FastAPI:
                 await get_csv_review_resolution_event_bus().close()
 
             from vestry.presentation.dependencies.providers import (
-                get_automation_update_bus,
+                get_app_update_bus,
             )
 
             with contextlib.suppress(Exception):
-                automation_updates = get_automation_update_bus()
-                if automation_updates is not None:
-                    await automation_updates.close()
+                app_updates = get_app_update_bus()
+                if app_updates is not None:
+                    await app_updates.close()
 
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")

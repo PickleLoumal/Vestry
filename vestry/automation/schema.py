@@ -507,7 +507,7 @@ BEGIN
 
     IF projection_user_id IS NOT NULL AND projection_automation_id IS NOT NULL THEN
         PERFORM pg_notify(
-            'vestry_automation_projection_updates',
+            'vestry_app_updates',
             json_build_object(
                 'user_id', projection_user_id,
                 'update', json_build_object(

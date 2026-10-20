@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-from contextlib import suppress
 from typing import Annotated
 from uuid import UUID
 
@@ -13,8 +11,6 @@ from fastapi import (
     HTTPException,
     Request,
     Response,
-    WebSocket,
-    WebSocketDisconnect,
     status,
 )
 
@@ -31,13 +27,6 @@ from vestry.automation.triggers import (
     compile_trigger_description,
     describe_trigger_expression,
 )
-from vestry.automation.updates import (
-    AutomationUpdatesHeartbeat,
-    AutomationUpdatesReady,
-    AutomationUpdatesSubscribe,
-    AutomationUpdateTransportError,
-    BackgroundWorkActivity,
-)
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.automation_capabilities import project_automation_capabilities
@@ -45,7 +34,6 @@ from vestry.orchestrator.tool_pool import ToolRegistry
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import (
     get_automation_service,
-    get_automation_update_bus,
     get_provider_registry,
     get_tool_definition_registry,
 )
@@ -66,12 +54,6 @@ from vestry.presentation.schemas.automations import (
     TriggerCompileRequest,
     TriggerCompileResponse,
 )
-from vestry.presentation.websocket_auth import (
-    accepted_ws_subprotocol,
-    authorize_ws,
-    has_bearer_subprotocol,
-    ws_origin_allowed,
-)
 from vestry.runtime.provider_credentials import (
     load_actor_provider_credentials,
     provider_credentials_scope,
@@ -79,94 +61,7 @@ from vestry.runtime.provider_credentials import (
 from vestry.runtime.providers.base import ProviderRegistry
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
-updates_router = APIRouter()
 logger = get_logger(__name__)
-
-
-@updates_router.websocket("/automations/ws")
-async def automation_updates_ws(websocket: WebSocket) -> None:
-    """Push user-scoped projection invalidations after canonical state commits."""
-
-    if has_bearer_subprotocol(websocket):
-        await websocket.close(code=4401)
-        return
-    if not ws_origin_allowed(websocket):
-        await websocket.close(code=4403)
-        return
-    await websocket.accept(subprotocol=accepted_ws_subprotocol(websocket))
-
-    try:
-        subscribe = AutomationUpdatesSubscribe.model_validate_json(
-            await websocket.receive_text()
-        )
-    except (ValueError, WebSocketDisconnect):
-        await websocket.close(code=4400)
-        return
-
-    authorized, user_id = await authorize_ws(
-        websocket,
-        access_token=subscribe.access_token,
-    )
-    if not authorized:
-        await websocket.close(code=4401)
-        return
-    updates = get_automation_update_bus()
-    if updates is None:
-        await websocket.close(code=1011)
-        return
-
-    try:
-        async with updates.subscribe(user_id=user_id) as subscription:
-            await updates.set_online(
-                subscription, user_id=user_id, online=subscribe.online
-            )
-            await websocket.send_json(AutomationUpdatesReady().model_dump(mode="json"))
-            incoming = asyncio.create_task(websocket.receive_text())
-            outgoing = asyncio.create_task(updates.receive(subscription, timeout=20))
-            try:
-                while True:
-                    done, _ = await asyncio.wait(
-                        (incoming, outgoing), return_when=asyncio.FIRST_COMPLETED
-                    )
-                    if incoming in done:
-                        activity = BackgroundWorkActivity.model_validate_json(
-                            incoming.result()
-                        )
-                        await updates.set_online(
-                            subscription, user_id=user_id, online=activity.online
-                        )
-                        incoming = asyncio.create_task(websocket.receive_text())
-                    if outgoing in done:
-                        update = outgoing.result()
-                        await websocket.send_json(
-                            (update or AutomationUpdatesHeartbeat()).model_dump(
-                                mode="json"
-                            )
-                        )
-                        outgoing = asyncio.create_task(
-                            updates.receive(subscription, timeout=20)
-                        )
-            finally:
-                incoming.cancel()
-                outgoing.cancel()
-                await asyncio.gather(incoming, outgoing, return_exceptions=True)
-    except (WebSocketDisconnect, asyncio.CancelledError):
-        return
-    except ValueError:
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.close(code=4400)
-        return
-    except AutomationUpdateTransportError as exc:
-        logger.warning(
-            "automation_updates_websocket_transport_failed",
-            user_id=user_id,
-            error=str(exc),
-        )
-        with suppress(WebSocketDisconnect, RuntimeError):
-            await websocket.close(code=1011)
-        return
-    except RuntimeError:
-        return
 
 
 @router.post(

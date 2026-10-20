@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from vestry.automation.scheduler import AutomationScheduler
-from vestry.automation.updates import AutomationUpdateBus
+from vestry.runtime.app_updates import AppUpdateBus
 from vestry.memories.config import MemoryConfig
 from vestry.memories.service import Memories
 from vestry.memories.store import PHASE2, STAGE1, MemoryStore
@@ -48,7 +48,7 @@ async def test_presence_is_shared_and_one_disconnect_keeps_other_window_online()
     async def connection():
         yield None
 
-    bus = AutomationUpdateBus(connection_factory=connection)
+    bus = AppUpdateBus(connection_factory=connection)
     bus._ensure_listener = AsyncMock()
     listener = AsyncMock()
     bus.set_presence_listener(listener)

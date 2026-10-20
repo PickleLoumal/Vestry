@@ -57,7 +57,7 @@ async def test_automation_projection_uses_exact_run_and_preserves_read_state():
             ]
 
         async def fetchval(self, _sql, *_args):
-            return 0
+            return None if "EXTRACT(EPOCH" in _sql else 0
 
     @asynccontextmanager
     async def connection():

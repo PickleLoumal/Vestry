@@ -1,14 +1,20 @@
 import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
+import {
+  automationKeys,
+  invalidateAutomationProjection,
+  invalidateAutomationState,
+} from '@/features/automations/hooks'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
+import { invalidateNotifications } from '@/features/notifications/hooks'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import { captureTelemetryError } from '@/lib/telemetry'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { VESTRY_WS_SUBPROTOCOL, apiWebSocketUrl } from '@/shared/api/websocket'
-import { type QueryClient, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, isCancelledError, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { z } from 'zod'
 import { toast } from 'sonner'
-import { automationKeys, invalidateAutomationProjection, invalidateAutomationState } from './hooks'
+import { z } from 'zod'
 
 const AutomationProjectionChangedSchema = z.object({
   schema_version: z.literal(1),
@@ -17,47 +23,55 @@ const AutomationProjectionChangedSchema = z.object({
   updated_at: z.string().datetime(),
 })
 
-const AutomationUpdatesReadySchema = z.object({
+const AppUpdatesReadySchema = z.object({
   schema_version: z.literal(1),
-  event: z.literal('automation_updates_ready'),
+  event: z.literal('app_updates_ready'),
 })
 
-const AutomationUpdatesHeartbeatSchema = z.object({
+const AppUpdatesHeartbeatSchema = z.object({
   schema_version: z.literal(1),
-  event: z.literal('automation_updates_heartbeat'),
+  event: z.literal('app_updates_heartbeat'),
 })
 
-const AutomationUpdatesMessageSchema = z.discriminatedUnion('event', [
+const AppUpdatesMessageSchema = z.discriminatedUnion('event', [
   AutomationProjectionChangedSchema,
-  AutomationUpdatesReadySchema,
-  AutomationUpdatesHeartbeatSchema,
+  z.object({ schema_version: z.literal(1), event: z.literal('notification_projection_changed') }),
+  AppUpdatesReadySchema,
+  AppUpdatesHeartbeatSchema,
 ])
 
-const AUTOMATION_UPDATES_DEADLINE_MS = 55_000
+const APP_UPDATES_DEADLINE_MS = 55_000
 
-export type AutomationUpdatesMessage = z.infer<typeof AutomationUpdatesMessageSchema>
+export type AppUpdatesMessage = z.infer<typeof AppUpdatesMessageSchema>
 
-function parseAutomationUpdatesMessage(value: string): AutomationUpdatesMessage | null {
+function parseAppUpdatesMessage(value: string): AppUpdatesMessage | null {
   try {
-    const parsed = AutomationUpdatesMessageSchema.safeParse(JSON.parse(value))
+    const parsed = AppUpdatesMessageSchema.safeParse(JSON.parse(value))
     return parsed.success ? parsed.data : null
   } catch {
     return null
   }
 }
 
-export function applyAutomationUpdatesMessage(
+export function applyAppUpdatesMessage(
   queryClient: QueryClient,
-  message: AutomationUpdatesMessage
+  message: AppUpdatesMessage,
+  userId: string
 ) {
-  if (message.event === 'automation_updates_heartbeat') return Promise.resolve()
-  if (message.event === 'automation_updates_ready') {
-    return invalidateAutomationState(queryClient)
+  if (message.event === 'app_updates_heartbeat') return Promise.resolve()
+  if (message.event === 'notification_projection_changed') {
+    return invalidateNotifications(queryClient, userId, { throwOnError: true })
+  }
+  if (message.event === 'app_updates_ready') {
+    return Promise.all([
+      invalidateAutomationState(queryClient),
+      invalidateNotifications(queryClient, userId, { throwOnError: true }),
+    ])
   }
   return invalidateAutomationProjection(queryClient, message.automation_id)
 }
 
-export function AutomationUpdatesBridge() {
+export function AppUpdatesBridge() {
   const { me, status } = useUserAuth()
   const queryClient = useQueryClient()
   const userId = me?.id
@@ -74,6 +88,7 @@ export function AutomationUpdatesBridge() {
   useEffect(() => {
     if (status !== 'authed' || !userId) return
 
+    const ownerId = userId
     let disposed = false
     let socket: WebSocket | null = null
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -91,7 +106,7 @@ export function AutomationUpdatesBridge() {
       heartbeatDeadline = setTimeout(() => {
         heartbeatDeadline = null
         if (!disposed && socket === current) current.close()
-      }, AUTOMATION_UPDATES_DEADLINE_MS)
+      }, APP_UPDATES_DEADLINE_MS)
     }
 
     function scheduleReconnect() {
@@ -109,16 +124,15 @@ export function AutomationUpdatesBridge() {
         const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
         if (disposed) return
 
-        const current = new WebSocket(apiWebSocketUrl('/automations/ws'), [VESTRY_WS_SUBPROTOCOL])
+        const current = new WebSocket(apiWebSocketUrl('/updates/ws'), [VESTRY_WS_SUBPROTOCOL])
         socket = current
         current.onopen = () => {
           if (socket !== current) return
-          reconnectAttempt = 0
           armHeartbeatDeadline(current)
           current.send(
             JSON.stringify({
               schema_version: 1,
-              type: 'automation_updates_subscribe',
+              type: 'app_updates_subscribe',
               online: navigator.onLine,
               ...(accessToken ? { access_token: accessToken } : {}),
             })
@@ -127,10 +141,31 @@ export function AutomationUpdatesBridge() {
         current.onmessage = (event) => {
           if (socket !== current) return
           if (typeof event.data !== 'string') return
-          const message = parseAutomationUpdatesMessage(event.data)
-          if (!message) return
+          const message = parseAppUpdatesMessage(event.data)
+          if (!message) {
+            current.close()
+            return
+          }
           armHeartbeatDeadline(current)
-          void applyAutomationUpdatesMessage(queryClient, message)
+          void applyAppUpdatesMessage(queryClient, message, ownerId).then(
+            () => {
+              // Opening the socket is insufficient: reconnect is complete only
+              // after the authoritative inbox snapshot has been read.
+              if (!disposed && socket === current && message.event === 'app_updates_ready') {
+                reconnectAttempt = 0
+              }
+            },
+            (cause) => {
+              if (disposed || socket !== current || isCancelledError(cause)) return
+              captureTelemetryError(cause, 'app_updates_refresh_failed', {
+                endpoint: '/updates/ws',
+                event: message.event,
+              })
+              // LISTEN/NOTIFY hints are transient. A failed REST read has not
+              // applied this hint; reconnect reuses the full-snapshot boundary.
+              current.close(4001, 'Projection refresh failed')
+            }
+          )
         }
         current.onerror = () => current.close()
         current.onclose = () => {

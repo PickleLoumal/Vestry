@@ -35,6 +35,7 @@ class NotificationPage(BaseModel):
     items: list[Notification]
     next_cursor: int | None
     unread_count: int
+    next_snooze_seconds: float | None = None
 
 
 async def insert_event(
@@ -165,10 +166,17 @@ class NotificationStore:
                     )
                     row["source_id"] = run["automation_id"]
             count = await self._unread_count(conn, user_id)
+            next_snooze_seconds = await conn.fetchval(
+                """SELECT EXTRACT(EPOCH FROM MIN(snoozed_until) - NOW())::float8
+                FROM memory.notifications WHERE user_id=$1 AND deleted_at IS NULL
+                    AND snoozed_until > NOW()""",
+                user_id,
+            )
         return NotificationPage(
             items=[Notification(**dict(row)) for row in rows[:limit]],
             next_cursor=rows[limit - 1]["id"] if len(rows) > limit else None,
             unread_count=count,
+            next_snooze_seconds=next_snooze_seconds,
         )
 
     async def mark_read(

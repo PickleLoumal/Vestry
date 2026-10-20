@@ -217,7 +217,7 @@ def get_memories():
         ),
         providers=get_provider_registry(),
         config=get_settings().memories,
-        online_user_ids=get_automation_update_bus().online_user_ids,
+        online_user_ids=get_app_update_bus().online_user_ids,
     )
 
 
@@ -237,7 +237,7 @@ def get_chat_suggestion_service():
     return ChatSuggestionService(
         memory,
         memories,
-        online_user_ids=get_automation_update_bus().online_user_ids,
+        online_user_ids=get_app_update_bus().online_user_ids,
         foreground_active=memories.control.has_active_turns,
     )
 
@@ -589,12 +589,12 @@ def get_chat_run_event_store():
 
 
 @lru_cache(maxsize=1)
-def get_automation_update_bus():
-    """Return the shared PostgreSQL Automation notification bus."""
-    from vestry.automation.updates import AutomationUpdateBus
+def get_app_update_bus():
+    """Return the shared PostgreSQL application update bus."""
+    from vestry.runtime.app_updates import AppUpdateBus
 
     memory = get_runtime_store()
-    return AutomationUpdateBus(connection_factory=memory.notification_connection)
+    return AppUpdateBus(connection_factory=memory.notification_connection)
 
 
 @lru_cache(maxsize=1)

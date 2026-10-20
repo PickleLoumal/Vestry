@@ -1,4 +1,4 @@
-"""Cross-process Automation projection invalidation."""
+"""Cross-process application projection invalidation."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from vestry.logging import get_logger
 
-_CHANNEL = "vestry_automation_projection_updates"
+_CHANNEL = "vestry_app_updates"
 _SUBSCRIBER_QUEUE_SIZE = 128
 
 logger = get_logger(__name__)
@@ -32,8 +32,8 @@ class _ListenerDisconnected:
 _DISCONNECTED = _ListenerDisconnected()
 
 
-class AutomationUpdateTransportError(RuntimeError):
-    """PostgreSQL could not transport an Automation update."""
+class AppUpdateTransportError(RuntimeError):
+    """PostgreSQL could not transport an application update."""
 
 
 class AutomationProjectionChanged(BaseModel):
@@ -54,13 +54,27 @@ class AutomationProjectionChanged(BaseModel):
         return value
 
 
-class AutomationUpdatesSubscribe(BaseModel):
+class NotificationProjectionChanged(BaseModel):
+    """Invalidation only: the actor-owned inbox remains the durable authority."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    event: Literal["notification_projection_changed"] = (
+        "notification_projection_changed"
+    )
+
+
+AppProjectionChanged = AutomationProjectionChanged | NotificationProjectionChanged
+
+
+class AppUpdatesSubscribe(BaseModel):
     """Authenticated browser subscription request."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: Literal[1] = 1
-    type: Literal["automation_updates_subscribe"] = "automation_updates_subscribe"
+    type: Literal["app_updates_subscribe"] = "app_updates_subscribe"
     access_token: str | None = None
     online: bool = False
 
@@ -72,32 +86,32 @@ class BackgroundWorkActivity(BaseModel):
     online: bool
 
 
-class AutomationUpdatesReady(BaseModel):
+class AppUpdatesReady(BaseModel):
     """Reconnect boundary requiring a canonical REST cache refresh."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     schema_version: Literal[1] = 1
-    event: Literal["automation_updates_ready"] = "automation_updates_ready"
+    event: Literal["app_updates_ready"] = "app_updates_ready"
 
 
-class AutomationUpdatesHeartbeat(BaseModel):
+class AppUpdatesHeartbeat(BaseModel):
     """Typed keepalive used to detect disconnected browser subscribers."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     schema_version: Literal[1] = 1
-    event: Literal["automation_updates_heartbeat"] = "automation_updates_heartbeat"
+    event: Literal["app_updates_heartbeat"] = "app_updates_heartbeat"
 
 
-class _AutomationUpdateEnvelope(BaseModel):
+class _AppUpdateEnvelope(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     user_id: str = Field(min_length=1)
-    update: AutomationProjectionChanged
+    update: AppProjectionChanged
 
 
-class AutomationUpdateBus:
+class AppUpdateBus:
     """One shared PostgreSQL listener fan-out for all browser subscribers."""
 
     def __init__(
@@ -108,7 +122,7 @@ class AutomationUpdateBus:
         self._connection_factory = connection_factory
         self._subscribers: dict[
             str,
-            set[asyncio.Queue[AutomationProjectionChanged | _ListenerDisconnected]],
+            set[asyncio.Queue[AppProjectionChanged | _ListenerDisconnected]],
         ] = {}
         self._listener_lock = asyncio.Lock()
         self._listener_scope: AsyncExitStack | None = None
@@ -123,7 +137,7 @@ class AutomationUpdateBus:
 
     def online_user_ids(self) -> tuple[str, ...]:
         """Reuse authenticated App connections as the background-work boundary."""
-        from vestry.desktop.business_updates import admission
+        from vestry.desktop.lifecycle import admission
 
         if admission.draining:
             return ()
@@ -162,7 +176,7 @@ class AutomationUpdateBus:
 
     @staticmethod
     def _disconnect(
-        queue: asyncio.Queue[AutomationProjectionChanged | _ListenerDisconnected],
+        queue: asyncio.Queue[AppProjectionChanged | _ListenerDisconnected],
     ) -> None:
         while True:
             try:
@@ -179,12 +193,13 @@ class AutomationUpdateBus:
         payload: str,
     ) -> None:
         try:
-            envelope = _AutomationUpdateEnvelope.model_validate_json(payload)
+            envelope = _AppUpdateEnvelope.model_validate_json(payload)
         except ValueError as exc:
             logger.warning(
-                "automation_projection_update_invalid",
+                "app_projection_update_invalid",
                 error=str(exc),
             )
+            self._on_listener_terminated(_connection)
             return
         for queue in tuple(self._subscribers.get(envelope.user_id, ())):
             try:
@@ -217,7 +232,7 @@ class AutomationUpdateBus:
             except Exception as exc:
                 with suppress(Exception):
                     await scope.aclose()
-                raise AutomationUpdateTransportError(
+                raise AppUpdateTransportError(
                     f"PostgreSQL listen failed: {type(exc).__name__}"
                 ) from exc
             self._listener_scope = scope
@@ -242,9 +257,9 @@ class AutomationUpdateBus:
         Opening a connection is insufficient for LISTEN because transaction-mode
         poolers may accept the command without keeping the same server session for
         the following transaction.  A private LISTEN/NOTIFY round trip verifies
-        the exact capability required by the Automation update transport.
+        the exact capability required by the application update transport.
         """
-        channel = f"vestry_automation_probe_{uuid4().hex}"
+        channel = f"vestry_app_probe_{uuid4().hex}"
         token = uuid4().hex
         received = asyncio.Event()
 
@@ -269,7 +284,7 @@ class AutomationUpdateBus:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            raise AutomationUpdateTransportError(
+            raise AppUpdateTransportError(
                 "PostgreSQL notification endpoint failed its LISTEN/NOTIFY "
                 "session-capability probe"
             ) from exc
@@ -279,10 +294,8 @@ class AutomationUpdateBus:
         self,
         *,
         user_id: str,
-    ) -> AsyncIterator[
-        asyncio.Queue[AutomationProjectionChanged | _ListenerDisconnected]
-    ]:
-        queue: asyncio.Queue[AutomationProjectionChanged | _ListenerDisconnected] = (
+    ) -> AsyncIterator[asyncio.Queue[AppProjectionChanged | _ListenerDisconnected]]:
+        queue: asyncio.Queue[AppProjectionChanged | _ListenerDisconnected] = (
             asyncio.Queue(maxsize=_SUBSCRIBER_QUEUE_SIZE)
         )
         subscribers = self._subscribers.setdefault(user_id, set())
@@ -301,22 +314,22 @@ class AutomationUpdateBus:
 
     async def receive(
         self,
-        subscription: asyncio.Queue[
-            AutomationProjectionChanged | _ListenerDisconnected
-        ],
+        subscription: asyncio.Queue[AppProjectionChanged | _ListenerDisconnected],
         *,
         timeout: float,
-    ) -> AutomationProjectionChanged | None:
+    ) -> AppProjectionChanged | None:
         try:
             message = await asyncio.wait_for(subscription.get(), timeout=timeout)
         except TimeoutError:
             return None
         if message is _DISCONNECTED:
-            raise AutomationUpdateTransportError(
+            raise AppUpdateTransportError(
                 "PostgreSQL notification listener disconnected"
             )
-        if not isinstance(message, AutomationProjectionChanged):
-            raise AutomationUpdateTransportError(
+        if not isinstance(
+            message, (AutomationProjectionChanged, NotificationProjectionChanged)
+        ):
+            raise AppUpdateTransportError(
                 "PostgreSQL notification listener returned an invalid update"
             )
         return message
@@ -327,10 +340,12 @@ class AutomationUpdateBus:
 
 
 __all__ = [
+    "AppProjectionChanged",
+    "AppUpdateBus",
+    "AppUpdateTransportError",
+    "AppUpdatesHeartbeat",
+    "AppUpdatesReady",
+    "AppUpdatesSubscribe",
     "AutomationProjectionChanged",
-    "AutomationUpdateBus",
-    "AutomationUpdateTransportError",
-    "AutomationUpdatesHeartbeat",
-    "AutomationUpdatesReady",
-    "AutomationUpdatesSubscribe",
+    "NotificationProjectionChanged",
 ]

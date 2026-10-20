@@ -54,7 +54,7 @@ import { DevProfiler } from '@/components/dev/PerformanceMonitor'
 import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
-import { AutomationUpdatesBridge } from '@/features/automations/AutomationUpdatesBridge'
+import { AppUpdatesBridge } from '@/features/updates/AppUpdatesBridge'
 import { OnboardingGate } from '@/features/onboarding/OnboardingGate'
 import { beforeSendAnalyticsEvent } from '@/lib/analytics'
 import { isLocalAppMode } from '@/shared/api/runtime'
@@ -197,7 +197,7 @@ function App() {
         <DesktopUpdateProgress />
         <DesktopBackendBridge />
         <UserAuthProvider>
-          <AutomationUpdatesBridge />
+          <AppUpdatesBridge />
           <BetaFeedbackProvider>
             <Toaster />
             <DesktopBackupNotifications />

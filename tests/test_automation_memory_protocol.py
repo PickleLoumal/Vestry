@@ -10,7 +10,7 @@ from vestry.automation.output import build_automation_run_result
 from vestry.automation.service import AutomationService
 from vestry.automation.session_identity import automation_attempt_session_id
 from vestry.automation.triggers import schedule_trigger
-from vestry.automation.updates import AutomationUpdateBus
+from vestry.runtime.app_updates import AppUpdateBus
 
 
 @pytest.mark.asyncio
@@ -74,7 +74,7 @@ async def test_verified_report_survives_missing_memory_update(
 ) -> None:
     memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=UTC)
-    update_bus = AutomationUpdateBus(
+    update_bus = AppUpdateBus(
         connection_factory=memory.notification_connection,
     )
     service = AutomationService(

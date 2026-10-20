@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { automationKeys } from './hooks'
-import { AutomationUpdatesBridge } from './AutomationUpdatesBridge'
+import { AppUpdatesBridge } from '@/features/updates/AppUpdatesBridge'
 
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
@@ -119,7 +119,7 @@ function renderPage() {
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <AutomationUpdatesBridge />
+      <AppUpdatesBridge />
       <MemoryRouter initialEntries={['/automations']}>
         <Routes>
           <Route path="/automations" element={<AutomationsPage />} />
@@ -140,7 +140,7 @@ function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
   if (seedList) queryClient.setQueryData(automationKeys.list(), [AUTOMATION])
   return render(
     <QueryClientProvider client={queryClient}>
-      <AutomationUpdatesBridge />
+      <AppUpdatesBridge />
       <MemoryRouter initialEntries={['/automations/00000000-0000-4000-8000-000000000101']}>
         <Routes>
           <Route path="/automations/:id" element={<AutomationDetailPage />} />

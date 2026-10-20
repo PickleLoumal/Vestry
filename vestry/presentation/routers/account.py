@@ -28,7 +28,7 @@ def get_account_reset_service() -> AccountResetService:
     from vestry.presentation.dependencies import get_session_manager
     from vestry.presentation.dependencies.providers import (
         get_analysis_workspace_service,
-        get_automation_update_bus,
+        get_app_update_bus,
         get_chat_suggestion_service,
         get_memories,
     )
@@ -50,7 +50,7 @@ def get_account_reset_service() -> AccountResetService:
         suggestions=get_chat_suggestion_service(),
         sessions=manager,
         analysis=get_analysis_workspace_service(),
-        presence=get_automation_update_bus(),
+        presence=get_app_update_bus(),
     )
 
 

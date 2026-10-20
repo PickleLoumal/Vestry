@@ -40,7 +40,7 @@ async def test_local_recurring_jobs_only_use_authenticated_accounts(
     monkeypatch.setattr(app_module, "ProfileService", Profiles)
     monkeypatch.setattr(
         providers,
-        "get_automation_update_bus",
+        "get_app_update_bus",
         lambda: SimpleNamespace(
             authenticated_user_ids=lambda: tuple(authenticated),
             online_user_ids=lambda: (),
