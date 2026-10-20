@@ -12,7 +12,9 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDone,
     ResponseCompleted,
 )
-from vestry.runtime.loop.model_loop import _response_terminal_disposition
+from vestry.infrastructure.clients.responses_types import (
+    response_terminal_disposition as _response_terminal_disposition,
+)
 
 from .local import LocalMemories
 from .rollout import redact_secrets

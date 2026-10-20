@@ -13,8 +13,6 @@ from enum import Enum
 from io import StringIO
 from typing import Literal
 
-import clevercsv
-
 MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024
 MAX_ROW_COUNT = 100_000
 MAX_SAMPLED_ROWS = 50
@@ -381,6 +379,8 @@ def parse_csv(
     # CleverCSV is a research-backed, MIT-licensed drop-in replacement for
     # csv.Sniffer. Its consistency detector is materially more reliable on
     # bank exports containing preambles, uneven rows, and delimiter-like text.
+    import clevercsv
+
     dialect = clevercsv.Sniffer().sniff(
         text[:65536],
         delimiters=(",", ";", "\t", "|"),

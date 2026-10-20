@@ -811,7 +811,9 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
     workspace = SimpleNamespace(delete_session_data=AsyncMock())
     monkeypatch.setattr(providers, "get_analysis_workspace_service", lambda: workspace)
     monkeypatch.setattr(providers, "get_provider_registry", lambda: registry)
-    monkeypatch.setattr(providers, "get_vestry_loop", lambda: loop)
+    monkeypatch.setattr(
+        providers, "prepare_execution_runtime", AsyncMock(return_value=loop)
+    )
     monkeypatch.setattr(
         provider_credentials,
         "load_actor_provider_credentials",

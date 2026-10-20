@@ -112,7 +112,7 @@ async def test_local_dispatcher_runs_analysis_without_celery(monkeypatch) -> Non
         completed.set()
         return {"status": "ready"}
 
-    monkeypatch.setattr(dispatch_module, "run_csv_import_analysis", run_analysis)
+    monkeypatch.setattr("vestry.imports.workflow.run_csv_import_analysis", run_analysis)
     dispatcher = LocalCsvImportTaskDispatcher(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
@@ -169,7 +169,7 @@ async def test_local_dispatcher_enqueues_commit_without_waiting_for_workflow(
         completed.set()
         return {"status": "committed"}
 
-    monkeypatch.setattr(dispatch_module, "run_csv_import_commit", run_commit)
+    monkeypatch.setattr("vestry.imports.workflow.run_csv_import_commit", run_commit)
     dispatcher = LocalCsvImportTaskDispatcher(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,

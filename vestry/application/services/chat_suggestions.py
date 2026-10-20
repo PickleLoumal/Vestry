@@ -537,7 +537,7 @@ class ChatSuggestionService:
                     from vestry.infrastructure.ai_usage import ai_usage_scope
                     from vestry.presentation.dependencies.providers import (
                         get_analysis_workspace_service,
-                        get_vestry_loop,
+                        prepare_execution_runtime,
                     )
                     from vestry.runtime.loop.context import TurnContextSnapshot
                     from vestry.runtime.loop.models import TurnRequest, TurnStatus
@@ -608,7 +608,8 @@ class ChatSuggestionService:
                         ),
                     ):
                         stage = "research"
-                        result = await get_vestry_loop().invoke(request)
+                        loop = await prepare_execution_runtime()
+                        result = await loop.invoke(request)
                         if (
                             result.status is not TurnStatus.COMPLETED
                             or result.output is None

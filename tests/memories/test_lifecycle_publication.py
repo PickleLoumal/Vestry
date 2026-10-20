@@ -121,7 +121,7 @@ async def test_one_rejected_topic_does_not_hold_back_an_accepted_page(
                 raise RuntimeError("Provider could not finish the review")
             raise ValueError("The source does not support this claim")
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(module, "verify_knowledge", review)
     assert (
         await memory.consolidate(USER, user_requested=True, organization=organization)
@@ -339,7 +339,7 @@ async def test_sandbox_scratch_does_not_enter_evidence_or_publication(
             await commands.close()
         write_summary(root, "Reviewed knowledge")
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     assert await memory.consolidate(USER, user_requested=True) == "succeeded"
     published = memory.home(USER) / "memories"
     paths = publication.entries(published)
@@ -370,7 +370,7 @@ async def test_real_source_changes_remain_rejected_with_hash_diagnostics(
         (root / "sessions/test.jsonl").write_text("Changed source\n")
         write_summary(root, "Invalid source replacement")
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     assert await memory.consolidate(USER, user_requested=True) == "failed"
     source_change = next(
         change for change in failures[0]["protected_changes"]
@@ -425,7 +425,7 @@ async def test_consolidation_is_invisible_until_validated_publication(
         written.set()
         await finish.wait()
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     operation = asyncio.create_task(
         memory.consolidate(USER, user_requested=True, organization=organization)
     )
@@ -477,7 +477,7 @@ async def test_background_organization_reports_activity_through_the_catalog(
         assert organization.commentary == "正在整理写作偏好。"
         organization.commentary = "写作偏好已与来源核对。"
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(module, "verify_knowledge", review)
     monkeypatch.setattr(providers, "get_memories", lambda: memory)
     app = FastAPI()
@@ -528,7 +528,7 @@ async def test_open_online_memory_resumes_after_disconnect_without_failed_state(
         if len(calls) == 1:
             await asyncio.Event().wait()
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     organization = memory.schedule_consolidation(USER)
     await asyncio.wait_for(entered.wait(), 5)
     online.clear()
@@ -579,7 +579,7 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
         if failure == "cancel":
             await asyncio.Event().wait()
 
-    monkeypatch.setattr(module, "consolidate", failing_worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", failing_worker)
     operation = asyncio.create_task(
         memory.consolidate(USER, user_requested=True, organization=organization)
     )
@@ -609,7 +609,7 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
             assert previous in prompt
         write_summary(root, "Corrected memory")
 
-    monkeypatch.setattr(module, "consolidate", retry_worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", retry_worker)
     assert (
         await asyncio.wait_for(memory.consolidate(USER, user_requested=True), 5)
         == "succeeded"
@@ -640,7 +640,7 @@ async def test_source_review_repairs_candidate_before_publication(
         if len(reviews) == 1 or not repair_supported:
             raise ValueError("knowledge source review: snapshot date is unsupported")
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(module, "verify_knowledge", review)
     result = await memory.consolidate(USER, user_requested=True)
     assert result == ("succeeded" if repair_supported else "failed")
@@ -659,7 +659,7 @@ async def test_lost_lease_cannot_publish_prepared_files(memory, monkeypatch):
         write_summary(root, "Stale worker")
         memory.store(USER).clear()
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     assert await memory.consolidate(USER, user_requested=True) == "failed"
     root = memory.files(USER).root
     assert (root / "memory_summary.md").read_text() == summary("Original memory")
@@ -684,7 +684,7 @@ async def test_sqlite_ack_failure_does_not_roll_back_published_knowledge(
     def fail_ack(*_args):
         raise OSError("injected SQLite acknowledgement failure")
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(store, "finish_phase2", fail_ack)
     assert await memory.consolidate(USER, user_requested=True) == "failed"
     assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
@@ -706,7 +706,7 @@ async def test_no_new_input_does_not_run_the_generator_again(memory, monkeypatch
         calls += 1
         write_summary(root, "Corrected memory")
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     assert await memory.consolidate(USER, user_requested=True) == "succeeded"
     assert await memory.consolidate(USER, user_requested=True) == "succeeded"
     assert calls == 1
@@ -909,7 +909,7 @@ async def test_memory_resolves_its_owner_credentials_without_caller_context(
         ]
 
     monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(module, "verify_knowledge", review)
     monkeypatch.setattr(client, "create", create)
     monkeypatch.setattr(
@@ -979,7 +979,7 @@ async def test_memory_with_no_actor_key_does_not_use_caller_or_deployment_key(
         client._require_enabled()
         pytest.fail("A missing actor key must fail before a provider call")
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     original = (memory.files(USER).root / "memory_summary.md").read_text()
     with provider_credentials_scope({"deepseek": "another-actor-key"}):
         assert await memory.consolidate(USER, user_requested=True) == "failed"
@@ -1029,7 +1029,7 @@ async def test_memory_concurrent_owners_keep_credentials_through_review(
         assert client._require_enabled().api_key in keys.values()
 
     monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(module, "verify_knowledge", review)
     with provider_credentials_scope({"deepseek": "unrelated-caller-key"}):
         assert await asyncio.gather(
@@ -1104,7 +1104,7 @@ async def test_manual_memory_rebuild_binds_owner_key_without_ai_request_scope(
         write_summary(root, "Manual rebuild")
 
     monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(providers, "get_memories", lambda: memory)
     app = FastAPI()
     app.include_router(router)
@@ -1141,7 +1141,7 @@ async def test_restart_during_review_reuses_generated_draft_and_still_checks_sou
         reviewing.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(module, "verify_knowledge", interrupted_review)
     task = asyncio.create_task(memory.consolidate(USER, user_requested=True))
     await asyncio.wait_for(reviewing.wait(), 5)
@@ -1192,7 +1192,7 @@ async def test_changed_source_invalidates_interrupted_draft(memory, monkeypatch)
             reviewing.set()
             await asyncio.Event().wait()
 
-    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr("vestry.memories.worker.consolidate", worker)
     monkeypatch.setattr(module, "verify_knowledge", review)
     task = asyncio.create_task(memory.consolidate(USER, user_requested=True))
     await asyncio.wait_for(reviewing.wait(), 5)

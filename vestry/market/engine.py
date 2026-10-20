@@ -6,17 +6,24 @@ import asyncio
 import math
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import pandas as pd
-import yfinance as yf
 from curl_cffi.requests.exceptions import Timeout as CurlTimeout
-from openbb import obb
-from yfinance.exceptions import YFPricesMissingError, YFTzMissingError
 
 from vestry.infrastructure.clients.openbb_macro import fetch_openbb_macro_payload
 from vestry.logging import get_logger
 from vestry.market.models import FxRateSnapshot, MacroContext
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+
+def _empty_price_history() -> pd.DataFrame:
+    # Even an empty request must keep the first pandas import off the event loop.
+    import pandas as pd
+
+    return pd.DataFrame()
+
 
 logger = get_logger(__name__)
 
@@ -206,6 +213,8 @@ class MarketDataEngine:
         if not as_of_dates:
             return {}
 
+        import yfinance as yf
+
         start = min(as_of_dates) - timedelta(days=max_lookback_days)
         # yfinance treats ``end`` as exclusive.
         end = max(as_of_dates) + timedelta(days=1)
@@ -275,6 +284,10 @@ class MarketDataEngine:
         self, base_currency: str, quote_currency: str
     ) -> tuple[float, str] | None:
         """Read a direct quote, or invert its provider-quoted reciprocal."""
+        import pandas as pd
+        import yfinance as yf
+        from yfinance.exceptions import YFPricesMissingError, YFTzMissingError
+
         pairs = (
             (f"{base_currency}{quote_currency}=X", False),
             (f"{quote_currency}{base_currency}=X", True),
@@ -307,6 +320,8 @@ class MarketDataEngine:
 
     def _fetch_macro_openbb(self) -> MacroContext:
         """Fetch macro indicators using OpenBB (sync, runs in thread)."""
+        from openbb import obb
+
         return _macro_context_from_provider_payload(fetch_openbb_macro_payload(obb))
 
     async def get_price_history(
@@ -323,7 +338,7 @@ class MarketDataEngine:
             )
         )
         if not normalized:
-            return pd.DataFrame()
+            return await asyncio.to_thread(_empty_price_history)
         cache_key = f"{','.join(sorted(normalized))}_{period}"
         now = datetime.now()
 
@@ -381,6 +396,9 @@ class MarketDataEngine:
         """
 
         prices = await self.get_price_history(tickers=tickers, period=period)
+        # get_price_history has already loaded pandas in its worker.
+        import pandas as pd
+
         retrieved_at = datetime.now(UTC).isoformat()
         if prices.empty:
             return {
@@ -490,6 +508,8 @@ class MarketDataEngine:
         period: str,
     ) -> pd.DataFrame:
         """Download close prices once for quote, trend, and return callers."""
+        import pandas as pd
+        import yfinance as yf
 
         try:
             data = yf.download(

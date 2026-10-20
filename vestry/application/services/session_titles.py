@@ -12,8 +12,10 @@ from vestry.infrastructure.clients.response_turn_adapter import (
     extract_response_delta_text,
 )
 from vestry.infrastructure.clients.responses_types import ResponseCompleted
+from vestry.infrastructure.clients.responses_types import (
+    response_terminal_disposition as _response_terminal_disposition,
+)
 from vestry.logging import get_logger
-from vestry.runtime.loop.model_loop import _response_terminal_disposition
 
 logger = get_logger(__name__)
 

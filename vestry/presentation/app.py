@@ -85,28 +85,6 @@ def _try_runtime_dsn_configured(settings_obj) -> bool:
         return False
 
 
-# OpenTelemetry Imports
-try:
-    from opentelemetry import trace
-    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
-        OTLPSpanExporter as OTLPSpanExporterGRPC,
-    )
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
-        OTLPSpanExporter as OTLPSpanExporterHTTP,
-    )
-    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-    from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-    from opentelemetry.sdk.resources import Resource
-    from opentelemetry.sdk.trace import TracerProvider
-    from opentelemetry.sdk.trace.export import BatchSpanProcessor
-
-    OTEL_AVAILABLE = True
-except ImportError:
-    OTEL_AVAILABLE = False
-    # Logger not available here during import, will be logged later if needed
-    OTLPSpanExporterGRPC = None
-    OTLPSpanExporterHTTP = None
-
 if TYPE_CHECKING:
     pass
 
@@ -153,6 +131,9 @@ async def _recover_durable_intents_after_ready(session_manager) -> None:
     """Recover interrupted Chat work without delaying workspace readiness."""
 
     try:
+        from vestry.presentation.dependencies.providers import prepare_execution_runtime
+
+        await prepare_execution_runtime()
         recovered = await session_manager.recover_durable_intents()
         logger.info("durable_intent_recovery_complete", session_count=recovered)
     except asyncio.CancelledError:
@@ -377,7 +358,6 @@ def create_app() -> FastAPI:
             await initialize_ledger_engine()
             if not await health_check_ledger_db():
                 raise RuntimeError("Vestry PostgreSQL is unavailable")
-            app.openapi()
             app.state.startup_complete = True
             app.state.runtime_schema_ok = True
 
@@ -451,18 +431,9 @@ def create_app() -> FastAPI:
     # refs prevents Python's GC from cancelling them
     # while they are still running. ``shutdown_event`` drains the set
     # with a bounded timeout so we don't strand a transaction.
-    app.state.background_tasks: set[asyncio.Task] = set()  # type: ignore[attr-defined]
-    # Wire the per-process set into the turn coordinator so its post-stream
-    # extractor task references survive until the loop drains them.
-    try:
-        from vestry.presentation.dependencies.providers import (
-            get_turn_coordinator,
-        )
+    from vestry.presentation.dependencies.providers import get_runtime_background_tasks
 
-        turn_coordinator = get_turn_coordinator()
-        turn_coordinator._background_tasks = app.state.background_tasks
-    except Exception as exc:
-        logger.warning("background_tasks_wiring_failed", error=str(exc))
+    app.state.background_tasks = get_runtime_background_tasks()
 
     @app.on_event("startup")
     async def startup_event():
@@ -493,8 +464,38 @@ def create_app() -> FastAPI:
             if not db_ok:
                 raise RuntimeError("Ledger database is unavailable")
             from vestry.presentation.dependencies.providers import (
+                get_automation_service,
+                get_session_manager,
                 initialize_runtime_store,
             )
+
+            # These constructors bind process-owned services; they do not read
+            # runtime tables. Bind shared owners on this thread before starting
+            # schema compilation, then overlap it with required store I/O.
+
+            try:
+                session_manager = get_session_manager()
+                automation_service = get_automation_service()
+
+                from vestry.presentation.dependencies.providers import (
+                    get_execution_runtime,
+                    prepare_execution_runtime,
+                )
+
+                app.state.execution_runtime = get_execution_runtime()
+
+                async def prepare_execution() -> None:
+                    try:
+                        await prepare_execution_runtime()
+                    except Exception:
+                        logger.exception("execution_runtime_startup_failed")
+                        raise
+
+                app.state.execution_startup_task = asyncio.create_task(
+                    prepare_execution(), name="execution-runtime-startup"
+                )
+            except Exception as exc:
+                raise RuntimeError("chat runtime startup failed") from exc
 
             await initialize_runtime_store()
             app.state.runtime_schema_ok = True
@@ -512,13 +513,10 @@ def create_app() -> FastAPI:
             # VES-168: start the resident WS session-manager eviction loop.
             try:
                 from vestry.presentation.dependencies.providers import (
-                    get_automation_service,
                     get_financial_mission_service,
                     get_market_data_engine,
-                    get_session_manager,
                 )
 
-                session_manager = get_session_manager()
                 if session_manager is not None:
                     session_manager.set_background_availability(
                         automation_updates.online_user_ids
@@ -527,7 +525,6 @@ def create_app() -> FastAPI:
                     app.state.session_eviction_task = (
                         session_manager.start_eviction_loop()
                     )
-                    automation_service = get_automation_service()
                     if automation_service is not None:
                         from vestry.automation.chat_bridge import (
                             build_automation_event_listener,
@@ -589,10 +586,15 @@ def create_app() -> FastAPI:
                             memories.run_forever(stop=app.state.automation_stop_event),
                             name="memory-maintenance",
                         )
-                        app.state.automation_scheduler_task = asyncio.create_task(
-                            automation_scheduler.run_forever(
+
+                        async def run_automation_scheduler() -> None:
+                            await prepare_execution_runtime()
+                            await automation_scheduler.run_forever(
                                 stop=app.state.automation_stop_event
-                            ),
+                            )
+
+                        app.state.automation_scheduler_task = asyncio.create_task(
+                            run_automation_scheduler(),
                             name="automation-scheduler",
                         )
                     else:
@@ -633,13 +635,13 @@ def create_app() -> FastAPI:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
                 raise RuntimeError("chat runtime startup failed") from exc
-            app.openapi()
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
-        except Exception as e:
-            # Required ledger and RuntimeStore initialization owns application readiness.
+        except BaseException as e:
+            # Required ledger and RuntimeStore initialization owns readiness.
             # Let Uvicorn fail startup instead of advertising a process that can
             # only return 500/503 for every product route.
-            logger.exception("startup_prewarm_failed", error=str(e))
+            if not isinstance(e, asyncio.CancelledError):
+                logger.exception("startup_prewarm_failed", error=str(e))
             provider_prewarm_task = getattr(
                 app.state, "provider_transport_prewarm_task", None
             )
@@ -647,6 +649,12 @@ def create_app() -> FastAPI:
                 provider_prewarm_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await provider_prewarm_task
+            execution_task = getattr(app.state, "execution_startup_task", None)
+            if execution_task is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(execution_task)
+                with contextlib.suppress(Exception):
+                    await app.state.execution_runtime.close()
             raise
         app.state.startup_complete = True
         if settings.runtime_mode == "local_app":
@@ -685,6 +693,10 @@ def create_app() -> FastAPI:
         app.state.runtime_schema_ok = False
         logger.info("shutdown_cleanup_begin")
         try:
+            execution_task = getattr(app.state, "execution_startup_task", None)
+            if execution_task is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(execution_task)
             task = getattr(app.state, "recurring_auto_post_task", None)
             if task is not None:
                 task.cancel()
@@ -936,15 +948,27 @@ def _configure_telemetry(app: FastAPI) -> None:
     Supports both gRPC and HTTP/protobuf protocols based on configuration.
     Only initializes if OTEL_EXPORTER_OTLP_ENDPOINT is set.
     """
-    if not OTEL_AVAILABLE:
+    if not settings.is_otel_configured:
+        logger.info("telemetry_skipped", reason="OTEL_EXPORTER_OTLP_ENDPOINT not set")
+        return
+
+    try:
+        from opentelemetry import trace
+        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
+            OTLPSpanExporter as OTLPSpanExporterGRPC,
+        )
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+            OTLPSpanExporter as OTLPSpanExporterHTTP,
+        )
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+        from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+        from opentelemetry.sdk.resources import Resource
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+    except ImportError:
         logger.debug(
             "telemetry_unavailable", reason="OpenTelemetry packages not installed"
         )
-        return
-
-    # Check if OpenTelemetry is configured
-    if not settings.is_otel_configured:
-        logger.info("telemetry_skipped", reason="OTEL_EXPORTER_OTLP_ENDPOINT not set")
         return
 
     otel_endpoint = settings.otel_exporter_otlp_endpoint
@@ -967,17 +991,11 @@ def _configure_telemetry(app: FastAPI) -> None:
 
         # Create exporter based on protocol
         if otel_protocol == "grpc":
-            if OTLPSpanExporterGRPC is None:
-                logger.error("telemetry_failed", error="gRPC exporter not available")
-                return
             exporter = OTLPSpanExporterGRPC(
                 endpoint=otel_endpoint,
                 insecure=otel_insecure,
             )
         elif otel_protocol in ("http/protobuf", "http/json"):
-            if OTLPSpanExporterHTTP is None:
-                logger.error("telemetry_failed", error="HTTP exporter not available")
-                return
             # HTTP exporter uses different endpoint format
             # If endpoint ends with :4317 (gRPC port), change to :4318 (HTTP port)
             http_endpoint = otel_endpoint

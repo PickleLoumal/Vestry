@@ -16,8 +16,8 @@ def _clear_provider_caches() -> None:
     providers.get_runtime_store.cache_clear()
     providers.get_memories.cache_clear()
     providers.get_guardian_agent.cache_clear()
-    providers._get_tool_definition_registry.cache_clear()
-    providers.get_vestry_loop.cache_clear()
+    providers._build_tool_definition_registry.cache_clear()
+    providers.get_execution_runtime.cache_clear()
     providers.get_turn_coordinator.cache_clear()
     providers.get_chat_run_event_store.cache_clear()
     providers.get_session_manager.cache_clear()
@@ -144,7 +144,8 @@ def test_composition_root_exposes_no_legacy_graph_factories() -> None:
         assert not hasattr(providers, name)
 
 
-def test_get_vestry_loop_builds_runtime_from_production_services():
+@pytest.mark.asyncio
+async def test_get_vestry_loop_builds_runtime_from_production_services():
     _clear_provider_caches()
     try:
         runtime_store = SimpleNamespace(name="runtime-store")
@@ -192,7 +193,8 @@ def test_get_vestry_loop_builds_runtime_from_production_services():
                 return_value=loop,
             ) as mock_loop_cls,
         ):
-            service = providers.get_vestry_loop()
+            service = await providers.prepare_execution_runtime()
+            assert providers.get_vestry_loop() is service
 
         assert service is loop
         build_kwargs = mock_build_services.call_args.kwargs
@@ -225,7 +227,7 @@ def test_get_turn_coordinator_wires_loop_and_memory_services():
                 providers,
                 "get_vestry_loop",
                 return_value=loop,
-            ),
+            ) as loop_factory,
             patch.object(
                 providers,
                 "get_runtime_store",
@@ -245,7 +247,9 @@ def test_get_turn_coordinator_wires_loop_and_memory_services():
 
         assert service is coordinator
         mock_coordinator_cls.assert_called_once_with(
-            loop=loop,
+            loop=loop_factory,
+            execution_ready=providers.prepare_execution_runtime,
+            background_tasks=ANY,
             memory_service=memory_service,
             tool_permission_store=ANY,
             tool_result_store=ANY,
@@ -313,11 +317,11 @@ async def test_app_prewarm_uses_the_runtime_provider_registry() -> None:
 
 
 async def test_runtime_shutdown_closes_loop_and_analysis_workspace() -> None:
-    loop = SimpleNamespace(close=AsyncMock())
+    runtime = SimpleNamespace(close=AsyncMock())
     workspace_service = SimpleNamespace(aclose=AsyncMock())
 
     with (
-        patch.object(providers, "get_vestry_loop", return_value=loop),
+        patch.object(providers, "get_execution_runtime", return_value=runtime),
         patch.object(
             providers,
             "get_analysis_workspace_service",
@@ -326,7 +330,7 @@ async def test_runtime_shutdown_closes_loop_and_analysis_workspace() -> None:
     ):
         await providers.close_vestry_runtime()
 
-    loop.close.assert_awaited_once_with()
+    runtime.close.assert_awaited_once_with()
     workspace_service.aclose.assert_awaited_once_with()
 
 

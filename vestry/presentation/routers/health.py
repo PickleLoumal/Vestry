@@ -62,6 +62,9 @@ async def readiness(request: Request, response: Response) -> dict[str, Any]:
         "status": "ready" if ready else "unavailable",
         "timestamp": datetime.now(UTC),
         "checks": checks,
+        "execution_ready": bool(
+            getattr(getattr(request.app.state, "execution_runtime", None), "ready", False)
+        ),
         "vestry_sidecar": True,
         "desktop_sidecar_protocol": DESKTOP_SIDECAR_PROTOCOL,
         "desktop_build_id": os.environ.get("VESTRY_DESKTOP_BUILD_ID"),

@@ -119,6 +119,7 @@ from vestry.presentation.dependencies import (
     get_session_read_state_store,
     get_tool_definition_registry,
 )
+from vestry.presentation.dependencies.providers import prepare_execution_runtime
 from vestry.presentation.dependencies.auth import (
     issue_tool_attribution_token,
     verify_tool_attribution_token,
@@ -783,6 +784,11 @@ async def _process_ws_request(
         subscriber.register_interrupt(interrupt_turn_id, request.id)
 
     try:
+        if isinstance(
+            request,
+            (TurnStartRequestModel, TurnSteerRequestModel, ToolPermissionRequestModel),
+        ):
+            await prepare_execution_runtime()
         execution = await _execute_ws_request(
             actor_handle,
             request,

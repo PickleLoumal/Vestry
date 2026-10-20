@@ -6,22 +6,19 @@ import asyncio
 import uuid
 from collections.abc import Awaitable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import structlog
-from celery import Celery
 
 from vestry.config import Settings, settings
-from vestry.imports.celery_app import celery_app
 from vestry.imports.contracts import CsvImportTaskDispatcher
 from vestry.imports.store import PostgresCsvImportStore
-from vestry.imports.workflow import (
-    run_csv_import_analysis,
-    run_csv_import_commit,
-    run_csv_review_resolution,
-)
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.market.tools import MarketDataProvider
 from vestry.runtime.model_routing import ModelPreferencesRepository
+
+if TYPE_CHECKING:
+    from celery import Celery
 
 ANALYZE_IMPORT_TASK = "vestry.imports.tasks.analyze_import_session"
 COMMIT_IMPORT_TASK = "vestry.imports.tasks.commit_import_session"
@@ -32,7 +29,11 @@ logger = structlog.get_logger(__name__)
 
 class CeleryCsvImportTaskDispatcher:
     def __init__(self, app: Celery | None = None) -> None:
-        self._app = app or celery_app
+        if not app:
+            from vestry.imports.celery_app import celery_app
+
+            app = celery_app
+        self._app = app
 
     async def prepare(self) -> None:
         return None
@@ -242,6 +243,8 @@ class LocalCsvImportTaskDispatcher:
         version: int,
         owner_user_id: str,
     ) -> str:
+        from vestry.imports.workflow import run_csv_import_analysis
+
         await self.prepare()
         return self._schedule(
             run_csv_import_analysis(
@@ -264,6 +267,8 @@ class LocalCsvImportTaskDispatcher:
         owner_user_id: str,
         idempotency_key: str,
     ) -> str:
+        from vestry.imports.workflow import run_csv_import_commit
+
         await self.prepare()
         return self._schedule(
             run_csv_import_commit(
@@ -286,6 +291,8 @@ class LocalCsvImportTaskDispatcher:
         owner_user_id: str,
         task_id: str,
     ) -> str:
+        from vestry.imports.workflow import run_csv_review_resolution
+
         await self.prepare()
         return self._schedule(
             run_csv_review_resolution(
