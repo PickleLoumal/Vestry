@@ -179,7 +179,7 @@ function RecentActivityBody({
                     key={transaction.id}
                     transaction={transaction}
                     accountsById={accountsById}
-                    categoryIconKey={transaction.category_id ? categoriesById.get(transaction.category_id)?.icon_key : undefined}
+                    category={transaction.category_id ? categoriesById.get(transaction.category_id) : undefined}
                     onEdit={setEditingTransaction}
                   />
                 ))}

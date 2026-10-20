@@ -1,7 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TransactionCard } from './TransactionCard'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
+import { DEFAULT_ICON_APPEARANCE, saveIconAppearance } from '@/components/icons/iconAppearance'
 
 const deleteTransaction = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({
@@ -14,8 +16,42 @@ vi.mock('../subscriptions/SubscriptionBrandMark', () => ({
 
 describe('TransactionCard category identity', () => {
   afterEach(() => {
+    act(() => saveIconAppearance({ defaults: null, overrides: {} }))
     vi.unstubAllGlobals()
     deleteTransaction.mockReset()
+  })
+
+  it('shares the current category appearance with Categories and honors color edits and icon resets', () => {
+    saveIconAppearance({ defaults: { ...DEFAULT_ICON_APPEARANCE, mode: 'monochrome' }, overrides: {} })
+    const transaction = {
+      id: 'tx-category-color', type: 'expense', amount: 68, currency: 'HKD',
+      amount_base: 68, reporting_currency: 'HKD', source_account: 'Cash', destination_account: '',
+      description: 'Trip', date: '2026-10-18', category_id: 'cat-travel',
+      category_path: 'Old group / Old name', category_icon_key: 'vestry:coffee-starbucks-aligned-c02',
+    }
+    const category = {
+      id: 'cat-travel', name: '交通', full_path: '生活 / 交通', type: 'expense', depth: 1,
+      is_leaf: true, icon_key: 'vestry:food', color: '#123456',
+    }
+    const content = (current: typeof category | Omit<typeof category, 'icon_key'> & { icon_key: null }) => <>
+      <div data-testid="category-reference">
+        <CategoryIconPreview name={current.name} iconKey={current.icon_key} color={current.color} />
+      </div>
+      <TransactionCard transaction={transaction} category={current} />
+    </>
+    const { container, rerender } = render(content(category))
+    const assertAppearance = (name: string) => {
+      const reference = screen.getByTestId('category-reference').querySelector('svg')
+      for (const selector of ['[data-transaction-category-mark]', '[data-transaction-category-pill]']) {
+        const icon = container.querySelector<SVGElement>(`${selector} svg`)
+        expect(icon).toHaveAttribute('data-vestry-icon', name)
+        expect(icon?.style.color).toBe(reference?.style.color)
+      }
+    }
+    assertAppearance('food')
+    expect(screen.getByTitle('生活 · 交通')).toBeInTheDocument()
+    rerender(content({ ...category, icon_key: null, color: '#654321' }))
+    assertAppearance('travel')
   })
 
   it('deletes a reconciliation after confirmation without enabling edits', async () => {

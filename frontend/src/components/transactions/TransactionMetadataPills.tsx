@@ -1,7 +1,7 @@
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { VestryAccountPill as AccountCardPill } from '@/components/accounts/VestryAccountPill'
 import { CategoryIconPreview } from '@/features/categories/categoryIcons'
-import { splitCategoryPath } from './categoryUi'
+import type { TransactionCategoryPresentation } from './categoryResolve'
 import type { AccountOption } from './types'
 
 export type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'card_last4'> & {
@@ -45,14 +45,11 @@ export function TransactionAccountPill({
 }
 
 export function TransactionCategoryPill({
-  display,
-  iconKey,
+  category,
 }: {
-  display?: string | null
-  iconKey?: string | null
+  category: TransactionCategoryPresentation
 }) {
-  const category = splitCategoryPath(display)
-  const label = category ? [category.parent, category.child].filter(Boolean).join(' · ') : display
+  const { label } = category
   if (!label) return null
   return (
     <span
@@ -60,7 +57,7 @@ export function TransactionCategoryPill({
       title={label}
       data-transaction-category-pill
     >
-      <CategoryIconPreview iconKey={iconKey} name={category?.child ?? category?.parent ?? label} size={16} />
+      <CategoryIconPreview iconKey={category.iconKey} name={category.name} color={category.color} size={16} />
       <span className="min-w-0 truncate">{label}</span>
     </span>
   )

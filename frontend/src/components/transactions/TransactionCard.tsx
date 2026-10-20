@@ -12,7 +12,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { VestryIcon } from '@/components/icons/VestryIcon'
 import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
 import { CategoryIconPreview } from '@/features/categories/categoryIcons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { Pencil, Trash2 } from '@/components/icons/AppIcons'
 import { type KeyboardEvent, memo } from 'react'
 import { toast } from 'sonner'
@@ -22,7 +21,7 @@ import { RecurringChargeCount } from '../subscriptions/RecurringChargeCount'
 import { SubscriptionBrandMark } from '../subscriptions/SubscriptionBrandMark'
 import { useSubscriptionYearChargeCount } from '../subscriptions/ledger'
 import { useDeleteTransaction } from './api'
-import { splitCategoryPath } from './categoryUi'
+import { resolveTransactionCategory, type TransactionCategoryRecord, type TransactionCategoryPresentation } from './categoryResolve'
 import {
   type TransactionResponse,
   isBalanceReconciliationTransaction,
@@ -57,7 +56,7 @@ function resolveInstallmentProgress(
 
 interface TransactionCardProps {
   transaction: TransactionResponse
-  categoryIconKey?: string | null
+  category?: TransactionCategoryRecord | null
   accountsById?: ReadonlyMap<string, TransactionAccountMeta>
   onEdit?: (transaction: TransactionResponse) => void
   className?: string
@@ -82,7 +81,7 @@ function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: strin
  * transfers the exchange glyph, reconciliations a scale; everything else falls
  * back to its category icon. Vestry marks sit directly on the row surface.
  */
-function TransactionMark({ transaction, iconKey }: { transaction: TransactionResponse; iconKey?: string | null }) {
+function TransactionMark({ transaction, category }: { transaction: TransactionResponse; category: TransactionCategoryPresentation }) {
   const kind = transaction.entry_kind ?? ''
   const type = transaction.type
 
@@ -153,16 +152,13 @@ function TransactionMark({ transaction, iconKey }: { transaction: TransactionRes
     )
   }
 
-  const categoryDisplay =
-    transaction.category_path ?? transaction.category_name ?? transaction.category
-  const categoryMeta = splitCategoryPath(categoryDisplay)
   return (
     <span
       data-transaction-category-mark
       className="flex size-6 shrink-0 items-center justify-center"
       aria-hidden
     >
-      <CategoryIconPreview iconKey={iconKey ?? transaction.category_icon_key} name={categoryMeta?.child ?? categoryMeta?.parent ?? ''} size={20} />
+      <CategoryIconPreview iconKey={category.iconKey} name={category.name} color={category.color} size={20} />
     </span>
   )
 }
@@ -176,7 +172,7 @@ function TransactionMark({ transaction, iconKey }: { transaction: TransactionRes
  */
 export const TransactionCard = memo(function TransactionCard({
   transaction,
-  categoryIconKey,
+  category,
   accountsById,
   onEdit,
   className,
@@ -184,8 +180,7 @@ export const TransactionCard = memo(function TransactionCard({
   const deleteTransaction = useDeleteTransaction()
   const readOnly = isBalanceReconciliationTransaction(transaction)
   const canEdit = !readOnly && Boolean(onEdit)
-  const categoryDisplay =
-    transaction.category_path ?? transaction.category_name ?? transaction.category
+  const categoryPresentation = resolveTransactionCategory(transaction, category)
   const visibleTags = (transaction.tags ?? []).filter(Boolean)
   const installmentProgress = resolveInstallmentProgress(transaction)
   const subscriptionId =
@@ -248,7 +243,7 @@ export const TransactionCard = memo(function TransactionCard({
       onClick={handleOpenEdit}
       onKeyDown={handleOpenEditKeyDown}
     >
-      <TransactionMark transaction={transaction} iconKey={categoryIconKey} />
+      <TransactionMark transaction={transaction} category={categoryPresentation} />
 
       {/* Transaction identity and metadata share one line. */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -291,7 +286,7 @@ export const TransactionCard = memo(function TransactionCard({
           className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle"
           data-transaction-meta
         >
-          <TransactionCategoryPill display={categoryDisplay} iconKey={categoryIconKey ?? transaction.category_icon_key} />
+          <TransactionCategoryPill category={categoryPresentation} />
           {readOnly || transaction.installment_kind === 'adjustment' ? (
             <TransactionAccountPill
               account={systemEntryUsesDestination ? destinationAccount : sourceAccount}

@@ -1,10 +1,11 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { TransactionActivityTable } from './TransactionActivityTable'
 import type { TransactionResponse } from './types'
+import { DEFAULT_ICON_APPEARANCE, saveIconAppearance } from '@/components/icons/iconAppearance'
 
 const EXPENSE_TRANSACTION: TransactionResponse = {
   id: 'tx-1',
@@ -22,6 +23,22 @@ const EXPENSE_TRANSACTION: TransactionResponse = {
   category_name: '休闲玩乐',
   tags: [],
 }
+
+it('uses current category color and icon instead of the transaction snapshot', () => {
+  saveIconAppearance({ defaults: { ...DEFAULT_ICON_APPEARANCE, mode: 'monochrome' }, overrides: {} })
+  try {
+    const { container } = render(<TransactionActivityTable
+      transactions={[{ ...EXPENSE_TRANSACTION, category_id: 'current-category', category_icon_key: 'vestry:food' }]}
+      categories={[{ id: 'current-category', color: '#123456', icon_key: 'vestry:travel' }]}
+      showCategory
+    />)
+    const icon = container.querySelector<SVGElement>('[data-transaction-category-pill] svg')
+    expect(icon).toHaveAttribute('data-vestry-icon', 'travel')
+    expect(icon?.style.color).toBe('rgb(18, 52, 86)')
+  } finally {
+    act(() => saveIconAppearance({ defaults: null, overrides: {} }))
+  }
+})
 
 function ActivityHarness({
   onActivate,

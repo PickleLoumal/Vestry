@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import { DEFAULT_ICON_APPEARANCE, saveIconAppearance } from '@/components/icons/iconAppearance'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -153,6 +154,46 @@ describe('TransactionList — date range and business tag filters', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('updates both timeline category marks from the shared category record', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({ data: BUSINESS_TAGS_PAYLOAD, isLoading: false })
+    saveIconAppearance({ defaults: { ...DEFAULT_ICON_APPEARANCE, mode: 'monochrome' }, overrides: {} })
+    try {
+      const categoryResult = (color: string) => ({
+        data: { items: CATEGORIES_PAYLOAD.items.map((item) => item.id === 'cat-coffee'
+          ? { ...item, icon_key: 'vestry:travel', color } : item) },
+        isLoading: false,
+      })
+      categoriesMocks.useCategories.mockReturnValue(categoryResult('#123456'))
+      transactionApiMocks.useTransactionsList.mockReturnValue({
+        data: { ...EMPTY_LIST, total: 1, transactions: [{
+          id: 'timeline-category', type: 'expense', amount: 68, currency: 'HKD',
+          amount_base: 68, reporting_currency: 'HKD', source_account: 'Cash', destination_account: '',
+          description: 'Coffee', date: '2026-10-18', category_id: 'cat-coffee',
+          category_path: 'Old group / Old label', category_icon_key: 'vestry:food',
+        }] },
+        isPending: false, isError: false,
+      })
+      const { TransactionList } = await import('./TransactionList')
+      const client = makeQueryClient()
+      const content = <QueryClientProvider client={client}><TransactionList categoryIds={[]} /></QueryClientProvider>
+      const { container, rerender } = render(content)
+      const assertColor = (color: string) => {
+        for (const selector of ['[data-transaction-category-mark]', '[data-transaction-category-pill]']) {
+          const icon = container.querySelector<SVGElement>(`${selector} svg`)
+          expect(icon).toHaveAttribute('data-vestry-icon', 'travel')
+          expect(icon?.style.color).toBe(color)
+        }
+      }
+      assertColor('rgb(18, 52, 86)')
+      categoriesMocks.useCategories.mockReturnValue(categoryResult('#654321'))
+      // The query hook is mocked; a fresh equivalent filter value rerenders the memoized list.
+      rerender(<QueryClientProvider client={client}><TransactionList categoryIds={[]} /></QueryClientProvider>)
+      assertColor('rgb(101, 67, 33)')
+    } finally {
+      act(() => saveIconAppearance({ defaults: null, overrides: {} }))
+    }
   })
 
   it('uses linked budget dates for both the journal and current summary and can leave that range', async () => {

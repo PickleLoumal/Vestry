@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type MutableRefObject, useMemo } from 'react'
-import type { CategoryRecord } from '@/features/categories/types'
+import { resolveTransactionCategory, type TransactionCategoryRecord } from './categoryResolve'
 import { type TransactionResponse, isBalanceReconciliationTransaction } from './types'
 
 export type TransactionActivityAmountBasis = 'transaction' | 'reporting'
@@ -351,7 +351,7 @@ export function TransactionActivityTable({
 }: {
   transactions: TransactionResponse[]
   accounts?: AccountAssignmentLedgerAccount[] | null
-  categories?: readonly Pick<CategoryRecord, 'id' | 'color' | 'icon_key'>[] | null
+  categories?: readonly TransactionCategoryRecord[] | null
   amountBasis?: TransactionActivityAmountBasis
   loading?: boolean
   activeTransactionId?: string | null
@@ -371,8 +371,8 @@ export function TransactionActivityTable({
   emptyMessage?: string
   className?: string
 }) {
-  const categoryIcons = useMemo(
-    () => new Map((categories ?? []).map((category) => [category.id, category.icon_key])),
+  const categoriesById = useMemo(
+    () => new Map((categories ?? []).map((category) => [category.id, category])),
     [categories]
   )
   const compact = density === 'compact'
@@ -489,8 +489,10 @@ export function TransactionActivityTable({
             const selectedAbove = selectedAdjacency.get(transaction.id)?.above ?? false
             const selectedBelow = selectedAdjacency.get(transaction.id)?.below ?? false
             const title = transactionTitle(transaction)
-            const category =
-              transaction.category_path ?? transaction.category_name ?? transaction.category
+            const category = resolveTransactionCategory(
+              transaction,
+              transaction.category_id ? categoriesById.get(transaction.category_id) : undefined
+            )
 
             return (
               <TableRow
@@ -620,15 +622,8 @@ export function TransactionActivityTable({
                 ) : null}
                 {showCategory ? (
                   <TableCell className={cn('min-w-0 truncate px-2 text-foreground', cellPadClass)}>
-                    {category ? (
-                      <TransactionCategoryPill
-                        display={category}
-                        iconKey={
-                          transaction.category_icon_key ?? (transaction.category_id
-                            ? categoryIcons.get(transaction.category_id)
-                            : undefined)
-                        }
-                      />
+                    {category.label ? (
+                      <TransactionCategoryPill category={category} />
                     ) : (
                       <span className="text-disabled">{EMPTY_VALUE_MARK}</span>
                     )}

@@ -157,7 +157,7 @@ function DrilldownList({
         <TransactionCard
           key={tx.id}
           transaction={tx}
-          categoryIconKey={tx.category_id ? categoriesById.get(tx.category_id)?.icon_key : undefined}
+          category={tx.category_id ? categoriesById.get(tx.category_id) : undefined}
         />
       ))}
     </div>

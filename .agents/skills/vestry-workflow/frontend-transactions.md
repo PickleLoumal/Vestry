@@ -570,12 +570,12 @@ target, the endpoint circles, and one continuous connecting band.
 The journal is a dense activity stream. Filtering, transaction identity, and
 amount hierarchy must remain legible without turning every row into a card.
 
-- Category-led transaction rows reuse `SubscriptionBrandMark size="sm"` outer
-  geometry exactly: a `24×24px` 1:1 rounded square (`rounded-md`) with a cool
-  gray-blue surface (`#EEF3F6`) and the resolved category glyph at `12px` in
-  muted steel blue (`#4B6F86`). This deliberately adapts the
-  reference's colored icon disc to Vestry's light theme without using a generic
-  saturated SaaS blue; do not copy its dark canvas or orange palette.
+- Category-led transaction rows and their category pills share the current
+  category record selected by `category_id`. `resolveTransactionCategory` owns
+  name/path, icon and color resolution; both render through `CategoryIconPreview`,
+  as Categories does. Keep the existing row geometry. Do not discard stored
+  colors in an icon-only lookup, rederive them from transaction labels, or let
+  old transaction icon snapshots override a current record or explicit reset.
   Subscription brands use native artwork when a canonical App Store source is
   known; do not substitute a generic vendor glyph when that artwork is
   available. Their presentation is deterministic identity metadata, never a
