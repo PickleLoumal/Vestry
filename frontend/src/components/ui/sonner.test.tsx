@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { Button } from './Button'
 import { Toaster } from './sonner'
+import { toastIcons } from './toast-icons'
 
 describe('Toaster', () => {
   beforeEach(() => {
@@ -85,5 +86,58 @@ describe('Toaster', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(undo).toHaveBeenCalledTimes(1)
     expect(view).not.toHaveBeenCalled()
+  })
+
+  it('keeps nested action labels out of the swipe gesture and invokes both actions', async () => {
+    const view = vi.fn()
+    const undo = vi.fn()
+    render(<Toaster />)
+    toast.success('Chat archived interaction', {
+      action: <Button onClick={undo}>Undo archive</Button>,
+      cancel: (
+        <Button variant="secondary" onClick={view}>
+          View archive
+        </Button>
+      ),
+      duration: Number.POSITIVE_INFINITY,
+    })
+    for (const label of ['View archive', 'Undo archive']) {
+      const button = await screen.findByRole('button', { name: label })
+      const target = button.querySelector('span') ?? button
+      const capture = vi.fn()
+      target.setPointerCapture = capture
+      fireEvent.pointerDown(target, { button: 0, pointerId: 1 })
+      expect(capture).not.toHaveBeenCalled()
+      fireEvent.pointerUp(target, { button: 0, pointerId: 1 })
+      fireEvent.click(target)
+    }
+    expect(view).toHaveBeenCalledTimes(1)
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses Vestry artwork for every default status, explicit operations and close controls', async () => {
+    render(<Toaster closeButton />)
+    for (const type of ['success', 'info', 'warning', 'error', 'loading'] as const) {
+      toast[type](`Icon status ${type}`, { duration: Number.POSITIVE_INFINITY })
+    }
+    toast.success('Icon archive operation', {
+      icon: toastIcons.archive,
+      duration: Number.POSITIVE_INFINITY,
+    })
+    for (const type of ['success', 'info', 'warning', 'error', 'loading']) {
+      const title = await screen.findByText(`Icon status ${type}`)
+      const item = title.closest('[data-sonner-toast]')
+      expect(item?.querySelector('[data-icon] [data-vestry-icon]')).not.toBeNull()
+      if (type === 'loading') {
+        expect(item?.querySelector('[data-vestry-icon="ui_loading"]')).toHaveClass('animate-spin')
+      }
+    }
+    const title = await screen.findByText('Icon archive operation')
+    const item = title.closest<HTMLElement>('[data-sonner-toast]')
+    if (!item) throw new Error('Archive toast is missing')
+    expect(item.querySelector('[data-icon] [data-vestry-icon="archive_box"]')).not.toBeNull()
+    expect(
+      within(item).getByRole('button', { name: 'Close toast' }).querySelector('svg')
+    ).toHaveAttribute('data-vestry-icon', 'ui_close')
   })
 })

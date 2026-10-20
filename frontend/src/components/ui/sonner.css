@@ -1,8 +1,3 @@
-/* Sonner starts a swipe unless the hit target is the button itself. */
-.toaster[data-sonner-toaster] [data-sonner-toast] button * {
-  pointer-events: none;
-}
-
 .toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-description] {
   color: var(--muted-foreground);
 }
