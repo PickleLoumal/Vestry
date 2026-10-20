@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { type ReactElement, cloneElement } from 'react'
+import { type ReactElement, cloneElement, useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BudgetUtilizationHistory } from './BudgetUtilizationHistory'
@@ -24,8 +24,13 @@ vi.mock('recharts', async () => {
   const actual = await vi.importActual<typeof import('recharts')>('recharts')
   return {
     ...actual,
-    ResponsiveContainer: ({ children }: { children: ReactElement }) =>
-      cloneElement(children, { width: 800, height: 176 } as object),
+    ResponsiveContainer: ({
+      children,
+      onResize,
+    }: { children: ReactElement; onResize?: (width: number, height: number) => void }) => {
+      useEffect(() => onResize?.(800, 208), [onResize])
+      return cloneElement(children, { width: 800, height: 208 } as object)
+    },
   }
 })
 
@@ -41,6 +46,8 @@ function availablePlan(
     source_type: sourceType,
     utilization_pct: utilizationPct,
     spent,
+    comparable_spent: month === '2026-07' ? 7_000 : spent / 2,
+    comparable_as_of_date: `${month}-15`,
     total_amount: total,
     currency: 'HKD',
     source_revision: `revision-${month}`,
@@ -101,7 +108,7 @@ describe('BudgetUtilizationHistory', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByText('Feb 2026 – Jan 2027')).toBeInTheDocument()
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Select Jul 2026' })).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Select Jul 2026' })).toHaveLength(2)
     })
     expect(
       fetchMocks.customFetch.mock.calls.filter(([url]) => url.startsWith('/budgets/plan/history'))
@@ -115,12 +122,41 @@ describe('BudgetUtilizationHistory', () => {
         name: 'Monthly spending: previous 6 months, current month and next 5 months',
       })
     ).toBeInTheDocument()
-    const julyBar = screen.getByRole('button', { name: 'Select Jul 2026' })
+    const julyBars = screen.getAllByRole('button', { name: 'Select Jul 2026' })
+    expect(julyBars).toHaveLength(2)
+    const julyBar = julyBars[0]
     fireEvent.keyDown(julyBar, { key: 'Enter' })
     expect(onSelectMonth).toHaveBeenCalledWith('2026-07')
 
     const julyShape = julyBar.querySelector('path')
-    expect(julyShape).toHaveAttribute('fill', 'var(--muted-foreground)')
+    expect(julyShape).toHaveAttribute('fill', 'var(--pace-activity-total)')
+    const comparableShape = julyBars[1].querySelector('path')
+    expect(comparableShape?.getAttribute('fill')).toMatch(/^url\(#daily-pace-comparison-/)
+    expect(comparableShape).toHaveAttribute('x', julyShape?.getAttribute('x'))
+    const fullHeight = Number(julyShape?.getAttribute('height'))
+    const comparableHeight = Number(comparableShape?.getAttribute('height'))
+    expect(comparableHeight / fullHeight).toBeCloseTo(7_000 / 22_000, 3)
+    expect(Number(comparableShape?.getAttribute('y')) + comparableHeight).toBeCloseTo(
+      Number(julyShape?.getAttribute('y')) + fullHeight,
+      3
+    )
+    const figure = screen.getByRole('figure')
+    const averageLine = figure.querySelector('.recharts-reference-line-line')
+    expect(
+      Math.abs(Number(averageLine?.getAttribute('x2')) - Number(averageLine?.getAttribute('x1')))
+    ).toBe(800)
+    const averageLabel = [...figure.querySelectorAll('text')].find(
+      (node) => node.textContent === 'Average'
+    )
+    expect(Number(averageLabel?.getAttribute('y'))).toBeLessThan(
+      Number(averageLine?.getAttribute('y1'))
+    )
+    const januaryShape = screen
+      .getByRole('button', { name: 'Select Jan 2027' })
+      .querySelector('path')
+    expect(
+      Number(januaryShape?.getAttribute('x')) + Number(januaryShape?.getAttribute('width'))
+    ).toBeLessThan(700)
     const currentBars = screen.getAllByRole('button', { name: 'Select Aug 2026' })
     expect(
       currentBars.some((bar) =>

@@ -4,6 +4,7 @@ import { customFetch } from './fetcher'
 import type {
   BudgetAllocationStatistics,
   BudgetCategoryForecast,
+  BudgetHistoryPoint,
   BudgetHistoryQueryScope,
   BudgetPlanPaceHealth,
   BudgetPlanProgress,
@@ -131,16 +132,7 @@ export type BudgetPlanUnavailable = BudgetPlanIdentity & {
 
 export type BudgetPlanReadResult = BudgetPlanResponse | BudgetPlanUnavailable
 
-export type BudgetHistoryPoint = {
-  month: string
-  spent: number
-  total_amount: number
-  utilization_pct: number
-  currency: string
-  source_type: Exclude<BudgetPlanSourceType, 'empty'>
-  source_revision: string
-  period_state: 'current' | 'complete'
-}
+export type { BudgetHistoryPoint }
 
 export type BudgetHistoryResponse = {
   query_scope: BudgetHistoryQueryScope

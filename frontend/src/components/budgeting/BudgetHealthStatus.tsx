@@ -1,4 +1,7 @@
-import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
+import {
+  LinearGoalHealthStatus,
+  getLinearGoalHealthColor,
+} from '@/components/goals/LinearGoalHealthStatus'
 import type { GoalHealth } from '@/components/goals/api'
 import type { BudgetHealth } from '@/shared/api/budgetPlan'
 
@@ -15,6 +18,10 @@ const states: Record<BudgetHealth, { health: GoalHealth; label: string }> = {
 }
 
 /** Display server decisions without deriving another risk policy in the browser. */
+export function getBudgetHealthColor(health?: BudgetHealth | null): string {
+  return getLinearGoalHealthColor(states[health ?? 'unknown'].health)
+}
+
 export function BudgetHealthStatus({ health }: { health?: BudgetHealth | null }) {
   return <LinearGoalHealthStatus {...states[health ?? 'unknown']} />
 }

@@ -14,6 +14,8 @@ export type BudgetUtilizationMonthPoint = {
   budgetAssumed: boolean
   utilizationPct: number | null
   spent: number | null
+  comparableSpent?: number | null
+  comparableAsOfDate?: string | null
   totalAmount: number | null
   currency: string | null
   isCurrentMonth: boolean
@@ -116,7 +118,8 @@ function pointFromResult(
   month: string,
   currentMonth: string,
   result: BudgetHistoryPoint | undefined,
-  status: 'pending' | 'error' | 'success'
+  status: 'pending' | 'error' | 'success',
+  categoryId?: string
 ): BudgetUtilizationMonthPoint {
   const base = {
     month,
@@ -125,6 +128,8 @@ function pointFromResult(
     isCurrentMonth: month === currentMonth,
     isComplete: false,
     budgetAssumed: false,
+    comparableSpent: null,
+    comparableAsOfDate: null,
   }
   if (status === 'pending') {
     return {
@@ -156,13 +161,18 @@ function pointFromResult(
       currency: null,
     }
   }
+  const category = result.categories?.find((item) => item.category_id === categoryId)
+  const categorySpent = result.categories == null ? null : (category?.spent ?? 0)
+  const categoryComparable = result.categories == null ? null : (category?.comparable_spent ?? 0)
   return {
     ...base,
     availability: 'available',
-    budgetAssumed: result.source_type === 'assumed',
-    utilizationPct: result.utilization_pct,
-    spent: result.spent,
-    totalAmount: result.total_amount,
+    budgetAssumed: !categoryId && result.source_type === 'assumed',
+    utilizationPct: categoryId ? null : result.utilization_pct,
+    spent: categoryId ? categorySpent : result.spent,
+    comparableSpent: categoryId ? categoryComparable : (result.comparable_spent ?? null),
+    comparableAsOfDate: result.comparable_as_of_date ?? null,
+    totalAmount: categoryId ? null : result.total_amount,
     currency: result.currency,
     isCurrentMonth: result.period_state === 'current',
     isComplete: result.period_state === 'complete',
@@ -173,10 +183,12 @@ export function useBudgetUtilizationHistory({
   timezone,
   startDate,
   endDate,
+  categoryId,
 }: {
   timezone: string
   startDate: string
   endDate: string
+  categoryId?: string
 }) {
   const todayKey = getLocalDateKey(new Date(), timezone)
   const currentMonth = getLocalMonthKey(new Date(), timezone)
@@ -203,9 +215,9 @@ export function useBudgetUtilizationHistory({
     const status =
       query.isPending && query.data == null ? 'pending' : query.isError ? 'error' : 'success'
     return monthKeys.map((month) =>
-      pointFromResult(month, currentMonth, resultByMonth.get(month), status)
+      pointFromResult(month, currentMonth, resultByMonth.get(month), status, categoryId)
     )
-  }, [currentMonth, monthKeys, query.data, query.isError, query.isPending])
+  }, [currentMonth, monthKeys, query.data, query.isError, query.isPending, categoryId])
 
   const isLoading = range != null && query.isPending && query.data == null
   const isError = range != null && query.isError
@@ -222,6 +234,17 @@ export function useBudgetUtilizationHistory({
     spendingPoints.length > 0
       ? spendingPoints.reduce((sum, point) => sum + (point.spent ?? 0), 0) / spendingPoints.length
       : null
+  const recentSpending = spendingPoints
+    .filter((point) => point.month >= shiftMonthKey(currentMonth, -6) && point.month < currentMonth)
+    .map((point) => point.spent as number)
+    .sort((a, b) => a - b)
+  const middle = Math.floor(recentSpending.length / 2)
+  const medianSpent =
+    recentSpending.length === 0
+      ? null
+      : recentSpending.length % 2 === 0
+        ? (recentSpending[middle - 1] + recentSpending[middle]) / 2
+        : recentSpending[middle]
   const overCount = plannedPoints.filter(
     (point) => point.utilizationPct != null && point.utilizationPct > 100
   ).length
@@ -237,6 +260,7 @@ export function useBudgetUtilizationHistory({
     plannedCount: plannedPoints.length,
     averageUtilizationPct,
     averageSpent,
+    medianSpent,
     overCount,
   }
 }

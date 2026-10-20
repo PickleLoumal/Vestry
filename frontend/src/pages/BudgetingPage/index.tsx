@@ -334,8 +334,8 @@ export function BudgetingPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Budgeting' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <main className="px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
+        <main className="px-6 pb-20 pt-10 lg:px-10 lg:pt-12">
+          <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-8">
             <header>
               <h1
                 className="font-sans text-foreground [font-synthesis:none]"
@@ -428,13 +428,14 @@ export function BudgetingPage() {
                   </Alert>
                 ) : null}
 
-                <MonthlyPaceCard plan={plan} />
-
-                <BudgetUtilizationHistory
-                  timezone={timezone}
-                  selectedMonth={selectedMonth}
-                  onSelectMonth={setSelectedMonth}
-                />
+                <div className="grid min-w-0 items-stretch gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+                  <BudgetUtilizationHistory
+                    timezone={timezone}
+                    selectedMonth={selectedMonth}
+                    onSelectMonth={setSelectedMonth}
+                  />
+                  <MonthlyPaceCard plan={plan} />
+                </div>
 
                 <section aria-labelledby="budgeting-tag-allocations-heading">
                   <OverviewSectionTitle id="budgeting-tag-allocations-heading">

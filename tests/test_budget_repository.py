@@ -348,8 +348,19 @@ async def test_budget_plan_service_rejects_non_positive_or_non_finite_assumption
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("as_of_date", "january_comparable", "february_cutoff", "february_state"),
+    [
+        (date(2026, 2, 15), 500, "2026-02-15", "current"),
+        (date(2026, 3, 31), 650, "2026-02-28", "complete"),
+    ],
+)
 async def test_budget_history_reads_lightweight_points_in_one_session(
     monkeypatch: pytest.MonkeyPatch,
+    as_of_date: date,
+    january_comparable: float,
+    february_cutoff: str,
+    february_state: str,
 ) -> None:
     ledger_id = uuid4()
     january_total = BudgetModel(
@@ -420,11 +431,30 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
                 {
                     "transaction_date": date(2026, 1, 10),
                     "amount_base": Decimal("400"),
+                    "root_category_id": "food",
+                    "category_id": "groceries",
+                },
+                {
+                    "transaction_date": "2026-01-15",
+                    "amount_base": Decimal("100"),
+                    "root_category_id": "food",
+                    "category_id": "restaurants",
+                },
+                {
+                    "transaction_date": date(2026, 1, 16),
+                    "amount_base": Decimal("200"),
+                    "root_category_id": "travel",
+                },
+                {
+                    "transaction_date": date(2026, 1, 31),
+                    "amount_base": Decimal("-50"),
+                    "root_category_id": "food",
                 },
                 {
                     "transaction_date": date(2026, 2, 10),
                     "amount_base": Decimal("500"),
                 },
+                {"transaction_date": date(2026, 2, 15), "amount_base": Decimal("50")},
             ]
         ),
     )
@@ -432,7 +462,7 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
     result = await BudgetPlanService(repo).get_history(
         start_month=date(2026, 1, 1),
         end_month=date(2026, 2, 1),
-        as_of_date=date(2026, 2, 15),
+        as_of_date=as_of_date,
         assume_total=Decimal("2000"),
     )
 
@@ -444,10 +474,26 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
     assert [point.month for point in result.points] == ["2026-01", "2026-02"]
     assert result.points[0].source_type == "override"
     assert result.points[0].period_state == "complete"
-    assert result.points[0].utilization_pct == 40
+    assert result.points[0].utilization_pct == 65
+    assert result.points[0].comparable_spent == january_comparable
+    assert result.points[0].comparable_as_of_date == f"2026-01-{as_of_date.day:02d}"
+    assert [point.model_dump() for point in result.points[0].categories] == [
+        {
+            "category_id": "food",
+            "spent": 450.0,
+            "comparable_spent": 500.0 if as_of_date.day == 15 else 450.0,
+        },
+        {
+            "category_id": "travel",
+            "spent": 200.0,
+            "comparable_spent": 0.0 if as_of_date.day == 15 else 200.0,
+        },
+    ]
     assert result.points[1].source_type == "assumed"
-    assert result.points[1].period_state == "current"
-    assert result.points[1].utilization_pct == 25
+    assert result.points[1].period_state == february_state
+    assert result.points[1].utilization_pct == 27.5
+    assert result.points[1].comparable_spent == 550
+    assert result.points[1].comparable_as_of_date == february_cutoff
 
 
 def test_budget_history_rejects_unaligned_or_oversized_ranges() -> None:

@@ -422,6 +422,16 @@ class BudgetHistoryQueryScope(BaseModel):
         return self
 
 
+class BudgetHistoryCategorySpending(BaseModel):
+    """Posted root-category spending, including descendants, in reporting currency."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+    category_id: str = Field(min_length=1)
+    spent: float
+    comparable_spent: float
+
+
 class BudgetHistoryPoint(BaseModel):
     """Lightweight monthly spend and budget identity."""
 
@@ -429,6 +439,25 @@ class BudgetHistoryPoint(BaseModel):
 
     month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     spent: float
+    comparable_spent: float | None = Field(
+        default=None,
+        description=(
+            "Posted spending through the as-of day of month, capped at month end, "
+            "in reporting currency."
+        ),
+    )
+    comparable_as_of_date: str | None = Field(
+        default=None,
+        pattern=r"^\d{4}-\d{2}-\d{2}$",
+        description="Inclusive local-date cutoff for comparable_spent.",
+    )
+    categories: list[BudgetHistoryCategorySpending] | None = Field(
+        default=None,
+        description=(
+            "Root-category amounts from the same posted-flow snapshot. "
+            "An empty list confirms zero category spending."
+        ),
+    )
     total_amount: float
     utilization_pct: float
     currency: str = Field(pattern=r"^[A-Z]{3}$")
