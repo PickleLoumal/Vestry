@@ -236,6 +236,8 @@ def _run_migrations(root: Path) -> None:
 
     config = AlembicConfig(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
+    # Executing revision scripts does not use autogeneration metadata.
+    config.attributes["target_metadata"] = None
     command.upgrade(config, "head")
 
 
@@ -441,10 +443,18 @@ def main(argv: list[str] | None = None) -> int:
     _export_environment(home, ledger_dsn, runtime_dsn)
 
     snapshot: Path | None = None
+    migration_inspection = None
     if postgres is not None:
         try:
-            from vestry.desktop.backups import backup_before_pending_migrations
+            from vestry.config import settings
+            from vestry.desktop.backups import (
+                backup_before_pending_migrations,
+                inspect_migrations,
+            )
 
+            migration_inspection = inspect_migrations(
+                postgres, runtime, root, ledger_schema=settings.ledger_db_schema
+            )
             snapshot = backup_before_pending_migrations(
                 home,
                 postgres,
@@ -452,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
                 root,
                 app_version=os.environ.get("VESTRY_DESKTOP_BUILD_ID", "development"),
                 existing_installation=existing_installation,
+                inspection=migration_inspection,
             )
             if snapshot is not None:
                 _announce("VESTRY_DESKTOP_BACKUP_CREATED", file=snapshot.name)
@@ -462,13 +473,14 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     try:
-        _run_migrations_with_rollback(
-            root,
-            home,
-            postgres,
-            runtime,
-            snapshot,
-        )
+        if migration_inspection is None or not migration_inspection.ledger_current:
+            _run_migrations_with_rollback(
+                root,
+                home,
+                postgres,
+                runtime,
+                snapshot,
+            )
     except Exception as exc:  # pragma: no cover - surfaced to Electron
         _capture_exception(exc, stage="migrations")
         print(f"VESTRY_DESKTOP_FATAL stage=migrations error={exc}", flush=True)

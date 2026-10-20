@@ -7,18 +7,23 @@ from logging.config import fileConfig
 from sqlalchemy import pool, text
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-import vestry.imports.models  # noqa: F401 - register import tables in Base metadata
 from alembic import context
 from vestry.config import settings
 from vestry.ledger.db import _normalize_ledger_dsn
-from vestry.ledger.models import Base
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = Base.metadata
+if "target_metadata" in config.attributes:
+    target_metadata = config.attributes["target_metadata"]
+else:
+    # CLI revision/autogenerate and programmatic callers retain full metadata.
+    import vestry.imports.models  # noqa: F401
+    from vestry.ledger.models import Base
+
+    target_metadata = Base.metadata
 
 
 config.set_main_option("sqlalchemy.url", _normalize_ledger_dsn(settings.ledger_db_dsn))

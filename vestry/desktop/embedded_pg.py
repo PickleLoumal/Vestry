@@ -320,7 +320,8 @@ class EmbeddedPostgres:
                 )
             if self._is_ready(port):
                 return
-            time.sleep(0.25)
+            # Match pg_ctl's ten readiness checks per second.
+            time.sleep(0.1)
         raise EmbeddedPostgresError(
             f"postgres did not become ready on 127.0.0.1:{port} "
             f"within {timeout_seconds:.0f}s; see {self.log_file}"
