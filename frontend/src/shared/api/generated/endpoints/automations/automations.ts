@@ -26,6 +26,7 @@ import type {
   AutomationInstructionImproveRequest,
   AutomationInstructionImproveResponse,
   AutomationListResponse,
+  AutomationOverviewResponse,
   AutomationMemoryResponse,
   AutomationResponse,
   AutomationRunListResponse,
@@ -1698,4 +1699,75 @@ export function useCountUnreadAutomationRunsAutomationRunsUnreadCountGet<
   }
 
   return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getReadAutomationOverviewAutomationsOverviewGetUrl = () => {
+
+
+
+
+  return `/automations/overview`
+}
+
+/**
+ * @summary Read Automation Overview
+ */
+export const readAutomationOverviewAutomationsOverviewGet = async ( options?: RequestInit): Promise<AutomationOverviewResponse> => {
+
+  return customFetch<AutomationOverviewResponse>(getReadAutomationOverviewAutomationsOverviewGetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getReadAutomationOverviewAutomationsOverviewGetQueryKey = () => {
+    return [
+    `/automations/overview`
+    ] as const;
+    }
+
+
+export const getReadAutomationOverviewAutomationsOverviewGetQueryOptions = <TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError = HTTPValidationError>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError, TData>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getReadAutomationOverviewAutomationsOverviewGetQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>> = () => readAutomationOverviewAutomationsOverviewGet();
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ReadAutomationOverviewAutomationsOverviewGetQueryResult = NonNullable<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>>
+export type ReadAutomationOverviewAutomationsOverviewGetQueryError = HTTPValidationError
+
+
+/**
+ * @summary Read Automation Overview
+ */
+
+export function useReadAutomationOverviewAutomationsOverviewGet<TData = Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError = HTTPValidationError>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof readAutomationOverviewAutomationsOverviewGet>>, TError, TData>, }
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getReadAutomationOverviewAutomationsOverviewGetQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
 }

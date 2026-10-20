@@ -10785,6 +10785,9 @@ export const getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemCurrencyRegE
   '^[A-Z]{3}$'
 )
 
+export const getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemComparableAsOfDateOneRegExp =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
 export const GetBudgetHistoryBudgetsPlanHistoryGetResponse = zod
   .object({
     query_scope: zod
@@ -10826,6 +10829,42 @@ export const GetBudgetHistoryBudgetsPlanHistoryGetResponse = zod
             .string()
             .regex(getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemMonthRegExp),
           spent: zod.number(),
+          comparable_spent: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe(
+              'Posted spending through the as-of day of month, capped at month end, in reporting currency.'
+            ),
+          comparable_as_of_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  getBudgetHistoryBudgetsPlanHistoryGetResponsePointsItemComparableAsOfDateOneRegExp
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe('Inclusive local-date cutoff for comparable_spent.'),
+          categories: zod
+            .union([
+              zod.array(
+                zod
+                  .object({
+                    category_id: zod.string().min(1),
+                    spent: zod.number(),
+                    comparable_spent: zod.number(),
+                  })
+                  .describe(
+                    'Posted root-category spending, including descendants, in reporting currency.'
+                  )
+              ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              'Root-category amounts from the same posted-flow snapshot. An empty list confirms zero category spending.'
+            ),
           total_amount: zod.number(),
           utilization_pct: zod.number(),
           currency: zod
@@ -39507,6 +39546,7 @@ export const ListNotificationsNotificationsGetResponse = zod.object({
   ),
   next_cursor: zod.union([zod.number(), zod.null()]),
   unread_count: zod.number(),
+  next_snooze_seconds: zod.union([zod.number(), zod.null()]).optional(),
 })
 
 /**
@@ -39962,3 +40002,173 @@ export const NotificationMemorySourceNotificationsNotificationIdMemorySourceGetR
     content: zod.string(),
     truncated: zod.boolean(),
   })
+
+export const QuantFlowSummaryQuantFlowSummaryPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const quantFlowSummaryQuantFlowSummaryPostBodyCashFlowMonthsDefault = 3
+
+export const QuantFlowSummaryQuantFlowSummaryPostBody = zod
+  .object({
+    cash_flow_months: zod
+      .union([zod.literal(3), zod.literal(6), zod.literal(12)])
+      .default(quantFlowSummaryQuantFlowSummaryPostBodyCashFlowMonthsDefault)
+      .describe('Complete cash-flow look-back: 3, 6, or 12 months.'),
+  })
+  .describe("Complete-month flow read at the authenticated actor's business date.")
+
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemTransactionCountMin = 0
+
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault = 0
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault = 0
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault = 0
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault = 0
+
+export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
+  reporting_currency: zod.string(),
+  as_of: zod.string(),
+  cash_flow_months: zod.union([zod.literal(3), zod.literal(6), zod.literal(12)]),
+  metrics: zod
+    .object({
+      cash_flow: zod.array(
+        zod
+          .object({
+            period: zod.string().describe('Period identifier (YYYY-MM)'),
+            income: zod.number().describe('Total income for the period'),
+            expense: zod.number().describe('Total expenses for the period'),
+            net: zod.number().describe('Net cash flow (income - expense)'),
+            is_partial: zod
+              .boolean()
+              .describe('True when the calendar month is incomplete at the analysis as-of date'),
+            transaction_count: zod
+              .number()
+              .min(
+                quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemTransactionCountMin
+              )
+              .describe('Posted income/expense transaction count in this period'),
+          })
+          .describe('Single month cash flow entry.')
+      ),
+      avg_monthly_expense: zod.union([
+        zod.number(),
+        zod.number(),
+        zod
+          .string()
+          .regex(quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseThreeRegExp),
+        zod
+          .string()
+          .regex(quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseFourRegExp),
+      ]),
+      expense_mtd_month: zod.union([
+        zod
+          .object({
+            current_mtd_expense: zod
+              .number()
+              .default(
+                quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault
+              )
+              .describe('Sum of expenses from month-start through today in reporting currency'),
+            prior_mtd_expense: zod
+              .number()
+              .default(
+                quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault
+              )
+              .describe(
+                "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)"
+              ),
+          })
+          .describe("Current month-to-date expense versus the prior month's same day range."),
+        zod.null(),
+      ]),
+      income_mtd_month: zod.union([
+        zod
+          .object({
+            current_mtd_income: zod
+              .number()
+              .default(
+                quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault
+              )
+              .describe('Sum of income from month-start through today (reporting currency)'),
+            prior_mtd_income: zod
+              .number()
+              .default(
+                quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault
+              )
+              .describe(
+                "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)"
+              ),
+          })
+          .describe(
+            'Current calendar month-to-date income vs same day-range in the previous month.'
+          ),
+        zod.null(),
+      ]),
+    })
+    .describe('Canonical flow facts without unrelated balance or resilience analysis.'),
+})
+
+export const ReadAccountArchiveStateAccountsArchiveStateGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const ReadAccountArchiveStateAccountsArchiveStateGetResponse = zod
+  .object({
+    archived_account_ids: zod.array(zod.string()),
+  })
+  .describe('Archive identities for card state; no balance or billing projection.')
+
+export const ReadAccountIdentitiesAccountsIdentitiesGetHeader = zod.object({
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const readAccountIdentitiesAccountsIdentitiesGetResponseDataItemCardNetworkDefault = `generic`;
+export const readAccountIdentitiesAccountsIdentitiesGetResponseDataItemIsSystemDefault = false;
+export const readAccountIdentitiesAccountsIdentitiesGetResponseCountMin = 0;
+
+
+
+export const ReadAccountIdentitiesAccountsIdentitiesGetResponse = zod.object({
+  "data": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "type": zod.string(),
+  "currency_code": zod.string(),
+  "card_network": zod.string().default(readAccountIdentitiesAccountsIdentitiesGetResponseDataItemCardNetworkDefault),
+  "card_last4": zod.union([zod.string(),zod.null()]).optional(),
+  "is_system": zod.boolean().default(readAccountIdentitiesAccountsIdentitiesGetResponseDataItemIsSystemDefault),
+  "system_purpose": zod.union([zod.string(),zod.null()]).optional(),
+  "managed_by_goal_id": zod.union([zod.string(),zod.null()]).optional()
+}).describe('Account labels and classification without balance or billing analytics.')),
+  "count": zod.number().min(readAccountIdentitiesAccountsIdentitiesGetResponseCountMin)
+})
+
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitDefault = 500;
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitMax = 500;
+
+
+
+export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryParams = zod.object({
+  "start_date": zod.string().date(),
+  "transaction_limit": zod.number().min(1).max(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitMax).default(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitDefault)
+})
+
+export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetHeader = zod.object({
+  "authorization": zod.union([zod.string(),zod.null()]).optional()
+})
+
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseTransactionLimitMax = 500;
+
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseCountsMinOne = 0;
+
+
+
+export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponse = zod.object({
+  "start_date": zod.string().date(),
+  "transaction_limit": zod.number().min(1).max(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseTransactionLimitMax),
+  "counts": zod.record(zod.string(), zod.number().min(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseCountsMinOne))
+})

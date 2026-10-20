@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetHistoryCategorySpending } from './budgetHistoryCategorySpending'
 import type { BudgetHistoryPointPeriodState } from './budgetHistoryPointPeriodState'
 import type { BudgetHistoryPointSourceType } from './budgetHistoryPointSourceType'
 
@@ -15,6 +16,12 @@ export interface BudgetHistoryPoint {
   /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   month: string
   spent: number
+  /** Posted spending through the as-of day of month, capped at month end, in reporting currency. */
+  comparable_spent?: number | null
+  /** Inclusive local-date cutoff for comparable_spent. */
+  comparable_as_of_date?: string | null
+  /** Root-category amounts from the same posted-flow snapshot. An empty list confirms zero category spending. */
+  categories?: BudgetHistoryCategorySpending[] | null
   total_amount: number
   utilization_pct: number
   /** @pattern ^[A-Z]{3}$ */

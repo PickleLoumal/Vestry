@@ -24,6 +24,8 @@ import type {
 import type {
   AccountActivitySummaryResponse,
   AccountArchiveResponse,
+  AccountArchiveStateResponse,
+  AccountIdentitiesResponse,
   AccountCreateRequest,
   AccountCreateResponse,
   AccountDeleteResponse,
@@ -3080,4 +3082,159 @@ export const useUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatch =
     getUpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchMutationOptions(options),
     queryClient
   )
+}
+
+export const getReadAccountArchiveStateAccountsArchiveStateGetUrl = () => {
+  return `/accounts/archive-state`
+}
+
+/**
+ * Read archive identities without loading unrelated account financial facts.
+ * @summary Read Account Archive State
+ */
+export const readAccountArchiveStateAccountsArchiveStateGet = async (
+  options?: RequestInit
+): Promise<AccountArchiveStateResponse> => {
+  return customFetch<AccountArchiveStateResponse>(
+    getReadAccountArchiveStateAccountsArchiveStateGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadAccountArchiveStateAccountsArchiveStateGetQueryKey = () => {
+  return [`/accounts/archive-state`] as const
+}
+
+export const getReadAccountArchiveStateAccountsArchiveStateGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+    TError,
+    TData
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getReadAccountArchiveStateAccountsArchiveStateGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
+  > = () => readAccountArchiveStateAccountsArchiveStateGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey }
+}
+
+export type ReadAccountArchiveStateAccountsArchiveStateGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>
+>
+export type ReadAccountArchiveStateAccountsArchiveStateGetQueryError = HTTPValidationError
+
+/**
+ * @summary Read Account Archive State
+ */
+
+export function useReadAccountArchiveStateAccountsArchiveStateGet<
+  TData = Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountArchiveStateAccountsArchiveStateGet>>,
+    TError,
+    TData
+  >
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getReadAccountArchiveStateAccountsArchiveStateGetQueryOptions(options)
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getReadAccountIdentitiesAccountsIdentitiesGetUrl = () => {
+  return `/accounts/identities`
+}
+
+/**
+ * Use the full roster's owner and visibility boundary for label-only reads.
+ * @summary Read Account Identities
+ */
+export const readAccountIdentitiesAccountsIdentitiesGet = async (
+  options?: RequestInit
+): Promise<AccountIdentitiesResponse> => {
+  return customFetch<AccountIdentitiesResponse>(
+    getReadAccountIdentitiesAccountsIdentitiesGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getReadAccountIdentitiesAccountsIdentitiesGetQueryKey = () => {
+  return [`/accounts/identities`] as const
+}
+
+export const getReadAccountIdentitiesAccountsIdentitiesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+    TError,
+    TData
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getReadAccountIdentitiesAccountsIdentitiesGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
+  > = () => readAccountIdentitiesAccountsIdentitiesGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey }
+}
+
+export type ReadAccountIdentitiesAccountsIdentitiesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>
+>
+export type ReadAccountIdentitiesAccountsIdentitiesGetQueryError = HTTPValidationError
+
+/**
+ * @summary Read Account Identities
+ */
+
+export function useReadAccountIdentitiesAccountsIdentitiesGet<
+  TData = Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof readAccountIdentitiesAccountsIdentitiesGet>>,
+    TError,
+    TData
+  >
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getReadAccountIdentitiesAccountsIdentitiesGetQueryOptions(options)
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
 }
