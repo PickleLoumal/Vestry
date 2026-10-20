@@ -88,9 +88,15 @@ export class ChatWindowCoordinator {
   private snapshotProvider: ((threadId: string, forceReplay?: boolean) => unknown) | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
 
+  private cleanupTask: Promise<void> = Promise.resolve()
+  private lifecycleVersion = 0
+
   async bindActor(actorId: string | null): Promise<void> {
+    await this.cleanupTask
     if (actorId === this.actorId) return
+    const version = ++this.lifecycleVersion
     await this.releaseAllThreads()
+    if (version !== this.lifecycleVersion) return
     this.channel?.close()
     this.channel = null
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
@@ -303,11 +309,10 @@ export class ChatWindowCoordinator {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
     this.heartbeatTimer = null
     const channel = this.channel
-    void this.releaseAllThreads().finally(() => {
-      channel?.close()
-      if (this.channel === channel) this.channel = null
-      this.actorId = null
-    })
+    this.lifecycleVersion += 1
+    this.channel = null
+    this.actorId = null
+    this.cleanupTask = this.releaseAllThreads().finally(() => channel?.close())
     for (const pending of this.pendingReplies.values()) {
       clearTimeout(pending.timeoutId)
       pending.reject(new Error('Chat window coordinator was disposed.'))

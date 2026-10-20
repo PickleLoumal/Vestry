@@ -283,6 +283,7 @@ export class QueuedFollowUpsStore {
   }
 
   dispose(): void {
+    this.actorId = null
     this.channel?.close()
     this.channel = null
     this.listeners.clear()

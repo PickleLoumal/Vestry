@@ -88,3 +88,13 @@ describe('ChatWindowCoordinator', () => {
     follower.dispose()
   })
 })
+
+it('can bind the same actor again while effect cleanup is settling', async () => {
+  const coordinator = new ChatWindowCoordinator()
+  await coordinator.bindActor('actor-remount')
+  coordinator.dispose()
+  await coordinator.bindActor('actor-remount')
+  await Promise.resolve()
+  await expect(coordinator.ensureThreadRole('remount-thread')).resolves.toBe('owner')
+  coordinator.dispose()
+})
