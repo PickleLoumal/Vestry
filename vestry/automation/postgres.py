@@ -1640,6 +1640,40 @@ class PostgresAutomationStore:
             )
         return _runs_with_attempts(rows, attempts)
 
+    async def list_latest_runs(
+        self, *, user_id: str, automation_ids: list[UUID]
+    ) -> list[AutomationRun]:
+        """Match Overview's stable, millisecond-precision updated-at ordering."""
+        if not automation_ids:
+            return []
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT DISTINCT ON (automation_id) *
+                FROM memory.automation_runs
+                WHERE user_id = $1 AND automation_id = ANY($2::uuid[])
+                ORDER BY automation_id,
+                    date_trunc('milliseconds', updated_at) DESC,
+                    created_at DESC, id DESC
+                """,
+                user_id,
+                automation_ids,
+            )
+            attempts = (
+                await conn.fetch(
+                    """
+                    SELECT * FROM memory.automation_run_attempts
+                    WHERE user_id = $1 AND run_id = ANY($2::uuid[])
+                    ORDER BY attempt_no ASC
+                    """,
+                    user_id,
+                    [row["id"] for row in rows],
+                )
+                if rows
+                else []
+            )
+        return _runs_with_attempts(rows, attempts)
+
     async def list_run_sessions(self, *, user_id: str) -> list[tuple[UUID, str]]:
         """Read latest-attempt identities only; never hydrate result documents."""
         async with self._memory._connection() as conn:

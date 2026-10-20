@@ -24,7 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { automationCreateAiPrefill } from '@/features/automations/AutomationCreateMenu'
-import { useAutomationRunQueries, useAutomations } from '@/features/automations/hooks'
+import { useAutomationOverview } from '@/features/automations/hooks'
 import type { Automation, AutomationRun, AutomationRunPreview } from '@/features/automations/types'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
@@ -224,15 +224,6 @@ export type OverviewAutomationExpert = {
   preview: AutomationRunPreview | null
   isLoading?: boolean
   isPreviewLoading?: boolean
-}
-
-function latestRun(runs: AutomationRun[] | undefined): AutomationRun | null {
-  if (!runs?.length) return null
-  return (
-    [...runs].sort((left, right) => {
-      return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime()
-    })[0] ?? null
-  )
 }
 
 function expertUpdatedAtMs(item: OverviewAutomationExpert): number {
@@ -903,18 +894,18 @@ export function OverviewAutomationPreviewView({
 
 function useOverviewExpertTeamState() {
   const navigate = useNavigate()
-  const automationsQuery = useAutomations()
-  const automations = automationsQuery.data ?? []
-
-  const runQueries = useAutomationRunQueries(automations.map((automation) => automation.id))
-  const runs = runQueries.map((query) => latestRun(query.data))
-  const expertItems: OverviewAutomationExpert[] = automations.map((automation, index) => {
-    const run = runs[index] ?? null
+  const automationsQuery = useAutomationOverview()
+  const automations = automationsQuery.data?.automations ?? []
+  const runsByAutomation = new Map(
+    automationsQuery.data?.runs.map((run) => [run.automation_id, run])
+  )
+  const expertItems: OverviewAutomationExpert[] = automations.map((automation) => {
+    const run = runsByAutomation.get(automation.id) ?? null
     return {
       automation,
       run,
       preview: run?.result ?? null,
-      isLoading: runQueries[index]?.isLoading,
+      isLoading: automationsQuery.isLoading,
       isPreviewLoading: Boolean(run) && (run?.status === 'queued' || run?.status === 'running'),
     }
   })

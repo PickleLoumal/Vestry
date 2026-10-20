@@ -55,6 +55,7 @@ from vestry.presentation.schemas.automations import (
     AutomationInstructionImproveResponse,
     AutomationListResponse,
     AutomationMemoryResponse,
+    AutomationOverviewResponse,
     AutomationResponse,
     AutomationRunListResponse,
     AutomationRunResponse,
@@ -258,6 +259,19 @@ async def list_automations(
         automations = await service.list_automations(user_id=current_user.actor)
     items = [AutomationResponse.model_validate(item) for item in automations]
     return AutomationListResponse(automations=items, total=len(items))
+
+
+@router.get("/automations/overview", response_model=AutomationOverviewResponse)
+async def read_automation_overview(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[AutomationService, Depends(_require_automation_service)],
+) -> AutomationOverviewResponse:
+    with ledger_owner_scope(current_user.actor):
+        automations, runs = await service.read_overview(user_id=current_user.actor)
+    return AutomationOverviewResponse(
+        automations=[AutomationResponse.model_validate(item) for item in automations],
+        runs=[AutomationRunResponse.model_validate(item) for item in runs],
+    )
 
 
 @router.get(

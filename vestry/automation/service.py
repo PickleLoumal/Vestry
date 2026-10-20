@@ -264,6 +264,10 @@ class AutomationStore(Protocol):
 
     async def list_run_sessions(self, *, user_id: str) -> list[tuple[UUID, str]]: ...
 
+    async def list_latest_runs(
+        self, *, user_id: str, automation_ids: list[UUID]
+    ) -> list[AutomationRun]: ...
+
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -908,6 +912,21 @@ class AutomationService:
             automation_id=automation_id,
             **({"run_id": run_id} if run_id is not None else {}),
         )
+        return await self._with_read_states(user_id=user_id, runs=runs)
+
+    async def read_overview(
+        self, *, user_id: str
+    ) -> tuple[list[Automation], list[AutomationRun]]:
+        automations = await self.list_automations(user_id=user_id)
+        runs = await self._store.list_latest_runs(
+            user_id=user_id,
+            automation_ids=[automation.id for automation in automations],
+        )
+        return automations, await self._with_read_states(user_id=user_id, runs=runs)
+
+    async def _with_read_states(
+        self, *, user_id: str, runs: list[AutomationRun]
+    ) -> list[AutomationRun]:
         if self._session_read_store is None:
             raise RuntimeError("Session read state unavailable")
         session_ids = [run.attempts[-1].session_id for run in runs if run.attempts]

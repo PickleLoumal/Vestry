@@ -123,6 +123,27 @@ def test_automation_router_exposes_crud_and_capability_contracts() -> None:
     assert "post" in paths["/automations/{automation_id}/pause"]
     assert "post" in paths["/automations/{automation_id}/resume"]
     assert "get" in paths["/automations/{automation_id}/runs"]
+    assert "get" in paths["/automations/overview"]
+
+
+def test_overview_uses_authenticated_owner_and_routes_before_automation_id() -> None:
+    service = AsyncMock()
+    service.read_overview.return_value = ([], [])
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="overview-owner",
+        username="owner",
+        display_name=None,
+        avatar_url=None,
+        is_admin=False,
+    )
+    app.dependency_overrides[get_automation_service] = lambda: service
+    response = TestClient(app).get("/automations/overview")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"automations": [], "runs": []}
+    service.read_overview.assert_awaited_once_with(user_id="overview-owner")
+    paths = app.openapi()["paths"]
     assert "/automation-runs" not in paths
     assert "get" in paths["/automation-runs/unread-count"]
     assert "/automation-runs/{run_id}/mark-reviewed" not in paths

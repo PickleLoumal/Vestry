@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getUnreadAutomationRunCount, listAutomationRuns, markAutomationRunsRead } from './api'
+import { getUnreadAutomationRunCount, listAutomationRuns, markAutomationRunsRead, readAutomationOverview } from './api'
 import type { AutomationRun } from './types'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
@@ -38,6 +38,24 @@ const runResponse = (evidence: unknown) => ({
 const runListResponse = (run: ReturnType<typeof runResponse>) => ({
   runs: [run],
   total: 1,
+})
+
+describe('automation overview projection', () => {
+  it('preserves the same verified result without requesting historical runs', async () => {
+    const run = { ...runResponse(null), trigger_evidence_snapshot: [] }
+    apiMocks.customFetch.mockResolvedValue({ automations: [], runs: [run] })
+    const response = await readAutomationOverview()
+    expect(response.runs[0]?.result).toMatchObject({ title: run.result.title, summary: run.result.summary })
+    expect(apiMocks.customFetch).toHaveBeenLastCalledWith('/automations/overview', { method: 'GET' }, undefined)
+  })
+
+  it('retains publication validation on the compact read', async () => {
+    apiMocks.customFetch.mockResolvedValue({
+      automations: [],
+      runs: [{ ...runResponse(null), trigger_evidence_snapshot: [], result: { ...runResponse(null).result, title: '' } }],
+    })
+    await expect(readAutomationOverview()).rejects.toThrow()
+  })
 })
 
 describe('mark all automation runs read', () => {

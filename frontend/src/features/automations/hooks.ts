@@ -18,6 +18,7 @@ import {
   listAutomations,
   markAutomationRunsRead,
   pauseAutomation,
+  readAutomationOverview,
   resetAutomationMemory,
   resumeAutomation,
   runAutomationNow,
@@ -29,6 +30,7 @@ export const automationKeys = {
   all: ['automations'] as const,
   list: () => [...automationKeys.all, 'list'] as const,
   runLists: () => [...automationKeys.all, 'runs'] as const,
+  overview: () => [...automationKeys.runLists(), 'overview'] as const,
   detail: (id: string) => [...automationKeys.all, 'detail', id] as const,
   runs: (id: string) => [...automationKeys.all, 'runs', id] as const,
   memory: (id: string) => [...automationKeys.all, 'memory', id] as const,
@@ -40,6 +42,7 @@ export const automationKeys = {
 async function invalidateAutomationData(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: automationKeys.list() }),
+    queryClient.invalidateQueries({ queryKey: automationKeys.overview() }),
     queryClient.invalidateQueries({ queryKey: automationKeys.unreadRunCount() }),
   ])
 }
@@ -60,6 +63,14 @@ export function useAutomations() {
   return useQuery({
     queryKey: automationKeys.list(),
     queryFn: listAutomations,
+    staleTime: 10_000,
+  })
+}
+
+export function useAutomationOverview() {
+  return useQuery({
+    queryKey: automationKeys.overview(),
+    queryFn: ({ signal }) => readAutomationOverview(signal),
     staleTime: 10_000,
   })
 }
