@@ -406,8 +406,12 @@ export type ExpenseKpiBlock = {
   expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
 }
 
+type ExpenseFlowReport = {
+  metrics: Pick<QuantReport['metrics'], 'cash_flow' | 'avg_monthly_expense' | 'expense_mtd_month'>
+}
+
 export function buildExpenseKpiBlock(
-  report: QuantReport | null | undefined,
+  report: ExpenseFlowReport | null | undefined,
   budgetPlan: BudgetPlanResponse | null | undefined,
   reportingCurrency: string
 ): ExpenseKpiBlock {

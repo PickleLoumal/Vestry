@@ -84,6 +84,17 @@ class QuantOverviewPeriodResponse(BaseModel):
     expense: QuantOverviewMetricComparison
 
 
+class QuantFlowSummaryRequest(BaseModel):
+    """Complete-month flow read at the authenticated actor's business date."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    cash_flow_months: DeepScanWindow = Field(
+        default=DEFAULT_DEEP_SCAN_WINDOW,
+        description="Complete cash-flow look-back: 3, 6, or 12 months.",
+    )
+
+
 class QuantDeepScanRequest(BaseModel):
     """Scope for the canonical Quant metrics snapshot."""
 

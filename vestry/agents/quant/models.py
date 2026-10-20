@@ -474,6 +474,31 @@ class ResilienceFloor(BaseModel):
     method: str = Field(..., description="Human-readable calculation method")
 
 
+class QuantFlowMetrics(BaseModel):
+    """Canonical flow facts without unrelated balance or resilience analysis."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    cash_flow: list[CashFlowItem]
+    avg_monthly_expense: FiniteNumber
+    expense_mtd_month: ExpenseMtdMonthComparison | None
+    income_mtd_month: IncomeMtdMonthComparison | None
+
+
+class QuantFlowSummary(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    reporting_currency: str
+    as_of: str
+    cash_flow_months: DeepScanWindow
+    metrics: QuantFlowMetrics
+
+    @model_validator(mode="after")
+    def validate_finite_numbers(self) -> QuantFlowSummary:
+        assert_finite_numbers(self.model_dump(mode="python"), path="quant_flow_summary")
+        return self
+
+
 class QuantMetrics(BaseModel):
     """Canonical financial metrics returned by the deep-scan read."""
 

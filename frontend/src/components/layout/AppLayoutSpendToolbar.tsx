@@ -1,7 +1,6 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import {
   QUANT_OVERVIEW_CASH_FLOW_MONTHS,
-  useQuantDeepscan,
   useTransactionSummary,
 } from '@/components/transactions/api'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
@@ -10,6 +9,7 @@ import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
+import { useQuantFlowSummary } from '@/shared/api/quantFlowSummary'
 import { useMemo } from 'react'
 import { APP_LAYOUT_SURFACE_CLASS } from './appLayoutSurface'
 
@@ -50,11 +50,7 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
 
-  const quantQuery = useQuantDeepscan({
-    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
-    overviewAnchorDate: today,
-    overviewRangeStart: `${month}-01`,
-  })
+  const quantQuery = useQuantFlowSummary(QUANT_OVERVIEW_CASH_FLOW_MONTHS, today)
   const { data: report } = quantQuery
   const { data: budgetPlan } = useBudgetPlan(month, { asOfDate: today })
   const availableBudgetPlan = budgetPlan?.availability === 'available' ? budgetPlan : null
