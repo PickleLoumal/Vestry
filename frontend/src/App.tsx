@@ -65,7 +65,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from 'rea
 import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
 import { SettingsShortcut } from './components/layout/SettingsShortcut'
-import { useMarketData } from './hooks'
+import { useMarketData } from './hooks/useMarketData'
 
 // Create a client
 const queryClient = new QueryClient({
@@ -105,9 +105,12 @@ function DesktopAuthenticatedBridge() {
   )
 }
 
-function AppContent() {
+function AuthenticatedAppLayout() {
   const { marketData, marketLoading } = useMarketData()
+  return <AppLayout marketData={marketData} marketLoading={marketLoading} />
+}
 
+function AppContent() {
   return (
     <Suspense fallback={<div className="min-h-screen bg-background" aria-busy="true" />}>
       <Routes>
@@ -123,7 +126,7 @@ function AppContent() {
           <Route element={<DesktopAuthenticatedBridge />}>
             <Route element={<OnboardingGate />}>
               <Route path="/onboarding" element={<OnboardingPage />} />
-              <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
+              <Route element={<AuthenticatedAppLayout />}>
                 <Route path="/quant" element={<QuantPage />} />
                 <Route path="/quant/:metric" element={<QuantMetricDetailPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
