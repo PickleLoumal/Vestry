@@ -14,6 +14,8 @@ from sqlalchemy import text
 from sqlalchemy.sql.elements import TextClause
 
 from vestry.infrastructure.ai_pricing import (
+    DEEPSEEK_WEB_MODELS,
+    DEEPSEEK_WEB_REQUEST_TICKS,
     USD_TICKS_PER_DOLLAR,
     estimate_ai_cost_usd_ticks,
     provider_pricing_version,
@@ -352,6 +354,12 @@ def _resolve_cost(
         actual_ticks = _optional_nonnegative_int(raw_usage.get("cost_in_usd_ticks"))
     if actual_ticks is not None:
         return actual_ticks, "actual"
+
+    if provider == "deepseek" and model in DEEPSEEK_WEB_MODELS:
+        requests = raw_usage.get("billable_requests")
+        if type(requests) is not int or requests not in (0, 1):
+            raise ValueError("DeepSeek web usage requires a billable request count")
+        return requests * DEEPSEEK_WEB_REQUEST_TICKS, "estimated"
 
     estimated_ticks = estimate_ai_cost_usd_ticks(
         provider=provider,

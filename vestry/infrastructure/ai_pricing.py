@@ -8,6 +8,12 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from vestry.infrastructure.deepseek_pricing import MODELS, resolve_tariff
 
+# Direct Search / Fetch: $0.75 per 1,000 successful non-empty requests.
+# https://api-docs.deepseek.com/guides/search/ (verified 2026-10-19)
+DEEPSEEK_WEB_MODELS = frozenset({"deepseek-web-search", "deepseek-web-fetch"})
+DEEPSEEK_WEB_PRICING_VERSION = "deepseek-web-request-2026-10-19"
+DEEPSEEK_WEB_REQUEST_TICKS = 7_500_000
+
 USD_TICKS_PER_DOLLAR = 10_000_000_000
 _USD_TICKS_PER_TOKEN_AT_ONE_DOLLAR_PER_MILLION = Decimal("10000")
 GLM_PRICING_VERSION = "zai-on-demand-2026-07-18"
@@ -110,7 +116,7 @@ _PRICING_BY_MODEL: dict[tuple[str, str], AiPricingTier] = {
 _TELEMETRY_MODEL_DIMENSIONS = frozenset(
     (
         *_PRICING_BY_MODEL.keys(),
-        *(("deepseek", model) for model in MODELS),
+        *(("deepseek", model) for model in MODELS | DEEPSEEK_WEB_MODELS),
         ("voyage", "voyage-finance-2"),
     )
 )
@@ -180,6 +186,8 @@ def provider_pricing_version(
 ) -> str | None:
     provider_id = provider.strip().lower()
     model_id = model.strip().lower()
+    if provider_id == "deepseek" and model_id in DEEPSEEK_WEB_MODELS:
+        return DEEPSEEK_WEB_PRICING_VERSION
     if provider_id == "deepseek":
         resolved = resolve_tariff(model_id, occurred_at or datetime.now(UTC))
         return resolved[0].version if resolved else None

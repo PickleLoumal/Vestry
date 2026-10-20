@@ -19,31 +19,14 @@ from vestry.orchestrator.tools_web import make_web_search_tool_def
 
 def _provider_payload() -> dict[str, object]:
     return {
-        "id": "msg_1",
-        "content": [
+        "results": [
             {
-                "type": "web_search_tool_result",
-                "content": [
-                    {
-                        "type": "web_search_result",
-                        "title": "Norway fare guide",
-                        "url": "https://example.com/norway",
-                        "page_age": "2026-08-20",
-                    }
-                ],
-            },
-            {
-                "type": "text",
-                "text": "Search complete.",
-                "citations": [
-                    {
-                        "url": "https://example.com/norway",
-                        "cited_text": "Return fares are shown for December.",
-                    }
-                ],
-            },
-        ],
-        "usage": {"input_tokens": 10, "output_tokens": 5},
+                "title": "Norway fare guide",
+                "url": "https://example.com/norway",
+                "date": "2026-08-20",
+                "snippet": "Return fares are shown for December.",
+            }
+        ]
     }
 
 
@@ -58,6 +41,9 @@ def test_parse_official_web_search_result_blocks() -> None:
                 "published_at": "2026-08-20",
                 "source": "example.com",
                 "snippet": "Return fares are shown for December.",
+                "summary": None,
+                "content": None,
+                "content_truncated": False,
             }
         ],
         "truncated": False,
@@ -65,7 +51,7 @@ def test_parse_official_web_search_result_blocks() -> None:
 
 
 def test_parse_rejects_prose_without_structured_results() -> None:
-    with pytest.raises(DeepSeekWebSearchError, match="web_search_tool_result"):
+    with pytest.raises(DeepSeekWebSearchError, match="results array"):
         parse_deepseek_web_search_response(
             {"content": [{"type": "text", "text": "A result without evidence"}]},
             max_results=10,
@@ -74,7 +60,7 @@ def test_parse_rejects_prose_without_structured_results() -> None:
 
 def test_empty_search_is_not_a_transport_failure() -> None:
     result = parse_deepseek_web_search_response(
-        {"content": [{"type": "web_search_tool_result", "content": []}]},
+        {"results": []},
         max_results=10,
     )
     tool = make_web_search_tool_def(SimpleNamespace())
@@ -102,7 +88,7 @@ def test_malformed_search_is_not_an_empty_success() -> None:
 
 
 @pytest.mark.asyncio
-async def test_client_uses_official_anthropic_web_search_contract(monkeypatch) -> None:
+async def test_client_uses_direct_search_contract(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
     async def transport(request: httpx.Request) -> httpx.Response:
@@ -127,12 +113,14 @@ async def test_client_uses_official_anthropic_web_search_contract(monkeypatch) -
     result = await client.search("Hong Kong to Norway flights")
     await http.aclose()
 
-    assert captured["url"] == "https://api.deepseek.com/anthropic/v1/messages"
+    assert captured["url"] == "https://api.deepseek.com/v1/tools/search"
     body = captured["body"]
     assert isinstance(body, dict)
-    assert body["tools"] == [
-        {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}
-    ]
+    assert body == {
+        "query": "Hong Kong to Norway flights",
+        "count": 10,
+        "need_content": True,
+    }
     assert result["sources"][0]["title"] == "Norway fare guide"
 
 
@@ -150,37 +138,20 @@ def test_web_search_is_custom_and_native_registry_no_longer_owns_it() -> None:
     observations = tool.evidence.extractors[0](
         {
             "query": "Hong Kong to Norway flights",
-            "sources": _provider_payload()["content"][0]["content"],
+            "sources": _provider_payload()["results"],
         }
     )
     assert observations[0].source == "web"
     assert observations[0].url == "https://example.com/norway"
-    assert observations[0].locator == "sources.0.title"
+    assert observations[0].locator == "sources.0.snippet"
 
 
-def test_source_retains_each_distinct_cited_excerpt():
+def test_search_preserves_page_content_and_summary():
     payload = _provider_payload()
-    payload["content"].append(
-        {
-            "type": "text",
-            "text": "A second provider summary.",
-            "citations": [
-                {
-                    "url": "https://example.com/norway",
-                    "cited_text": "A second source excerpt.",
-                },
-                {
-                    "url": "https://example.com/norway",
-                    "cited_text": "A second source excerpt.",
-                },
-            ],
-        }
-    )
+    payload["results"][0].update(content="Original page", summary="Search summary")
     result = parse_deepseek_web_search_response(payload, max_results=10)
-    snippet = result["sources"][0]["snippet"]
-    assert snippet.count("A second source excerpt.") == 1
-    original = parse_deepseek_web_search_response(_provider_payload(), max_results=10)
-    assert original["sources"][0]["snippet"] in snippet
+    assert result["sources"][0]["content"] == "Original page"
+    assert result["sources"][0]["summary"] == "Search summary"
 
 
 def test_web_source_title_survives_attribution_materialization() -> None:
@@ -222,8 +193,8 @@ def test_search_truncation_survives_model_projection(source_count: int) -> None:
     from vestry.orchestrator.tool_result_store import project_tool_model_output
 
     payload = _provider_payload()
-    first_source = payload["content"][0]["content"][0]
-    payload["content"][0]["content"] = [
+    first_source = payload["results"][0]
+    payload["results"] = [
         {**first_source, "url": f"https://example.com/source/{index}"}
         for index in range(source_count)
     ]
@@ -239,3 +210,158 @@ def test_search_truncation_survives_model_projection(source_count: int) -> None:
     assert projected["truncated"] is (source_count > 10)
     assert "sources" not in projected
     assert "content" not in projected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation,nonempty", [("search", True), ("search", False), ("fetch", True)]
+)
+async def test_direct_tools_meter_requests_and_preserve_citations(
+    monkeypatch, operation, nonempty
+):
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.contracts import AttributedAnswer
+    from vestry.attribution.run import AttributionRun
+    from vestry.infrastructure.ai_usage import NormalizedAiUsage, _resolve_cost
+    from vestry.infrastructure.clients import web_fetch
+    from vestry.orchestrator.tool_pool import (
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tools_web import make_web_fetch_tool_def
+
+    recorded = []
+
+    async def start(**kwargs):
+        assert kwargs["model"] == f"deepseek-web-{operation}"
+        return SimpleNamespace(fallback_provider_request_id="request-test")
+
+    async def record(**kwargs):
+        recorded.append(kwargs)
+
+    async def public(_url):
+        return ["93.184.216.34"]
+
+    async def transport(request):
+        assert request.headers["authorization"] == "Bearer test"
+        assert str(request.url).endswith(f"/v1/tools/{operation}")
+        if operation == "fetch":
+            return httpx.Response(
+                200, json={"title": "Norway guide", "content": "Original page evidence"}
+            )
+        payload = _provider_payload() if nonempty else {"results": []}
+        if nonempty:
+            payload["results"][0]["content"] = "Original page evidence"
+        return httpx.Response(200, json=payload)
+
+    monkeypatch.setattr(module, "start_provider_usage_attempt", start)
+    monkeypatch.setattr(module, "record_ai_usage", record)
+    monkeypatch.setattr(web_fetch, "_public_addresses", public)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        client = DeepSeekWebSearchClient(api_key="test", http=http)
+        tool = (
+            make_web_search_tool_def(client)
+            if operation == "search"
+            else make_web_fetch_tool_def(client)
+        )
+        snapshot = compile_tool_execution_snapshot(ToolRegistry((tool,)))
+        run = AttributionRun.open(run_id="web-citations", session_id="web-session")
+        handler = build_runtime_tool_handlers(
+            custom_tool_handlers=dict(snapshot.handlers),
+            attribution_run=run,
+            tool_defs=snapshot.tool_defs,
+        )[f"web_{operation}"]
+        arguments = (
+            {"query": "Norway"}
+            if operation == "search"
+            else {"url": "https://example.com/norway"}
+        )
+        await handler(arguments, call_id="web-call")
+    assert recorded[0]["usage"] == {"billable_requests": int(nonempty)}
+    assert recorded[0]["strict_credit_receipt"] is True
+    ticks, source = _resolve_cost(
+        provider="deepseek",
+        model=f"deepseek-web-{operation}",
+        raw_usage=recorded[0]["usage"],
+        normalized=NormalizedAiUsage(),
+        explicit_cost_usd_ticks=None,
+    )
+    assert (ticks, source) == (7_500_000 if nonempty else 0, "estimated")
+    if not nonempty:
+        assert run.evidence_count == 0
+        return
+    frozen = run.freeze()
+    evidence = frozen.evidence[0]
+    assert evidence.display_value == "Original page evidence"
+    assert evidence.locator == (
+        "sources.0.content" if operation == "search" else "content"
+    )
+    restored = AttributionRun.from_snapshot(frozen)
+    # Alias resolution follows the same evidence snapshot used by live/history answers.
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Original page evidence[cite:{frozen.handles[0].alias}]",
+        evidence=restored.freeze(),
+    )
+    replay = AttributedAnswer.model_validate_json(answer.model_dump_json())
+    assert replay.attribution.sources[0].uri == "https://example.com/norway"
+    assert replay.attribution.evidence[0].display_value == "Original page evidence"
+    assert replay.document == answer.document
+    assert len(replay.attribution.citation_groups) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [402, 429, 500])
+async def test_http_failures_are_not_empty_successes(monkeypatch, status):
+    uncertain = []
+
+    async def start(**_kwargs):
+        return SimpleNamespace(fallback_provider_request_id="failed-request")
+
+    async def mark(*_args, **kwargs):
+        uncertain.append(kwargs)
+
+    async def record(**_kwargs):
+        pytest.fail("Failed requests must not create a successful receipt")
+
+    monkeypatch.setattr(module, "start_provider_usage_attempt", start)
+    monkeypatch.setattr(module, "mark_provider_usage_attempt_uncertain", mark)
+    monkeypatch.setattr(module, "record_ai_usage", record)
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                status, json={"error": {"message": "failed"}}
+            )
+        )
+    ) as http:
+        with pytest.raises(httpx.HTTPStatusError):
+            await DeepSeekWebSearchClient(api_key="test", http=http).search("query")
+    assert len(uncertain) == 1
+
+
+def test_request_pricing_has_durable_version_and_historical_cost():
+    from vestry.infrastructure.ai_pricing import provider_pricing_version
+    from vestry.infrastructure.deepseek_pricing import historical_cost_join_sql
+
+    for model in ("deepseek-web-search", "deepseek-web-fetch"):
+        assert (
+            provider_pricing_version(provider="deepseek", model=model)
+            == "deepseek-web-request-2026-10-19"
+        )
+    assert "'deepseek-web-search', 'deepseek-web-fetch'" in historical_cost_join_sql()
+
+
+def test_search_page_truncation_keeps_the_exact_locator():
+    payload = _provider_payload()
+    payload["results"][0]["content"] = "a" * 60_001
+    parsed = {
+        "query": "source",
+        **parse_deepseek_web_search_response(payload, max_results=10),
+    }
+    tool = make_web_search_tool_def(SimpleNamespace())
+    validated = tool.results.validate_output(parsed)
+    observation = tool.evidence.extractors[0](validated)[0]
+    assert validated["truncated"] is True
+    assert observation.locator == "sources.0.content"
+    assert observation.display_value == "a" * 60_000
+    assert observation.metadata["truncated"] is True
