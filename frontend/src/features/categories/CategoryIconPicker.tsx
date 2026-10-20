@@ -14,6 +14,7 @@ import { VESTRY_ICON_CATALOG } from '@/components/icons/vestryIconCatalog'
 import { CategoryIconPreview, parseCategoryIconKey, defaultCategoryIcon } from './categoryIcons'
 
 const selectableIcons = VESTRY_ICON_CATALOG.filter(icon => !icon.historical)
+const iconTileClassName = 'flex aspect-square w-full items-center justify-center rounded-lg transition-colors hover:bg-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const iconsById = new Map(selectableIcons.map(icon => [icon.id, icon]))
 const iconSearchIndex = selectableIcons.map(icon => ({ icon,
   text: `${icon.label} ${icon.id} ${icon.displayGroup}`.toLowerCase(),
@@ -148,9 +149,9 @@ export function CategoryIconPicker({
                     const icon = iconsById.get(id as typeof selectableIcons[number]['id'])
                     return icon ? (
                       <button data-icon-tile key={id} type="button" aria-label={`Recent: ${icon.label}`} title={icon.label}
-                        className="flex aspect-square w-full items-center justify-center rounded-lg hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className={iconTileClassName}
                         onClick={() => selectIcon(id)}>
-                        <VestryIcon name={icon.id} size={24} monochromeColor="var(--category-icon-color)" />
+                        <VestryIcon usage="category" name={icon.id} size={24} monochromeColor="var(--category-icon-color)" />
                       </button>
                     ) : null
                   })}
@@ -164,9 +165,9 @@ export function CategoryIconPicker({
                   aria-label={`${icon.label}${icon.parentId ? ' (Mist blue)' : ''}`}
                   title={icon.label}
                   aria-pressed={selectedIcon === icon.id}
-                  className="flex aspect-square w-full items-center justify-center rounded-lg hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted"
+                  className={iconTileClassName}
                   onClick={() => selectIcon(icon.id)}>
-                  <VestryIcon name={icon.id} size={24} monochromeColor="var(--category-icon-color)" />
+                  <VestryIcon usage="category" name={icon.id} size={24} monochromeColor="var(--category-icon-color)" />
                 </button>
               ))}
             </div>

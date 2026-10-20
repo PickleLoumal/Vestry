@@ -1,4 +1,4 @@
-import { VestryIcon } from '@/components/icons/VestryIcon'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import type { ComponentProps } from 'react'
 import { budgetNotificationSummary } from './budgetNotificationSummary'
 import { installmentNotificationSummary } from './installmentNotificationSummary'
@@ -63,14 +63,15 @@ const NotificationMemoryDiff = lazy(() =>
   import('./NotificationMemoryDiff').then((module) => ({ default: module.NotificationMemoryDiff }))
 )
 
-// Notification-list-only duotone variant: raised page solid, facing page light grey.
-// Keep the original book geometry and outline; do not fill the open outer edge.
 function NotificationCategoryIcon(props: ComponentProps<typeof HugeiconsIcon>) {
-  return props.icon === AiBrain01Icon
-    ? <VestryIcon name="ui_brain" size={props.size ?? 20} classicIcon={AiBrain01Icon} className={props.className} />
-    : <HugeiconsIcon {...props} />
+  return <NavigationIcon
+    {...props}
+    icon={props.icon === notificationBookIcon ? BookOpen02Icon : props.icon}
+    classicIcon={props.icon}
+  />
 }
 
+// Preserve the existing duotone book when the user selects Classic.
 const notificationBookIcon: IconSvgElement = BookOpen02Icon.map(
   ([tag, attributes], index): IconSvgElement[number] => [tag, {
     ...attributes,

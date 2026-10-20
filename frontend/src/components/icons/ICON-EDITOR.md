@@ -1,6 +1,6 @@
 # Icon editor
 
-Settings → Icons (`/settings/icons`) edits device-local library defaults and per-symbol overrides. Drafts affect only this page; Save applies them to preference-aware Vestry SVGs. Classic remains available. The category picker follows rendering preferences; single-color modes use the saved category color, and other modes disable category recoloring. Original source SVGs remain unchanged.
+Settings → Category icons (`/settings/icons`) edits device-local category defaults and per-symbol overrides. Drafts affect only this page; Save applies them only to category SVGs and their picker/preview. All interface SVGs use monochrome currentColor, ignore saved rendering/color overrides, and do not subscribe to those preferences. A symbol used as a category can be customized without affecting the same symbol used as a button. Classic remains available. The category picker follows rendering preferences; single-color modes use the saved category color, and other modes disable category recoloring. Original source SVGs remain unchanged.
 
 The pooled SVG compiler retains authored `data-role` attributes. The renderer maps each gradient to its path role, changes stops and rotates the gradient around its authored center (including user-space gradients). It preserves masks, path geometry, stroke widths, opacity and optical translations. Solid paint uses the first color for both stops. Monochrome/hierarchical use the primary color; other modes retain separate role colors. Original theme palettes are used when custom colors are disabled.
 

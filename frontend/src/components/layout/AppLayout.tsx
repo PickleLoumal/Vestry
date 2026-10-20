@@ -1,4 +1,3 @@
-import { useTheme } from 'next-themes'
 import { AppNavigationLink } from './AppNavigationLink'
 import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
@@ -550,7 +549,7 @@ function SidebarAccountMenu({
           void handleLogout()
         }}
       >
-        <NavigationIcon icon="ui_log_out" classicIcon={LogoutSquare01Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon="ui_log_out" classicIcon={LogoutSquare01Icon} size={15} strokeWidth={1.6} className="w-4" aria-hidden />
         Log out
       </button>
     </div>
@@ -709,8 +708,6 @@ function NavIcon({
   badge?: boolean
   active?: boolean
 }) {
-  const { resolvedTheme } = useTheme()
-  const inheritColor = resolvedTheme === 'dark'
   if (badge) {
     return (
       <span className="relative flex size-4 shrink-0 items-center justify-center" aria-hidden>
@@ -720,7 +717,7 @@ function NavIcon({
             active ? 'bg-surface-pressed/80' : 'bg-muted/80'
           )}
         >
-          <NavigationIcon icon={icon} inheritColor={inheritColor} size={13} strokeWidth={1.8} className={className} />
+          <NavigationIcon icon={icon} size={13} strokeWidth={1.8} className={className} />
         </span>
       </span>
     )
@@ -728,7 +725,7 @@ function NavIcon({
 
   return (
     <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
-      <NavigationIcon icon={icon} inheritColor={inheritColor} size={15} strokeWidth={1.6} className={className} />
+      <NavigationIcon icon={icon} size={15} strokeWidth={1.6} className={className} />
     </span>
   )
 }

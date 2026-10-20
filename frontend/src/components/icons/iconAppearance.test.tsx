@@ -23,8 +23,8 @@ it('validates stored settings and drops unknown icons and invalid colors', () =>
 it('applies saved colors live, preserves masks and keeps picker previews independent', () => {
   const { container } = render(
     <>
-      <VestryIcon name="pencil" label="App icon" />
-      <VestryIcon name="pencil" label="Picker icon" respectPreference={false} />
+      <VestryIcon usage="category" name="pencil" label="App icon" />
+      <VestryIcon usage="category" name="pencil" label="Picker icon" respectPreference={false} />
     </>
   )
   const before = screen.getByRole('img', { name: 'Picker icon' }).innerHTML
@@ -56,7 +56,7 @@ it('supports per-icon overrides and solid paint in every mode', () => {
     'multicolor',
   ] as const) {
     const { container, unmount } = render(
-      <VestryIcon
+      <VestryIcon usage="category"
         name="housing"
         respectPreference={false}
         previewAppearance={{ ...defaults, mode, customColors: true, paint: 'solid' }}
@@ -72,11 +72,11 @@ it('supports per-icon overrides and solid paint in every mode', () => {
   act(() =>
     saveIconAppearance({ defaults, overrides: { housing: { ...defaults, mode: 'palette' } } })
   )
-  const { container } = render(<VestryIcon name="housing" />)
+  const { container } = render(<VestryIcon usage="category" name="housing" />)
   expect(container.querySelector('svg')).toHaveAttribute('data-vestry-mode', 'palette')
 })
 it('does not apply an unsuccessful save', () => {
-  const { container } = render(<VestryIcon name="housing" />)
+  const { container } = render(<VestryIcon usage="category" name="housing" />)
   const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw Error('full')
   })
@@ -87,7 +87,7 @@ it('does not apply an unsuccessful save', () => {
   spy.mockRestore()
 })
 it('rotates user-space gradients without losing their authored center or length', () => {
-  const {container} = render(<VestryIcon name="archive_box" respectPreference={false} previewAppearance={{...defaults,angle:0}} />)
+  const {container} = render(<VestryIcon usage="category" name="archive_box" respectPreference={false} previewAppearance={{...defaults,angle:0}} />)
   const gradient=container.querySelector('linearGradient[gradientUnits="userSpaceOnUse"]')
   expect(gradient).not.toBeNull()
   expect(Number(gradient?.getAttribute('y1'))).toBeCloseTo(Number(gradient?.getAttribute('y2')))
@@ -96,18 +96,18 @@ it('rotates user-space gradients without losing their authored center or length'
 it('adapts low-contrast custom colors without mutating saved swatches', () => {
   const config = {...defaults, mode:'monochrome' as const, paint:'solid' as const, customColors:true,
     colors:{...defaults.colors,primary:['#0f172a','#0f172a'] as [string,string]}}
-  const {container,rerender}=render(<VestryIcon name="housing" appearance="light" previewAppearance={config} />)
+  const {container,rerender}=render(<VestryIcon usage="category" name="housing" appearance="light" previewAppearance={config} />)
   expect(container.querySelector('stop')).toHaveAttribute('stop-color','#0f172a')
-  rerender(<VestryIcon name="housing" appearance="dark" previewAppearance={config} />)
+  rerender(<VestryIcon usage="category" name="housing" appearance="dark" previewAppearance={config} />)
   expect(container.querySelector('stop')).not.toHaveAttribute('stop-color','#0f172a')
   expect(config.colors.primary).toEqual(['#0f172a','#0f172a'])
   const lightConfig={...config,colors:{...config.colors,primary:['#ffffff','#eeeeee'] as [string,string]}}
-  rerender(<VestryIcon name="housing" appearance="light" previewAppearance={lightConfig} />)
+  rerender(<VestryIcon usage="category" name="housing" appearance="light" previewAppearance={lightConfig} />)
   expect(container.querySelector('stop')).not.toHaveAttribute('stop-color','#ffffff')
 })
 
 it('refreshes cached appearance when another window changes or clears storage', () => {
-  const {container} = render(<VestryIcon name="housing" />)
+  const {container} = render(<VestryIcon usage="category" name="housing" />)
   act(() => {
     localStorage.setItem(ICON_APPEARANCE_STORAGE_KEY, JSON.stringify({defaults:{...defaults,mode:'monochrome'},overrides:{}}))
     window.dispatchEvent(new StorageEvent('storage', {key:ICON_APPEARANCE_STORAGE_KEY}))
@@ -118,4 +118,17 @@ it('refreshes cached appearance when another window changes or clears storage', 
     window.dispatchEvent(new StorageEvent('storage', {key:null}))
   })
   expect(container.querySelector('svg')).toHaveAttribute('data-vestry-mode','multicolor')
+})
+
+it('keeps interface glyphs mono while category glyphs follow saved rendering, across updates', () => {
+  const { container } = render(<><VestryIcon name="housing" label="Interface" /><VestryIcon usage="category" name="housing" label="Category" /></>)
+  const ui = container.querySelector('[aria-label="Interface"]')!
+  const category = container.querySelector('[aria-label="Category"]')!
+  for (const mode of ['palette', 'hierarchical', 'multicolor'] as const) {
+    act(() => saveIconAppearance({defaults:{...defaults,mode},overrides:{}}))
+    expect(ui).toHaveAttribute('data-vestry-mode','monochrome')
+    expect(ui.querySelector('path[stroke="currentColor"]')).not.toBeNull()
+    expect(ui.querySelector('path[stroke^="url("]')).toBeNull()
+    expect(category).toHaveAttribute('data-vestry-mode',mode)
+  }
 })

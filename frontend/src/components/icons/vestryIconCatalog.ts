@@ -1,4 +1,4 @@
-// Edition59 catalog, derived from the supplied manifest. Keep original IDs stable.
+// Edition59 catalog plus Edition62 additions, derived from the supplied manifests. Keep original IDs stable.
 export const VESTRY_ICON_CATALOG = [
   {
     id: 'housing',
@@ -1802,6 +1802,69 @@ export const VESTRY_ICON_CATALOG = [
   {
     id: 'ui_shuffle',
     label: 'Shuffle',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_web_search',
+    label: 'Web Search',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_profile',
+    label: 'Profile',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_data_control',
+    label: 'Data Control',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_keys',
+    label: 'Keys',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'link',
+    label: 'Link',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'unlink',
+    label: 'Unlink',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_pinned',
+    label: 'Pinned',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_skills_procedure',
+    label: 'Skills',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_regenerate',
+    label: 'Regenerate',
     displayGroup: 'interface',
     historical: false,
     parentId: null,

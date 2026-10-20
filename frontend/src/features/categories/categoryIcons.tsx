@@ -68,7 +68,7 @@ export const CategoryIconPreview = memo(function CategoryIconPreview({ iconKey, 
     const ClassicIcon = getCategoryIcon(name)
     return <ClassicIcon size={size} style={{ color: color ?? defaultColorForName(name) }} strokeWidth={1.7} data-classic-category-icon />
   }
-  return <VestryIcon name={id ?? defaultCategoryIcon(name)} size={size} monochromeColor={color ?? defaultColorForName(name)} />
+  return <VestryIcon usage="category" name={id ?? defaultCategoryIcon(name)} size={size} monochromeColor={color ?? defaultColorForName(name)} />
 })
 
 const components = new Map<VestryIconName, AppIconComponent>()
@@ -95,7 +95,7 @@ export function getVestryCategoryIcon(key: string): AppIconComponent | null {
           return <ClassicIcon {...props} ref={ref} size={size} />
         }
         return (
-          <VestryIcon {...props} ref={ref} name={name} size={size} mode="multicolor" monochromeColor={props.color ?? props.style?.color}>
+          <VestryIcon {...props} usage="category" ref={ref} name={name} size={size} mode="multicolor" monochromeColor={props.color ?? props.style?.color}>
             {children}
           </VestryIcon>
         )

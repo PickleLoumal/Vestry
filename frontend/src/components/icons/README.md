@@ -1,18 +1,36 @@
 # Vestry icon library
 
-The active catalog is Edition59 (258 symbols); see EDITION59.md. Edition52 sources and the original import record below are retained.
+The active catalog is Edition59 plus Edition62 additions (267 symbols); see EDITION62.md and EDITION59.md. Edition52 sources and the original import record below are retained.
 
 The complete supplied archive is preserved in `public/icons/vestry/edition52`, including its manifest, source, export script, HTML catalog and PDF. All 2,360 SVGs were SHA256-checked against the manifest on import. Original stable IDs and the historical `transport` entry are retained.
 
 Use `<VestryIcon name="housing" />`. Modes: automatic, monochrome, hierarchical, palette and multicolor. `appearance` optionally overrides the app theme. Default: multicolor, 24px. `label` gives a standalone icon an accessible name; otherwise icons are decorative. Original fixed 600 weight is preserved. All icons render as inline React SVG nodes; gradients, masks and clip paths get instance-local IDs via useId. Monochrome inherits currentColor while preserving mask luminance. No background images or SVG image references are used.
 
-`vestryIconCatalog.ts` provides all 236 typed IDs and metadata. The original interactive catalog is available at `/icons/vestry/edition52/html/Vestry-Icons-Edition52.html`.
+`vestryIconCatalog.ts` provides all 267 typed IDs and metadata. Settings → Category icons searches and previews the complete active catalog. The original interactive catalog is available at `/icons/vestry/edition52/html/Vestry-Icons-Edition52.html`.
 
 `NavigationIcon` is a temporary migration boundary accepting either a Vestry ID or existing Hugeicons data. Navigation uses the supplied multicolor gradient SVGs (the approved source configuration selects Tertiary; authored layer colors are retained), follows the app theme and preserves original layout slots, colors and interaction styling. Edition52 navigation artwork is scaled 1.2x around its center to compensate for internal whitespace (a 15px slot renders an 18px canvas). New mappings should use Vestry IDs; remove the fallback after remaining consumers migrate.
 
 First migration: new chat, notifications, memory, overview, transactions, accounts, categories, budgeting, goals, subscriptions and installments; matching workspace tabs; settings, usage gauge, docs, more actions, sidebar expand/collapse, mobile menu, back/forward, tab add/close. Automations, Apple/mobile, help, contact, privacy, logout, upgrade and sharp directional arrows keep existing icons.
 
 Navigation metadata from legacy Hugeicons is resolved through `navigationIconMigration.ts` in the shared breadcrumb header, global search, settings layout, as well as sidebar and tabs.
+
+Settings navigation uses explicit Vestry IDs, including Profile, Keys, Skills
+and Data controls from Edition62. Search results share those IDs; Back and
+the settings search/clear controls also use Vestry. All retain their Classic
+counterparts. Notification category avatars and Sources / Web use the shared
+navigation renderer; subscription brand logos remain separate.
+
+Chat pin actions use `ui_pinned`, with a filled head for pinned state. Their
+local viewBox removes excess whitespace and matches Archive's longest painted
+side in the existing 15px slot. Unarchive uses `ui_restore`. The response footer
+uses `copy`, `ui_thumb_up`, `ui_thumb_down` and `ui_regenerate`; feedback animation
+and active-state filling remain in their existing owners.
+
+Sonner operation and default status artwork is owned by `ui/toast-icons.tsx`,
+including loading and close controls. The workbook notification adapter selects
+the same status artwork. The Toaster portals to a no-drag layer after app chrome
+and isolates action pointer-down events from Sonner's swipe capture; nested
+button labels remain interactive without a pointer-events CSS workaround.
 
 KPI title icons use `kpiIconMigration.ts` through `OverviewKpiCard`, covering Overview, accounts, transactions, budgeting, subscriptions, installments and AI usage. The original multicolor gradient resources follow the app theme and use the same 1.2x artwork scale. KPI calendar/recurrence/invoice mappings are separate from navigation. Financial data, trends and layout are unchanged.
 
@@ -22,7 +40,7 @@ Navigation pencil artwork uses a 1.5x optical scale (other navigation icons rema
 
 Titlebar sidebar expand/collapse and back/forward icons use native 1x scale; their button hit areas and layout are unchanged.
 
-Regenerate the deduplicated inline node registry after artwork changes with `python3 frontend/scripts/generate-vestry-inline-icons.py` from the repo root. The trusted source compiler validates SVG element types. All 2,360 library variants and two corrected navigation pencils share nodes in an approximately 880 KB JSON registry.
+Regenerate the deduplicated inline node registry after artwork changes with `python3 frontend/scripts/generate-vestry-inline-icons.py` from the repo root. The trusted source compiler validates SVG element types and rejects duplicate variant keys. Edition59, the Edition62 additions and two corrected navigation pencils compile into 2,672 inline variants.
 
 The lifestyle silhouette has stroked vertical bounds 4.54–16.675 within its 24px canvas. Its inline artwork is translated down 1.3925 SVG units to center the visible geometry; size and original library files remain unchanged.
 

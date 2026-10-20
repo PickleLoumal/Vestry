@@ -1,4 +1,7 @@
-/** Shared rounded silhouette keeps the two feedback gestures visually paired. */
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import { useIconStyle } from '@/components/icons/iconStylePreference'
+
+/** Shared feedback artwork retains the existing active state and animation owners. */
 export function ResponseThumbIcon({
   direction,
   active,
@@ -6,6 +9,17 @@ export function ResponseThumbIcon({
   direction: 'up' | 'down'
   active: boolean
 }) {
+  const iconStyle = useIconStyle()
+  if (iconStyle === 'vestry') {
+    return (
+      <VestryIcon
+        name={direction === 'up' ? 'ui_thumb_up' : 'ui_thumb_down'}
+        size={16}
+        className={active ? '[&_[data-role=primary]]:fill-current' : undefined}
+        aria-hidden
+      />
+    )
+  }
   return (
     <svg
       width={16}

@@ -45,3 +45,12 @@ The small stop, close and chevron glyphs retain internal whitespace; they are no
 Regenerate measurements using the repo venv: python frontend/scripts/audit-vestry-icon-geometry.py --all-variants --output /tmp/vestry-icon-geometry.json. The JSON alongside this report records every symbol, including retained ones.
 
 After applying translations, all 220 affected theme/mode variants were remeasured: corrected axes are centered within 0.05 SVG units, dimensions stay within the 0.06-unit raster sampling tolerance, and no clipping was introduced.
+
+## Edition59 log-out correction
+
+Screenshot feedback identified left-heavy ink in `ui_log_out`. Its original
+monochrome painted bounds are centered (X offset −0.025), while its alpha centroid is
+−1.803 SVG units. A shared +1.8-unit X translation balances that ink without
+changing size or strokes. The account-menu icon also occupies the same 16px
+layout slot as Help while retaining a 15px canvas height. Raster measurements
+remain evidence of geometry; rendered visual acceptance is separate.

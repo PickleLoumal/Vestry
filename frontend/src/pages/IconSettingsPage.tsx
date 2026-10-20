@@ -1,6 +1,6 @@
 import { updateIconAppearanceDelays } from '@/components/icons/iconAppearanceMotion'
-import { useEffect, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useId, useRef, useState } from 'react'
+import { LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { useTheme } from 'next-themes'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
@@ -66,6 +66,7 @@ export function IconSettingsPage() {
   const theme = previewTheme ?? (resolvedTheme === 'dark' ? 'dark' : 'light')
   const [message, setMessage] = useState('')
   const reducedMotion = useReducedMotion()
+  const categoryTabsId = useId()
   const iconStyle = useIconStyle()
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
   const previousSaved = useRef(saved)
@@ -135,7 +136,7 @@ export function IconSettingsPage() {
   }
   return (
     <SettingsPage
-      title="Icons"
+      title="Category icons"
       className="icon-settings-page"
       headerActions={
         <VestrySearchInput
@@ -176,8 +177,8 @@ export function IconSettingsPage() {
         </p>
       )}
       <div className="icon-editor-layout">
-        <nav aria-label="Icon categories" className="icon-editor-categories">
-          <p className="mb-3 shrink-0 text-xs leading-4 text-muted-foreground">Categories</p>
+        <LayoutGroup id={categoryTabsId}>
+        <motion.nav layoutScroll aria-label="Icon categories" className="icon-editor-categories">
           {['all', ...groups].map((item) => (
             <Button
               variant="ghost"
@@ -185,14 +186,26 @@ export function IconSettingsPage() {
               type="button"
               key={item}
               aria-pressed={group === item}
-              onClick={() => setGroup(item)}
+              onClick={(event) => {
+                setGroup(item)
+                event.currentTarget.scrollIntoView?.({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'nearest', inline: 'nearest' })
+              }}
               className={cn(
-                'icon-editor-category flex h-8 min-h-8 w-full select-none items-center justify-between gap-2 rounded-[10px] border-0 py-1 pl-2.5 pr-2 text-left text-[13px] font-medium capitalize transition-colors duration-150',
+                'icon-editor-category relative isolate flex h-8 min-h-8 shrink-0 select-none items-center gap-2 rounded-full border-0 px-3 py-1 text-[13px] font-medium capitalize transition-colors duration-150',
                 group === item
-                  ? 'bg-surface-pressed/50 text-foreground hover:bg-surface-pressed/50'
+                  ? 'bg-transparent text-foreground hover:bg-transparent'
                   : 'text-secondary-text hover:bg-surface-pressed/30 hover:text-foreground'
               )}
             >
+              {group === item && (
+                <motion.span
+                  layoutId="category-pill"
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 -z-10 rounded-full bg-surface-pressed/50"
+                  initial={false}
+                  transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 38 }}
+                />
+              )}
               <span className="flex min-w-0 items-center gap-2">
                 <VestryIcon
                   name={categoryIcons[item] ?? 'ui_categories'}
@@ -208,7 +221,8 @@ export function IconSettingsPage() {
               </span>
             </Button>
           ))}
-        </nav>
+        </motion.nav>
+        </LayoutGroup>
         <section className="icon-editor-library min-w-0" aria-label="Icon library preview">
           <div ref={grid} onScroll={updateDelays} className="icon-editor-grid">
             {filtered.map((icon) => (
@@ -227,6 +241,7 @@ export function IconSettingsPage() {
                   name={icon.id}
                   size={34}
                   respectPreference={false}
+                  usage="category"
                   previewAppearance={effectiveIconAppearance(draft, icon.id)}
                 />
                 <span>{icon.label}</span>
@@ -258,6 +273,7 @@ export function IconSettingsPage() {
                 size={64}
                 respectPreference={false}
                 appearance={theme}
+                usage="category"
                 previewAppearance={effectiveIconAppearance(draft, selected)}
               />
             </motion.div>
@@ -269,6 +285,7 @@ export function IconSettingsPage() {
                   size={size}
                   respectPreference={false}
                   appearance={theme}
+                  usage="category"
                   previewAppearance={effectiveIconAppearance(draft, selected)}
                 />
               ))}
@@ -295,8 +312,8 @@ export function IconSettingsPage() {
               value={scope}
               onValueChange={(value) => setScope(value as typeof scope)}
               options={[
-                { value: 'all', label: 'All icons' },
-                { value: 'selected', label: 'Selected icon' },
+                { value: 'all', label: 'All category icons' },
+                { value: 'selected', label: 'Selected category icon' },
               ]}
               triggerClassName="h-8 w-full"
             />

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { VestryIcon } from './VestryIcon'
 import { NavigationIcon } from './NavigationIcon'
 import data from './vestryInlineData.json'
+import { VESTRY_ICON_CATALOG } from './vestryIconCatalog'
 import offsets from './vestryOpticalOffsets.json'
 import audit from './geometry-audit/edition52.json'
 
@@ -10,7 +11,7 @@ vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
 
 describe('VestryIcon', () => {
   it('renders actual themed SVG paths and gradients without external image references', () => {
-    const { container } = render(<VestryIcon name="housing" label="Housing" />)
+    const { container } = render(<VestryIcon usage="category" name="housing" label="Housing" />)
     const icon = screen.getByRole('img', { name: 'Housing' })
     expect(icon.tagName.toLowerCase()).toBe('svg')
     expect(icon).toHaveAttribute('data-vestry-appearance', 'dark')
@@ -20,7 +21,7 @@ describe('VestryIcon', () => {
     expect(icon.style.backgroundImage).toBe('')
   })
   it('inherits monochrome color, preserves mask luminance and supports appearance override', () => {
-    const { container } = render(<VestryIcon name="pencil" mode="monochrome" appearance="light" size={15} />)
+    const { container } = render(<VestryIcon usage="category" name="pencil" mode="monochrome" appearance="light" size={15} />)
     const icon = container.querySelector('svg')!
     expect(icon).toHaveAttribute('data-vestry-appearance', 'light')
     expect(icon.querySelector('path[stroke="currentColor"]')).not.toBeNull()
@@ -31,9 +32,9 @@ describe('VestryIcon', () => {
   })
   it('lets class and container CSS size artwork while keeping explicit style overrides', () => {
     const { container } = render(<>
-      <VestryIcon name="ui_file_csv" size={16} className="size-6" />
+      <VestryIcon usage="category" name="ui_file_csv" size={16} className="size-6" />
       <NavigationIcon icon="ui_book_open" size={16} className="size-5" />
-      <VestryIcon name="social" size={16} style={{ width: 30, height: 30 }} />
+      <VestryIcon usage="category" name="social" size={16} style={{ width: 30, height: 30 }} />
     </>)
     const icons = container.querySelectorAll('svg')
     for (const icon of [...icons].slice(0, 2)) {
@@ -47,17 +48,17 @@ describe('VestryIcon', () => {
   })
   it('uses category color only for monochrome rendering, including saved appearance', () => {
     const appearance = { mode: 'monochrome' as const, paint: 'gradient' as const, customColors: false, angle: 90, colors: { primary: ['#000000', '#ffffff'] as [string, string], secondary: ['#000000', '#ffffff'] as [string, string], tertiary: ['#000000', '#ffffff'] as [string, string] } }
-    const { container, rerender } = render(<VestryIcon name="shopping" monochromeColor="#518568" previewAppearance={appearance} />)
+    const { container, rerender } = render(<VestryIcon usage="category" name="shopping" monochromeColor="#518568" previewAppearance={appearance} />)
     expect(container.querySelector('svg')!.style.color).toBe('rgb(81, 133, 104)')
     expect(container.querySelector('path[stroke="currentColor"]')).not.toBeNull()
-    rerender(<VestryIcon name="shopping" monochromeColor="#123456" previewAppearance={appearance} />)
+    rerender(<VestryIcon usage="category" name="shopping" monochromeColor="#123456" previewAppearance={appearance} />)
     expect(container.querySelector('svg')!.style.color).toBe('rgb(18, 52, 86)')
-    rerender(<VestryIcon name="shopping" monochromeColor="#123456" previewAppearance={{ ...appearance, mode: 'multicolor' }} />)
+    rerender(<VestryIcon usage="category" name="shopping" monochromeColor="#123456" previewAppearance={{ ...appearance, mode: 'multicolor' }} />)
     expect(container.querySelector('svg')!.style.color).toBe('')
     expect(container.querySelector('path[stroke^="url("]')).not.toBeNull()
   })
   it('isolates all gradient and mask references between repeated instances', () => {
-    const { container } = render(<><VestryIcon name="pencil" /><VestryIcon name="pencil" /></>)
+    const { container } = render(<><VestryIcon usage="category" name="pencil" /><VestryIcon usage="category" name="pencil" /></>)
     const ids = [...container.querySelectorAll('[id]')].map((node) => node.id)
     expect(new Set(ids).size).toBe(ids.length)
     for (const svg of container.querySelectorAll('svg')) {
@@ -75,14 +76,21 @@ describe('VestryIcon', () => {
     expect(container.querySelector('svg')!.style.backgroundImage).toBe('')
   })
   it('centers the lifestyle silhouette without changing its size', () => {
-    const { container } = render(<VestryIcon name="lifestyle" size={20} />)
+    const { container } = render(<VestryIcon usage="category" name="lifestyle" size={20} />)
     expect(container.querySelector('svg > g')).toHaveAttribute('transform', 'translate(0 1.3925)')
     expect(container.querySelector('svg')).toHaveAttribute('width', '20')
   })
 })
 
 it('includes every library variant with self-contained SVG references', () => {
-  expect(Object.keys(data.icons)).toHaveLength(2582)
+  expect(Object.keys(data.icons)).toHaveLength(VESTRY_ICON_CATALOG.length * 10 + 2)
+  for (const icon of VESTRY_ICON_CATALOG) {
+    for (const mode of ['automatic', 'monochrome', 'hierarchical', 'palette', 'multicolor']) {
+      for (const theme of ['light', 'dark']) {
+        expect(data.icons).toHaveProperty(`${mode}/${theme}/${icon.id}`)
+      }
+    }
+  }
   const nodes = data.nodes as [string, Record<string, unknown>, number[]][]
   for (const root of Object.values(data.icons)) {
     const ids = new Set<string>()
@@ -104,7 +112,7 @@ it('includes every library variant with self-contained SVG references', () => {
 
 
 it('keeps audited corrections translation-only and inside the canvas', () => {
-  expect(Object.keys(offsets)).toHaveLength(22)
+  expect(Object.keys(offsets)).toHaveLength(23)
   for (const row of audit.rows.filter((row) => row.decision === 'translation')) {
     const offset = offsets[row.name as keyof typeof offsets]
     for (let axis = 0; axis < 2; axis++) {
@@ -119,37 +127,37 @@ it('keeps audited corrections translation-only and inside the canvas', () => {
 
 it('keeps rendering when a runtime icon ID is unavailable', () => {
   // Simulate a stale persisted identifier or a hot-reload mismatch.
-  const { container } = render(<VestryIcon name={'missing-icon' as import('./vestryIconCatalog').VestryIconName} />)
+  const { container } = render(<VestryIcon usage="category" name={'missing-icon' as import('./vestryIconCatalog').VestryIconName} />)
   expect(container.querySelector('svg path')).not.toBeNull()
 })
 
 it('renders the authored dark palette exactly and retains distinct gradient endpoints', () => {
-  const { container, rerender } = render(<VestryIcon name="housing" appearance="dark" respectPreference={false} />)
+  const { container, rerender } = render(<VestryIcon usage="category" name="housing" appearance="dark" respectPreference={false} />)
   const stops = () => [...container.querySelectorAll('stop')].map((stop) => stop.getAttribute('stop-color'))
   expect(stops()).toEqual(['#c4d3cd', '#a2b5aa'])
-  rerender(<VestryIcon name="housing" appearance="light" respectPreference={false} />)
+  rerender(<VestryIcon usage="category" name="housing" appearance="light" respectPreference={false} />)
   expect(stops()).not.toContain('#c4d3cd')
   expect(new Set(stops()).size).toBe(2)
 })
 
-it('lets sidebar navigation artwork inherit the row color without changing ordinary icons', () => {
+it('keeps all navigation artwork monochrome and inheriting row color', () => {
   const { container } = render(<><NavigationIcon icon="housing" inheritColor /><NavigationIcon icon="housing" /></>)
   const icons = container.querySelectorAll('svg')
   expect(icons[0]).toHaveAttribute('data-vestry-mode', 'monochrome')
   expect(icons[0].querySelector('path')).toHaveAttribute('stroke', 'currentColor')
-  expect(icons[1]).toHaveAttribute('data-vestry-mode', 'multicolor')
-  expect(icons[1].querySelector('path')?.getAttribute('stroke')).toMatch(/^url\(#/)
+  expect(icons[1]).toHaveAttribute('data-vestry-mode', 'monochrome')
+  expect(icons[1].querySelector('path')).toHaveAttribute('stroke', 'currentColor')
 })
 
 
 it.each(['automatic', 'monochrome', 'hierarchical', 'palette', 'multicolor'] as const)('keeps navigation pencil weight consistent in %s', (mode) => {
-  const { container, rerender } = render(<VestryIcon name="pencil" mode={mode} opticalVariant="navigation" respectPreference={false} appearance="light" />)
+  const { container, rerender } = render(<VestryIcon usage="category" name="pencil" mode={mode} opticalVariant="navigation" respectPreference={false} appearance="light" />)
   for (const theme of ['light', 'dark'] as const) {
-    rerender(<VestryIcon name="pencil" mode={mode} opticalVariant="navigation" respectPreference={false} appearance={theme} />)
+    rerender(<VestryIcon usage="category" name="pencil" mode={mode} opticalVariant="navigation" respectPreference={false} appearance={theme} />)
     const strokes = container.querySelectorAll('[stroke-width]')
     expect(strokes.length).toBeGreaterThan(0)
     for (const stroke of strokes) expect(stroke).toHaveAttribute('stroke-width', '1.72')
   }
-  rerender(<VestryIcon name="pencil" mode={mode} respectPreference={false} />)
+  rerender(<VestryIcon usage="category" name="pencil" mode={mode} respectPreference={false} />)
   expect(container.querySelector('[stroke-width]')).toHaveAttribute('stroke-width', '2.15')
 })

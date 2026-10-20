@@ -474,13 +474,16 @@ def test_category_icon_catalog_matches_shipped_library() -> None:
     from vestry.ledger.category_icons import VESTRY_CATEGORY_ICON_IDS
     from vestry.ledger.repositories.category import _coerce_category_icon_key
 
-    manifest = json.loads(
-        (
-            Path(__file__).parents[1]
-            / "frontend/public/icons/vestry/edition59/manifest.json"
-        ).read_text()
-    )
-    assert {entry["id"] for entry in manifest["files"]} == VESTRY_CATEGORY_ICON_IDS
+    shipped_ids = set()
+    for edition in ("edition59", "edition62"):
+        manifest = json.loads(
+            (
+                Path(__file__).parents[1]
+                / f"frontend/public/icons/vestry/{edition}/manifest.json"
+            ).read_text()
+        )
+        shipped_ids.update(entry["id"] for entry in manifest["files"])
+    assert shipped_ids == VESTRY_CATEGORY_ICON_IDS
     for icon_id in VESTRY_CATEGORY_ICON_IDS:
         key = f"vestry:{icon_id}"
         assert _coerce_category_icon_key(key) == key

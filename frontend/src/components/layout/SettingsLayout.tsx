@@ -121,7 +121,8 @@ export function SettingsLayout() {
             >
               <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
                 <NavigationIcon
-                  icon={ArrowLeft01Icon}
+                  icon="ui_back"
+                  classicIcon={ArrowLeft01Icon}
                   size={15}
                   strokeWidth={1.6}
                   className="text-secondary-text"
@@ -132,6 +133,7 @@ export function SettingsLayout() {
             <VestrySearchInput
               ref={searchInput}
               label="Search settings"
+              iconLibrary="vestry"
               placeholder="Search settings"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -161,6 +163,7 @@ export function SettingsLayout() {
                         >
                           <NavigationIcon
                             icon={result.icon}
+                            classicIcon={result.classicIcon}
                             size={15}
                             strokeWidth={1.6}
                             className="mt-0.5 shrink-0"
@@ -212,6 +215,7 @@ export function SettingsLayout() {
                             >
                               <NavigationIcon
                                 icon={item.icon}
+                                classicIcon={item.classicIcon}
                                 size={15}
                                 strokeWidth={1.6}
                                 className={isActive ? 'text-foreground' : 'text-secondary-text'}

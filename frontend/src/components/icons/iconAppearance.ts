@@ -124,8 +124,10 @@ function subscribe(notify: () => void) {
     }
   }
 }
-export function useIconAppearance() {
-  return useSyncExternalStore(subscribe, snapshot, () => empty)
+const noSubscription = () => () => {}
+const emptySnapshot = () => empty
+export function useIconAppearance(enabled = true) {
+  return useSyncExternalStore(enabled ? subscribe : noSubscription, enabled ? snapshot : emptySnapshot, emptySnapshot)
 }
 export function saveIconAppearance(document: IconAppearanceDocument) {
   const normalized = parseIconAppearanceDocument(document)

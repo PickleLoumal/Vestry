@@ -1,9 +1,9 @@
 import { WorkspaceSourceGroup } from "@/components/chat-workspace/WorkspaceChrome";
+import { NavigationIcon } from "@/components/icons/NavigationIcon";
 import { vestrySelectionMenuOptionClassName } from "@/components/ui/vestry-selection-menu";
 import { SourceFavicon } from "@/components/widgets/SourceFavicon";
 import { cn } from "@/lib/utils";
 import { Globe02Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
 import type { ChatSourceBrowseEntry } from "./chatSources";
 
 export function WebSourcesList({
@@ -15,7 +15,7 @@ export function WebSourcesList({
 		<WorkspaceSourceGroup
 			label="Web"
 			count={sources.length}
-			icon={<HugeiconsIcon icon={Globe02Icon} size={16} aria-hidden="true" />}
+			icon={<NavigationIcon icon="ui_web_search" classicIcon={Globe02Icon} size={16} aria-hidden />}
 			preview={
 				<span className="flex -space-x-1.5" aria-hidden="true">
 					{sources.slice(0, 3).map((source) => (

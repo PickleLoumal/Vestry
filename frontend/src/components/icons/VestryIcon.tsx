@@ -11,6 +11,7 @@ import type { VestryIconMode, VestryIconName } from './vestryIconCatalog'
 
 export interface VestryIconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
   name: VestryIconName
+  usage?: 'interface' | 'category'
   size?: number | string
   mode?: VestryIconMode
   appearance?: 'light' | 'dark'
@@ -119,6 +120,7 @@ function renderNode(
 export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(function VestryIcon(
   {
     name,
+    usage = 'interface',
     size = 24,
     mode = 'multicolor',
     appearance,
@@ -137,14 +139,15 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
   ref
 ) {
   const iconStyle = useIconStyle()
-  const savedAppearance = useIconAppearance()
-  let config = inheritColor ? undefined :
+  const savedAppearance = useIconAppearance(usage === 'category')
+  const interfaceIcon = usage === 'interface'
+  let config = interfaceIcon || inheritColor ? undefined :
     previewAppearance ??
     (respectPreference
       ? (savedAppearance.overrides[name] ?? savedAppearance.defaults ?? undefined)
       : undefined)
-  mode = inheritColor ? 'monochrome' : config?.mode ?? mode
-  const categoryMonochrome = supportsSingleIconColor(mode) && Boolean(monochromeColor)
+  mode = interfaceIcon || inheritColor ? 'monochrome' : config?.mode ?? mode
+  const categoryMonochrome = supportsSingleIconColor(mode) && !interfaceIcon && Boolean(monochromeColor)
   if (categoryMonochrome) config = undefined
   const { resolvedTheme } = useTheme()
   const prefix = `vestry-${useId()}-`
@@ -157,7 +160,7 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
         size={classicSize ?? size}
         strokeWidth={1.7}
         className={props.className}
-        style={{ ...style, ...(monochromeColor ? { color: monochromeColor } : {}), scale: 1 }}
+        style={{ ...style, ...(!interfaceIcon && monochromeColor ? { color: monochromeColor } : {}), scale: 1 }}
         role={label ? 'img' : undefined}
         aria-label={label}
         aria-hidden={label ? undefined : true}
@@ -187,6 +190,7 @@ export const VestryIcon = memo(forwardRef<SVGSVGElement, VestryIconProps>(functi
       aria-label={label}
       aria-hidden={label ? undefined : true}
       data-vestry-icon={name}
+      data-vestry-usage={usage}
       data-vestry-mode={mode}
       data-vestry-appearance={theme}
       // SVG dimensions are defaults; class and container CSS must remain able to size icons.

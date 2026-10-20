@@ -59,6 +59,9 @@ import type { ReactNode } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 
+// Crop excess pin whitespace and match the archive's longest painted side in a 15px slot.
+const SESSION_PIN_VIEW_BOX = '2.825 0.95 20.85 20.85'
+
 const formatRelativeTime = (dateString: string | undefined): string => {
   if (!dateString) return ''
 
@@ -1310,11 +1313,13 @@ export function ChatSessionSidebar({
               {pendingAction === 'pin' || pendingAction === 'unpin' ? (
                 <RunningSpinner aria-label="Updating pinned chat" className="size-3.5" />
               ) : (
-                <HugeiconsIcon
-                  icon={session.isPinned ? PinOffIcon : PinIcon}
+                <VestryIcon
+                  name="ui_pinned"
+                  viewBox={SESSION_PIN_VIEW_BOX}
+                  classicIcon={session.isPinned ? PinOffIcon : PinIcon}
                   size={15}
                   strokeWidth={1.5}
-                  className="size-[15px]"
+                  className={cn('size-[15px]', session.isPinned && '[&_[data-role=primary]]:fill-current')}
                   data-pin-state={session.isPinned ? 'pinned' : 'unpinned'}
                   aria-hidden
                 />

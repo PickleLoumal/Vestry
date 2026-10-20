@@ -1,3 +1,6 @@
+import { ArrowReloadHorizontalIcon } from '@/components/common/sharpArrowIcons'
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
 import {
   Add01Icon,
   AddMoneyCircleIcon,
@@ -5,6 +8,7 @@ import {
   Archive03Icon,
   ArchiveRestoreIcon,
   ArrangeIcon,
+  Cancel01Icon,
   CancelCircleIcon,
   CheckmarkCircle01Icon,
   Clock01Icon,
@@ -24,53 +28,44 @@ import {
   Undo03Icon,
   Upload01Icon,
 } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { CircleCheck } from '@/components/icons/AppIcons'
-import { ArrowReloadHorizontalIcon } from '@/components/common/sharpArrowIcons'
+import type { IconSvgElement } from '@hugeicons/react'
 
-const icon = (value: IconSvgElement) => (
-  <HugeiconsIcon icon={value} size={16} strokeWidth={1.5} aria-hidden />
+const icon = (name: VestryIconName, value: IconSvgElement, className?: string, size = 16) => (
+  <VestryIcon name={name} classicIcon={value} size={size} className={className} aria-hidden />
 )
 
 // Call sites choose the operation explicitly; never infer it from translated copy.
 export const toastIcons = {
-  copy: <CircleCheck className="size-4" aria-hidden />,
-  archive: icon(Archive03Icon),
-  restore: icon(ArchiveRestoreIcon),
-  delete: icon(Delete02Icon),
-  undo: icon(Undo03Icon),
-  add: icon(Add01Icon),
-  addTransaction: icon(AddMoneyCircleIcon),
-  edit: icon(PencilEdit01Icon),
-  save: icon(FloppyDiskIcon),
-  budget: icon(DashboardSpeed01Icon),
-  move: icon(FolderTransferIcon),
-  organize: icon(ArrangeIcon),
-  queue: icon(Clock01Icon),
-  pause: icon(PauseIcon),
-  resume: icon(PlayIcon),
-  reset: icon(ArrowReloadHorizontalIcon),
-  sync: icon(ArrowReloadHorizontalIcon),
-  send: icon(SentIcon),
-  upload: icon(Upload01Icon),
-  download: icon(Download01Icon),
-  thumbsUp: icon(ThumbsUpIcon),
-  thumbsDown: icon(ThumbsDownIcon),
-  verify: icon(CheckmarkCircle01Icon),
+  copy: icon('fin_payment_approved', CheckmarkCircle01Icon),
+  archive: icon('archive_box', Archive03Icon),
+  restore: icon('ui_restore', ArchiveRestoreIcon),
+  delete: icon('trash', Delete02Icon),
+  undo: icon('ui_back', Undo03Icon),
+  add: icon('ui_add', Add01Icon),
+  addTransaction: icon('fin_exchange', AddMoneyCircleIcon),
+  edit: icon('pencil', PencilEdit01Icon),
+  save: icon('save', FloppyDiskIcon),
+  budget: icon('ui_budget_gauge', DashboardSpeed01Icon),
+  move: icon('folder', FolderTransferIcon),
+  organize: icon('ui_categories', ArrangeIcon),
+  queue: icon('ui_clock', Clock01Icon),
+  pause: icon('status_paused', PauseIcon),
+  resume: icon('ui_forward', PlayIcon),
+  reset: icon('ui_regenerate', ArrowReloadHorizontalIcon),
+  sync: icon('status_syncing', ArrowReloadHorizontalIcon),
+  send: icon('send', SentIcon),
+  upload: icon('upload', Upload01Icon),
+  download: icon('inbox', Download01Icon),
+  thumbsUp: icon('ui_thumb_up', ThumbsUpIcon),
+  thumbsDown: icon('ui_thumb_down', ThumbsDownIcon),
+  verify: icon('fin_payment_approved', CheckmarkCircle01Icon),
 }
 
 export const toastStatusIcons = {
-  success: icon(CheckmarkCircle01Icon),
-  info: icon(InformationCircleIcon),
-  warning: icon(Alert02Icon),
-  error: icon(CancelCircleIcon),
-  loading: (
-    <HugeiconsIcon
-      icon={Loading03Icon}
-      size={16}
-      strokeWidth={1.5}
-      className="animate-spin"
-      aria-hidden
-    />
-  ),
+  success: icon('fin_payment_approved', CheckmarkCircle01Icon),
+  info: icon('bell', InformationCircleIcon),
+  warning: icon('ui_warning', Alert02Icon),
+  error: icon('ui_close', CancelCircleIcon),
+  loading: icon('ui_loading', Loading03Icon, 'animate-spin'),
+  close: icon('ui_close', Cancel01Icon, undefined, 12),
 }

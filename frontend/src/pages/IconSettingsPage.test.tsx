@@ -57,7 +57,7 @@ it('filters the catalog and saves a selected-icon override without changing libr
     screen.getAllByRole('button').filter((el) => el.hasAttribute('data-icon-tile'))
   ).toHaveLength(1)
   await user.click(screen.getByRole('combobox', { name: 'Apply changes to' }))
-  await user.click(screen.getByRole('button', { name: 'Selected icon', exact: true }))
+  await user.click(screen.getByRole('button', { name: 'Selected category icon', exact: true }))
   await user.click(screen.getByRole('combobox', { name: 'Rendering mode' }))
   await user.click(screen.getByRole('button', { name: 'Monochrome', exact: true }))
   await user.click(screen.getByRole('button', { name: 'Save changes' }))

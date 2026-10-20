@@ -1,4 +1,5 @@
 import { ComputerIcon } from '@/components/common/computerIcon'
+import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
 import type { ModelSlotApi } from '@/components/settings/modelPreferences'
 import { isModelSettingsSlot } from '@/components/settings/modelPreferences'
 import {
@@ -12,44 +13,114 @@ import {
   Key01Icon,
   Knowledge02Icon,
   SecurityCheckIcon,
-  UserCircleIcon,
   Sun03Icon,
+  UserCircleIcon,
 } from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
 
-type SidebarIcon = typeof UserCircleIcon
 export type SettingsField = { id: string; text: string; keywords?: readonly string[] }
 export type SettingsNavItem = {
   text: string
   href: string
-  icon: SidebarIcon
+  icon: VestryIconName
+  classicIcon: IconSvgElement
   keywords?: readonly string[]
   settings?: readonly SettingsField[]
 }
 export type SettingsNavSection = { title: string; items: SettingsNavItem[] }
-export type SettingsSearchResult = Pick<SettingsNavItem, 'text' | 'href' | 'icon'> & {
+export type SettingsSearchResult = Pick<
+  SettingsNavItem,
+  'text' | 'href' | 'icon' | 'classicIcon'
+> & {
   page?: string
 }
 
 export const SETTINGS_PAGES = {
-  appearance: { text: 'Appearance', href: '/settings/appearance', icon: Sun03Icon },
-  icons: { text: 'Icons', href: '/settings/icons', icon: Knowledge02Icon },
-  general: { text: 'General', href: '/settings/general', icon: ComputerIcon },
-  profile: { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
-  plan: { text: 'Plan & usage', href: '/settings/plan-usage', icon: CreditCardIcon },
+  appearance: {
+    text: 'Appearance',
+    href: '/settings/appearance',
+    icon: 'sun',
+    classicIcon: Sun03Icon,
+  },
+  icons: {
+    text: 'Category icons',
+    href: '/settings/icons',
+    icon: 'color_palette',
+    classicIcon: Knowledge02Icon,
+  },
+  general: {
+    text: 'General',
+    href: '/settings/general',
+    icon: 'electronics',
+    classicIcon: ComputerIcon,
+  },
+  profile: {
+    text: 'Profile',
+    href: '/settings/profile',
+    icon: 'ui_profile',
+    classicIcon: UserCircleIcon,
+  },
+  plan: {
+    text: 'Plan & usage',
+    href: '/settings/plan-usage',
+    icon: 'fin_payment_card',
+    classicIcon: CreditCardIcon,
+  },
   suggestions: {
     text: 'Suggested prompts',
     href: '/settings/suggested-prompts',
-    icon: AiChat02Icon,
+    icon: 'pencil',
+    classicIcon: AiChat02Icon,
   },
-  memory: { text: 'Memory', href: '/settings/memory', icon: BookOpen02Icon },
-  models: { text: 'AI models', href: '/settings/ai-models', icon: AiBrain01Icon },
-  keys: { text: 'API keys', href: '/settings/ai-providers', icon: Key01Icon },
-  usage: { text: 'Analytics', href: '/settings/ai-usage', icon: Analytics01Icon },
-  skills: { text: 'Skills', href: '/settings/skills', icon: Knowledge02Icon },
-  data: { text: 'Data controls', href: '/settings/data-controls', icon: SecurityCheckIcon },
-  imports: { text: 'CSV imports', href: '/settings/imports/csv', icon: FileImportIcon },
-  archived: { text: 'Archived chats', href: '/settings/archived-chats', icon: Archive03Icon },
-} as const
+  memory: {
+    text: 'Memory',
+    href: '/settings/memory',
+    icon: 'ui_book_open',
+    classicIcon: BookOpen02Icon,
+  },
+  models: {
+    text: 'AI models',
+    href: '/settings/ai-models',
+    icon: 'ui_brain',
+    classicIcon: AiBrain01Icon,
+  },
+  keys: {
+    text: 'API keys',
+    href: '/settings/ai-providers',
+    icon: 'ui_keys',
+    classicIcon: Key01Icon,
+  },
+  usage: {
+    text: 'Analytics',
+    href: '/settings/ai-usage',
+    icon: 'trade_trading_volume_finance_b_r2',
+    classicIcon: Analytics01Icon,
+  },
+  skills: {
+    text: 'Skills',
+    href: '/settings/skills',
+    icon: 'ui_skills_procedure',
+    classicIcon: Knowledge02Icon,
+  },
+  data: {
+    text: 'Data controls',
+    href: '/settings/data-controls',
+    icon: 'ui_data_control',
+    classicIcon: SecurityCheckIcon,
+  },
+  imports: {
+    text: 'CSV imports',
+    href: '/settings/imports/csv',
+    icon: 'ui_file_csv',
+    classicIcon: FileImportIcon,
+  },
+  archived: {
+    text: 'Archived chats',
+    href: '/settings/archived-chats',
+    icon: 'archive_box',
+    classicIcon: Archive03Icon,
+  },
+} as const satisfies Record<string, SettingsNavItem>
 
 // Page controls and search share these labels and stable targets.
 export const SETTINGS_FIELDS = {
@@ -219,13 +290,14 @@ export function searchSettings(
         matches([setting.text, ...(setting.keywords ?? [])].join(' '))
       )
       if (matches(item.text) || (!settings.length && matches((item.keywords ?? []).join(' ')))) {
-        results.push({ text: item.text, href: item.href, icon: item.icon })
+        results.push({ text: item.text, href: item.href, icon: item.icon, classicIcon: item.classicIcon })
       }
       for (const setting of settings)
         results.push({
           text: setting.text,
           href: settingHref(item, setting),
           icon: item.icon,
+          classicIcon: item.classicIcon,
           page: item.text,
         })
     }

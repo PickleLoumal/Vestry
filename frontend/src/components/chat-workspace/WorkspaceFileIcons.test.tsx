@@ -16,11 +16,11 @@ it('retains Classic file artwork', () => {
   expect(container.querySelector('[data-vestry-icon]')).toBeNull()
   expect(container.querySelectorAll('svg')).toHaveLength(2)
 })
-it('uses a solid green CSV and migrated workspace source and JSON symbols', () => {
+it('uses a theme-inheriting mono CSV and migrated workspace source and JSON symbols', () => {
   const { container } = render(<><WorkspaceIcon name="csv"/><WorkspaceIcon name="json"/><WorkspaceIcon name="memory"/><WorkspaceIcon name="conversation"/></>)
   const csv = container.querySelector('[data-vestry-icon="ui_file_csv"]')!
-  expect(csv.classList.contains('text-[#518568]')).toBe(true)
-  expect(csv.classList.contains('dark:text-[#84b59a]')).toBe(true)
+  expect(csv).toHaveAttribute('data-vestry-mode', 'monochrome')
+  expect(csv.className.baseVal).not.toContain('text-[')
   expect(csv.querySelectorAll('[stroke="currentColor"]').length).toBeGreaterThan(0)
   expect(csv.querySelector('[stroke^="url("], [fill^="url("]')).toBeNull()
   for (const name of ['ui_file_json', 'ui_book_open', 'social']) {

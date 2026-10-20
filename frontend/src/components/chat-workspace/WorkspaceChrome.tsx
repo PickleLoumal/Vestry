@@ -25,14 +25,14 @@ import "./workspaceChrome.css";
 type FileIconName = "csv" | "spreadsheet" | "text-file" | "json" | "code" | "image" | "pdf" | "archive";
 export type WorkspaceIconName = keyof typeof assets | FileIconName | "memory" | "conversation" | "usage";
 const fileIcons = {
-  csv: { Icon: FileSpreadsheet, color: "text-[#518568] dark:text-[#84b59a]" },
-  spreadsheet: { Icon: FileSpreadsheet, color: "text-green-700 dark:text-green-400" },
-  json: { Icon: FileJson, color: "text-amber-700 dark:text-amber-400" },
-  code: { Icon: FileCode, color: "text-violet-600 dark:text-violet-400" },
-  image: { Icon: FileImage, color: "text-cyan-700 dark:text-cyan-400" },
-  pdf: { Icon: FileText, color: "text-red-600 dark:text-red-400" },
-  archive: { Icon: FileArchive, color: "text-orange-700 dark:text-orange-400" },
-  "text-file": { Icon: FileText, color: "text-blue-600 dark:text-blue-400" },
+  csv: { Icon: FileSpreadsheet, color: "" },
+  spreadsheet: { Icon: FileSpreadsheet, color: "" },
+  json: { Icon: FileJson, color: "" },
+  code: { Icon: FileCode, color: "" },
+  image: { Icon: FileImage, color: "" },
+  pdf: { Icon: FileText, color: "" },
+  archive: { Icon: FileArchive, color: "" },
+  "text-file": { Icon: FileText, color: "" },
   document: { Icon: FileText, color: "" },
 };
 
@@ -73,8 +73,8 @@ export function WorkspaceIcon({
   if (iconStyle !== "classic") {
     const symbol = workspaceSymbols[name as keyof typeof workspaceSymbols];
     if (symbol)
-      return <VestryIcon name={symbol} size={16} inheritColor={name === "csv"}
-        className={`cw-icon ${name === "csv" ? fileIcons.csv.color : ""} ${className}`} />;
+      return <VestryIcon name={symbol} size={16}
+        className={`cw-icon ${className}`} />;
   }
 	if (name === "usage")
 		return <NavigationIcon icon="fin_calculator_polished_r10" className={`cw-icon ${className}`} size={16} aria-hidden="true" />;
