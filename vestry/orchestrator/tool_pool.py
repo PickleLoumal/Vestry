@@ -241,6 +241,7 @@ class ToolExecutionSnapshot:
     wire_format: ProviderToolWireFormat
     handlers: Mapping[str, ToolHandler]
     snapshot_id: str
+    automation_resume_contract_id: str | None = None
 
     @property
     def tool_defs(self) -> tuple[ToolDef, ...]:
@@ -896,6 +897,30 @@ def compile_tool_execution_snapshot(
     ).encode("utf-8")
     snapshot_id = f"sha256:{hashlib.sha256(encoded_snapshot).hexdigest()}"
 
+    # The full snapshot deliberately identifies the entire catalog. A frozen
+    # Automation allowlist, however, cannot execute unrelated catalog entries.
+    # Persist a separate compatibility proof; never weaken snapshot identity or
+    # omit searchable capabilities merely because they are not provider-visible.
+    automation_resume_contract_id = None
+    if is_automation_request:
+        resume_manifest = {
+            **snapshot_manifest,
+            "catalog_revision": _catalog_revision(
+                tuple(
+                    tool
+                    for tool in registry.tool_defs
+                    if is_tool_admitted(tool, resolved_request)
+                )
+            ),
+            "automation_resume_contract_version": 1,
+        }
+        encoded_resume = json.dumps(
+            resume_manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        automation_resume_contract_id = (
+            f"sha256:{hashlib.sha256(encoded_resume).hexdigest()}"
+        )
+
     return ToolExecutionSnapshot(
         registry=registry,
         request=resolved_request,
@@ -905,4 +930,5 @@ def compile_tool_execution_snapshot(
         wire_format=projection.wire_format,
         handlers=MappingProxyType(catalog_handlers),
         snapshot_id=snapshot_id,
+        automation_resume_contract_id=automation_resume_contract_id,
     )

@@ -1862,6 +1862,9 @@ class ModelToolLoop:
                 next_input=[dict(item) for item in next_input],
                 loop_state=_loop_state_payload(next_turn_index=next_turn_index),
                 tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                automation_resume_contract_id=(
+                    self._execution_snapshot.automation_resume_contract_id
+                ),
                 tool_pool_request=tool_pool_request_payload(
                     self._execution_snapshot.request
                 ),
@@ -1897,6 +1900,9 @@ class ModelToolLoop:
                         next_input=next_input,
                         loop_state=_loop_state_payload(next_turn_index=next_turn_index),
                         tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                        automation_resume_contract_id=(
+                            self._execution_snapshot.automation_resume_contract_id
+                        ),
                         tool_pool_request=tool_pool_request_payload(
                             self._execution_snapshot.request
                         ),

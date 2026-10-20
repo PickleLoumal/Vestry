@@ -42,6 +42,9 @@ class IntentContractSnapshot(RuntimeModel):
     active_user_request: PreservedText = Field(min_length=1)
     active_user_request_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     tool_snapshot_id: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    automation_resume_contract_id: str | None = Field(
+        default=None, pattern=r"^sha256:[0-9a-f]{64}$"
+    )
     provider: str = Field(min_length=1)
     provider_model: str = Field(min_length=1)
     attribution_contract_version: str = "1"
@@ -55,6 +58,7 @@ class IntentContractSnapshot(RuntimeModel):
         tool_snapshot_id: str,
         provider: str,
         provider_model: str,
+        automation_resume_contract_id: str | None = None,
     ) -> IntentContractSnapshot:
         """Capture the exact prompt and its digest as one invariant."""
 
@@ -64,6 +68,7 @@ class IntentContractSnapshot(RuntimeModel):
             active_user_request=active_user_request,
             active_user_request_sha256=stable_payload_sha256(active_user_request),
             tool_snapshot_id=tool_snapshot_id,
+            automation_resume_contract_id=automation_resume_contract_id,
             provider=provider,
             provider_model=provider_model,
         )
@@ -382,6 +387,7 @@ class IntentFrontierState:
     loop_state: ResponsesLoopState
     tool_snapshot_id: str
     tool_pool_request: Mapping[str, Any]
+    automation_resume_contract_id: str | None = None
     active_context_tokens: int | None = None
     compacted: bool = False
     compaction_checkpoint: ContextCheckpointItem | None = None

@@ -2250,6 +2250,7 @@ def _contract_snapshot_from_resume(
     context: TurnExecutionContext,
     intent_payload: Mapping[str, Any] | None,
     tool_snapshot_id: str,
+    automation_resume_contract_id: str | None = None,
 ) -> IntentContractSnapshot | None:
     raw_contract = (
         intent_payload.get("contract_snapshot") if intent_payload is not None else None
@@ -2257,6 +2258,15 @@ def _contract_snapshot_from_resume(
     if not isinstance(raw_contract, Mapping):
         return None
     contract = IntentContractSnapshot.model_validate(raw_contract)
+    if (
+        contract.tool_snapshot_id != tool_snapshot_id
+        and automation_resume_contract_id is not None
+        and contract.automation_resume_contract_id == automation_resume_contract_id
+    ):
+        # Upgrade only the catalog identity after proving the admitted execution
+        # contract is unchanged. Original prompt, request and provider remain
+        # pinned. Legacy checkpoints without this proof still fail closed.
+        contract = contract.model_copy(update={"tool_snapshot_id": tool_snapshot_id})
     expected = (
         context.provider.name.value,
         context.provider.model,
@@ -2270,10 +2280,35 @@ def _contract_snapshot_from_resume(
         contract.active_user_request,
     )
     if actual != expected:
-        raise AttributionContractError(
+        error = AttributionContractError(
             "Durable intent contract no longer matches provider, model, tool "
             "snapshot, and active request"
         )
+        # Keep the failure/grouping stable, but retain enough evidence to
+        # distinguish deployment drift from a changed request on remote devices.
+        # Sentry's exception enrichment preserves notes without capturing locals.
+        fields = (
+            "provider",
+            "provider_model",
+            "tool_snapshot_id",
+            "active_user_request",
+        )
+        differences = {}
+        for field, saved, current in zip(fields, actual, expected, strict=True):
+            if saved == current:
+                continue
+            if field == "active_user_request":
+                saved = stable_payload_sha256(saved)
+                current = stable_payload_sha256(current)
+                field = "active_user_request_sha256"
+            differences[field] = {"saved": saved, "current": current}
+        error.add_note(
+            json.dumps(
+                {"durable_intent_contract_mismatch": differences},
+                sort_keys=True,
+            )
+        )
+        raise error
     return contract
 
 
@@ -2390,7 +2425,10 @@ class _DurableFrontierSession:
         publish_compaction_activity: CompactionActivityPublisher,
     ) -> None:
         frontier_contract = self.contract_snapshot.model_copy(
-            update={"tool_snapshot_id": state.tool_snapshot_id}
+            update={
+                "tool_snapshot_id": state.tool_snapshot_id,
+                "automation_resume_contract_id": state.automation_resume_contract_id,
+            }
         )
         capsule = (
             state.compaction_checkpoint.capsule
@@ -2939,6 +2977,9 @@ class AgentTurnExecutor:
             context=context,
             intent_payload=admitted.resume.intent_payload,
             tool_snapshot_id=tool_snapshot_id,
+            automation_resume_contract_id=(
+                admitted.tool_registry.automation_resume_contract_id
+            ),
         )
         system_prompt = (
             contract_snapshot.system_prompt
@@ -3003,6 +3044,9 @@ class AgentTurnExecutor:
             tool_snapshot_id=tool_snapshot_id,
             provider=context.provider.name.value,
             provider_model=context.provider.model,
+            automation_resume_contract_id=(
+                admitted.tool_registry.automation_resume_contract_id
+            ),
         )
         return _PreparedAttribution(
             run=attribution_run,

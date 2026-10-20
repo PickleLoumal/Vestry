@@ -84,12 +84,13 @@ async def test_compaction_summary_uses_last_completed_message_only():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("automation", [False, True])
 @pytest.mark.parametrize("resume_after_compaction", [False, True])
 @pytest.mark.parametrize(
     "steer_text", ["Keep the complete calendar months.", "Active question."]
 )
 async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
-    monkeypatch, resume_after_compaction, steer_text
+    monkeypatch, resume_after_compaction, steer_text, automation
 ):
     from tests.test_context_assembly import _rec
     from tests.test_model_tool_loop import _FakeResponsesClient, _tool_snapshot
@@ -114,6 +115,15 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
         return {"balance": 100}
 
     registry = _tool_snapshot({"read_balance": read})
+    if automation:
+        registry = registry.recompile(
+            replace(
+                registry.request,
+                mode="automation",
+                automation_id="compaction-upgrade",
+                enabled_tool_names=frozenset({"read_balance"}),
+            )
+        )
     client = _FakeResponsesClient(
         streams=[
             [
@@ -179,6 +189,11 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
         pass
 
     async def persist(state):
+        assert (
+            state.automation_resume_contract_id
+            == registry.automation_resume_contract_id
+        )
+        assert (state.automation_resume_contract_id is not None) is automation
         states.append(state)
         if resume_after_compaction:
             raise StopAfterCommit
