@@ -42,20 +42,20 @@ export function QuantPage() {
   useEffect(() => {
     if (!overviewReady) return
 
-    let active = true
+    const controller = new AbortController()
     const prefetch = () => {
       void prefetchOverviewPresetData(
         queryClient,
         timezone,
         OVERVIEW_RECENT_ACTIVITY_LIMIT,
-        () => active
+        controller.signal
       )
     }
 
     if (!window.requestIdleCallback) {
       const timeout = window.setTimeout(prefetch, 250)
       return () => {
-        active = false
+        controller.abort()
         window.clearTimeout(timeout)
       }
     }
@@ -67,7 +67,7 @@ export function QuantPage() {
       { timeout: 1_500 }
     )
     return () => {
-      active = false
+      controller.abort()
       window.cancelIdleCallback(idleCallback)
     }
   }, [overviewReady, queryClient, timezone])

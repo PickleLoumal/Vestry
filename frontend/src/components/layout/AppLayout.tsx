@@ -1,3 +1,4 @@
+import { DesktopInteractiveTiming } from '@/components/desktop/DesktopInteractiveTiming'
 import { AppNavigationLink } from './AppNavigationLink'
 import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
@@ -1830,6 +1831,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <Suspense fallback={<div className="min-h-0 flex-1 bg-background" aria-busy="true" />}>
                   <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />
+                  <DesktopInteractiveTiming />
                 </Suspense>
               </div>
             </main>
