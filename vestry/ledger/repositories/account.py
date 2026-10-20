@@ -1355,7 +1355,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             purchase_counts = await self._purchase_counts_for_accounts_batch(
                 session, list(rows), as_of=effective_date
             )
-            rate_cache: dict[tuple[str, str], Decimal] = {}
             balance_views = await self._balance_views_for_accounts_batch(
                 session,
                 list(rows),
@@ -1387,25 +1386,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     last_activity_date=activity_by_id.get(account.id),
                     managed_by_goal_id=managed_goal_ids.get(account.id),
                 )
-                reporting_balance = Decimal(str(account_payload["current_balance"]))
                 account_currency = (account.currency or reporting_currency).upper()
-                if account_currency != reporting_currency:
-                    cache_key = (account_currency, reporting_currency)
-                    rate = rate_cache.get(cache_key)
-                    if rate is None:
-                        rate = await fx_service.get_rate(
-                            account_currency,
-                            reporting_currency,
-                            as_of=effective_date,
-                            session=session,
-                            ledger_id=ledger_id,
-                        )
-                        rate_cache[cache_key] = rate
-                    reporting_balance *= rate
-                account_payload["current_balance_reporting"] = quantize_currency_amount(
-                    reporting_balance, reporting_currency
-                )
-                account_payload["reporting_currency"] = reporting_currency
                 account_payload["purchase_count_90d"] = purchase_counts.get(
                     account.id, 0
                 )
@@ -1425,7 +1406,31 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         )
                     )
                 out.append(account_payload)
-            return out
+        # All account reads share the original snapshot above. Return its
+        # connection before a missing dated FX rate can await a provider.
+        rate_cache: dict[tuple[str, str], Decimal] = {}
+        for account_payload in out:
+            reporting_balance = Decimal(str(account_payload["current_balance"]))
+            account_currency = (
+                account_payload["currency_code"] or reporting_currency
+            ).upper()
+            if account_currency != reporting_currency:
+                cache_key = (account_currency, reporting_currency)
+                rate = rate_cache.get(cache_key)
+                if rate is None:
+                    rate = await fx_service.get_rate(
+                        account_currency,
+                        reporting_currency,
+                        as_of=effective_date,
+                        ledger_id=ledger_id,
+                    )
+                    rate_cache[cache_key] = rate
+                reporting_balance *= rate
+            account_payload["current_balance_reporting"] = quantize_currency_amount(
+                reporting_balance, reporting_currency
+            )
+            account_payload["reporting_currency"] = reporting_currency
+        return out
 
     async def delete_account(self, account_id: str) -> bool:
         async with session_scope() as session:
