@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Collection
 from typing import Any
 
 from sqlalchemy import select
@@ -38,12 +40,36 @@ async def load_subscription_schedule_state(
     tuple[SubscriptionOccurrenceBindingModel, ...],
     tuple[SubscriptionPauseInterval, ...],
 ]:
+    return (await load_subscription_schedule_states(session, (subscription_id,)))[
+        subscription_id
+    ]
+
+
+async def load_subscription_schedule_states(
+    session: Any, subscription_ids: Collection[Any]
+) -> dict[
+    Any,
+    tuple[
+        tuple[SubscriptionScheduleRevision, ...],
+        tuple[SubscriptionOccurrenceBindingModel, ...],
+        tuple[SubscriptionPauseInterval, ...],
+    ],
+]:
+    """Read complete schedules for already owner-scoped subscriptions in bulk.
+
+    Preserve per-subscription ordering and every binding. Results belong only
+    to this read; no cross-request or process cache is introduced.
+    """
+    if not subscription_ids:
+        return {}
     revision_rows = (
         (
             await session.execute(
                 select(SubscriptionScheduleRevisionModel)
                 .where(
-                    SubscriptionScheduleRevisionModel.subscription_id == subscription_id
+                    SubscriptionScheduleRevisionModel.subscription_id.in_(
+                        subscription_ids
+                    )
                 )
                 .order_by(
                     SubscriptionScheduleRevisionModel.effective_from,
@@ -58,8 +84,9 @@ async def load_subscription_schedule_state(
         (
             await session.execute(
                 select(SubscriptionOccurrenceBindingModel).where(
-                    SubscriptionOccurrenceBindingModel.subscription_id
-                    == subscription_id
+                    SubscriptionOccurrenceBindingModel.subscription_id.in_(
+                        subscription_ids
+                    )
                 )
             )
         )
@@ -70,21 +97,31 @@ async def load_subscription_schedule_state(
         (
             await session.execute(
                 select(SubscriptionPauseModel)
-                .where(SubscriptionPauseModel.subscription_id == subscription_id)
+                .where(SubscriptionPauseModel.subscription_id.in_(subscription_ids))
                 .order_by(SubscriptionPauseModel.paused_from)
             )
         )
         .scalars()
         .all()
     )
-    return (
-        tuple(schedule_revision_from_model(item) for item in revision_rows),
-        tuple(binding_rows),
-        tuple(
+    revisions = defaultdict(list)
+    bindings = defaultdict(list)
+    pauses = defaultdict(list)
+    for item in revision_rows:
+        revisions[str(item.subscription_id)].append(schedule_revision_from_model(item))
+    for item in binding_rows:
+        bindings[str(item.subscription_id)].append(item)
+    for item in pause_rows:
+        pauses[str(item.subscription_id)].append(
             SubscriptionPauseInterval(
-                paused_from=item.paused_from,
-                resumed_on=item.resumed_on,
+                paused_from=item.paused_from, resumed_on=item.resumed_on
             )
-            for item in pause_rows
-        ),
-    )
+        )
+    return {
+        identity: (
+            tuple(revisions[str(identity)]),
+            tuple(bindings[str(identity)]),
+            tuple(pauses[str(identity)]),
+        )
+        for identity in subscription_ids
+    }

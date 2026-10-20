@@ -75,7 +75,7 @@ from vestry.ledger.services.installment_exposure import (
 from vestry.ledger.services.posted_flow import load_posted_flows
 from vestry.ledger.subscription_recurrence import project_occurrences
 from vestry.ledger.subscription_schedule_store import (
-    load_subscription_schedule_state,
+    load_subscription_schedule_states,
 )
 from vestry.ledger.tag_query import (
     TAG_QUERY_UNTAGGED,
@@ -1393,12 +1393,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             .all()
         )
 
+        schedules = await load_subscription_schedule_states(
+            session, [row.id for row in rows]
+        )
         projections = []
         for row in rows:
-            revisions, bindings, pauses = await load_subscription_schedule_state(
-                session,
-                row.id,
-            )
+            revisions, bindings, pauses = schedules[row.id]
             posted_keys = {binding.occurrence_key for binding in bindings}
             occurrences = project_occurrences(
                 subscription_id=str(row.id),
