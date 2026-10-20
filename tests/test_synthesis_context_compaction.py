@@ -1364,7 +1364,7 @@ async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant
 
     old_tool = ToolDef(
         name="quant_get_expenses",
-        input_schema={"type": "object", "properties": {}},
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
         handler=_handler,
         description_builder="Read expense comparison.",
         catalog=ToolCatalogSpec(exposure="searchable", contract_version="1"),

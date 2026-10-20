@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -34,6 +35,117 @@ from vestry.orchestrator.tool_pool import (
     tool_pool_request_payload,
 )
 from vestry.runtime.json_types import thaw_json_value
+
+
+@pytest.fixture
+def schema_check_spy(monkeypatch):
+    from vestry.orchestrator import tool_pool
+
+    tool_pool._check_json_schema.cache_clear()
+    spy = Mock(wraps=tool_pool.check_tool_schema)
+    monkeypatch.setattr(tool_pool, "check_tool_schema", spy)
+    yield spy
+    tool_pool._check_json_schema.cache_clear()
+
+
+def test_static_contracts_are_validated_once_at_the_immutable_registry(monkeypatch):
+    from vestry.orchestrator import tool_pool
+
+    validate = Mock(wraps=tool_pool._validate_execution_contract)
+    monkeypatch.setattr(tool_pool, "_validate_execution_contract", validate)
+    first = ToolDef(
+        name="first",
+        input_schema=_closed_input_schema(),
+        handler=_balance_handler,
+        display=_display(),
+    )
+    registry = ToolRegistry((first, replace(first, name="second")))
+    assert validate.call_count == 2
+    for selected in ["first", "second", "first"]:
+        snapshot = compile_tool_execution_snapshot(
+            registry, ToolPoolRequest(enabled_tool_names=frozenset({selected}))
+        )
+        assert [tool.name for tool in snapshot.exposed_tool_defs] == [selected]
+    assert validate.call_count == 2
+
+
+def test_registry_rejects_an_invalid_declaration_before_any_request():
+    definition = ToolDef(
+        name="invalid",
+        input_schema=_closed_input_schema(),
+        handler=_balance_handler,
+        display=_display(),
+        runtime=_external_runtime(),
+    )
+    with pytest.raises(ToolContractCompilationError):
+        ToolRegistry((definition,))
+
+
+def test_schema_reuse_preserves_request_selection_and_contract_identity(
+    schema_check_spy,
+) -> None:
+    schema = _closed_input_schema()
+    first = ToolDef(
+        name="first",
+        input_schema=schema,
+        handler=_balance_handler,
+        display=_display(),
+    )
+    second = replace(
+        first, name="second", input_schema=dict(reversed(list(schema.items())))
+    )
+    registry = ToolRegistry((first, second))
+    initial = compile_tool_execution_snapshot(registry)
+    repeated = compile_tool_execution_snapshot(registry)
+    narrowed = compile_tool_execution_snapshot(
+        registry, ToolPoolRequest(enabled_tool_names=frozenset({"second"}))
+    )
+    assert schema_check_spy.call_count == 1
+    assert initial.snapshot_id == repeated.snapshot_id
+    assert narrowed.snapshot_id != initial.snapshot_id
+    assert [tool.name for tool in narrowed.exposed_tool_defs] == ["second"]
+
+    # A cached schema does not bypass the rest of the execution contract.
+    invalid_permission = replace(first, runtime=_external_runtime())
+    with pytest.raises(ToolContractCompilationError):
+        compile_tool_execution_snapshot(ToolRegistry((invalid_permission,)))
+
+
+@pytest.mark.parametrize("slot", ["input", "output", "materialized"])
+def test_schema_reuse_revalidates_changed_content_and_never_caches_failure(
+    slot, schema_check_spy,
+) -> None:
+    def definition(schema):
+        results = ToolResultSpec()
+        if slot == "output":
+            results = ToolResultSpec(
+                output_schema=schema, validate_output=_validated_result
+            )
+        elif slot == "materialized":
+            results = ToolResultSpec(
+                materialized_output_schema=schema,
+                validate_materialized_output=_validated_result,
+            )
+        return ToolDef(
+            name="schema_probe",
+            input_schema=schema if slot == "input" else _closed_input_schema(),
+            handler=_balance_handler,
+            display=_display(),
+            results=results,
+        )
+
+    schema = _closed_input_schema()
+    original = compile_tool_execution_snapshot(ToolRegistry((definition(schema),)))
+    schema["properties"] = {"count": {"type": "integer"}}
+    changed = compile_tool_execution_snapshot(ToolRegistry((definition(schema),)))
+    assert changed.snapshot_id != original.snapshot_id
+    assert schema_check_spy.call_count == 2
+
+    schema["properties"] = {"count": {"type": "invalid-type"}}
+    for expected_calls in (3, 4):
+        with pytest.raises(ToolContractCompilationError, match="not valid JSON Schema"):
+            compile_tool_execution_snapshot(ToolRegistry((definition(schema),)))
+        assert schema_check_spy.call_count == expected_calls
 
 
 async def _balance_handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -1105,4 +1217,27 @@ def test_default_vestry_loop_tool_pool_request_encodes_route_and_mode() -> None:
         model="gemini-test",
         route="vestry_loop",
         mode="chat",
+    )
+
+
+def test_catalog_and_discovery_share_one_frozen_contract_fingerprint(monkeypatch):
+    from vestry.orchestrator import tool_pool
+
+    digest = ToolDef.contract_digest.fget
+    captured = []
+
+    def counted(tool):
+        captured.append(tool.name)
+        return digest(tool)
+
+    monkeypatch.setattr(ToolDef, 'contract_digest', property(counted))
+    definition = ToolDef(
+        name='first', input_schema=_closed_input_schema(),
+        handler=_balance_handler, display=_display(),
+    )
+    registry = ToolRegistry((definition, replace(definition, name='tool_search')))
+    assert sorted(captured) == ['first', 'tool_search']
+    assert registry.catalog_revision == tool_pool._catalog_revision(registry.tool_defs)
+    assert registry.discovery_catalog_revision == tool_pool._catalog_revision(
+        tuple(tool for tool in registry.tool_defs if tool.name != 'tool_search')
     )

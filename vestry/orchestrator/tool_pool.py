@@ -4,12 +4,13 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from types import MappingProxyType
 from typing import Any, cast
 
-from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
+from vestry.orchestrator.schema_validation import check_tool_schema
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
     ToolDef,
@@ -28,8 +29,24 @@ _SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search", "use_tool"})
 _MODEL_AUTHORED_AUTOMATION_FINALIZER = "automation_finalize"
 
 
-def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
-    manifest = [
+@lru_cache(maxsize=512)
+def _check_json_schema(encoded_schema: str) -> None:
+    """Reuse successful checks of identical schemas, never request admission.
+
+    The canonical JSON key snapshots the content rather than object identity.
+    Failed checks are not cached, and the bound keeps process memory finite.
+    """
+    check_tool_schema(json.loads(encoded_schema))
+
+
+def _validate_json_schema(schema: dict[str, Any]) -> None:
+    _check_json_schema(
+        json.dumps(schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    )
+
+
+def _catalog_manifest(tool_defs: tuple[ToolDef, ...]) -> list[dict[str, Any]]:
+    return [
         {
             "tool_ref": tool_def.tool_ref,
             "schema_digest": tool_def.schema_digest,
@@ -42,12 +59,19 @@ def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
         }
         for tool_def in sorted(tool_defs, key=lambda item: item.tool_ref)
     ]
+
+
+def _manifest_revision(manifest: list[dict[str, Any]]) -> str:
     encoded = json.dumps(
         manifest,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
     return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
+def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
+    return _manifest_revision(_catalog_manifest(tool_defs))
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,22 +175,30 @@ class ToolRegistry:
                     raise ValueError(f"capability alias {alias!r} is ambiguous")
                 aliases[alias] = tool_def.name
                 by_name[alias] = tool_def
+        # The complete declaration is immutable now. Validate every tool once,
+        # including searchable/disabled tools, before publishing the registry.
+        for tool_def in self.tool_defs:
+            _validate_execution_contract(tool_def)
         object.__setattr__(self, "_by_name", MappingProxyType(by_name))
         object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
-        revision = _catalog_revision(self.tool_defs)
+        manifest = _catalog_manifest(self.tool_defs)
+        revision = _manifest_revision(manifest)
         object.__setattr__(self, "_catalog_revision", revision)
         discovery_defs = tuple(
             tool_def
             for tool_def in self.tool_defs
             if tool_def.name not in _SEARCH_PROTOCOL_TOOL_NAMES
         )
+        discovery_refs = {tool.tool_ref for tool in discovery_defs}
         # Both identities belong to this immutable registry. Recomputing a
         # digest after a handler updates a captured cache or execution log
         # would invalidate discoveries without any catalog change.
         object.__setattr__(
             self,
             "_discovery_catalog_revision",
-            _catalog_revision(discovery_defs)
+            _manifest_revision(
+                [entry for entry in manifest if entry["tool_ref"] in discovery_refs]
+            )
             if len(discovery_defs) != len(self.tool_defs)
             else revision,
         )
@@ -526,7 +558,7 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
         if not isinstance(mutable_schema, dict):
             raise _contract_error(tool_def, "input_schema must be a JSON object")
         try:
-            Draft202012Validator.check_schema(mutable_schema)
+            _validate_json_schema(mutable_schema)
         except SchemaError as exc:
             raise _contract_error(
                 tool_def,
@@ -545,7 +577,7 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
         if not isinstance(output_schema, dict):
             raise _contract_error(tool_def, "output_schema must be a JSON object")
         try:
-            Draft202012Validator.check_schema(output_schema)
+            _validate_json_schema(output_schema)
         except SchemaError as exc:
             raise _contract_error(
                 tool_def,
@@ -571,7 +603,7 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
                 "materialized_output_schema must be a JSON object",
             )
         try:
-            Draft202012Validator.check_schema(materialized_schema)
+            _validate_json_schema(materialized_schema)
         except SchemaError as exc:
             raise _contract_error(
                 tool_def,
@@ -778,9 +810,6 @@ def compile_tool_execution_snapshot(
         for tool_def in registry.tool_defs
         if (handler := tool_def.custom_handler) is not None
     }
-
-    for tool_def in registry.tool_defs:
-        _validate_execution_contract(tool_def)
 
     is_automation_request = (
         resolved_request.mode == "automation"

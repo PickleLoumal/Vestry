@@ -314,7 +314,7 @@ def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -
         tool_defs=(
             ToolDef(
                 name="get_net_worth",
-                input_schema={"type": "object"},
+                input_schema={"type": "object", "additionalProperties": False},
                 handler=handler,
                 description_builder="Read current net worth.",
                 display=ToolDisplaySpec(
@@ -325,15 +325,15 @@ def test_tool_catalog_projects_domain_capabilities_without_internal_controls() -
             ),
             ToolDef(
                 name="Skill",
-                input_schema={"type": "object"},
+                input_schema={"type": "object", "additionalProperties": False},
                 handler=handler,
-                display=ToolDisplaySpec(group="skills"),
+                display=ToolDisplaySpec(group="skills", capability_kind="read"),
             ),
             ToolDef(
                 name="web_search",
                 input_schema={},
                 handler=NativeToolAdapter(name="web_search"),
-                display=ToolDisplaySpec(group="native"),
+                display=ToolDisplaySpec(group="native", capability_kind="read"),
             ),
         )
     )

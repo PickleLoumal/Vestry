@@ -22,7 +22,6 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_pool import (
     ToolRegistry,
-    compile_tool_execution_snapshot,
 )
 from vestry.orchestrator.tool_search import (
     CapabilitySearchHandler,
@@ -238,7 +237,6 @@ def create_tool_registry(
     )
     registry = ToolRegistry(tool_defs=finalized_tool_defs)
     tool_search_handler.bind_registry(registry)
-    # Production construction compiles once with the default request so an
-    # incoherent ToolDef fails before any provider request can be emitted.
-    compile_tool_execution_snapshot(registry)
+    # Registry construction validates all immutable declarations. Each actual
+    # request still compiles its own selection, rendering and wire projection.
     return registry
