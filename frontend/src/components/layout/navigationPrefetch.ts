@@ -33,10 +33,15 @@ export async function prefetchNavigationData(
       '@/shared/api/generated/endpoints/ledgers/ledgers'
     )
     reads.push(warm(getListLedgersLedgersGetQueryOptions()))
-    const { getListAccountsAccountsGetQueryOptions } = await import(
-      '@/shared/api/generated/endpoints/accounts/accounts'
-    )
-    reads.push(warm(getListAccountsAccountsGetQueryOptions()))
+    if (pathname === '/quant') {
+      const { accountIdentitiesQueryOptions } = await import('@/shared/api/accountIdentities')
+      reads.push(warm(accountIdentitiesQueryOptions()))
+    } else {
+      const { getListAccountsAccountsGetQueryOptions } = await import(
+        '@/shared/api/generated/endpoints/accounts/accounts'
+      )
+      reads.push(warm(getListAccountsAccountsGetQueryOptions()))
+    }
   }
   if (['/quant', '/accounts', '/transactions'].includes(pathname)) {
     const api = await import('@/components/transactions/api')

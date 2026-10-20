@@ -1298,6 +1298,19 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 for account in accounts
             ]
 
+    async def list_archived_account_ids(self) -> list[str]:
+        """Use the same owner/visibility contract as the full archived roster."""
+        async with session_scope() as session:
+            stmt = self._scope_to_owner(
+                select(AccountModel.id).where(
+                    self._account_visibility_predicate(
+                        include_goal_virtual=True, archived=True
+                    )
+                )
+            ).order_by(AccountModel.display_order.asc(), AccountModel.created_at.asc())
+            identities = (await session.execute(stmt)).scalars()
+            return [str(identity) for identity in identities]
+
     async def list_accounts(
         self,
         account_type: str | None = None,

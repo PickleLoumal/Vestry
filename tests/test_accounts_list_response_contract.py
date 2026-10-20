@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, ClassVar
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -179,3 +180,129 @@ def test_account_liquidity_update_distinguishes_omission_false_and_rejects_null(
         == 422
     )
     assert client.get("/accounts/asset-1").json()["liquidity_class"] == "cash"
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_accounts_list_preserves_original_family_read_order(archived) -> None:
+    calls = []
+
+    class Repo:
+        async def list_accounts(self, account_type=None, **options):
+            calls.append((account_type, options))
+            return [
+                {
+                    "id": identity,
+                    "name": identity,
+                    "type": kind,
+                    "currency_code": "HKD",
+                    "current_balance": Decimal("1250.25"),
+                    "current_balance_reporting": Decimal("1250.25"),
+                    "reporting_currency": "HKD",
+                }
+                for identity, kind in [
+                    ("card-first", "credit_card"),
+                    ("asset-first", "asset"),
+                    ("liability-second", "liability"),
+                    ("asset-second", "asset"),
+                    ("card-third", "credit_card"),
+                ]
+                if (kind == "asset") == (account_type == "asset")
+            ]
+
+    response = TestClient(_app(Repo())).get(
+        f"/accounts/?archived={str(archived).lower()}"
+    )
+    assert response.status_code == 200, response.text
+    assert calls == [
+        (kind, {"archived": archived, "include_balance_changes": True})
+        for kind in ["asset", "liability"]
+    ]
+    body = response.json()
+    assert body["count"] == 5
+    assert [row["id"] for row in body["data"]] == [
+        "asset-first",
+        "asset-second",
+        "card-first",
+        "liability-second",
+        "card-third",
+    ]
+    assert all(row["current_balance"] == 1250.25 for row in body["data"])
+
+
+def test_archive_state_is_a_typed_metadata_read_not_account_detail():
+    from unittest.mock import AsyncMock
+
+    repo = type("Repo", (), {})()
+    repo.list_archived_account_ids = AsyncMock(
+        return_value=["archived-a", "archived-b"]
+    )
+    response = TestClient(_app(repo)).get("/accounts/archive-state")
+    assert response.status_code == 200
+    assert response.json() == {"archived_account_ids": ["archived-a", "archived-b"]}
+    repo.list_archived_account_ids.assert_awaited_once_with()
+
+
+def test_account_identities_keep_goal_and_system_metadata_without_balance_reads():
+    from unittest.mock import AsyncMock
+
+    rows = [
+        {
+            "id": "goal-funding",
+            "name": "Travel",
+            "type": "asset",
+            "currency_code": "HKD",
+            "card_network": "visa",
+            "card_last4": "1234",
+            "is_system": True,
+            "system_purpose": "goal_funding",
+            "managed_by_goal_id": "goal",
+        }
+    ]
+    repo = type("Repo", (), {})()
+    repo.get_account_identities = AsyncMock(return_value=rows)
+    app = _app(repo)
+    response = TestClient(app).get("/accounts/identities")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"data": rows, "count": 1}
+    repo.get_account_identities.assert_awaited_once_with(include_goal_virtual=True)
+    assert app.openapi()["paths"]["/accounts/identities"]["get"]["responses"][
+        "200"
+    ]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/AccountIdentitiesResponse"
+    }
+
+
+async def test_archive_identity_query_keeps_owner_and_visibility_with_one_read(
+    monkeypatch,
+):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from vestry.ledger.repositories import account as module
+
+    identity = uuid4()
+    owner = str(uuid4())
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(scalars=lambda: iter([identity]))
+        )
+    )
+
+    @asynccontextmanager
+    async def scope():
+        yield session
+
+    monkeypatch.setattr(module, "session_scope", scope)
+    repo = module.LedgerAccountRepository(
+        owner_user_id=owner, market_data_provider=object()
+    )
+    assert await repo.list_archived_account_ids() == [str(identity)]
+    session.execute.assert_awaited_once()
+    statement = session.execute.call_args.args[0]
+    compiled = statement.compile()
+    assert owner in compiled.params.values()
+    assert "owner_user_id" in str(compiled)
+    assert "archived_at IS NOT NULL" in str(compiled)
+    assert "current_balance" not in str(compiled)

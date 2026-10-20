@@ -10,7 +10,7 @@ import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { useCategories } from '@/features/categories/hooks'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
-import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
+import { useAccountIdentities } from '@/shared/api/accountIdentities'
 import { Alert02Icon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
@@ -90,7 +90,7 @@ function RecentActivityBody({
   compact?: boolean
 }) {
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
-  const { data: accountsResponse } = useListAccountsAccountsGet()
+  const { data: accountsResponse } = useAccountIdentities()
   const accountsById = useMemo(
     () => new Map((accountsResponse?.data ?? []).map((account) => [account.id, account])),
     [accountsResponse]

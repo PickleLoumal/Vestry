@@ -5,6 +5,7 @@ import type { AccountArchiveResponse } from '@/shared/api/generated/model/accoun
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ACCOUNT_ARCHIVE_MUTATION_KEY,
+  accountArchiveStateKey,
   type AccountArchiveChange,
   publishAccountArchive,
 } from './AccountArchiveState'
@@ -20,6 +21,7 @@ export function useAccountArchiveMutation() {
     onMutate: ({ id }) =>
       Promise.all([
         queryClient.cancelQueries({ queryKey: ['/accounts/'] }),
+        queryClient.cancelQueries({ queryKey: accountArchiveStateKey }),
         queryClient.cancelQueries({ queryKey: getGetAccountAccountsAccountIdGetQueryKey(id) }),
       ]),
     onSuccess: (response) => {

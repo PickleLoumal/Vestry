@@ -1,5 +1,5 @@
 import { useTransactionsList } from '@/components/transactions/api'
-import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
+import { useAccountIdentities } from '@/shared/api/accountIdentities'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,8 +14,8 @@ vi.mock('@/features/categories/hooks', () => ({
   useCategories: () => ({ data: { items: [] } }),
 }))
 
-vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
-  useListAccountsAccountsGet: vi.fn(),
+vi.mock('@/shared/api/accountIdentities', () => ({
+  useAccountIdentities: vi.fn(),
 }))
 
 vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
@@ -33,11 +33,11 @@ vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
 }))
 
 const useTransactionsListMock = vi.mocked(useTransactionsList)
-const useAccountsMock = vi.mocked(useListAccountsAccountsGet)
+const useAccountsMock = vi.mocked(useAccountIdentities)
 
 describe('OverviewRecentActivity', () => {
   beforeEach(() => {
-    useAccountsMock.mockReturnValue({ data: { data: [] } } as ReturnType<typeof useListAccountsAccountsGet>)
+    useAccountsMock.mockReturnValue({ data: { data: [] } } as ReturnType<typeof useAccountIdentities>)
     useTransactionsListMock.mockReturnValue({
       data: { transactions: [], total: 0, page: 1, limit: 10 },
       isLoading: false,
@@ -141,7 +141,7 @@ describe('OverviewRecentActivity', () => {
           },
         ],
       },
-    } as ReturnType<typeof useListAccountsAccountsGet>)
+    } as ReturnType<typeof useAccountIdentities>)
     useTransactionsListMock.mockReturnValue({
       data: {
         transactions: [

@@ -34,10 +34,12 @@ from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.accounts import (
     AccountActivitySummaryResponse,
     AccountArchiveResponse,
+    AccountArchiveStateResponse,
     AccountBalanceHistoryResponse,
     AccountCreateRequest,
     AccountCreateResponse,
     AccountDeleteResponse,
+    AccountIdentitiesResponse,
     AccountListResponse,
     AccountPreviewResponse,
     AccountResponse,
@@ -101,6 +103,37 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         balance_changes=account_data.get("balance_changes"),
         purchase_count_90d=account_data.get("purchase_count_90d"),
     )
+
+
+@router.get("/identities", response_model=AccountIdentitiesResponse)
+async def read_account_identities(
+    repo: AccountRepositoryDep,
+) -> AccountIdentitiesResponse:
+    """Use the full roster's owner and visibility boundary for label-only reads."""
+    try:
+        rows = await repo.get_account_identities(include_goal_virtual=True)
+        return AccountIdentitiesResponse(data=rows, count=len(rows))
+    except Exception as exc:
+        logger.exception("account_identities_read_failed")
+        raise HTTPException(
+            status_code=502, detail="Unable to read account identities"
+        ) from exc
+
+
+@router.get("/archive-state", response_model=AccountArchiveStateResponse)
+async def read_account_archive_state(
+    repo: AccountRepositoryDep,
+) -> AccountArchiveStateResponse:
+    """Read archive identities without loading unrelated account financial facts."""
+    try:
+        return AccountArchiveStateResponse(
+            archived_account_ids=await repo.list_archived_account_ids()
+        )
+    except Exception as exc:
+        logger.exception("account_archive_state_read_failed")
+        raise HTTPException(
+            status_code=502, detail="Unable to read account archive state"
+        ) from exc
 
 
 @router.post(

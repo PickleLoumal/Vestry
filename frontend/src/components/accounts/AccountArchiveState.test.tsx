@@ -7,7 +7,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { AccountArchiveStateProvider } from './AccountArchiveState'
+import { AccountArchiveStateProvider, accountArchiveStateKey } from './AccountArchiveState'
 import { AccountCardFace } from './AccountCardFace'
 import { AccountCardThumbnail } from './AccountCardThumbnail'
 import { useAccountArchiveMutation } from './useAccountArchiveMutation'
@@ -61,7 +61,12 @@ function setup(initial: AccountResponse[] | undefined) {
     count: 0,
   })
   client.setQueryData(getGetAccountAccountsAccountIdGetQueryKey('card'), archived)
-  if (initial) client.setQueryData(archiveKey, { data: initial, count: initial.length })
+  if (initial) {
+    client.setQueryData(archiveKey, { data: initial, count: initial.length })
+    client.setQueryData(accountArchiveStateKey, {
+      archived_account_ids: initial.map((account) => account.id),
+    })
+  }
   const view = render(
     <QueryClientProvider client={client}>
       <AccountArchiveStateProvider>
@@ -74,13 +79,13 @@ function setup(initial: AccountResponse[] | undefined) {
 beforeEach(() => fetchMock.mockReset())
 
 it('loads archive state once for identity-only cards and preserves readable detail', async () => {
-  fetchMock.mockResolvedValue({ data: [archived], count: 1 })
+  fetchMock.mockResolvedValue({ archived_account_ids: [archived.id] })
   const { container } = setup(undefined)
   await waitFor(() =>
     expect(container.querySelectorAll('[data-card-frozen="true"]')).toHaveLength(3)
   )
   expect(fetchMock).toHaveBeenCalledTimes(1)
-  expect(fetchMock.mock.calls[0][0]).toBe('/accounts/?archived=true')
+  expect(fetchMock.mock.calls[0][0]).toBe('/accounts/archive-state')
   expect(screen.getByTestId('detail')).toHaveTextContent('Visa Gold')
 })
 
@@ -117,4 +122,5 @@ it('shares pending frost, rollback, archive and restore across full and miniatur
     expect(client.getQueryData(getGetAccountAccountsAccountIdGetQueryKey('card'))).toEqual(account)
   )
   expect(client.getQueryData(archiveKey)).toEqual({ data: [], count: 0 })
+  expect(client.getQueryData(accountArchiveStateKey)).toEqual({ archived_account_ids: [] })
 })
