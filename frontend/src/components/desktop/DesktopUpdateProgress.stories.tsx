@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
+import { Toaster } from '@/components/ui/sonner'
+
 import { DesktopUpdateProgressView } from './DesktopUpdateProgress'
 
 const meta = {
@@ -30,6 +32,7 @@ const meta = {
             <div className="mt-5 h-72 max-w-4xl rounded-2xl border border-zinc-200 bg-white" />
           </main>
         </div>
+        <Toaster />
         <Story />
       </div>
     ),
@@ -40,16 +43,10 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-export const Downloading: Story = {
-  args: {
-    status: {
-      phase: 'downloading',
-      sequence: 3,
-      version: '0.1.66',
-      percent: 61,
-      transferred: 61_000_000,
-      total: 100_000_000,
-      bytesPerSecond: 8_000_000,
-    },
-  },
+export const Ready: Story = {
+  args: { status: { phase: 'ready', sequence: 4, version: '0.1.66' } },
+}
+
+export const Available: Story = {
+  args: { status: { phase: 'available', sequence: 2, version: '0.1.66' } },
 }
