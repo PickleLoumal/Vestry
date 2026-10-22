@@ -4,7 +4,7 @@ const { EventEmitter } = require('node:events')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const load = require('./source-module.cjs')
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate) }
-async function fixture(t, { prepare, install, preferences } = {}) {
+async function fixture(t, { prepare, recover, install, preferences } = {}) {
   const updater = new EventEmitter(), native = new EventEmitter(), power = new EventEmitter()
   native.getFeedURL = () => 'http://127.0.0.1:32123/'
   const states = [], dialogs = [], errors = []
@@ -19,7 +19,7 @@ async function fixture(t, { prepare, install, preferences } = {}) {
   } })
   const controller = await setupAutoUpdater({ enabled: true, channel: 'beta' }, { isDestroyed: () => false },
     path.join(directory, 'updates.log'), e => errors.push(e), s => states.push(s),
-    async () => { counts.stopped++; await prepare?.() }, async () => { counts.recovered++ },
+    async () => { counts.stopped++; await prepare?.() }, async () => { counts.recovered++; await recover?.() },
     preferences ? { preferences, configureChannel: channel => channels.push(channel) } : undefined)
   t.after(() => { controller.dispose(); fs.rmSync(directory, { recursive: true, force: true }) })
   async function downloaded() { controller.checkForUpdates(); await flush(); updater.emit('update-downloaded', { version: '1.1.0' }) }
@@ -129,4 +129,28 @@ test('channel cannot change during download or after native preparation', async 
   assert.throws(() => f.controller.setPreferences({ autoCheck: true, autoDownload: true, channel: 'stable' }), /current update/)
   f.native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip')
   assert.throws(() => f.controller.setPreferences({ autoCheck: true, autoDownload: true, channel: 'stable' }), /current update/)
+})
+
+
+test('native update failure plus replaced bundle still permits ordinary Quit', async t => {
+  const { RuntimeLifecycle, bindQuitLifecycle } = load('runtime-lifecycle')
+  let stopped = 0, recoveryAttempts = 0, exited = 0
+  const life = new RuntimeLifecycle({ check() {}, prepare: async () => {},
+    stop: async () => { stopped++ }, forceStop: async () => {}, warning() {},
+    recover: async () => { recoveryAttempts++; throw Error('The application bundle changed') },
+  })
+  const f = await fixture(t, { prepare: () => life.shutdown('update'), recover: () => life.recover(),
+    install: updater => setImmediate(() => updater.emit('error', Error('native failed'))) })
+  await f.ready(); await f.controller.install(); await flush()
+  assert.equal(life.phase, 'failed'); assert.equal(recoveryAttempts, 1)
+  assert.ok(f.dialogs.some(dialog => dialog.message.includes('Quit Vestry')))
+  const app = new EventEmitter()
+  app.quit = () => {
+    const event = { prevented: false, preventDefault() { this.prevented = true } }
+    app.emit('before-quit', event)
+    if (!event.prevented) exited++
+  }
+  bindQuitLifecycle(app, life, async error => assert.fail(error))
+  app.quit(); await flush()
+  assert.equal(exited, 1); assert.equal(stopped, 2); assert.equal(recoveryAttempts, 1)
 })

@@ -6795,4 +6795,33 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.4.1',
+    'October 22, 2026',
+    ['Desktop', 'Fix'],
+    'Reliable desktop quitting',
+    'Fixes a desktop shutdown failure that could prevent Vestry from quitting, including after the application was replaced by an update.',
+    [
+      group('Fixed', [
+        item(
+          'Quit remains available after a failed shutdown',
+          'Repeated Quit requests can retry an interrupted shutdown. A changed application bundle no longer blocks normal quitting. If local services cannot stop, the dialog offers Retry, Quit Anyway, or Cancel.'
+        ),
+        item(
+          'Local services close together',
+          'Vestry stops accepting new work, closes active sessions and background services, and then shuts down its local database. A failed service cleanup no longer prevents the remaining services from closing.'
+        ),
+        item(
+          'Recovery after an interrupted update',
+          'Update recovery waits for the previous local runtime to stop and respects a request to quit. If recovery cannot finish, Vestry explains that it needs to be closed and reopened.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Installing when an older version cannot quit',
+          'If the old version is already stuck and macOS Force Quit is necessary, unfinished work may be interrupted. After it has closed, install version 0.4.1 and reopen Vestry. The fix takes effect when the new version starts.'
+        ),
+      ]),
+    ]
+  ),
 ]

@@ -7,7 +7,7 @@ const path = require('node:path')
 const test = require('node:test')
 
 async function loadRuntime() {
-  return require('../dist/sidecar.js')
+  return require('./source-module.cjs')('sidecar')
 }
 
 function fixture(t) {

@@ -1,8 +1,9 @@
-"""Close local runtime admission before an orderly application exit."""
+"""Close admission once; service owners and Uvicorn perform bounded shutdown."""
 
 from __future__ import annotations
 
 import hmac
+import math
 import os
 import time
 from contextlib import contextmanager
@@ -10,76 +11,49 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
+SHUTDOWN_SECONDS = 25.0
+DATABASE_SHUTDOWN_RESERVE_SECONDS = 3.0
+
 
 class RuntimeAdmission:
     def __init__(self) -> None:
         self.deadline = 0.0
-        self.active = 0
         self.shutdown_failed = False
 
     @property
     def draining(self) -> bool:
-        return self.deadline > time.monotonic()
+        # Committed shutdown must never reopen admission when its budget expires.
+        return self.deadline > 0
+
+    def begin_shutdown(self, remaining_seconds: float = SHUTDOWN_SECONDS) -> None:
+        deadline = time.monotonic() + remaining_seconds
+        self.deadline = min(self.deadline, deadline) if self.draining else deadline
 
     @contextmanager
     def background_activity(self):
-        admitted = not self.draining
-        if admitted:
-            self.active += 1
-        try:
-            yield admitted
-        finally:
-            if admitted:
-                self.active -= 1
+        yield not self.draining
 
 
 admission = RuntimeAdmission()
 
 
-def runtime_busy(app: Any) -> bool:
-    from vestry.presentation.dependencies.providers import (
-        get_analysis_workspace_service,
-        get_memories,
-    )
-
-    manager = getattr(app.state, "session_manager", None)
-    if manager is None or manager.has_update_work() or get_memories().has_update_work():
-        return True
-    if any(
-        not job.done.is_set()
-        for job in get_analysis_workspace_service().executions.values()
-    ):
-        return True
-    if any(not task.done() for task in getattr(app.state, "background_tasks", ())):
-        return True
-    for name in ("durable_recovery_task", "provider_transport_prewarm_task"):
-        task = getattr(app.state, name, None)
-        if task is not None and not task.done():
-            return True
-    return not getattr(app.state, "startup_complete", False)
-
-
 class RuntimeAdmissionMiddleware:
-    """Count full HTTP operations and WS message handling, including streams.
+    """Reject new work after one authenticated shutdown notification.
 
-    Preparation closes admission and checks owners without yielding. Idle WS
-    connections do not block shutdown; late messages get a service-restart close.
-    A lease prevents a dead Electron caller from leaving admission closed.
+    Existing HTTP requests are drained/cancelled by Uvicorn, business work by
+    its service owner. Idle WebSockets cannot admit a new turn while stopping.
+    There is no global-idle poll or rollback after shutdown has committed.
     """
 
-    def __init__(self, app, *, runtime_app, token: str, gate=admission, busy=None):
+    def __init__(self, app, *, token: str, gate=admission):
         self.app = app
         self.token = token
         self.gate = gate
-        self.busy = busy or (lambda: runtime_busy(runtime_app))
 
     async def __call__(self, scope, receive, send):
         kind = scope["type"]
         route = scope.get("path", "")
-        if kind == "http" and route in {
-            "/_desktop/lifecycle/prepare",
-            "/_desktop/lifecycle/cancel",
-        }:
+        if kind == "http" and route == "/_desktop/lifecycle/shutdown":
             headers = dict(scope.get("headers", ()))
             supplied = headers.get(b"x-vestry-startup-token", b"").decode(
                 "ascii", "ignore"
@@ -88,31 +62,18 @@ class RuntimeAdmissionMiddleware:
                 response = JSONResponse({}, status_code=405)
             elif not self.token or not hmac.compare_digest(supplied, self.token):
                 response = JSONResponse({}, status_code=403)
-            elif route.endswith("/cancel"):
-                self.gate.deadline = 0
-                response = JSONResponse({"ready": True})
             else:
                 try:
                     remaining = (
                         float(headers.get(b"x-vestry-deadline-ms", b"25000")) / 1000
                     )
+                    if not math.isfinite(remaining) or remaining <= 0:
+                        raise ValueError("Invalid shutdown deadline")
                 except ValueError:
-                    remaining = 0
-                remaining = max(0.0, min(25.0, remaining))
-                deadline = time.monotonic() + remaining
-                self.gate.deadline = (
-                    min(self.gate.deadline, deadline)
-                    if self.gate.draining
-                    else deadline
-                )
-                try:
-                    busy = self.gate.active > 0 or self.busy()
-                except Exception:
-                    self.gate.deadline = 0
-                    raise
-                response = JSONResponse(
-                    {"ready": not busy}, status_code=409 if busy else 200
-                )
+                    response = JSONResponse({}, status_code=400)
+                else:
+                    self.gate.begin_shutdown(min(SHUTDOWN_SECONDS, remaining))
+                    response = JSONResponse({"stopping": True})
             await response(scope, receive, send)
             return
         if kind not in {"http", "websocket"} or route in {"/health", "/ready"}:
@@ -123,32 +84,19 @@ class RuntimeAdmissionMiddleware:
                 await send({"type": "websocket.close", "code": 1012})
             else:
                 await JSONResponse(
-                    {"detail": "Vestry is preparing to quit"},
+                    {"detail": "Vestry is shutting down"},
                     status_code=503,
-                    headers={"Retry-After": "2"},
                 )(scope, receive, send)
             return
-        self.gate.active += 1
-        counted = True
 
         async def ws_receive():
-            nonlocal counted
-            if counted:
-                self.gate.active -= 1
-                counted = False
             message = await receive()
             if self.gate.draining and message["type"] != "websocket.disconnect":
                 await send({"type": "websocket.close", "code": 1012})
                 return {"type": "websocket.disconnect", "code": 1012}
-            self.gate.active += 1
-            counted = True
             return message
 
-        try:
-            await self.app(scope, ws_receive if kind == "websocket" else receive, send)
-        finally:
-            if counted:
-                self.gate.active -= 1
+        await self.app(scope, ws_receive if kind == "websocket" else receive, send)
 
 
 def install_runtime_admission(app: Any) -> None:
@@ -157,4 +105,4 @@ def install_runtime_admission(app: Any) -> None:
     token = os.environ.get("VESTRY_DESKTOP_STARTUP_TOKEN", "")
     if not token:
         raise RuntimeError("Desktop runtime admission requires a startup token")
-    app.add_middleware(RuntimeAdmissionMiddleware, runtime_app=app, token=token)
+    app.add_middleware(RuntimeAdmissionMiddleware, token=token)

@@ -66,22 +66,30 @@ async def test_cleanup_child_cancellation_does_not_swallow_shutdown_deadline(
 ):
     import asyncio
     import time
+    from types import SimpleNamespace
 
     from vestry.desktop.lifecycle import admission
     from vestry.presentation.app import create_app
 
     app = create_app()
-    task = asyncio.create_task(asyncio.Event().wait())
-    app.state.automation_scheduler_task = task
+    cancelled = asyncio.Event()
+
+    async def stuck_close():
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    app.state.insight_worker = SimpleNamespace(close=stuck_close)
     monkeypatch.setattr(admission, "deadline", time.monotonic() + 3.05)
     monkeypatch.setattr(admission, "shutdown_failed", False)
     shutdown = next(h for h in app.router.on_shutdown if h.__name__ == "shutdown_event")
     await asyncio.wait_for(shutdown(), timeout=1)
-    assert task.cancelled()
+    assert cancelled.is_set()
     assert admission.shutdown_failed
 
 
-def test_ready_announcement_means_the_listener_accepts_requests(tmp_path):
+def test_ready_announcement_means_the_listener_accepts_requests():
     import select
     import socket
     from urllib.request import urlopen
@@ -105,7 +113,8 @@ async def app(scope, receive, send):
     else:
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b"ready"})
-DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=int(os.environ["VESTRY_DESKTOP_API_PORT"]), log_level="error")).run()
+DesktopServer(uvicorn.Config(app, host="127.0.0.1",
+    port=int(os.environ["VESTRY_DESKTOP_API_PORT"]), log_level="error")).run()
 """
     child = subprocess.Popen(
         [sys.executable, "-c", code],
@@ -128,3 +137,148 @@ DesktopServer(uvicorn.Config(app, host="127.0.0.1", port=int(os.environ["VESTRY_
         if child.poll() is None:
             child.kill()
         child.wait()
+
+
+async def test_shutdown_cancels_all_producers_and_continues_after_component_error(
+    monkeypatch,
+):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from vestry.desktop.lifecycle import admission
+    from vestry.imports import review_resolution_events
+    from vestry.presentation import app as app_module
+    from vestry.presentation.dependencies import providers
+
+    calls = []
+
+    async def record(name, fail=False):
+        calls.append(name)
+        if fail:
+            raise RuntimeError(name)
+
+    async def producer(name):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            calls.append(name)
+
+    app = app_module.create_app()
+    names = (
+        "memory_maintenance_task",
+        "automation_scheduler_task",
+        "provider_transport_prewarm_task",
+        "recurring_auto_post_task",
+    )
+    tasks = [asyncio.create_task(producer(name)) for name in names]
+    for name, task in zip(names, tasks, strict=True):
+        setattr(app.state, name, task)
+    await asyncio.sleep(0)
+    app.state.insight_worker = SimpleNamespace(close=lambda: record("insights", True))
+    app.state.session_manager = SimpleNamespace(shutdown=lambda: record("sessions"))
+    monkeypatch.setattr(providers, "close_vestry_runtime", lambda: record("runtime"))
+    monkeypatch.setattr(providers, "get_app_update_bus", lambda: None)
+    monkeypatch.setattr(
+        review_resolution_events,
+        "get_csv_review_resolution_event_bus",
+        lambda: SimpleNamespace(close=AsyncMock()),
+    )
+    monkeypatch.setattr(app_module, "close_ledger_engine", lambda: record("ledger"))
+    monkeypatch.setattr(admission, "deadline", time.monotonic() + 5)
+    monkeypatch.setattr(admission, "shutdown_failed", False)
+    shutdown = next(h for h in app.router.on_shutdown if h.__name__ == "shutdown_event")
+    await asyncio.wait_for(shutdown(), timeout=1)
+    assert all(task.cancelled() for task in tasks)
+    assert set(calls[: len(names)]) == set(names)
+    assert calls[len(names) :] == ["insights", "sessions", "runtime", "ledger"]
+    assert admission.shutdown_failed
+
+
+async def test_session_manager_closes_all_actors_once_and_rejects_late_admission():
+    import asyncio
+    from types import SimpleNamespace
+
+    import pytest
+
+    from vestry.runtime.session_actor import (
+        SessionManager,
+        SessionManagerClosedError,
+        SessionManagerCloseError,
+    )
+
+    manager = object.__new__(SessionManager)
+    manager._closed = False
+    manager._shutdown_task = None
+    manager._lock = asyncio.Lock()
+    manager._eviction_task = None
+    manager._automation_heartbeat_tasks = {}
+    started, release = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def first():
+        calls.append("first")
+        started.set()
+        await release.wait()
+        raise RuntimeError("flush failed")
+
+    async def second():
+        calls.append("second")
+        release.set()
+
+    manager._actors = {
+        ("user", "1"): SimpleNamespace(close=first),
+        ("user", "2"): SimpleNamespace(close=second),
+    }
+    shutdown = asyncio.create_task(manager.shutdown())
+    await started.wait()
+    with pytest.raises(SessionManagerClosedError):
+        await manager.get_or_create("late", owner_user_id="user")
+    with pytest.raises(SessionManagerCloseError):
+        await asyncio.wait_for(shutdown, 1)
+    with pytest.raises(SessionManagerCloseError):
+        await manager.shutdown()
+    assert calls == ["first", "second"]
+
+
+async def test_runtime_owner_closes_providers_and_analysis_when_memory_close_fails(
+    monkeypatch,
+):
+    from functools import lru_cache
+    from types import SimpleNamespace
+
+    import pytest
+
+    from vestry.presentation.dependencies import providers
+
+    calls = []
+
+    async def close(name, fail=False):
+        calls.append(name)
+        if fail:
+            raise RuntimeError("memory close failed")
+
+    @lru_cache
+    def execution():
+        return SimpleNamespace(close=lambda: close("execution"))
+
+    @lru_cache
+    def typesafe():
+        return SimpleNamespace(aclose=lambda: close("typesafe"))
+
+    typesafe()
+    monkeypatch.setattr(
+        providers,
+        "get_memories",
+        lambda: SimpleNamespace(close=lambda: close("memory", True)),
+    )
+    monkeypatch.setattr(providers, "get_execution_runtime", execution)
+    monkeypatch.setattr(providers, "get_typesafe_client", typesafe)
+    monkeypatch.setattr(
+        providers,
+        "get_analysis_workspace_service",
+        lambda: SimpleNamespace(aclose=lambda: close("analysis")),
+    )
+    with pytest.raises(RuntimeError, match="memory close failed"):
+        await providers.close_vestry_runtime()
+    assert calls == ["memory", "execution", "typesafe", "analysis"]

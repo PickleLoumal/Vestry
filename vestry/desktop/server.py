@@ -19,6 +19,15 @@ class DesktopServer(uvicorn.Server):
                 # accepts connections. Electron still verifies /ready itself.
                 print(f"VESTRY_DESKTOP_READY port={api_port}", flush=True)
 
+    def handle_exit(self, sig, frame) -> None:
+        # HTTP notification is best effort. Signals (including parent-pipe EOF)
+        # must establish the same budget even when the API is unavailable.
+        if os.environ.get("VESTRY_DESKTOP_LIFECYCLE") == "1":
+            from vestry.desktop.lifecycle import admission
+
+            admission.begin_shutdown()
+        super().handle_exit(sig, frame)
+
     @contextmanager
     def capture_signals(self):
         # Uvicorn's default re-raise bypasses the launcher's finally/atexit.

@@ -61,3 +61,61 @@ finally:
     }
   } finally { await manager.stop(1000); fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('shutdown timeout permits retry while the original launcher finishes; no replacement starts', { timeout: 10_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-slow-exit-'))
+  const port = await findAvailableLoopbackPort()
+  const pkg = path.join(dir, 'vestry/desktop'); fs.mkdirSync(pkg, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'vestry/__init__.py'), '')
+  fs.writeFileSync(path.join(pkg, '__init__.py'), '')
+  fs.writeFileSync(path.join(pkg, 'serve.py'), `
+import signal, time
+from pathlib import Path
+Path('starts').write_text('one')
+def stop(*args):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(.3)
+    Path('closed').touch()
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, stop)
+print('VESTRY_DESKTOP_READY port=${port}', flush=True)
+while True: time.sleep(.01)
+`)
+  const manager = new SidecarManager({ python: fixturePython(), backendRoot: dir,
+    staticDir: dir, pgBinDir: null, appConfigFile: '' }, dir,
+    { onStateChange() {}, onLog() {} }, path.join(dir, 'log'), port, false)
+  try {
+    manager.start({}); await manager.waitUntilReady(3000)
+    await assert.rejects(manager.stopGracefully(20), /did not finish/)
+    await assert.rejects(manager.recoverAfterExit({}, 100), /still completing/)
+    await manager.stopGracefully(3000)
+    assert.equal(fs.existsSync(path.join(dir, 'closed')), true)
+    assert.equal(fs.readFileSync(path.join(dir, 'starts'), 'utf8'), 'one')
+    assert.equal(manager.isProcessOwner(), false)
+  } finally { await manager.stop(1000); fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('explicit emergency quit reaps an unresponsive owned runtime after graceful timeout', { timeout: 10_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-unresponsive-exit-'))
+  const port = await findAvailableLoopbackPort()
+  const pkg = path.join(dir, 'vestry/desktop'); fs.mkdirSync(pkg, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'vestry/__init__.py'), '')
+  fs.writeFileSync(path.join(pkg, '__init__.py'), '')
+  fs.writeFileSync(path.join(pkg, 'serve.py'), `
+import signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+print('VESTRY_DESKTOP_READY port=${port}', flush=True)
+while True: time.sleep(.01)
+`)
+  const manager = new SidecarManager({ python: fixturePython(), backendRoot: dir,
+    staticDir: dir, pgBinDir: null, appConfigFile: '' }, dir,
+    { onStateChange() {}, onLog() {} }, path.join(dir, 'log'), port, false)
+  try {
+    manager.start({}); await manager.waitUntilReady(3000)
+    const pid = manager.getStatus().pid
+    await assert.rejects(manager.stopGracefully(20), /did not finish/)
+    await manager.stop(30)
+    assert.throws(() => process.kill(pid, 0), error => error.code === 'ESRCH')
+    assert.equal(manager.isProcessOwner(), false)
+  } finally { await manager.stop(1000); fs.rmSync(dir, { recursive: true, force: true }) }
+})
