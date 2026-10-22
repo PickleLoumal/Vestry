@@ -25,7 +25,6 @@ async function waitForForegroundReads(client: QueryClient, signal?: AbortSignal)
 export async function prefetchOverviewPresetData(
   queryClient: QueryClient,
   timezone: string,
-  recentActivityLimit: number,
   signal?: AbortSignal
 ) {
   for (const option of PERIOD_PRESET_OPTIONS) {
@@ -45,7 +44,6 @@ export async function prefetchOverviewPresetData(
     await prefetchOverviewRangeData(queryClient, {
       startDate: range.start,
       endDate: range.end,
-      recentActivityLimit,
     })
   }
 }

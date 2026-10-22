@@ -407,9 +407,9 @@ describe('useQuantOverviewPeriod', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     apiMocks.customFetch.mockImplementation(async (url: string) => ({ url }))
 
-    await prefetchOverviewPresetData(queryClient, 'Asia/Hong_Kong', 5)
+    await prefetchOverviewPresetData(queryClient, 'Asia/Hong_Kong')
 
-    expect(apiMocks.customFetch).toHaveBeenCalledTimes(PERIOD_PRESET_OPTIONS.length * 2)
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(PERIOD_PRESET_OPTIONS.length)
     for (const option of PERIOD_PRESET_OPTIONS) {
       const range = getPeriodDates(option.value, 'Asia/Hong_Kong')
       if (!range) throw new Error(`Expected a range for ${option.value}`)

@@ -12,10 +12,12 @@ export function TransactionAccountPill({
   account,
   accountId,
   fallback,
+  muted = false,
 }: {
   account?: TransactionAccountMeta
   accountId?: string | null
   fallback?: string | null
+  muted?: boolean
 }) {
   const accountName = account?.name?.trim() || fallback?.trim()
   if (!accountName) return null
@@ -33,13 +35,13 @@ export function TransactionAccountPill({
             name: accountName,
             card_network: account?.card_network ?? null,
           }}
-          width={20}
+          width={18}
         />
       }
       variant="account"
       size="sm"
       className="max-w-[12rem] overflow-visible border-border/70 bg-transparent"
-      textClassName="max-w-[8rem]"
+      textClassName={muted ? 'max-w-[8rem] text-secondary-text' : 'max-w-[8rem]'}
     />
   )
 }

@@ -175,18 +175,24 @@ export function useSubscriptionChargeStats(subscription: SubscriptionResponse | 
 }
 
 /** Same recent 500-row window and year boundary as the existing history read. */
-export function useSubscriptionYearChargeCount(subscriptionId: string): number | null {
+export function useSubscriptionYearChargeCounts(enabled = true): Readonly<Record<string, number>> | null {
   const timezone = useProfileTimezone()
   const startDate = `${getLocalDateKey(new Date(), timezone).slice(0, 4)}-01-01`
   const { data, isPending, isError } = useQuery({
     queryKey: ['transactions', 'subscription-charge-counts', startDate, 500],
+    enabled,
     queryFn: ({ signal }) => readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet(
       { start_date: startDate, transaction_limit: 500 }, { signal }
     ),
     staleTime: 30_000,
   })
   if (!data || isPending || isError) return null
-  return data.counts[subscriptionId] ?? 0
+  return data.counts
+}
+
+export function useSubscriptionYearChargeCount(subscriptionId: string): number | null {
+  const counts = useSubscriptionYearChargeCounts()
+  return counts ? counts[subscriptionId] ?? 0 : null
 }
 
 /* ────────────────────────── aggregate ledger view ────────────────────────── */

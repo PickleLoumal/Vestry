@@ -1,16 +1,21 @@
 import { useNavigationState, useNavigationScroll } from '@/components/layout/NavigationState'
+import { WORKSPACE_PAGE_CONTAINER_CLASS } from '@/components/layout/workspacePageLayout'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { BudgetOverview } from '@/components/budgeting/BudgetOverview'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
 import { useQuantOverviewPeriod } from '@/components/transactions/api'
 import { getPeriodDates } from '@/components/transactions/periodRange'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
+import { cn } from '@/lib/utils'
+import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { useQueryClient } from '@tanstack/react-query'
 import { type CSSProperties, useEffect, useMemo, useState } from 'react'
 import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomationPreview'
 import { OverviewKpiRow } from './OverviewKpiRow'
-import { OVERVIEW_RECENT_ACTIVITY_LIMIT, OverviewRecentActivity } from './OverviewRecentActivity'
+import { WeeklySummary } from './WeeklySummary'
 import { OverviewSidebar } from './OverviewSidebar'
 import { prefetchOverviewPresetData } from './overviewPeriodPrefetch'
 
@@ -23,6 +28,9 @@ export function QuantPage() {
   const scrollRef = useNavigationScroll<HTMLDivElement>('overview')
   const queryClient = useQueryClient()
   const timezone = useProfileTimezone()
+  const today = useLocalDateKey(timezone)
+  const [budgetMonth, setBudgetMonth] = useState<string | null>(null)
+  const { data: budgetPlan } = useBudgetPlan(budgetMonth ?? today.slice(0, 7), { asOfDate: today })
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
   const [period, setPeriod] = useNavigationState<Period>('overview:period', 'mtd')
@@ -47,7 +55,6 @@ export function QuantPage() {
       void prefetchOverviewPresetData(
         queryClient,
         timezone,
-        OVERVIEW_RECENT_ACTIVITY_LIMIT,
         controller.signal
       )
     }
@@ -92,35 +99,35 @@ export function QuantPage() {
         }
       />
 
-      <div ref={scrollRef} className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} data-overview-scroll className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1280px] flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none md:px-8 min-[1600px]:max-w-[1400px] [&_input]:select-text [&_textarea]:select-text"
+          className={cn(WORKSPACE_PAGE_CONTAINER_CLASS, 'overflow-x-hidden pb-8')}
           aria-label="Overview"
         >
           <OverviewAutomationPreview
             showExpertTeam={false}
             kpiRow={
-              <OverviewKpiRow
-                period={overviewPeriod}
-                reportingCurrency={reportingCurrency}
-                selectedPeriod={period}
-                startDate={startDate}
-                endDate={endDate}
-                isLoading={overviewPeriodPending || reportingCurrencyLoading || !reportingCurrency}
-              />
+              <div className="flex min-w-0 flex-col gap-8">
+                <OverviewKpiRow
+                  period={overviewPeriod}
+                  reportingCurrency={reportingCurrency}
+                  selectedPeriod={period}
+                  startDate={startDate}
+                  endDate={endDate}
+                  isLoading={overviewPeriodPending || reportingCurrencyLoading || !reportingCurrency}
+                />
+                {budgetPlan?.availability === 'available' ? (
+                  <BudgetOverview plan={budgetPlan} onSelectMonth={setBudgetMonth} />
+                ) : null}
+              </div>
             }
           />
 
           <section aria-label="Financial position">
-            <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[8fr_minmax(300px,3fr)]">
+            <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
               <div className="flex min-w-0 flex-col gap-8">
+                <WeeklySummary />
                 <OverviewExpertTeam />
-
-                <OverviewRecentActivity
-                  startDate={startDate}
-                  endDate={endDate}
-                  timezone={timezone}
-                />
               </div>
 
               <aside className="flex min-w-0 flex-col gap-8">

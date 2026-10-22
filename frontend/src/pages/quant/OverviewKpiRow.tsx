@@ -5,7 +5,7 @@ import {
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { Period } from '@/components/transactions/PeriodSelector'
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
-import { OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
+import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
@@ -759,7 +759,7 @@ export function OverviewKpiRow({
     return (
       <div
         className={cn(
-          'grid grid-cols-2 items-start gap-2 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] xl:grid-cols-4',
+          OVERVIEW_KPI_GRID_CLASS_NAME,
           cardGridClassName,
           className
         )}
@@ -822,7 +822,7 @@ export function OverviewKpiRow({
   return (
     <div
       className={cn(
-        'grid grid-cols-2 items-start gap-2 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] xl:grid-cols-4',
+        OVERVIEW_KPI_GRID_CLASS_NAME,
         cardGridClassName,
         className
       )}

@@ -321,7 +321,6 @@ describe('Overview period panels', () => {
 
     renderWithRouter(
       <OverviewWealthSpendPanel
-        timezone="Asia/Hong_Kong"
         period={period}
         startDate={period.start_date}
         endDate={period.end_date}
@@ -333,6 +332,6 @@ describe('Overview period panels', () => {
     expect(chartMock.props).toMatchObject({ granularity: 'day' })
     expect(screen.getByLabelText('93,144.81 USD')).toBeInTheDocument()
     expect(screen.getByLabelText('202,863.14 USD')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Recent transactions' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Recent transactions' })).not.toBeInTheDocument()
   })
 })

@@ -23,7 +23,6 @@ import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import NumberFlow, { type Format } from '@number-flow/react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
@@ -60,7 +59,6 @@ export interface OverviewWealthSpendPanelProps {
   baseCurrency: string
   startDate?: string
   endDate?: string
-  timezone: string
   className?: string
 }
 
@@ -561,7 +559,6 @@ export function OverviewWealthSpendPanel({
   resilienceFloor,
   startDate,
   endDate,
-  timezone,
   isLoading,
   baseCurrency,
   className,
@@ -580,7 +577,6 @@ export function OverviewWealthSpendPanel({
           isLoading={isLoading}
           baseCurrency={baseCurrency}
         />
-        <OverviewRecentActivity startDate={startDate} endDate={endDate} timezone={timezone} />
       </div>
       <OverviewSpendingPanel
         period={period}

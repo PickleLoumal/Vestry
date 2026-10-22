@@ -1,5 +1,5 @@
-import { BalanceScaleIcon, Calendar03Icon, Coins01Icon } from '@hugeicons/core-free-icons'
-import type { IconSvgElement } from '@hugeicons/react'
+import { BalanceScaleIcon, Calendar03Icon, Coins01Icon, HashtagIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import {
   TransactionAccountPill,
   TransactionCategoryPill,
@@ -12,8 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { VestryIcon } from '@/components/icons/VestryIcon'
 import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
 import { CategoryIconPreview } from '@/features/categories/categoryIcons'
-import { Pencil, Trash2 } from '@/components/icons/AppIcons'
-import { type KeyboardEvent, memo } from 'react'
+import { type KeyboardEvent, type ReactNode, memo } from 'react'
 import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
@@ -54,11 +53,16 @@ function resolveInstallmentProgress(
   return { current, total }
 }
 
+export type TransactionMetaField = 'category' | 'source' | 'destination' | 'money' | `tag:${string}`
+
 interface TransactionCardProps {
   transaction: TransactionResponse
   category?: TransactionCategoryRecord | null
   accountsById?: ReadonlyMap<string, TransactionAccountMeta>
   onEdit?: (transaction: TransactionResponse) => void
+  layout?: 'default' | 'compact'
+  subscriptionChargeCount?: number | null
+  renderMetadata?: (field: TransactionMetaField, content: ReactNode) => ReactNode
   className?: string
 }
 
@@ -66,6 +70,10 @@ interface TransactionCardProps {
 
 function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: string }) {
   const count = useSubscriptionYearChargeCount(subscriptionId)
+  return <SubscriptionChargeCount count={count} />
+}
+
+function SubscriptionChargeCount({ count }: { count: number | null }) {
   if (count === null) return null
   return (
     <RecurringChargeCount
@@ -175,9 +183,11 @@ export const TransactionCard = memo(function TransactionCard({
   category,
   accountsById,
   onEdit,
+  layout = 'default',
+  renderMetadata,
+  subscriptionChargeCount,
   className,
 }: TransactionCardProps) {
-  const deleteTransaction = useDeleteTransaction()
   const readOnly = isBalanceReconciliationTransaction(transaction)
   const canEdit = !readOnly && Boolean(onEdit)
   const categoryPresentation = resolveTransactionCategory(transaction, category)
@@ -200,17 +210,7 @@ export const TransactionCard = memo(function TransactionCard({
     sourceAccount?.system_purpose === 'installment_adjustment_contra' ||
     (!sourceAccount && /^(Reconciliation|Installment Adjustment) · /.test(transaction.source_account ?? ''))
 
-  const handleDelete = async () => {
-    if (!confirm('Delete this transaction?')) return
-
-    try {
-      await deleteTransaction.mutateAsync(transaction)
-    } catch (error) {
-      console.error('Failed to delete transaction:', error)
-      toast.error(error instanceof Error ? error.message : 'Could not delete transaction.')
-    }
-  }
-
+  const meta = renderMetadata ?? ((_field: TransactionMetaField, content: ReactNode) => content)
   const reportingCurrency = transaction.reporting_currency ?? transaction.currency
   const reportingAmount =
     typeof transaction.amount_base === 'number' && Number.isFinite(transaction.amount_base)
@@ -226,7 +226,7 @@ export const TransactionCard = memo(function TransactionCard({
     if (canEdit) onEdit?.(transaction)
   }
   const handleOpenEditKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!canEdit || (event.key !== 'Enter' && event.key !== ' ')) return
+    if (event.target !== event.currentTarget || !canEdit || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
     onEdit?.(transaction)
   }
@@ -237,6 +237,7 @@ export const TransactionCard = memo(function TransactionCard({
       tabIndex={canEdit ? 0 : undefined}
       className={cn(
         'group flex items-center gap-3 py-3.5 transition-colors',
+        layout === 'compact' && 'h-11 min-w-0 gap-1.5 py-0',
         canEdit ? 'cursor-pointer' : 'cursor-default',
         className
       )}
@@ -250,6 +251,7 @@ export const TransactionCard = memo(function TransactionCard({
         <div
           className={cn(
             'min-w-0 max-w-[45%] shrink text-[13px] font-medium leading-snug',
+            layout === 'compact' && 'max-w-none flex-1',
             installmentProgress || subscriptionId ? 'flex items-center gap-1.5' : 'truncate',
             readOnly ? 'text-muted-foreground' : 'text-foreground'
           )}
@@ -276,59 +278,84 @@ export const TransactionCard = memo(function TransactionCard({
               <span className="min-w-0 truncate">
                 {transaction.description || transaction.subscription_name || '\u2014'}
               </span>
-              <SubscriptionYearChargeCount subscriptionId={subscriptionId} />
+              {subscriptionChargeCount === undefined ? <SubscriptionYearChargeCount subscriptionId={subscriptionId} /> : <SubscriptionChargeCount count={subscriptionChargeCount} />}
             </>
           ) : (
             transaction.description || (readOnly ? 'Balance reconciliation' : '\u2014')
           )}
         </div>
         <div
-          className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle"
+          className={cn(
+            'vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle',
+            layout === 'compact' && 'ml-auto max-w-[60%] flex-none gap-1.5'
+          )}
           data-transaction-meta
         >
-          <TransactionCategoryPill category={categoryPresentation} />
+          {categoryPresentation.label ? meta('category', <TransactionCategoryPill category={categoryPresentation} />) : null}
           {readOnly || transaction.installment_kind === 'adjustment' ? (
-            <TransactionAccountPill
+            meta(systemEntryUsesDestination ? 'destination' : 'source', <TransactionAccountPill
+              muted={layout === 'compact'}
               account={systemEntryUsesDestination ? destinationAccount : sourceAccount}
               accountId={systemEntryUsesDestination ? transaction.destination_account_id : transaction.source_account_id}
               fallback={systemEntryUsesDestination ? transaction.destination_account : transaction.source_account}
-            />
+            />)
           ) : type === 'transfer' && (hasSourceAccount || hasDestinationAccount) ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              <TransactionAccountPill
+              {meta('source', <TransactionAccountPill
+              muted={layout === 'compact'}
                 account={sourceAccount}
                 accountId={transaction.source_account_id}
                 fallback={transaction.source_account}
-              />
+              />)}
               <VestryIcon name="fin_exchange" size={12} classicIcon={ArrowLeftRightIcon} className="shrink-0" />
               {hasDestinationAccount ? (
-                <TransactionAccountPill
+                meta('destination', <TransactionAccountPill
+              muted={layout === 'compact'}
                   account={destinationAccount}
                   accountId={transaction.destination_account_id}
                   fallback={transaction.destination_account}
-                />
+                />)
               ) : (
                 <span className="truncate">{'\u2014'}</span>
               )}
             </span>
           ) : hasSourceAccount ? (
-            <TransactionAccountPill
+            meta('source', <TransactionAccountPill
+              muted={layout === 'compact'}
               account={sourceAccount}
               accountId={transaction.source_account_id}
               fallback={transaction.source_account}
-            />
+            />)
           ) : null}
           {visibleTags.length > 0 ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              {visibleTags.slice(0, 3).map((tag) => (
-                <span key={tag} className="max-w-[7rem] truncate">
-                  #{tag}
-                </span>
+              {(layout === 'compact' ? visibleTags : visibleTags.slice(0, 3)).map((tag) => (
+                <span key={tag} data-meta-kind="tag">{meta(`tag:${tag}`, <span title={tag} className={cn('inline-flex min-w-0 max-w-[7rem] items-center', layout === 'compact' && 'gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px]')}>
+                  {layout === 'compact' ? (
+                    <HugeiconsIcon icon={HashtagIcon} size={12} strokeWidth={1.7} className="shrink-0" aria-hidden />
+                  ) : '#'}
+                  <span className="min-w-0 truncate">{tag}</span>
+                </span>)}</span>
               ))}
-              {visibleTags.length > 3 ? (
+              {layout !== 'compact' && visibleTags.length > 3 ? (
                 <span className="shrink-0 tabular-nums">+{visibleTags.length - 3}</span>
               ) : null}
             </span>
+          ) : null}
+          {layout === 'compact' && shouldShowOriginalAmount ? (
+            <span data-meta-kind="money">{meta('money', <span
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 px-2 py-0.5 text-[12px] leading-4 tabular-nums text-secondary-text"
+              aria-label={`Original amount in ${originalCurrency}`}
+              title={`Original amount in ${originalCurrency}`}
+            >
+              <CurrencyFlag code={originalCurrency} variant="small" appearance="picker" className="size-3" />
+              <MoneyParts
+                amount={originalAmount}
+                currency={originalCurrency}
+                options={TX_LIST_DECIMALS}
+                sign={amountSign}
+              />
+            </span>)}</span>
           ) : null}
         </div>
       </div>
@@ -348,29 +375,18 @@ export const TransactionCard = memo(function TransactionCard({
                 aria-label="Edit transaction"
                 title="Edit transaction"
               >
-                <Pencil className="size-3" />
+                <VestryIcon name="pencil" size={16} />
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                void handleDelete()
-              }}
-              disabled={deleteTransaction.isPending}
-              className="inline-flex size-6 items-center justify-center rounded-md text-subtle transition-colors hover:bg-muted hover:text-rose-ink disabled:opacity-40"
-              aria-label="Delete transaction"
-              title="Delete transaction"
-            >
-              <Trash2 className="size-3" />
-            </button>
+            <DeleteTransactionButton transaction={transaction} />
           </div>
         ) : null}
-        <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+        <div className={cn('flex items-center gap-2 whitespace-nowrap tabular-nums', layout === 'compact' && 'min-w-[84px] justify-end')}>
           <span
             className={cn(
               'text-[14px] font-normal tracking-tight',
-              readOnly ? 'text-muted-foreground' : 'text-foreground'
+              readOnly ? 'text-muted-foreground' : 'text-foreground',
+              layout === 'compact' && 'text-[13px]'
             )}
           >
             <MoneyParts
@@ -380,7 +396,7 @@ export const TransactionCard = memo(function TransactionCard({
               sign={amountSign}
             />
           </span>
-          {shouldShowOriginalAmount ? (
+          {layout !== 'compact' && shouldShowOriginalAmount ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
@@ -409,3 +425,22 @@ export const TransactionCard = memo(function TransactionCard({
     </div>
   )
 })
+
+function DeleteTransactionButton({ transaction }: { transaction: TransactionResponse }) {
+  const deleteTransaction = useDeleteTransaction()
+  const handleDelete = async () => {
+    if (!confirm('Delete this transaction?')) return
+
+    try {
+      await deleteTransaction.mutateAsync(transaction)
+    } catch (error) {
+      console.error('Failed to delete transaction:', error)
+      toast.error(error instanceof Error ? error.message : 'Could not delete transaction.')
+    }
+  }
+
+  return <button type="button" onClick={(event) => { event.stopPropagation(); void handleDelete() }}
+    disabled={deleteTransaction.isPending}
+    className="inline-flex size-6 items-center justify-center rounded-md text-subtle hover:bg-muted hover:text-rose-ink disabled:opacity-40"
+    aria-label="Delete transaction" title="Delete transaction"><VestryIcon name="trash" size={16} /></button>
+}

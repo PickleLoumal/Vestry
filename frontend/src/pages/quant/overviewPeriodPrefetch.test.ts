@@ -20,7 +20,7 @@ it('warms all the same presets after foreground reads settle', async () => {
   const client = new QueryClient()
   const read = foregroundRead(client)
   try {
-    const warming = prefetchOverviewPresetData(client, 'Asia/Hong_Kong', 10)
+    const warming = prefetchOverviewPresetData(client, 'Asia/Hong_Kong')
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(prefetchOverviewRangeData).not.toHaveBeenCalled()
     read.finish()
@@ -36,7 +36,7 @@ it('releases the wait on route cancellation without starting more reads', async 
   const read = foregroundRead(client)
   const controller = new AbortController()
   try {
-    const warming = prefetchOverviewPresetData(client, 'Asia/Hong_Kong', 10, controller.signal)
+    const warming = prefetchOverviewPresetData(client, 'Asia/Hong_Kong', controller.signal)
     await new Promise(resolve => setTimeout(resolve, 20))
     controller.abort()
     await warming
