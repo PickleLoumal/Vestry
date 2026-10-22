@@ -59,7 +59,8 @@ import { AppUpdatesBridge } from '@/features/updates/AppUpdatesBridge'
 import { OnboardingGate } from '@/features/onboarding/OnboardingGate'
 import { beforeSendAnalyticsEvent } from '@/lib/analytics'
 import { isLocalAppMode } from '@/shared/api/runtime'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { appQueryClient } from '@/lib/appQueryClient'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { Analytics } from '@vercel/analytics/react'
 import { Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router'
@@ -67,17 +68,6 @@ import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
 import { SettingsShortcut } from './components/layout/SettingsShortcut'
 import { useMarketData } from './hooks/useMarketData'
-
-// Create a client
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-})
 
 function DesktopNavigationBridge() {
   const navigate = useNavigate()
@@ -196,7 +186,7 @@ function AppContent() {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={appQueryClient}>
       <BrowserRouter>
         <DesktopNavigationBridge />
         <DesktopUpdateProgress />

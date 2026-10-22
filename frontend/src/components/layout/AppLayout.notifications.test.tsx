@@ -43,16 +43,10 @@ function ReadAction() {
   )
 }
 
-function setup(cachedCount?: number) {
+function setup() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  if (cachedCount !== undefined)
-    client.setQueryData(['notifications', 'owner', 'count'], {
-      items: [],
-      next_cursor: null,
-      unread_count: cachedCount,
-    })
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/notifications']}>
@@ -118,18 +112,6 @@ it('clears the rendered sidebar badge after a notification WebSocket hint', asyn
     )
   )
   await waitFor(() => expect(link).toHaveTextContent(/^Notifications$/))
-  unmount()
-  client.clear()
-})
-
-it('reconciles a stale badge when opening an inbox whose authoritative list is already read', async () => {
-  fetcher.mockImplementation(() =>
-    Promise.resolve({ items: [], next_cursor: null, unread_count: 0, count: 0 })
-  )
-  const { client, unmount } = setup(11)
-  const link = screen.getByRole('link', { name: /^Notifications/ })
-  await waitFor(() => expect(link).toHaveTextContent(/^Notifications$/))
-  expect(fetcher.mock.calls.some(([url]) => url === '/notifications?limit=1')).toBe(false)
   unmount()
   client.clear()
 })

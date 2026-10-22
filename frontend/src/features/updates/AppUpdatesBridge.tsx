@@ -20,7 +20,7 @@ const AutomationProjectionChangedSchema = z.object({
   schema_version: z.literal(1),
   event: z.literal('automation_projection_changed'),
   automation_id: z.string().uuid(),
-  updated_at: z.string().datetime(),
+  updated_at: z.string().datetime({ offset: true }),
 })
 
 const AppUpdatesReadySchema = z.object({

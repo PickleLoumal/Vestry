@@ -40,6 +40,14 @@ function countSnapshot(page: NotificationPage): NotificationCountSnapshot {
   }
 }
 
+function inboxFilters(userId: string | undefined): QueryFilters {
+  return {
+    queryKey: [...notificationKeys, userId],
+    // Immutable revision details and next-cycle lookups are not inbox state.
+    predicate: ({ queryKey }) => queryKey[2] === 'count' || queryKey[2] === 'list',
+  }
+}
+
 // Cancel even an initial in-flight snapshot: an older response must not swallow
 // an invalidation received while that first request is still running.
 export async function invalidateNotifications(
@@ -47,13 +55,39 @@ export async function invalidateNotifications(
   userId: string,
   options?: InvalidateOptions
 ) {
-  const filters: QueryFilters = {
-    queryKey: [...notificationKeys, userId],
-    // Immutable revision details and next-cycle lookups are not inbox state.
-    predicate: ({ queryKey }) => queryKey[2] === 'count' || queryKey[2] === 'list',
-  }
+  const filters = inboxFilters(userId)
   await client.cancelQueries(filters)
   await client.invalidateQueries(filters, options)
+}
+
+async function patchNotifications(
+  endpoint: '/notifications/read' | '/notifications/state',
+  update: NotificationReadUpdate | NotificationStateUpdate
+) {
+  let result: NotificationReadResult | undefined
+  for (let start = 0; start < update.ids.length; start += 500) {
+    result = await customFetch<NotificationReadResult>(endpoint, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...update, ids: update.ids.slice(start, start + 500) }),
+    })
+  }
+  return result
+}
+
+async function applyAcknowledgement(
+  client: QueryClient,
+  userId: string | undefined,
+  result: NotificationReadResult | undefined
+) {
+  // A pre-write snapshot must not overwrite the acknowledged count/read state.
+  await client.cancelQueries(inboxFilters(userId))
+  if (result) {
+    client.setQueryData<NotificationCountSnapshot>(
+      [...notificationKeys, userId, 'count'],
+      (previous) => ({ snoozeDeadline: null, ...previous, unread_count: result.unread_count })
+    )
+  }
 }
 
 export function useNotificationCount() {
@@ -91,8 +125,6 @@ export function useNotifications(
   showSnoozed = false
 ) {
   const { me } = useUserAuth()
-  const client = useQueryClient()
-  const countKey = [...notificationKeys, me?.id, 'count']
   return useInfiniteQuery<
     NotificationPage,
     Error,
@@ -105,8 +137,7 @@ export function useNotifications(
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === me?.id ? previous : undefined,
     staleTime: Number.POSITIVE_INFINITY,
-    queryFn: async ({ pageParam, signal }) => {
-      const countUpdates = client.getQueryState(countKey)?.dataUpdateCount ?? 0
+    queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({
         unread: String(unread),
         favorite: String(favorite),
@@ -114,25 +145,7 @@ export function useNotifications(
       })
       for (const category of categories) params.append('category', category)
       if (pageParam !== undefined) params.set('before', String(pageParam))
-      const page = await customFetch<NotificationPage>(`/notifications?${params}`, {}, signal)
-      // Every page carries the global inbox count, including filtered pages.
-      // Repair a stale badge from this read without issuing another HTTP read.
-      // A newer acknowledgement/snapshot wins over a request started before it.
-      const canPublishCount = () =>
-        !signal.aborted && (client.getQueryState(countKey)?.dataUpdateCount ?? 0) === countUpdates
-      if (canPublishCount()) {
-        await client.cancelQueries({ queryKey: countKey, exact: true })
-      }
-      if (canPublishCount()) client.setQueryData(countKey, countSnapshot(page))
-      else if (
-        !signal.aborted &&
-        client.getQueryData<NotificationCountSnapshot>(countKey)?.unread_count !== page.unread_count
-      ) {
-        // Concurrent reads disagree and have no server revision to order them.
-        // Reconcile through the canonical count query rather than overwrite it.
-        void client.invalidateQueries({ queryKey: countKey, exact: true })
-      }
-      return page
+      return customFetch<NotificationPage>(`/notifications?${params}`, {}, signal)
     },
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     enabled: Boolean(me?.authenticated && me.id),
@@ -144,27 +157,10 @@ export function useNotificationRead() {
   const { me } = useUserAuth()
   return useMutation({
     scope: { id: `notifications:${me?.id}` },
-    mutationFn: async (update: NotificationReadUpdate) => {
-      let result: NotificationReadResult | undefined
-      for (let start = 0; start < update.ids.length; start += 500) {
-        result = await customFetch<NotificationReadResult>('/notifications/read', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...update, ids: update.ids.slice(start, start + 500) }),
-        })
-      }
-      return result
-    },
+    mutationFn: (update: NotificationReadUpdate) =>
+      patchNotifications('/notifications/read', update),
     onSuccess: async (result, update) => {
-      // A pre-write snapshot must not overwrite the acknowledged count/read state.
-      await client.cancelQueries({ queryKey: [...notificationKeys, me?.id] })
-      client.setQueryData<NotificationCountSnapshot>(
-        [...notificationKeys, me?.id, 'count'],
-        (previous) =>
-          result
-            ? { snoozeDeadline: null, ...previous, unread_count: result.unread_count }
-            : previous
-      )
+      await applyAcknowledgement(client, me?.id, result)
       const ids = new Set(update.ids)
       client.setQueriesData<InfiniteData<NotificationPage>>(
         { queryKey: [...notificationKeys, me?.id, 'list'] },
@@ -190,7 +186,7 @@ export function useNotificationRead() {
     onSettled: () => {
       // Keep loaded rows mounted; background reads reconcile filtered membership.
       // Also reconcile partial success if a later 500-item batch failed.
-      return client.invalidateQueries({ queryKey: [...notificationKeys, me?.id] })
+      return client.invalidateQueries(inboxFilters(me?.id))
     },
   })
 }
@@ -200,27 +196,9 @@ export function useNotificationState() {
   const { me } = useUserAuth()
   return useMutation({
     scope: { id: `notifications:${me?.id}` },
-    mutationFn: async (update: NotificationStateUpdate) => {
-      let result: NotificationReadResult | undefined
-      for (let start = 0; start < update.ids.length; start += 500) {
-        result = await customFetch<NotificationReadResult>('/notifications/state', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...update, ids: update.ids.slice(start, start + 500) }),
-        })
-      }
-      return result
-    },
-    onSuccess: async (result) => {
-      await client.cancelQueries({ queryKey: [...notificationKeys, me?.id] })
-      client.setQueryData<NotificationCountSnapshot>(
-        [...notificationKeys, me?.id, 'count'],
-        (previous) =>
-          result
-            ? { snoozeDeadline: null, ...previous, unread_count: result.unread_count }
-            : previous
-      )
-    },
-    onSettled: () => client.invalidateQueries({ queryKey: [...notificationKeys, me?.id] }),
+    mutationFn: (update: NotificationStateUpdate) =>
+      patchNotifications('/notifications/state', update),
+    onSuccess: (result) => applyAcknowledgement(client, me?.id, result),
+    onSettled: () => client.invalidateQueries(inboxFilters(me?.id)),
   })
 }

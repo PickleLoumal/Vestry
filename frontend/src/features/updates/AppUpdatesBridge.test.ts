@@ -70,6 +70,23 @@ afterEach(() => {
 })
 
 describe('Automation update cache projection', () => {
+  it('accepts the offset timestamps sent by PostgreSQL without reconnecting', async () => {
+    const client = new QueryClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue()
+    render(createElement(QueryClientProvider, { client }, createElement(AppUpdatesBridge)))
+    await act(async () => Promise.resolve())
+    const socket = MockSocket.instances[0]!
+    socket.open()
+    await act(async () => socket.emit({
+      schema_version: 1,
+      event: 'automation_projection_changed',
+      automation_id: '11111111-1111-4111-8111-111111111111',
+      updated_at: '2026-10-22T05:50:24.520849+08:00',
+    }))
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: automationKeys.runLists() })
+  })
+
   it('closes the old account connection on switching and never reconnects after logout', async () => {
     vi.useFakeTimers()
     const queryClient = new QueryClient()

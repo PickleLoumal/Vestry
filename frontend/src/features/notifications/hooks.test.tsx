@@ -63,17 +63,7 @@ beforeEach(() => {
   fetcher.mockReset()
 })
 
-it('uses the global count from a filtered page instead of counting the visible rows', async () => {
-  fetcher.mockResolvedValue({ ...page, items: [], unread_count: 12 })
-  const view = setupInbox()
-  await waitFor(() => expect(view.result.current.count.data).toBe(12))
-  expect(fetcher).toHaveBeenCalledTimes(1)
-  expect(fetcher.mock.calls[0][0]).toContain('category=subscription')
-  view.unmount()
-  view.client.clear()
-})
-
-it('cancels a stale count fetch before publishing the authoritative inbox count', async () => {
+it('lets a pending badge refresh finish independently of a filtered inbox response', async () => {
   let listResponse!: (value: NotificationPage) => void
   let countResponse!: (value: NotificationPage) => void
   let countSignal!: AbortSignal
@@ -94,15 +84,17 @@ it('cancels a stale count fetch before publishing the authoritative inbox count'
     refresh = view.client.invalidateQueries({ queryKey: countKey })
   })
   await act(async () => {
-    listResponse({ ...page, unread_count: 0 })
+    listResponse({ ...page, items: [], unread_count: 12 })
   })
-  await waitFor(() => expect(view.result.current.count.data).toBe(0))
-  expect(countSignal.aborted).toBe(true)
+  await waitFor(() => expect(view.result.current.inbox.isSuccess).toBe(true))
+  expect(view.result.current.count.data).toBe(5)
+  expect(countSignal.aborted).toBe(false)
   await act(async () => {
-    countResponse(page)
+    countResponse({ ...page, unread_count: 0 })
     await refresh
   })
-  expect(view.result.current.count.data).toBe(0)
+  await waitFor(() => expect(view.result.current.count.data).toBe(0))
+  expect(fetcher).toHaveBeenCalledTimes(2)
   view.unmount()
   view.client.clear()
 })
@@ -122,45 +114,7 @@ it('does not replace a newer acknowledgement with an older list snapshot', async
   })
   await waitFor(() => expect(view.result.current.inbox.isSuccess).toBe(true))
   expect(view.result.current.count.data).toBe(0)
-  view.unmount()
-  view.client.clear()
-})
-
-it('does not publish a list response after its request was cancelled', async () => {
-  let resolve!: (value: NotificationPage) => void
-  fetcher.mockImplementation(
-    () =>
-      new Promise<NotificationPage>((done) => {
-        resolve = done
-      })
-  )
-  const view = setupInbox()
-  await act(() => view.client.cancelQueries({ queryKey: [...listKey.slice(0, 3)] }))
-  await act(async () => {
-    resolve({ ...page, unread_count: 0 })
-  })
-  expect(view.result.current.count.data).toBe(5)
-  view.unmount()
-  view.client.clear()
-})
-
-it('reconciles conflicting concurrent snapshots through a fresh count read', async () => {
-  let resolveList!: (value: NotificationPage) => void
-  let count = 5
-  fetcher.mockImplementation((url: string) => {
-    if (url === '/notifications?limit=1') return Promise.resolve({ ...page, unread_count: count })
-    return new Promise<NotificationPage>((resolve) => {
-      resolveList = resolve
-    })
-  })
-  const view = setupInbox()
-  await act(() => view.client.invalidateQueries({ queryKey: countKey }))
-  count = 0
-  await act(async () => {
-    resolveList({ ...page, unread_count: 0 })
-  })
-  await waitFor(() => expect(view.result.current.count.data).toBe(0))
-  expect(fetcher.mock.calls.filter(([url]) => url === '/notifications?limit=1')).toHaveLength(2)
+  expect(fetcher).toHaveBeenCalledTimes(1)
   view.unmount()
   view.client.clear()
 })
@@ -179,6 +133,44 @@ it.each(['read', 'state'] as const)(
       else await view.result.current.state.mutateAsync({ ids: [1], delete: true })
     })
     expect(view.client.getQueryData<{ unread_count: number }>(countKey)?.unread_count).toBe(4)
+    view.unmount()
+    view.client.clear()
+  }
+)
+
+it.each(['read', 'state'] as const)(
+  'reconciles partial %s batch success without refreshing immutable notification details',
+  async (action) => {
+    let batches = 0
+    fetcher.mockImplementation(async (_url: string, options?: RequestInit) => {
+      if (options?.method === 'PATCH') {
+        batches += 1
+        if (batches === 2) throw new Error('second batch failed')
+        return { success: true, unread_count: 4 }
+      }
+      return { ...page, unread_count: 4 }
+    })
+    const view = setup()
+    const detailKey = ['notifications', 'owner', 'memory-changes', 1, 'revision-1']
+    view.client.setQueryData(detailKey, { content: 'immutable revision' })
+    const ids = Array.from({ length: 501 }, (_, index) => index + 1)
+    const update = action === 'read' ? { ids, read: true } : { ids, delete: true }
+    await act(async () => {
+      await expect(view.result.current[action].mutateAsync(update)).rejects.toThrow(
+        'second batch failed'
+      )
+    })
+    await waitFor(() => expect(view.result.current.count.data).toBe(4))
+    const requests = fetcher.mock.calls.filter(([, options]) => options?.method === 'PATCH')
+    expect(requests.map(([url]) => url)).toEqual([
+      `/notifications/${action}`,
+      `/notifications/${action}`,
+    ])
+    expect(requests.map(([, options]) => JSON.parse(options.body))).toEqual([
+      { ...update, ids: ids.slice(0, 500) },
+      { ...update, ids: [501] },
+    ])
+    expect(view.client.getQueryState(detailKey)?.isInvalidated).toBe(false)
     view.unmount()
     view.client.clear()
   }
