@@ -134,9 +134,6 @@ class Memories:
     def is_online(self, user_id: str) -> bool:
         return self._online_user_ids is None or user_id in self._online_user_ids()
 
-    def has_update_work(self) -> bool:
-        return any(not task.done() for task in self._tasks.values())
-
     async def set_online(self, user_id: str, online: bool) -> None:
         if online:
             self.store(user_id).recover_abandoned_jobs()

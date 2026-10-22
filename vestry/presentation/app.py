@@ -720,13 +720,22 @@ def create_app() -> FastAPI:
 
     @app.on_event("shutdown")
     async def shutdown_event():
-        from vestry.desktop.lifecycle import admission
+        from vestry.desktop.lifecycle import (
+            DATABASE_SHUTDOWN_RESERVE_SECONDS,
+            admission,
+        )
 
+        if settings.runtime_mode == "local_app" and not admission.draining:
+            admission.begin_shutdown()
         if admission.deadline:
             # Leave time for the launcher to close its PostgreSQL child last.
             import time
 
-            remaining = max(0.1, admission.deadline - time.monotonic() - 3.0)
+            remaining = max(
+                0.1,
+                admission.deadline - time.monotonic()
+                - DATABASE_SHUTDOWN_RESERVE_SECONDS,
+            )
             try:
                 async with asyncio.timeout(remaining):
                     await shutdown_resources()
@@ -746,125 +755,83 @@ def create_app() -> FastAPI:
                 raise
 
     async def shutdown_resources():
-        """Clean up resources on shutdown."""
+        """Stop producers before their services, providers and database pools."""
+        from vestry.desktop.lifecycle import admission
+        from vestry.imports.review_resolution_events import (
+            get_csv_review_resolution_event_bus,
+        )
+        from vestry.presentation.dependencies.providers import (
+            close_vestry_runtime,
+            get_app_update_bus,
+        )
+
         app.state.startup_complete = False
         app.state.runtime_schema_ok = False
         logger.info("shutdown_cleanup_begin")
-        try:
-            execution_task = getattr(app.state, "execution_startup_task", None)
-            if execution_task is not None:
-                with contextlib.suppress(Exception):
-                    await asyncio.shield(execution_task)
-            task = getattr(app.state, "recurring_auto_post_task", None)
-            if task is not None:
-                task.cancel()
-                await settle_shutdown_task(task)
 
-            suggestions_task = getattr(app.state, "chat_suggestions_task", None)
-            if suggestions_task is not None:
-                suggestions_task.cancel()
-                await settle_shutdown_task(suggestions_task)
-
-            session_manager = getattr(app.state, "session_manager", None)
-
-            durable_recovery_task = getattr(app.state, "durable_recovery_task", None)
-            if durable_recovery_task is not None and not durable_recovery_task.done():
-                durable_recovery_task.cancel()
-                await settle_shutdown_task(durable_recovery_task)
-
-            automation_stop = getattr(app.state, "automation_stop_event", None)
-            if automation_stop is not None:
-                automation_stop.set()
-            insight_worker = getattr(app.state, "insight_worker", None)
-            if insight_worker is not None:
-                await insight_worker.close()
-            automation_task = getattr(app.state, "automation_scheduler_task", None)
-            if automation_task is not None:
-                await settle_shutdown_task(automation_task)
-            memory_task = getattr(app.state, "memory_maintenance_task", None)
-            if memory_task is not None:
-                await settle_shutdown_task(memory_task)
-
-            invalidation_stop = getattr(
-                app.state,
-                "ledger_invalidation_projector_stop",
-                None,
-            )
-            if invalidation_stop is not None:
-                invalidation_stop.set()
-            invalidation_task = getattr(
-                app.state,
-                "ledger_invalidation_projector_task",
-                None,
-            )
-            if invalidation_task is not None:
-                await settle_shutdown_task(invalidation_task)
-
-            if session_manager is not None:
-                with contextlib.suppress(Exception):
-                    await session_manager.shutdown()
-
-            provider_prewarm_task = getattr(
-                app.state, "provider_transport_prewarm_task", None
-            )
-            if provider_prewarm_task is not None and not provider_prewarm_task.done():
-                provider_prewarm_task.cancel()
-                await settle_shutdown_task(provider_prewarm_task)
-
-            # Drain in-flight turn-coordinator background tasks (post-turn
-            # memory extraction etc.) with a hard 30s ceiling so a stuck
-            # task can't block process exit indefinitely.
-            background = getattr(app.state, "background_tasks", None)
-            if background:
-                pending = [t for t in list(background) if not t.done()]
-                if pending:
-                    try:
-                        await asyncio.wait_for(
-                            asyncio.gather(*pending, return_exceptions=True),
-                            timeout=30.0,
-                        )
-                    except TimeoutError:
-                        logger.warning(
-                            "background_tasks_drain_timeout",
-                            pending=len(pending),
-                        )
-
-            from vestry.presentation.dependencies.providers import close_vestry_runtime
-
+        async def close_resource(name, operation):
             try:
-                # VestryLoop owns both the shadow-evaluation task set and the
-                # shared provider registry.  Closing the registry directly can
-                # tear transports down underneath an in-flight shadow checker.
-                await close_vestry_runtime()
+                await operation()
             except Exception as exc:
-                logger.exception(
-                    "vestry_runtime_shutdown_failed",
-                    error_type=type(exc).__name__,
+                # One failed component must not skip the remaining owners.
+                admission.shutdown_failed = True
+                logger.warning(
+                    "shutdown_resource_failed", resource=name, error=str(exc)
                 )
 
-            from vestry.imports.review_resolution_events import (
-                get_csv_review_resolution_event_bus,
-            )
+        for name in ("automation_stop_event", "ledger_invalidation_projector_stop"):
+            stop = getattr(app.state, name, None)
+            if stop is not None:
+                stop.set()
+        # Signal every producer before awaiting any one of them. In particular,
+        # Memory's periodic sleep must not consume the whole shutdown budget.
+        tasks = []
+        for name in (
+            "recurring_auto_post_task", "chat_suggestions_task",
+            "durable_recovery_task", "provider_transport_prewarm_task",
+            "automation_scheduler_task", "memory_maintenance_task",
+            "ledger_invalidation_projector_task",
+        ):
+            task = getattr(app.state, name, None)
+            if task is not None:
+                task.cancel()
+                tasks.append((name, task))
+        await asyncio.gather(*(
+            close_resource(name, lambda task=task: settle_shutdown_task(task))
+            for name, task in tasks
+        ))
 
-            with contextlib.suppress(Exception):
-                await get_csv_review_resolution_event_bus().close()
+        insight_worker = getattr(app.state, "insight_worker", None)
+        if insight_worker is not None:
+            await close_resource("insight_worker", lambda: insight_worker.close())
+        session_manager = getattr(app.state, "session_manager", None)
+        if session_manager is not None:
+            # SessionActor owns cancellation, durable interruption and event flush.
+            await close_resource("sessions", lambda: session_manager.shutdown())
 
-            from vestry.presentation.dependencies.providers import (
-                get_app_update_bus,
-            )
+        background = getattr(app.state, "background_tasks", ())
+        pending = [task for task in list(background) if not task.done()]
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*(
+            close_resource("background", lambda task=task: settle_shutdown_task(task))
+            for task in pending
+        ))
 
-            with contextlib.suppress(Exception):
-                app_updates = get_app_update_bus()
-                if app_updates is not None:
-                    await app_updates.close()
+        # This owner closes Memory, the execution runtime/provider registry and
+        # analysis processes; do not duplicate its preparation or shutdown here.
+        await close_resource("vestry_runtime", close_vestry_runtime)
+        await close_resource(
+            "csv_events", lambda: get_csv_review_resolution_event_bus().close()
+        )
+        async def close_app_updates():
+            app_updates = get_app_update_bus()
+            if app_updates is not None:
+                await app_updates.close()
 
-            await close_ledger_engine()
-            logger.info("shutdown_cleanup_complete")
-        except Exception as e:
-            from vestry.desktop.lifecycle import admission
-
-            admission.shutdown_failed = True
-            logger.warning("shutdown_cleanup_failed", error=str(e))
+        await close_resource("app_updates", close_app_updates)
+        await close_resource("ledger", close_ledger_engine)
+        logger.info("shutdown_cleanup_complete")
 
     logger.info(
         "application_startup",

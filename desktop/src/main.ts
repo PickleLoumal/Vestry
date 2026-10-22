@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import type { DesktopBackupStatus, DesktopBackupStage } from '../../packages/runtime-contracts/src/desktop-backup'
 import { confirmUpdateBoot } from './update-journal'
 import { parseUpdatePreferences, readUpdatePreferences, writeUpdatePreferences } from './update-preferences'
-import { RuntimeLifecycle } from './runtime-lifecycle'
+import { RuntimeLifecycle, bindQuitLifecycle } from './runtime-lifecycle'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as os from 'node:os'
@@ -109,10 +109,12 @@ let desktopStartupToken = ''
 let runtimeLifecycle: RuntimeLifecycle | null = null
 let updaterController: DesktopUpdaterController | null = null
 let desktopDataOperation = false
-let quitAllowed = false
+let unbindQuitLifecycle: (() => void) | undefined
+
+function runtimeIsStopping(): boolean { return runtimeLifecycle?.blocksWork ?? false }
 
 function assertRuntimeAvailable(): void {
-  if (shuttingDown || desktopDataOperation || sidecar?.isRestarting()) throw new Error('Vestry is completing a runtime operation. Try again shortly.')
+  if (runtimeIsStopping() || desktopDataOperation || sidecar?.isRestarting()) throw new Error('Vestry is completing a runtime operation. Try again shortly.')
 }
 const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
 
@@ -248,8 +250,6 @@ let sidecar: SidecarManager | null = null
 let backendAdmission: Promise<SidecarStatus> | undefined
 let rendererServer: Awaited<ReturnType<typeof startRendererServer>> | undefined
 let manualUpdateCheck: (() => void) | null = null
-let shuttingDown = false
-let quittingRequested = false
 let pendingNavigationPath: string | null = null
 let desktopUpdateStatus: DesktopUpdateStatus = { phase: 'idle', sequence: 0 }
 let desktopBackupStatus: DesktopBackupStatus = { phase: 'idle', sequence: 0 }
@@ -314,14 +314,14 @@ function scheduleWorkspaceSave(): void {
 
 async function startUpdaterAfterBootstrap(): Promise<void> {
   const win = getLiveMainWindow()
-  if (updaterStarted || quittingRequested || shuttingDown || !win) return
+  if (updaterStarted || runtimeIsStopping() || !win) return
   updaterStarted = true
   if (!app.isPackaged || !appConfig.updates?.enabled) return
   try {
     const [{ autoUpdater }, { setupAutoUpdater }] = await Promise.all([
       import('electron-updater'), import('./updater'),
     ])
-    if (quittingRequested || shuttingDown || win.isDestroyed()) return
+    if (runtimeIsStopping() || win.isDestroyed()) return
     if (probeUpdateConfig && updateE2E?.appRepositoryUrl) {
       autoUpdater.updateConfigPath = probeUpdateConfig
       autoUpdater.setFeedURL({ provider: 'generic', url: updateE2E.appRepositoryUrl })
@@ -332,7 +332,7 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
       path.join(app.getPath('logs'), 'vestry-updates.log'),
       (error) => Sentry?.captureException(error, { tags: { stage: 'desktop_update' } }),
       publishDesktopUpdateStatus,
-      async () => { await runtimeLifecycle!.prepare(); quitAllowed = true },
+      () => runtimeLifecycle!.shutdown('update'),
       () => runtimeLifecycle!.recover(),
       {
         preferences: currentUpdatePreferences(),
@@ -346,7 +346,7 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
         },
       },
     )
-    if (quittingRequested || shuttingDown || win.isDestroyed()) { controller.dispose(); return }
+    if (runtimeIsStopping() || win.isDestroyed()) { controller.dispose(); return }
     updaterController = controller
     manualUpdateCheck = controller.checkForUpdates
     installApplicationMenu()
@@ -455,7 +455,7 @@ function createWindow(): BrowserWindow {
         if (successful && win === mainWindow) setImmediate(startUpdaterAfterBootstrap)
       },
       unavailable: () => {
-        if (win.isDestroyed() || quittingRequested || shuttingDown) return
+        if (win.isDestroyed() || runtimeIsStopping()) return
         const url = getAppUrl(sidecar?.preferredApiPort() ?? null, workspaceState.route ?? '/quant')
         if (!url) return
         const href = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
@@ -466,7 +466,7 @@ function createWindow(): BrowserWindow {
         }).catch(error => console.error('[vestry] recovery page failed', error))
       },
     },
-    canReload: () => !quittingRequested && !shuttingDown && !win.isDestroyed() &&
+    canReload: () => !runtimeIsStopping() && !win.isDestroyed() &&
       isTrustedAppNavigationUrl(win.webContents.getURL()),
     report: (details) => {
       Sentry?.captureMessage('Renderer process exited', {
@@ -1223,7 +1223,7 @@ async function boot(): Promise<void> {
       onStateChange: (status) => {
         if (status.state !== previousBackendState && status.state !== 'ready') backendAdmission = undefined
         if (process.env.VESTRY_STARTUP_TRACE === '1' && status.state === 'starting' && status.pid) console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_process_started', pid: status.pid, main_ms: performance.now() - launchStartedAt }))
-        if (status.state === 'failed' && previousBackendState !== 'failed' && !shuttingDown) {
+        if (status.state === 'failed' && previousBackendState !== 'failed' && !runtimeIsStopping()) {
           captureSidecarFailure(new Error(status.lastError ?? 'Backend failed'), 'desktop_backend', previousBackendState)
         }
         previousBackendState = status.state
@@ -1252,32 +1252,56 @@ async function boot(): Promise<void> {
   }
   const originalBundle = bundleIdentity()
   runtimeLifecycle = new RuntimeLifecycle({
-    changed: stopping => { shuttingDown = stopping; if (!stopping) quittingRequested = false },
+    check: () => {
+      if (desktopDataOperation || sidecar!.isRestarting()) throw new Error('A data operation is still running. Wait for it to finish before quitting.')
+    },
     prepare: async remainingMs => {
-      if (desktopDataOperation || sidecar!.isRestarting()) throw new Error('A data operation is still running')
-      if (sidecar!.getStatus().state === 'stopped') return true
-      if (!sidecar!.isProcessOwner() || sidecar!.getStatus().state !== 'ready') throw new Error('Backend is not ready to quit safely')
-      const response = await fetch(`http://127.0.0.1:${sidecar!.getStatus().apiPort}/_desktop/lifecycle/prepare`, {
+      // Only notify our own ready API. A crashed or unavailable backend cannot
+      // veto shutting down its owned process/session.
+      if (!sidecar!.isProcessOwner() || sidecar!.getStatus().state !== 'ready') return
+      const response = await fetch(`http://127.0.0.1:${sidecar!.getStatus().apiPort}/_desktop/lifecycle/shutdown`, {
         method: 'POST', headers: { 'X-Vestry-Startup-Token': desktopStartupToken,
           'X-Vestry-Deadline-Ms': String(Math.floor(remainingMs)) },
-        signal: AbortSignal.timeout(Math.max(1, Math.min(5000, Math.floor(remainingMs)))),
+        signal: AbortSignal.timeout(Math.max(1, Math.min(2000, Math.floor(remainingMs)))),
       })
-      if (response.status === 409) return false
-      if (!response.ok) throw new Error(`Runtime preparation failed: ${response.status}`)
-      return true
+      void response.body?.cancel().catch(() => {})
+      if (!response.ok) throw new Error(`Runtime shutdown notification failed: ${response.status}`)
     },
-    stop: async remainingMs => { await sidecar!.stopGracefully(remainingMs) },
-    recover: async () => {
-      quitAllowed = false
-      if (bundleIdentity() !== originalBundle) throw new Error('The application bundle changed; reopen Vestry to recover safely')
-      await sidecar!.recoverAfterExit(sidecarEnvironment())
-      const status = await waitForBackendAdmission()
-      const response = await fetch(`http://127.0.0.1:${status.apiPort}/_desktop/lifecycle/cancel`, {
-        method: 'POST', headers: { 'X-Vestry-Startup-Token': desktopStartupToken }, signal: AbortSignal.timeout(5000),
-      })
-      if (!response.ok) throw new Error('Runtime admission could not be restored')
-      await installDesktopStartupCookies(status.apiPort!)
+    stop: remainingMs => sidecar!.stopGracefully(remainingMs),
+    forceStop: () => sidecar!.stop(3000),
+    warning: error => {
+      console.warn('[vestry] shutdown notification failed; stopping owned runtime', error)
+      Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown_notification' } })
     },
+    recover: async remainingMs => {
+      // Update recovery alone needs the original bundle. Ordinary Quit never
+      // restarts Python and must remain usable after an application replacement.
+      if (bundleIdentity() !== originalBundle) throw new Error('The application bundle changed. Quit Vestry and open it again to use the installed version.')
+      const deadline = performance.now() + remainingMs
+      await sidecar!.recoverAfterExit(sidecarEnvironment(), remainingMs)
+      const status = sidecar!.getStatus()
+      if (!status.apiPort) throw new Error('Recovered backend has no API port')
+      await waitForHealth(`http://127.0.0.1:${status.apiPort}/ready`, Math.max(1, deadline - performance.now()))
+    },
+  })
+  if (app.isPackaged) unbindQuitLifecycle = bindQuitLifecycle(app, runtimeLifecycle, async error => {
+    Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown' } })
+    const { response } = await dialog.showMessageBox({ type: 'error', message: 'Vestry could not finish quitting safely.',
+      detail: `${String(error)}\n\nRetry waits for an orderly shutdown. Quit Anyway interrupts unfinished work.`,
+      buttons: ['Retry', 'Quit Anyway', 'Cancel'], defaultId: 0, cancelId: 2 })
+    if (response === 0) setImmediate(() => app.quit())
+    else if (response === 1) {
+      // Explicit emergency escape: reap only our runtime, then bypass window
+      // vetoes. Never use this path for an automatic update installation.
+      try {
+        await runtimeLifecycle!.forceStop()
+        app.exit(1)
+      } catch (forceError) {
+        Sentry?.captureException(forceError, { tags: { stage: 'desktop_shutdown_forced' } })
+        await dialog.showMessageBox({ type: 'error', message: 'Vestry could not stop its local services.',
+          detail: `${String(forceError)}\n\nYou can retry Quit or use macOS Force Quit.`, buttons: ['OK'] })
+      }
+    }
   })
 
   if (process.env.VESTRY_STARTUP_TRACE === '1') console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_begin', main_ms: performance.now() - launchStartedAt }))
@@ -1368,12 +1392,12 @@ function handleDesktopBootFailure(error: unknown): void {
     )
   }
   updaterController?.dispose()
-  shuttingDown = true
+  unbindQuitLifecycle?.()
   // Startup failure has no admitted user work. Reap only this launcher's owned
   // runtime, then bypass the interactive drain which requires a healthy backend.
   void (sidecar?.stop() ?? Promise.resolve()).catch(error => {
     Sentry?.captureException(error, { tags: { stage: 'desktop_boot_cleanup' } })
-  }).finally(() => { quitAllowed = true; app.quit() })
+  }).finally(() => { app.quit() })
 }
 
 
@@ -1388,18 +1412,4 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('before-quit', (event) => {
-  if (!app.isPackaged || !runtimeLifecycle || quitAllowed) { quittingRequested = true; return }
-  event.preventDefault()
-  if (shuttingDown) return
-  quittingRequested = true
-  void runtimeLifecycle.prepare().then(() => {
-    quitAllowed = true
-    app.quit()
-  }).catch(error => {
-    Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown' } })
-    void dialog.showMessageBox({ type: 'error', message: 'Vestry could not finish quitting safely.',
-      detail: String(error), buttons: ['OK'] })
-  })
-})
 app.on('quit', () => { updaterController?.dispose(); void rendererServer?.close() })

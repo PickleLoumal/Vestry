@@ -97,10 +97,17 @@ export async function setupAutoUpdater(
     publish({ phase: 'failed' })
     appendUpdateLog(logFile, 'failed', { attempt, error: String(error), runtimeStopped })
     onFailure(error)
-    if (manual || runtimeStopped) notify('The update could not be applied. Please try again after Vestry recovers.')
+    if (manual && !runtimeStopped) notify('The update could not be applied. Please try again.')
     manual = false
     if (runtimeStopped) {
-      recovery = Promise.resolve().then(() => installation).then(recoverRuntime).catch(onFailure).finally(() => { recovery = null })
+      // Lifecycle alone decides whether restoration is safe. It never restores
+      // a partially stopped runtime or overrides a user's ordinary Quit.
+      recovery = Promise.resolve().then(() => installation).then(recoverRuntime).then(() => {
+        notify('The update could not be applied. Please try again.')
+      }).catch(error => {
+        onFailure(error)
+        notify('Vestry could not restore its local services. Quit Vestry and open it again.')
+      }).finally(() => { recovery = null })
     }
   }
   listen(autoUpdater, 'checking-for-update', () => {

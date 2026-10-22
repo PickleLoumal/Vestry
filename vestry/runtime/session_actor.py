@@ -3460,24 +3460,6 @@ class SessionActor:
 class SessionManager:
     """Registry of resident :class:`SessionActor`s keyed by ``session_id``."""
 
-    def has_update_work(self) -> bool:
-        return any(
-            actor._handling_submission
-            or bool(actor._deferred_turns)
-            or bool(actor._deferred_permission_continuations)
-            or not actor._op_queue.empty()
-            or any(
-                task is not None and not task.done()
-                for task in (
-                    actor._active_turn,
-                    actor._reconciliation_task,
-                    actor._continuation_recovery_task,
-                    actor._realtime_flush_task,
-                )
-            )
-            for actor in self._actors.values()
-        )
-
     def __init__(
         self,
         *,
@@ -3521,6 +3503,8 @@ class SessionManager:
         self._eviction_task: asyncio.Task[None] | None = None
         self._automation_heartbeat_tasks: dict[str, asyncio.Task[None]] = {}
         self._background_online_users: Callable[[], tuple[str, ...]] | None = None
+        self._closed = False
+        self._shutdown_task: asyncio.Task[None] | None = None
 
     def set_background_availability(
         self, online_users: Callable[[], tuple[str, ...]]
@@ -3554,6 +3538,8 @@ class SessionManager:
         from vestry.application.services.account_lifecycle import account_is_resetting
 
         async with self._lock:
+            if self._closed:
+                raise SessionManagerClosedError("Session manager is shutting down")
             if account_is_resetting(owner_user_id):
                 raise ChatTurnControlError(
                     "ACCOUNT_RESETTING", "Account reset is in progress"
@@ -3891,19 +3877,36 @@ class SessionManager:
             logger.info("session_manager_evicted", count=len(evictable))
 
     async def shutdown(self) -> None:
-        if self._eviction_task is not None and not self._eviction_task.done():
-            self._eviction_task.cancel()
+        self._closed = True
+        if self._shutdown_task is None:
+            self._shutdown_task = asyncio.create_task(
+                self._shutdown_impl(), name="session-manager-shutdown"
+            )
+        await asyncio.shield(self._shutdown_task)
+
+    async def _shutdown_impl(self) -> None:
+        maintenance = list(self._automation_heartbeat_tasks.values())
+        if self._eviction_task is not None:
+            maintenance.append(self._eviction_task)
+        for task in maintenance:
+            task.cancel()
         async with self._lock:
             actors = list(self._actors.values())
             self._actors.clear()
-        heartbeat_tasks = list(self._automation_heartbeat_tasks.values())
         self._automation_heartbeat_tasks.clear()
-        for task in heartbeat_tasks:
-            task.cancel()
-        if heartbeat_tasks:
-            await asyncio.gather(*heartbeat_tasks, return_exceptions=True)
-        for actor in actors:
-            await actor.close()
+        # Start every actor's owned close operation together. A slow or failed
+        # actor must not leave the others running against closing providers/DB.
+        results = await asyncio.gather(
+            *(actor.close() for actor in actors),
+            *maintenance,
+            return_exceptions=True,
+        )
+        failures = [result for result in results[:len(actors)]
+                    if isinstance(result, BaseException)]
+        if failures:
+            raise SessionManagerCloseError(
+                f"{len(failures)} session(s) could not finish shutdown"
+            ) from failures[0]
 
 
 __all__ = [

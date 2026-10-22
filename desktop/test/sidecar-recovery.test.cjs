@@ -146,3 +146,16 @@ test('Unix-socket backend recovery preserves the Electron-owned TCP renderer hos
     await f.cleanup()
   }
 })
+
+test('update recovery readiness is bounded and Quit can reap a still-starting child', { timeout: 10_000 }, async () => {
+  const f = await fixture()
+  try {
+    f.manager.start({})
+    const before = f.manager.getStatus().pid
+    await assert.rejects(f.manager.recoverAfterExit({}, 50), /did not become ready/)
+    assert.equal(f.manager.getStatus().pid, before)
+    await f.manager.stopGracefully(3000)
+    assert.equal(f.manager.isProcessOwner(), false)
+    await f.manager.stopGracefully(3000) // already stopped is idempotent
+  } finally { await f.cleanup() }
+})

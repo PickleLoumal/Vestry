@@ -530,9 +530,11 @@ async def close_vestry_runtime() -> None:
     """Close the process-owned Vestry Loop and every resource it owns."""
 
     try:
-        await get_memories().close()
-        await get_execution_runtime().close()
-        get_execution_runtime.cache_clear()
+        try:
+            await get_memories().close()
+        finally:
+            await get_execution_runtime().close()
+            get_execution_runtime.cache_clear()
     finally:
         try:
             if get_typesafe_client.cache_info().currsize:

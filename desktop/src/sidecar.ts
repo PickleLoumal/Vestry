@@ -501,22 +501,29 @@ export class SidecarManager {
     })
   }
 
-  /** Recover an aborted exit without replacing a still-running packaged backend. */
-  async recoverAfterExit(secretsEnv: Record<string, string | undefined>): Promise<void> {
+  /** Recovery is requested only after a completed update shutdown. Never start
+   * a replacement while an owned process/session is still stopping. */
+  async recoverAfterExit(secretsEnv: Record<string, string | undefined>, timeoutMs = 25_000): Promise<void> {
+    const deadline = performance.now() + timeoutMs
+    const remaining = () => Math.max(1, deadline - performance.now())
     if (this.child) {
       if (this.stopRequestedChildren.has(this.child)) {
-        throw new Error('Backend shutdown is still completing; reopen Vestry after it exits')
+        throw new Error('Backend shutdown is still completing; quit Vestry before reopening it')
       }
-      await this.waitUntilReady()
+      await this.waitUntilReady(remaining())
       return
     }
     if (this.ownedSessionId !== null) {
-      if (!await waitForSessionToExit(this.paths.python, this.ownedSessionId, 1000)) {
+      if (!await waitForSessionToExit(this.paths.python, this.ownedSessionId, remaining())) {
         throw new Error('Previous runtime still owns processes; refusing to start a second backend')
       }
       this.clearOwnedRuntime(this.ownedSessionId)
     }
-    await this.ensureReady(secretsEnv)
+    if (performance.now() >= deadline) throw new Error('Runtime recovery deadline exceeded')
+    // The previous owned runtime has exited. Bind failures are reported by the
+    // new child; recovery must never scan/kill a foreign listener on this port.
+    this.start(secretsEnv)
+    await this.waitUntilReady(remaining())
   }
 
   /** Application exit: signal the launcher only; it closes services before PostgreSQL.
@@ -524,11 +531,16 @@ export class SidecarManager {
   async stopGracefully(timeoutMs: number): Promise<void> {
     const child = this.child
     const sessionId = this.ownedSessionId
+    const deadline = performance.now() + timeoutMs
     if (!child || !this.ownsChild) {
-      if (sessionId !== null) throw new Error('Runtime has an unresolved owned session')
+      if (sessionId !== null) {
+        if (!await waitForSessionToExit(this.paths.python, sessionId, Math.max(0, deadline - performance.now()))) {
+          throw new Error('Owned runtime processes have not exited')
+        }
+        this.clearOwnedRuntime(sessionId)
+      }
       return
     }
-    const deadline = performance.now() + timeoutMs
     this.stopRequestedChildren.add(child)
     signalOwnedChild(child, false, 'SIGTERM')
     await waitForChildToExit(child, Math.max(0, deadline - performance.now()))
@@ -539,7 +551,9 @@ export class SidecarManager {
       }
       this.clearOwnedRuntime(sessionId)
     }
-    if (child.exitCode !== 0) throw new Error('Backend reported incomplete shutdown')
+    // Exit status is diagnostic, not proof of a live runtime. Once the child
+    // and its session are gone, neither Quit nor update handoff should restart it.
+    if (child.exitCode !== 0) this.appendLog(`--- shutdown completed with code=${child.exitCode} signal=${child.signalCode} ---\n`)
   }
 
   async stop(timeoutMs = 25_000): Promise<void> {
@@ -570,6 +584,7 @@ export class SidecarManager {
         this.appendLog(
           `--- sidecar session cleanup failed sid=${sessionId} ---\n`
         )
+        throw new Error('Owned runtime session could not be terminated')
       }
       return
     }
@@ -581,6 +596,7 @@ export class SidecarManager {
         this.appendLog(
           `--- sidecar process-group cleanup failed pgid=${processGroupId} ---\n`
         )
+        throw new Error('Owned runtime process group could not be terminated')
       }
       return
     }
