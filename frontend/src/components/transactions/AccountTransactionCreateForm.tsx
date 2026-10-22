@@ -27,7 +27,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger, usePopoverOpenState, type PopoverControlProps } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -603,6 +603,12 @@ export function AccountPicker({
   placeholder = label,
   readOnly = false,
   invalid = false,
+  trigger,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  motion,
+  closeOnSelect = true,
 }: {
   label: string
   value: string
@@ -615,19 +621,24 @@ export function AccountPicker({
   placeholder?: string
   readOnly?: boolean
   invalid?: boolean
-}) {
-  const [open, setOpen] = useState(false)
+  trigger?: ReactElement
+  closeOnSelect?: boolean
+} & PopoverControlProps) {
+  const [open, setOpen] = usePopoverOpenState({ open: controlledOpen, defaultOpen, onOpenChange })
   const selected = accounts.find((account) => account.id === value)
 
   return (
     <Popover
       open={readOnly ? false : open}
+      motion={motion}
       onOpenChange={(nextOpen) => {
-        if (!readOnly) setOpen(nextOpen)
+        if (!readOnly) {
+          setOpen(nextOpen)
+        }
       }}
     >
       <PopoverTrigger asChild>
-        <AccountPickerTrigger
+        {trigger ?? <AccountPickerTrigger
           previousValue={previousValue}
           account={selected ?? null}
           label={label}
@@ -636,7 +647,7 @@ export function AccountPicker({
           aria-invalid={invalid}
           disabled={disabled || loading || readOnly}
           className={readOnly ? 'pointer-events-none cursor-default opacity-100' : undefined}
-        />
+        />}
       </PopoverTrigger>
       <AccountIdentityMenuContent
         value={value}
@@ -646,7 +657,7 @@ export function AccountPicker({
         listTestId="account-picker-list"
         onSelect={(account) => {
           onValueChange(account.id)
-          setOpen(false)
+          if (closeOnSelect) setOpen(false)
         }}
       />
     </Popover>
@@ -890,6 +901,12 @@ export function TagPicker({
   onValueChange,
   disabled,
   invalid = false,
+  trigger,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  motion,
+  closeOnSelect = true,
 }: {
   value: string
   options: string[]
@@ -897,8 +914,10 @@ export function TagPicker({
   disabled?: boolean
   previousValue?: string
   invalid?: boolean
-}) {
-  const [open, setOpen] = useState(false)
+  trigger?: ReactElement
+  closeOnSelect?: boolean
+} & PopoverControlProps) {
+  const [open, setOpen] = usePopoverOpenState({ open: controlledOpen, defaultOpen, onOpenChange })
   const [search, setSearch] = useState('')
   const displayValue = value ? shortBusinessTagLabel(value) : value
   const normalizedSearch = search.trim().toLowerCase()
@@ -914,13 +933,14 @@ export function TagPicker({
   return (
     <Popover
       open={open}
+      motion={motion}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen)
-        if (!nextOpen) setSearch('')
+        if (!nextOpen && !motion) setSearch('')
       }}
     >
       <PopoverTrigger asChild>
-        <AttributeChip
+        {trigger ?? <AttributeChip
           icon="ui_tag"
           label="Ledger tag"
           previousValue={previousValue}
@@ -928,7 +948,7 @@ export function TagPicker({
           open={open}
           aria-invalid={invalid}
           disabled={disabled}
-        />
+        />}
       </PopoverTrigger>
       <VestrySelectionMenuContent
         align="start"
@@ -963,7 +983,7 @@ export function TagPicker({
                     selected={tag === value}
                     onSelect={() => {
                       onValueChange(tag)
-                      setOpen(false)
+                      if (closeOnSelect) setOpen(false)
                     }}
                   />
                 )

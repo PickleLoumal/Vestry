@@ -763,7 +763,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.queryByText(/Confirm contribution|Confirm release|Review transfer/)).toBeNull()
   })
 
-  it('uses the left-icon Vestry selection rows for accounts (mark, name, last4)', async () => {
+  it('shows account names and thumbnails without trailing card digits in account options', async () => {
     const user = userEvent.setup()
     renderForm()
 
@@ -778,9 +778,9 @@ describe('AccountTransactionCreateForm', () => {
     expect(mastercardRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
     expect(unionpayRow.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
     expect(genericRow).toHaveTextContent('US Wallet')
-    expect(visaRow).toHaveTextContent('•••• 3197')
-    expect(mastercardRow).toHaveTextContent('•••• 4444')
-    expect(unionpayRow).toHaveTextContent('•••• 1785')
+    expect(visaRow).not.toHaveTextContent(/••••|3197/)
+    expect(mastercardRow).not.toHaveTextContent(/••••|4444/)
+    expect(unionpayRow).not.toHaveTextContent(/••••|1785/)
   })
 
   it('keeps wheel and touch scrolling inside a long account picker', async () => {

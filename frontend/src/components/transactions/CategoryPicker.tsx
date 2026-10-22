@@ -1,7 +1,7 @@
 import { AttributeChip } from '@/components/common/AttributeChip'
 import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { VestryIcon } from '@/components/icons/VestryIcon'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger, usePopoverOpenState, type PopoverControlProps } from '@/components/ui/popover'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
@@ -268,6 +268,11 @@ export function CategoryPicker({
   allowClear = true,
   hierarchy = 'group',
   searchable = true,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  motion,
+  closeOnSelect = true,
 }: {
   value: string
   values?: string[]
@@ -285,8 +290,9 @@ export function CategoryPicker({
   /** Transaction filters begin with Expense/Income before parent and child categories. */
   hierarchy?: 'group' | 'type-group'
   searchable?: boolean
-}) {
-  const [open, setOpen] = useState(false)
+  closeOnSelect?: boolean
+} & PopoverControlProps) {
+  const [open, setOpen] = usePopoverOpenState({ open: controlledOpen, defaultOpen, onOpenChange })
   const [search, setSearch] = useState('')
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
   const [activeType, setActiveType] = useState<CategoryType | null>(null)
@@ -382,12 +388,13 @@ export function CategoryPicker({
   useEffect(() => () => cancelCascadeTimer(), [cancelCascadeTimer])
 
   const closePicker = useCallback(() => {
+    if (!closeOnSelect) return
     setOpen(false)
     setSearch('')
     cancelCascadeLeave()
     setActiveGroupId(null)
     setActiveType(null)
-  }, [cancelCascadeLeave])
+  }, [cancelCascadeLeave, closeOnSelect, setOpen])
 
   const selectLeaf = useCallback(
     (categoryId: string) => {
@@ -417,14 +424,14 @@ export function CategoryPicker({
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
       setOpen(nextOpen)
-      if (!nextOpen) {
+      if (!nextOpen && !motion) {
         setSearch('')
         cancelCascadeLeave()
         setActiveGroupId(null)
         setActiveType(null)
       }
     },
-    [cancelCascadeLeave]
+    [cancelCascadeLeave, motion, setOpen]
   )
 
   const openGroup = useCallback(
@@ -477,7 +484,7 @@ export function CategoryPicker({
     )
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open} onOpenChange={handleOpenChange} motion={motion}>
       <PopoverTrigger asChild>{triggerNode}</PopoverTrigger>
       <VestrySelectionMenuContent
         align="start"
