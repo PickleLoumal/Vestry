@@ -10,7 +10,7 @@
     "dev": "bash scripts/dev.sh",
     "build": "tsup",
     "sentry:sourcemaps": "test -n \"$SENTRY_RELEASE\" && sentry-cli sourcemaps inject dist && sentry-cli sourcemaps upload --release \"$SENTRY_RELEASE\" --validate --wait --strict dist",
-    "test": "npm run build && node --test test/*.test.cjs",
+    "test": "npm run build && node --test --test-concurrency=2 test/*.test.cjs",
     "typecheck": "tsc --noEmit",
     "start": "electron .",
     "prepare:resources": "bash scripts/prepare-resources.sh",
