@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -185,6 +186,21 @@ class Memories:
             if self.config.use_memories and wiki.preferences(root).use_in_answers
             else []
         )
+
+    def language_context(self, user_id: str) -> list[dict[str, str]]:
+        """Read language-related knowledge without Chat's tool-reading protocol."""
+        root = self.files(user_id).root
+        if not self.config.use_memories or not wiki.preferences(root).use_in_answers:
+            return []
+        return [
+            {"title": page.title, "text": page.body}
+            for page in wiki.pages(root)
+            if re.search(
+                r"\blanguages?\b|语言|語言",
+                "\n".join((page.title, page.summary, *page.aliases)),
+                re.IGNORECASE,
+            )
+        ]
 
     async def readiness(self, user_id: str, minimum: int = 20) -> dict:
         if not 1 <= minimum <= 4096:

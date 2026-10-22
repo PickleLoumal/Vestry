@@ -120,6 +120,8 @@ class AutomationEventRelay:
             event,
             payload={
                 **payload,
+                "transaction_type": payload["type"],
+                "account_id": payload["source_account_id"],
                 "amount_base": float(amounts[0]),
                 "reporting_amount": float(amounts[0]),
                 "reporting_currency": reporting_currency,

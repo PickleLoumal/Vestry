@@ -17,6 +17,7 @@ from fastapi import (
 from vestry.application.services.automation_instruction_improvement import (
     AutomationInstructionImprover,
 )
+from vestry.automation.insights import OverviewInsights
 from vestry.automation.service import (
     AutomationConflictError,
     AutomationNotFoundError,
@@ -62,6 +63,19 @@ from vestry.runtime.providers.base import ProviderRegistry
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 logger = get_logger(__name__)
+
+
+@router.get("/automations/insights", response_model=OverviewInsights)
+async def overview_insights(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[AutomationService | None, Depends(get_automation_service)],
+) -> OverviewInsights:
+    if service is None:
+        raise HTTPException(status_code=503, detail="Automation storage is unavailable")
+    with ledger_owner_scope(current_user.actor):
+        return await service.read_insights(
+            user_id=current_user.actor, timezone_name=current_user.timezone
+        )
 
 
 @router.post(

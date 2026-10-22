@@ -3709,6 +3709,13 @@ class RuntimeStore:
                 activity_totals AS (
                     SELECT session_id, MAX(last_activity) AS last_activity_at
                     FROM combined_activity
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM memory.automation_run_attempts AS attempt
+                        JOIN memory.automation_runs AS insight_run ON insight_run.id=attempt.run_id
+                        JOIN memory.automations AS definition ON definition.id=insight_run.automation_id
+                        WHERE attempt.user_id=$2 AND attempt.session_id=combined_activity.session_id
+                            AND definition.kind='system'
+                    )
                     GROUP BY session_id
                 ),
                 prompt_edit_lineage AS (

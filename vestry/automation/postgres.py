@@ -20,6 +20,7 @@ from vestry.automation.models import (
     Automation,
     AutomationAttemptContext,
     AutomationAttemptStatus,
+    AutomationInsightResult,
     AutomationMemoryStatus,
     AutomationRun,
     AutomationRunAttempt,
@@ -72,12 +73,16 @@ def _json_string_array(value: Any) -> tuple[str, ...]:
     return tuple(str(item) for item in parsed if isinstance(item, str) and item.strip())
 
 
-def _automation_run_result(value: Any) -> AutomationRunResult | None:
+def _automation_run_result(
+    value: Any,
+) -> AutomationRunResult | AutomationInsightResult | None:
     from vestry.infrastructure.runtime_store.store import RuntimeStore
 
     parsed = RuntimeStore._parse_jsonb(value)
     if parsed is None:
         return None
+    if parsed.get("schema_version") == 3:
+        return AutomationInsightResult.model_validate(parsed)
     return AutomationRunResult.model_validate(parsed)
 
 
@@ -121,6 +126,7 @@ def _automation_from_row(row: Any) -> Automation:
         id=row["id"],
         user_id=str(row["user_id"]),
         name=str(row["name"]),
+        kind=str(row.get("kind", "user")),
         instruction=str(row["instruction"]),
         status=AutomationStatus(str(row["status"])),
         triggers=_json_object(row["triggers"]),
@@ -223,11 +229,11 @@ class PostgresAutomationStore:
                     id, user_id, name, instruction, status,
                     triggers, meta, execution_config, grants, version,
                     next_run_at, consecutive_failures, pause_reason,
-                    event_cursor_at, created_at, updated_at
+                    event_cursor_at, created_at, updated_at, kind
                 ) VALUES (
                     $1, $2, $3, $4, $5,
                     $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10,
-                    $11, $12, $13, $14, $15, $16
+                    $11, $12, $13, $14, $15, $16, $17
                 )
                 RETURNING *
                 """,
@@ -247,6 +253,7 @@ class PostgresAutomationStore:
                 automation.event_cursor_at,
                 automation.created_at,
                 automation.updated_at,
+                automation.kind,
             )
         return _automation_from_row(row)
 
@@ -304,7 +311,8 @@ class PostgresAutomationStore:
                     consecutive_failures = $12,
                     pause_reason = $13,
                     event_cursor_at = $14,
-                    updated_at = $15
+                    updated_at = $15,
+                    kind = $17
                 WHERE id = $1 AND user_id = $2 AND version = $16
                 RETURNING *
                 """,
@@ -324,6 +332,7 @@ class PostgresAutomationStore:
                 automation.event_cursor_at,
                 automation.updated_at,
                 expected_version,
+                automation.kind,
             )
             if row is not None and cancel_queued:
                 await conn.execute(
@@ -510,6 +519,12 @@ class PostgresAutomationStore:
                     default=DEFAULT_COALESCE_SECONDS,
                 )
                 run_id = uuid4()
+                from vestry.automation.insights import insight_definition
+
+                definition = insight_definition(automation.user_id, automation.id)
+                config = dict(automation.execution_config)
+                if definition is not None and definition.key == "daily_transactions":
+                    config["insight_scope"] = {"date": event.payload["date"]}
                 run = await self._enqueue_run_on_connection(
                     conn,
                     AutomationRun(
@@ -523,7 +538,7 @@ class PostgresAutomationStore:
                         available_at=event.occurred_at
                         + timedelta(seconds=coalesce_seconds),
                         instruction_snapshot=automation.instruction,
-                        config_snapshot=dict(automation.execution_config),
+                        config_snapshot=config,
                         grants_snapshot=automation.grants,
                         trigger_evidence_snapshot=matched.evidence_observations,
                         contributing_event_ids=matched.event_ids,
@@ -550,16 +565,32 @@ class PostgresAutomationStore:
         conn: Any,
         run: AutomationRun,
     ) -> AutomationRun:
+        from vestry.automation.insights import bind_insight_scope, insight_definition
+        from vestry.automation.triggers import iter_schedule_nodes
+
+        if insight_definition(run.user_id, run.automation_id) is not None:
+            triggers = await conn.fetchval(
+                "SELECT triggers FROM memory.automations WHERE id=$1 AND user_id=$2",
+                run.automation_id,
+                run.user_id,
+            )
+            schedules = iter_schedule_nodes(_json_object(triggers))
+            run = bind_insight_scope(run, timezone=schedules[0]["schedule"]["timezone"])
         pending = await conn.fetchrow(
             """
             SELECT *
             FROM memory.automation_runs
-            WHERE automation_id = $1 AND status = 'queued'
+            WHERE automation_id = $1 AND status = 'queued' AND trigger = $2
+                AND config_snapshot->'insight_scope' IS NOT DISTINCT FROM $3::jsonb
             ORDER BY created_at DESC
             LIMIT 1
             FOR UPDATE
             """,
             run.automation_id,
+            str(run.trigger),
+            json.dumps(run.config_snapshot["insight_scope"])
+            if run.config_snapshot.get("insight_scope")
+            else None,
         )
         if pending is not None and pending["occurrence_key"] != run.occurrence_key:
             if int(pending["definition_version"]) != run.definition_version:
@@ -579,7 +610,10 @@ class PostgresAutomationStore:
                     and pending["trigger"] == AutomationRunTrigger.EVENT.value
                     and run.created_at <= pending["available_at"]
                 )
-                same_trigger = pending["trigger"] == run.trigger.value
+                same_scope = _json_object(pending["config_snapshot"]).get(
+                    "insight_scope"
+                ) == run.config_snapshot.get("insight_scope")
+                same_trigger = pending["trigger"] == run.trigger.value and same_scope
                 if same_trigger and (
                     run.trigger != AutomationRunTrigger.EVENT or within_event_window
                 ):
@@ -646,14 +680,22 @@ class PostgresAutomationStore:
             run.occurrence_key,
         )
         if row is not None:
+            recover_bootstrap = (
+                row["status"] == "cancelled"
+                and row["error"] == "coalesced into retrying run"
+                and run.occurrence_key.startswith("insight-bootstrap:")
+                and run.config_snapshot.get("executor") == "insight-v1"
+                and insight_definition(run.user_id, run.automation_id) is not None
+            )
             if (
                 row["status"] == "queued"
                 and int(row["definition_version"]) != run.definition_version
-            ):
+            ) or recover_bootstrap:
                 refreshed = await conn.fetchrow(
                     """
                     UPDATE memory.automation_runs
-                    SET scheduled_for = $2,
+                    SET status = 'queued', error = NULL, completed_at = NULL,
+                        scheduled_for = $2,
                         available_at = $3,
                         instruction_snapshot = $4,
                         config_snapshot = $5::jsonb,
@@ -662,7 +704,7 @@ class PostgresAutomationStore:
                         contributing_event_ids = $8::jsonb,
                         definition_version = $9,
                         updated_at = $10
-                    WHERE id = $1 AND status = 'queued'
+                    WHERE id = $1 AND status IN ('queued', 'cancelled')
                     RETURNING *
                     """,
                     row["id"],
@@ -984,7 +1026,8 @@ class PostgresAutomationStore:
             )
             candidate = await conn.fetchrow(
                 """
-                SELECT queued.*, definition.name AS automation_name
+                SELECT queued.*, definition.name AS automation_name,
+                    definition.kind AS automation_kind
                 FROM memory.automation_runs AS queued
                 JOIN memory.automations AS definition
                   ON definition.id = queued.automation_id
@@ -1002,8 +1045,22 @@ class PostgresAutomationStore:
                       FROM memory.automation_runs AS active
                       WHERE active.automation_id = queued.automation_id
                         AND active.status IN ('running', 'needs_approval')
+                        -- Read-only insights for independent calendar days do not
+                        -- share Chat memory. Keep same-day refreshes serialized.
+                        AND NOT COALESCE(
+                            definition.kind = 'system'
+                            AND active.config_snapshot->>'executor' = 'insight-v1'
+                            AND queued.config_snapshot->>'executor' = 'insight-v1'
+                            AND active.config_snapshot->'insight_scope'->>'date'
+                                <> queued.config_snapshot->'insight_scope'->>'date',
+                            FALSE
+                        )
                   )
-                ORDER BY queued.available_at ASC, queued.created_at ASC
+                ORDER BY queued.available_at ASC, queued.created_at ASC,
+                    CASE WHEN definition.kind = 'system'
+                        THEN queued.config_snapshot->'insight_scope'->>'date'
+                    END DESC NULLS LAST,
+                    queued.id ASC
                 LIMIT 1
                 FOR UPDATE OF queued, definition SKIP LOCKED
                 """,
@@ -1067,6 +1124,7 @@ class PostgresAutomationStore:
             run=_run_from_row(run_row),
             attempt=_attempt_from_row(attempt_row),
             automation_name=str(candidate["automation_name"]),
+            automation_kind=candidate["automation_kind"],
         )
 
     async def list_runnable_user_ids(
@@ -1230,7 +1288,7 @@ class PostgresAutomationStore:
         *,
         chat_run_id: str,
         now: datetime,
-        result: AutomationRunResult | None = None,
+        result: AutomationRunResult | AutomationInsightResult | None = None,
         memory_status: AutomationMemoryStatus = AutomationMemoryStatus.APPENDED,
         memory_error: str | None = None,
     ) -> AutomationRun | None:
@@ -1385,7 +1443,7 @@ class PostgresAutomationStore:
 
             attempt_count = int(context["attempt_count"])
             if retryable and attempt_count <= len(RETRY_BACKOFF_MINUTES):
-                pending = await conn.fetchrow(
+                pending = await conn.fetch(
                     """
                     UPDATE memory.automation_runs
                     SET status = 'cancelled',
@@ -1395,15 +1453,18 @@ class PostgresAutomationStore:
                     WHERE automation_id = $1
                       AND id <> $2
                       AND status = 'queued'
+                      AND config_snapshot->'insight_scope'
+                          IS NOT DISTINCT FROM $4::jsonb
                     RETURNING coalesced_count
                     """,
                     context["automation_id"],
                     context["id"],
                     now,
+                    json.dumps(_json_object(context["config_snapshot"])["insight_scope"])
+                    if _json_object(context["config_snapshot"]).get("insight_scope")
+                    else None,
                 )
-                merged_count = 0
-                if pending is not None:
-                    merged_count = int(pending["coalesced_count"]) + 1
+                merged_count = sum(int(row["coalesced_count"]) + 1 for row in pending)
                 available_at = now + timedelta(
                     minutes=RETRY_BACKOFF_MINUTES[attempt_count - 1]
                 )
@@ -1640,6 +1701,59 @@ class PostgresAutomationStore:
             )
         return _runs_with_attempts(rows, attempts)
 
+    async def retire_system_chat_runs(
+        self, *, user_id: str, automation_id: UUID, version: int
+    ) -> None:
+        """Retire the superseded Chat executor when an internal definition migrates."""
+        async with self._memory._connection() as conn, conn.transaction():
+            await conn.execute(
+                """UPDATE memory.automation_runs SET status='cancelled',
+                completed_at=NOW(), updated_at=NOW(),
+                lease_owner=NULL, lease_expires_at=NULL,
+                error='system insight executor replaced'
+                WHERE user_id=$1 AND automation_id=$2 AND definition_version < $3
+                  AND status IN ('queued','running','needs_approval')""",
+                user_id,
+                automation_id,
+                version,
+            )
+            await conn.execute(
+                """UPDATE memory.automation_run_attempts a SET status='cancelled',
+                completed_at=NOW(), updated_at=NOW()
+                FROM memory.automation_runs r
+                WHERE a.run_id=r.id AND a.user_id=$1 AND r.automation_id=$2
+                  AND r.error='system insight executor replaced'
+                  AND a.status IN ('running','needs_approval')""",
+                user_id,
+                automation_id,
+            )
+            await conn.execute(
+                """UPDATE rag_intent_checkpoints i SET status='abandoned',
+                lease_id=NULL, lease_expires_at=NULL, updated_at=NOW()
+                FROM memory.automation_run_attempts a
+                JOIN memory.automation_runs r ON r.id=a.run_id
+                WHERE i.user_id=$1 AND a.user_id=$1 AND r.automation_id=$2
+                  AND i.run_id=a.chat_run_id
+                    AND r.error='system insight executor replaced'
+                  AND i.status IN ('active','claimed')""",
+                user_id,
+                automation_id,
+            )
+
+    async def list_recent_runs(
+        self, *, user_id: str, automation_ids: list[UUID], since: datetime
+    ) -> list[AutomationRun]:
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """SELECT * FROM memory.automation_runs
+                WHERE user_id=$1 AND automation_id=ANY($2::uuid[]) AND created_at >= $3
+                ORDER BY created_at DESC, id DESC""",
+                user_id,
+                automation_ids,
+                since,
+            )
+        return [_run_from_row(row) for row in rows]
+
     async def list_latest_runs(
         self, *, user_id: str, automation_ids: list[UUID]
     ) -> list[AutomationRun]:
@@ -1687,7 +1801,9 @@ class PostgresAutomationStore:
                     WHERE attempt.run_id = run.id AND attempt.user_id = $1
                     ORDER BY attempt.attempt_no DESC LIMIT 1
                 ) AS latest ON TRUE
-                WHERE run.user_id = $1
+                WHERE run.user_id = $1 AND EXISTS (
+                    SELECT 1 FROM memory.automations a
+                    WHERE a.id=run.automation_id AND a.user_id=$1 AND a.kind='user')
                 """,
                 user_id,
             )

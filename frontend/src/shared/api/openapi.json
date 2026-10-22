@@ -3734,7 +3734,7 @@
           "Admin"
         ],
         "summary": "Admin Logout",
-        "description": "Clear the session cookie. Always 204 \u2014 logging out is idempotent.",
+        "description": "Clear the session cookie. Always 204 — logging out is idempotent.",
         "operationId": "admin_logout_admin_auth_logout_post",
         "responses": {
           "204": {
@@ -21803,6 +21803,71 @@
           }
         }
       }
+    },
+    "/automations/insights": {
+      "get": {
+        "tags": [
+          "Automations"
+        ],
+        "summary": "Overview Insights",
+        "operationId": "overview_insights_automations_insights_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewInsights"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -32577,7 +32642,7 @@
           "version"
         ],
         "title": "CsvImportRowUpdateRequest",
-        "description": "Row PATCH: edit the description and/or decide the transaction type.\n\n``transaction_type`` covers all three direction issues\n(``neutral_transaction`` / ``unknown_transaction_direction`` /\n``excluded_source_direction``) \u2014 including ``transfer``, which Chinese\npayment exports (WeChat/Alipay) need for credit-card repayments and\nwallet withdrawals."
+        "description": "Row PATCH: edit the description and/or decide the transaction type.\n\n``transaction_type`` covers all three direction issues\n(``neutral_transaction`` / ``unknown_transaction_direction`` /\n``excluded_source_direction``) — including ``transfer``, which Chinese\npayment exports (WeChat/Alipay) need for credit-card repayments and\nwallet withdrawals."
       },
       "CsvImportRowsAssignmentRequest": {
         "properties": {
@@ -56356,6 +56421,135 @@
         ],
         "title": "BudgetHistoryCategorySpending",
         "description": "Posted root-category spending, including descendants, in reporting currency."
+      },
+      "InsightFeed": {
+        "properties": {
+          "automation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Automation Id"
+          },
+          "automation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation Status"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InsightItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "automation_id",
+          "items"
+        ],
+        "title": "InsightFeed"
+      },
+      "OverviewInsights": {
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/InsightFeed"
+          },
+          "daily_transactions": {
+            "$ref": "#/components/schemas/InsightFeed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timezone",
+          "budget",
+          "daily_transactions"
+        ],
+        "title": "OverviewInsights"
+      },
+      "InsightItem": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "refreshing",
+              "failed",
+              "empty"
+            ],
+            "title": "Status",
+            "default": "empty"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "title": "InsightItem"
       }
     }
   }

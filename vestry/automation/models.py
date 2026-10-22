@@ -93,6 +93,15 @@ class AutomationRunResult(BaseModel):
         return self
 
 
+class AutomationInsightResult(BaseModel):
+    """One lightweight system Automation output; no Chat/attribution document."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+    schema_version: Literal[3] = 3
+    title: str = Field(min_length=1, max_length=32)
+    text: str = Field(min_length=1, max_length=1600)
+
+
 @dataclass(frozen=True, slots=True)
 class Automation:
     id: UUID
@@ -101,6 +110,7 @@ class Automation:
     instruction: str
     status: AutomationStatus
     triggers: dict[str, Any]
+    kind: Literal["user", "system"] = "user"
     meta: dict[str, Any] = field(default_factory=dict)
     execution_config: dict[str, Any] = field(default_factory=dict)
     grants: tuple[dict[str, Any], ...] = ()
@@ -140,7 +150,7 @@ class AutomationRun:
     created_at: datetime | None = None
     updated_at: datetime | None = None
     attempts: tuple[AutomationRunAttempt, ...] = ()
-    result: AutomationRunResult | None = None
+    result: AutomationRunResult | AutomationInsightResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +181,7 @@ class ClaimedAutomationRun:
     run: AutomationRun
     attempt: AutomationRunAttempt
     automation_name: str
+    automation_kind: Literal["user", "system"] = "user"
 
 
 @dataclass(frozen=True, slots=True)

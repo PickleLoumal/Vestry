@@ -337,7 +337,7 @@ async def sync_history(runtime, user_id, memories):
                         COALESCE(a.name,'Automation') AS name
                     FROM memory.automation_runs r
                     LEFT JOIN memory.automations a ON a.id=r.automation_id
-                    WHERE r.user_id=$1 AND r.status IN ('succeeded','failed')
+                    WHERE r.user_id=$1 AND a.kind='user' AND r.status IN ('succeeded','failed')
                         AND r.completed_at IS NOT NULL AND r.id::text > $2
                     ORDER BY r.id::text LIMIT 100""",
                     user_id,

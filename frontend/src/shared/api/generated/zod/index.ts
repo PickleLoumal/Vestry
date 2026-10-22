@@ -40123,52 +40123,136 @@ export const ReadAccountArchiveStateAccountsArchiveStateGetResponse = zod
   .describe('Archive identities for card state; no balance or billing projection.')
 
 export const ReadAccountIdentitiesAccountsIdentitiesGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const readAccountIdentitiesAccountsIdentitiesGetResponseDataItemCardNetworkDefault = `generic`;
-export const readAccountIdentitiesAccountsIdentitiesGetResponseDataItemIsSystemDefault = false;
-export const readAccountIdentitiesAccountsIdentitiesGetResponseCountMin = 0;
-
-
+export const readAccountIdentitiesAccountsIdentitiesGetResponseDataItemCardNetworkDefault = `generic`
+export const readAccountIdentitiesAccountsIdentitiesGetResponseDataItemIsSystemDefault = false
+export const readAccountIdentitiesAccountsIdentitiesGetResponseCountMin = 0
 
 export const ReadAccountIdentitiesAccountsIdentitiesGetResponse = zod.object({
-  "data": zod.array(zod.object({
-  "id": zod.string(),
-  "name": zod.string(),
-  "type": zod.string(),
-  "currency_code": zod.string(),
-  "card_network": zod.string().default(readAccountIdentitiesAccountsIdentitiesGetResponseDataItemCardNetworkDefault),
-  "card_last4": zod.union([zod.string(),zod.null()]).optional(),
-  "is_system": zod.boolean().default(readAccountIdentitiesAccountsIdentitiesGetResponseDataItemIsSystemDefault),
-  "system_purpose": zod.union([zod.string(),zod.null()]).optional(),
-  "managed_by_goal_id": zod.union([zod.string(),zod.null()]).optional()
-}).describe('Account labels and classification without balance or billing analytics.')),
-  "count": zod.number().min(readAccountIdentitiesAccountsIdentitiesGetResponseCountMin)
+  data: zod.array(
+    zod
+      .object({
+        id: zod.string(),
+        name: zod.string(),
+        type: zod.string(),
+        currency_code: zod.string(),
+        card_network: zod
+          .string()
+          .default(readAccountIdentitiesAccountsIdentitiesGetResponseDataItemCardNetworkDefault),
+        card_last4: zod.union([zod.string(), zod.null()]).optional(),
+        is_system: zod
+          .boolean()
+          .default(readAccountIdentitiesAccountsIdentitiesGetResponseDataItemIsSystemDefault),
+        system_purpose: zod.union([zod.string(), zod.null()]).optional(),
+        managed_by_goal_id: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Account labels and classification without balance or billing analytics.')
+  ),
+  count: zod.number().min(readAccountIdentitiesAccountsIdentitiesGetResponseCountMin),
 })
 
-export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitDefault = 500;
-export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitMax = 500;
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitDefault = 500
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitMax = 500
 
+export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryParams =
+  zod.object({
+    start_date: zod.string().date(),
+    transaction_limit: zod
+      .number()
+      .min(1)
+      .max(
+        readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitMax
+      )
+      .default(
+        readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitDefault
+      ),
+  })
 
+export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetHeader = zod.object(
+  {
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  }
+)
 
-export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryParams = zod.object({
-  "start_date": zod.string().date(),
-  "transaction_limit": zod.number().min(1).max(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitMax).default(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryTransactionLimitDefault)
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseTransactionLimitMax = 500
+
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseCountsMinOne = 0
+
+export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponse =
+  zod.object({
+    start_date: zod.string().date(),
+    transaction_limit: zod
+      .number()
+      .min(1)
+      .max(
+        readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseTransactionLimitMax
+      ),
+    counts: zod.record(
+      zod.string(),
+      zod
+        .number()
+        .min(
+          readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseCountsMinOne
+        )
+    ),
+  })
+
+/**
+ * @summary Overview Insights
+ */
+export const OverviewInsightsAutomationsInsightsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetHeader = zod.object({
-  "authorization": zod.union([zod.string(),zod.null()]).optional()
-})
+export const overviewInsightsAutomationsInsightsGetResponseBudgetItemsItemStatusDefault = `empty`
+export const overviewInsightsAutomationsInsightsGetResponseBudgetItemsItemStaleDefault = false
+export const overviewInsightsAutomationsInsightsGetResponseDailyTransactionsItemsItemStatusDefault = `empty`
+export const overviewInsightsAutomationsInsightsGetResponseDailyTransactionsItemsItemStaleDefault = false
 
-export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseTransactionLimitMax = 500;
-
-export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseCountsMinOne = 0;
-
-
-
-export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponse = zod.object({
-  "start_date": zod.string().date(),
-  "transaction_limit": zod.number().min(1).max(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseTransactionLimitMax),
-  "counts": zod.record(zod.string(), zod.number().min(readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponseCountsMinOne))
+export const OverviewInsightsAutomationsInsightsGetResponse = zod.object({
+  timezone: zod.string(),
+  budget: zod.object({
+    automation_id: zod.string().uuid(),
+    automation_status: zod.union([zod.string(), zod.null()]).optional(),
+    items: zod.array(
+      zod.object({
+        date: zod.string(),
+        title: zod.union([zod.string(), zod.null()]).optional(),
+        text: zod.union([zod.string(), zod.null()]).optional(),
+        generated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+        run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod
+          .enum(['ready', 'refreshing', 'failed', 'empty'])
+          .default(overviewInsightsAutomationsInsightsGetResponseBudgetItemsItemStatusDefault),
+        stale: zod
+          .boolean()
+          .default(overviewInsightsAutomationsInsightsGetResponseBudgetItemsItemStaleDefault),
+      })
+    ),
+  }),
+  daily_transactions: zod.object({
+    automation_id: zod.string().uuid(),
+    automation_status: zod.union([zod.string(), zod.null()]).optional(),
+    items: zod.array(
+      zod.object({
+        date: zod.string(),
+        title: zod.union([zod.string(), zod.null()]).optional(),
+        text: zod.union([zod.string(), zod.null()]).optional(),
+        generated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+        run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        status: zod
+          .enum(['ready', 'refreshing', 'failed', 'empty'])
+          .default(
+            overviewInsightsAutomationsInsightsGetResponseDailyTransactionsItemsItemStatusDefault
+          ),
+        stale: zod
+          .boolean()
+          .default(
+            overviewInsightsAutomationsInsightsGetResponseDailyTransactionsItemsItemStaleDefault
+          ),
+      })
+    ),
+  }),
 })

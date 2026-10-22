@@ -536,6 +536,7 @@ def create_app() -> FastAPI:
                         from vestry.automation.scheduler import AutomationScheduler
                         from vestry.notifications.store import NotificationStore
                         from vestry.presentation.dependencies.providers import (
+                            get_memories,
                             get_runtime_store,
                         )
 
@@ -546,9 +547,20 @@ def create_app() -> FastAPI:
                             build_automation_heartbeat(automation_service)
                         )
                         app.state.automation_stop_event = asyncio.Event()
+                        from vestry.automation.insight_worker import AutomationInsightWorker
+
+                        insight_worker = AutomationInsightWorker(
+                            service=automation_service, market_data=get_market_data_engine(),
+                            memories=get_memories(),
+                        )
+                        async def dispatch_user_automation(request):
+                            await prepare_execution_runtime()
+                            return await session_manager.dispatch_automation_turn(request)
+
                         automation_scheduler = AutomationScheduler(
                             service=automation_service,
-                            dispatcher=session_manager.dispatch_automation_turn,
+                            dispatcher=dispatch_user_automation,
+                            system_dispatcher=insight_worker.dispatch,
                             worker_id=f"api:{uuid.uuid4()}",
                             event_relay=AutomationEventRelay(
                                 service=automation_service,
@@ -560,6 +572,8 @@ def create_app() -> FastAPI:
                             online_user_ids=app_updates.online_user_ids,
                         )
                         app.state.automation_scheduler = automation_scheduler
+                        insight_worker.on_finished = automation_scheduler.wake
+                        app.state.insight_worker = insight_worker
                         from vestry.presentation.dependencies.providers import (
                             get_chat_suggestion_service,
                             get_memories,
@@ -573,6 +587,24 @@ def create_app() -> FastAPI:
                         ) -> None:
                             await suggestions.set_online(user_id, online)
                             if online:
+                                from vestry.application.services.profiles import (
+                                    ProfileService,
+                                )
+                                from vestry.ledger.tenancy import ledger_owner_scope
+
+                                with ledger_owner_scope(user_id):
+                                    profile = (
+                                        await ProfileService().get_by_auth_user_id(
+                                            user_id
+                                        )
+                                    )
+                                    if profile is not None:
+                                        await (
+                                            automation_service.ensure_overview_insights(
+                                                user_id=user_id,
+                                                timezone_name=profile.timezone,
+                                            )
+                                        )
                                 await session_manager.recover_durable_intents(
                                     user_id=user_id, automation_only=True
                                 )
@@ -590,7 +622,6 @@ def create_app() -> FastAPI:
                         )
 
                         async def run_automation_scheduler() -> None:
-                            await prepare_execution_runtime()
                             await automation_scheduler.run_forever(
                                 stop=app.state.automation_stop_event
                             )
@@ -744,6 +775,9 @@ def create_app() -> FastAPI:
             automation_stop = getattr(app.state, "automation_stop_event", None)
             if automation_stop is not None:
                 automation_stop.set()
+            insight_worker = getattr(app.state, "insight_worker", None)
+            if insight_worker is not None:
+                await insight_worker.close()
             automation_task = getattr(app.state, "automation_scheduler_task", None)
             if automation_task is not None:
                 await settle_shutdown_task(automation_task)

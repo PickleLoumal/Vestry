@@ -171,6 +171,35 @@ async def test_scheduler_throttles_each_batch_when_recovering_a_backlog(
 
 
 @pytest.mark.asyncio
+async def test_calendar_insights_skip_chat_backlog_throttle(monkeypatch) -> None:
+    stop = asyncio.Event()
+    scheduler = AutomationScheduler(
+        service=object(), dispatcher=object(), worker_id="insight-worker",
+        max_dispatches_per_cycle=1, dispatch_batch_delay_seconds=60,
+    )
+    calls = 0
+    request = AutomationDispatchRequest(
+        automation_id=uuid4(), automation_run_id=uuid4(), attempt_id=uuid4(),
+        chat_run_id="test", session_id="test", user_id="test", instruction="test",
+        provider="deepseek", model="deepseek-flash", options={}, web_search=False,
+        skill_ids=(), enabled_tool_names=(), grant_snapshot=(),
+        trigger=AutomationRunTrigger.MANUAL, scheduled_for=None,
+        automation_kind="system", input_scope={"kind": "daily_transactions"},
+    )
+
+    async def run_once(**_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 8:
+            stop.set()
+        return request
+
+    monkeypatch.setattr(scheduler, "run_once", run_once)
+    await asyncio.wait_for(scheduler.run_forever(stop=stop), timeout=1)
+    assert calls == 8
+
+
+@pytest.mark.asyncio
 async def test_scheduler_relays_events_once_while_draining_ready_work(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -253,6 +282,7 @@ async def test_scheduler_expands_canonical_deepseek_low_without_glm_aliasing() -
     service.materialize_due_runs.return_value = []
     service.claim_next_run.return_value = SimpleNamespace(
         automation_name="Low effort brief",
+        automation_kind="user",
         run=SimpleNamespace(
             id=run_id,
             automation_id=automation_id,

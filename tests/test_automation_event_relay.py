@@ -83,3 +83,50 @@ async def test_relay_releases_ledger_claim_before_cross_database_ingest(
     assert row.lease_owner == "relay-1"
     service.ingest_event.assert_awaited_once()
     assert sessions == []
+
+
+@pytest.mark.asyncio
+async def test_ledger_payload_supplies_the_declared_trigger_fields(monkeypatch):
+    from decimal import Decimal
+
+    from vestry.automation.events import AutomationDomainEvent
+
+    @asynccontextmanager
+    async def session():
+        yield object()
+
+    monkeypatch.setattr(relay_module, "session_scope", session)
+    monkeypatch.setattr(
+        relay_module, "load_reporting_currency", AsyncMock(return_value="HKD")
+    )
+    monkeypatch.setattr(
+        relay_module,
+        "LedgerAnalyticsRepository",
+        lambda **_kwargs: SimpleNamespace(
+            convert_projection_amounts_to_base=AsyncMock(return_value=[Decimal("72")]),
+        ),
+    )
+    event = AutomationDomainEvent(
+        id=uuid4(),
+        user_id="owner",
+        event_type="ledger.transaction.created",
+        source_ref="transaction:1",
+        occurred_at=datetime(2026, 10, 22, tzinfo=UTC),
+        payload={
+            "ledger_id": str(uuid4()),
+            "type": "expense",
+            "source_account_id": "account-1",
+            "amount": "72",
+            "currency": "HKD",
+            "date": "2026-10-17",
+        },
+    )
+    relay = AutomationEventRelay(
+        service=SimpleNamespace(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        worker_id="test",
+    )
+    enriched = await relay._reporting_event(event)
+    assert enriched.payload["transaction_type"] == "expense"
+    assert enriched.payload["account_id"] == "account-1"
+    assert enriched.payload["date"] == "2026-10-17"

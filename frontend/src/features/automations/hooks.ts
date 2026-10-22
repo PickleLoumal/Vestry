@@ -42,7 +42,7 @@ export const automationKeys = {
 async function invalidateAutomationData(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: automationKeys.list() }),
-    queryClient.invalidateQueries({ queryKey: automationKeys.overview() }),
+    queryClient.invalidateQueries({ queryKey: automationKeys.runLists() }),
     queryClient.invalidateQueries({ queryKey: automationKeys.unreadRunCount() }),
   ])
 }
