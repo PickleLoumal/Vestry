@@ -6768,4 +6768,31 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.4.0',
+    'October 22, 2026',
+    ['Overview', 'Budgeting', 'Transactions', 'Appearance', 'Desktop'],
+    'A clearer view of everyday spending',
+    'Daily summaries bring recent transactions into Overview, while Spending trend and Monthly pace show how this month compares with your history. This release also unifies Vestry icons and category appearance, improves transaction editing, and makes notifications and desktop updates more consistent.',
+    [
+      group('Highlights', [
+        item('Daily financial summaries', 'Overview groups the last seven days of transactions with short daily summaries and visible transaction counts. Today opens by default. Budgeting adds a concise monthly insight; previous results stay visible during refresh or failure, with an explicit retry when needed.'),
+        item('Spending trend and monthly pace', 'Compare complete months with spending through the same day, inspect category history, and distinguish expected from projected spending. Large summary values and matching tooltip legends make the chart easier to read in both themes.'),
+        item('A unified Vestry icon library', 'Navigation, files, actions, and financial categories share the native icon library. Settings provides rendering modes, theme previews, colors, gradients, saved local preferences, and a way to restore the original artwork.'),
+      ]),
+      group('Changed', [
+        item('Transaction editing and disclosure', 'Account, category, and tag pills share a controlled editor with reversible opening and closing. Compact account artwork and shorter account options reduce repetition. Daily lists keep their counts while collapsed, animate added rows, and replace the duplicate recent-transactions section.'),
+        item('Category appearance everywhere', 'Transactions and budget details use the current category name, icon, and color. Resetting or editing a category now stays consistent across the ledger views.'),
+        item('Appearance and workspace controls', 'Appearance settings bring Inter and SF Pro typography preferences together with shared controls. Welcome artwork keeps its intended dark presentation, and expert cards crop out source-image edge gutters.'),
+        item('Faster reads and live notifications', 'Account identities, subscription counts, schedules, and automation previews use lighter or batched reads. Notification badges follow authoritative unread counts, and committed updates refresh open views without fixed polling.'),
+        item('Full desktop updates', 'Desktop updates use the signed full application, download and stage in the background, and offer restart only when native staging is ready. Startup separates read readiness from execution setup, and migration checks follow the actual database version.'),
+        item('Product guides', 'Public guides now follow the available navigation and current workflows, with redirects for retired documentation routes and more complete release history.'),
+      ]),
+      group('Fixed', [
+        item('Reliable state and dates', 'Account archive controls retain the saved server state. Chat reconnects after development remounts, notification acknowledgements avoid stale list counts, and new Goals start on the profile timezone date.'),
+        item('Research and model routing', 'DeepSeek can use direct search and fetch evidence with recorded usage. Dedicated model bindings reach the actual provider client, transaction parsing accepts injected market providers, and optional weather data no longer blocks normal operation.'),
+        item('Stable financial interactions', 'Repeated disclosure clicks preserve animation continuity. Transaction actions use native icons, row hover stays inside its intended bounds, chart typography resists Overview overrides, and light-theme separators and expected-spending colors are easier to read.'),
+      ]),
+    ]
+  ),
 ]
