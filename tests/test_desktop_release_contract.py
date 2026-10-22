@@ -777,6 +777,13 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert 'rmdir "$mount_point"' in workflow
     assert "Launch installed application" in workflow
     assert (
+        workflow.index("- name: Launch installed application")
+        < workflow.index(
+            "- name: Verify installed application signature after runtime probes"
+        )
+        < workflow.index("- name: Publish GitHub release and updater feed")
+    )
+    assert (
         'release_probe_root="${VESTRY_RELEASE_ROOT}/probes/'
         '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"'
     ) in workflow
