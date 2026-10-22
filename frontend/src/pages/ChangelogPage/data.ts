@@ -6989,6 +6989,18 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Fixed', [
         item(
+          'Safe quitting during backup and restore',
+          'Vestry now keeps backup and restore protected when an ordinary quit attempt fails. Quit Anyway is unavailable during a data operation, and the application checks again before stopping its local services.'
+        ),
+        item(
+          'Reliable insight scheduling under load',
+          'Daily and budget insights wait for an execution slot before their generation timeout starts. Closing the application or cancelling a waiting task releases capacity correctly so later insights can still run.'
+        ),
+        item(
+          'No hidden notifications from insights',
+          'Daily and budget insight completion no longer creates hidden inbox entries or redundant inbox refreshes. Your own Automations continue to send their normal completion and failure notifications.'
+        ),
+        item(
           'Update service startup',
           'Fixed an installed-app updater loading failure and a race that could show updates as unsupported while the service was still starting. General settings now distinguishes a development build, disabled updates, and an initialization failure.'
         ),
