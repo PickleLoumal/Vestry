@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 # ``@``, a non-empty local part, and a dotted domain. Good enough to reject
 # obvious junk while keeping the public form forgiving.
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_MAX_EMAIL_LENGTH = 320
+_MAX_SOURCE_LENGTH = 64
 
 
 def _contains_ascii_control(value: str) -> bool:
@@ -21,8 +23,8 @@ def _contains_ascii_control(value: str) -> bool:
 class AccessRequestCreate(BaseModel):
     """Body for ``POST /landing/access-requests`` (public, no auth)."""
 
-    email: str = Field(..., max_length=320)
-    source: str = Field(default="landing", max_length=64)
+    email: str = Field(..., max_length=_MAX_EMAIL_LENGTH)
+    source: str = Field(default="landing", max_length=_MAX_SOURCE_LENGTH)
 
     @field_validator("email")
     @classmethod
@@ -34,6 +36,10 @@ class AccessRequestCreate(BaseModel):
             or not _EMAIL_RE.match(candidate)
         ):
             raise ValueError("A valid email address is required.")
+        # Unicode lowercasing can expand an address beyond the storage limit
+        # even when the original value passed Field's length constraint.
+        if len(candidate.lower()) > _MAX_EMAIL_LENGTH:
+            raise ValueError("Normalized email address is too long.")
         return candidate
 
     @field_validator("source")
@@ -42,6 +48,8 @@ class AccessRequestCreate(BaseModel):
         candidate = (value or "").strip().lower()
         if _contains_ascii_control(candidate):
             raise ValueError("Source must not contain control characters.")
+        if len(candidate) > _MAX_SOURCE_LENGTH:
+            raise ValueError("Normalized source is too long.")
         return candidate or "landing"
 
 
