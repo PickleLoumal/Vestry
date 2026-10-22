@@ -208,7 +208,7 @@ export function BudgetPaceTickStrip({
 }: {
   ratio: number
   paceMarkerRatio?: number
-  /** Month-end projected spend / budget. Values above 1 mark the end tick in red. */
+  /** Month-end projected spend / budget. The ruler expands to include this value. */
   projectedMarkerRatio?: number | null
   paceMarkerAmount?: number | null
   projectedMarkerAmount?: number | null
@@ -220,16 +220,23 @@ export function BudgetPaceTickStrip({
   health?: BudgetHealth
 }) {
   const stripRef = useRef<HTMLDivElement | null>(null)
-  const rulerGeometry = useBudgetPaceRulerGeometry(stripRef, appearance === 'ruler', ratio)
+  const rulerGeometry = useBudgetPaceRulerGeometry(
+    stripRef,
+    appearance === 'ruler',
+    ratio,
+    projectedMarkerRatio
+  )
   const [tickCount, setTickCount] = useState(PACE_TICK_FALLBACK_COUNT)
   const tickIndices = useMemo(
     () => Array.from({ length: tickCount }, (_, tick) => tick),
     [tickCount]
   )
-  const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
+  const actual = Number.isFinite(ratio) ? Math.max(0, ratio) : 0
+  const ratioLimit = appearance === 'ruler' ? rulerGeometry.maxRatio : 1
+  const r = Math.min(ratioLimit, actual)
   const marker =
     paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
-      ? Math.min(1, Math.max(0, paceMarkerRatio))
+      ? Math.min(ratioLimit, Math.max(0, paceMarkerRatio))
       : null
   const projectedOverBudget =
     projectedMarkerRatio != null &&
@@ -237,9 +244,9 @@ export function BudgetPaceTickStrip({
     projectedMarkerRatio > 1
   const projected =
     projectedMarkerRatio != null && Number.isFinite(projectedMarkerRatio)
-      ? Math.min(1, Math.max(0, projectedMarkerRatio))
+      ? Math.min(ratioLimit, Math.max(0, projectedMarkerRatio))
       : null
-  const filled = Math.round(r * tickCount)
+  const filled = Math.round(Math.min(1, r) * tickCount)
   const markerIdx = marker == null ? null : tickIndexForRatio(marker, tickCount)
   const projectedIdx =
     projected == null
@@ -258,7 +265,7 @@ export function BudgetPaceTickStrip({
   const projectedMarkerLabel =
     projected == null
       ? ''
-      : projectedOverBudget
+      : projectedOverBudget && appearance !== 'ruler'
         ? ', projected over budget marker at end'
         : `, projected marker at ${(projected * 100).toFixed(0)} percent`
   const showPaceTooltip =
@@ -333,11 +340,14 @@ export function BudgetPaceTickStrip({
       role={progressbarLabel ? 'progressbar' : undefined}
       aria-label={
         progressbarLabel ??
-        `About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${paceMarkerLabel}${projectedMarkerLabel}`
+        `About ${(r * 100).toFixed(0)} percent${appearance === 'compact' ? `; ${filled} filled segments` : ''}${paceMarkerLabel}${projectedMarkerLabel}`
       }
       aria-valuemin={progressbarLabel ? 0 : undefined}
-      aria-valuemax={progressbarLabel ? 100 : undefined}
-      aria-valuenow={progressbarLabel ? Math.round(r * 100) : undefined}
+      aria-valuemax={progressbarLabel ? ratioLimit * 100 : undefined}
+      aria-valuenow={progressbarLabel ? r * 100 : undefined}
+      aria-valuetext={
+        progressbarLabel ? `${(actual * 100).toFixed(1)}% of budget spent` : undefined
+      }
       tabIndex={progressbarLabel ? 0 : undefined}
     >
       {appearance === 'ruler' ? (
@@ -447,11 +457,12 @@ export function MonthlyPaceCard({
   insight?: ReactNode
 }) {
   const pace = plan.pace
-  const actualPct = clampPercent(pace.actual_pct)
+  const actualPct = Number.isFinite(pace.actual_pct) ? Math.max(0, pace.actual_pct) : 0
   const expectedPct = clampPercent(pace.expected_pct)
   const deltaLabel = getPaceDeltaLabel(pace)
   const criticalRisk = isBudgetCritical(pace.health)
   const projectedMarkerRatio = getProjectedMarkerRatio(pace, plan.total_amount)
+  const overBudgetAmount = plan.total_amount > 0 ? Math.max(0, plan.spent - plan.total_amount) : 0
 
   return (
     <section
@@ -523,11 +534,17 @@ export function MonthlyPaceCard({
                 {
                   label: 'Projected',
                   amount: pace.projected_month_end_amount,
-                  color:
-                    projectedMarkerRatio != null && projectedMarkerRatio > 1
-                      ? 'var(--budget-pace-over-budget)'
-                      : 'var(--budget-pace-projected)',
+                  color: 'var(--budget-pace-projected)',
                 },
+                ...(overBudgetAmount > 0
+                  ? [
+                      {
+                        label: 'Over budget',
+                        amount: overBudgetAmount,
+                        color: 'var(--budget-pace-overrun)',
+                      },
+                    ]
+                  : []),
               ].map(({ label, amount, color }) => (
                 <div key={label}>
                   <dt>

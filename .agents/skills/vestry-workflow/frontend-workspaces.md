@@ -242,6 +242,16 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
   the narrower right column, with an AI insight area reserved below its metrics.
 - Match Overview section/surface language. Pace KPIs and projected markers are
   explanatory financial signals, not decorative cards.
+- Monthly pace expands its budget-relative scale to include actual and projected
+  spending. Move the 100% budget marker within that scale; never clip overspend
+  to 100%. Over-budget projections color the 100% pillar red while keeping a
+  separate purple Projected marker at its actual position. The fill endpoint
+  indicates actual spend. Leave clear gaps on both sides of vertical markers,
+  with rounded ends on every resulting fill segment.
+  Show actual spending above the monthly
+  budget separately from the expected-pace deficit, with a deep red overrun
+  segment. Critical ruler fills use deep red in dark mode, lighter red with a
+  subtle edge in light mode; the overrun segment and its legend share a color.
 - History bars are keyboard-selectable and expose accessible tooltips. Month
   menus must scroll, and hidden-currency labels must remain readable.
 

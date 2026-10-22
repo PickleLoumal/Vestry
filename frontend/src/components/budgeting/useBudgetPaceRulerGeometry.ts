@@ -4,7 +4,8 @@ import { budgetPaceRulerGeometry } from './budgetPaceRulerGeometry'
 export function useBudgetPaceRulerGeometry(
   ref: RefObject<HTMLDivElement | null>,
   enabled: boolean,
-  ratio: number
+  ratio: number,
+  projectedRatio?: number | null
 ) {
   const [box, setBox] = useState({ width: 0, dpr: 1, left: 0 })
   useLayoutEffect(() => {
@@ -40,5 +41,8 @@ export function useBudgetPaceRulerGeometry(
       window.removeEventListener('resize', measure)
     }
   }, [enabled, ref])
-  return useMemo(() => budgetPaceRulerGeometry(box.width, box.dpr, box.left, ratio), [box, ratio])
+  return useMemo(
+    () => budgetPaceRulerGeometry(box.width, box.dpr, box.left, ratio, projectedRatio),
+    [box, ratio, projectedRatio]
+  )
 }
