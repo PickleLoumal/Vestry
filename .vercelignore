@@ -15,3 +15,14 @@ frontend/dist
 frontend/dist-ssr
 frontend/node_modules
 packages/runtime-contracts/node_modules
+
+# Docs is a separate Vercel project in the same repository.
+!docs-site
+!docs-site/**
+docs-site/.env
+docs-site/.env.*
+docs-site/.vercel
+docs-site/node_modules
+docs-site/build
+docs-site/.react-router
+docs-site/.source
