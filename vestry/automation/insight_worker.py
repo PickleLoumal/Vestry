@@ -240,6 +240,9 @@ async def generate_insight(
             max_tokens=4096,
             json_mode=True,
         )
+        from vestry.prompts.receipts import record_usage
+
+        record_usage(request.user_id, request.prompt_revision)
         return AutomationInsightResult.model_validate_json(output)
     finally:
         await client.close()

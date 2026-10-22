@@ -68,6 +68,12 @@ export function buildPublicAppConfig(environment) {
   const rendererDsn = requiredValue(environment, 'VITE_SENTRY_DSN')
   const desktopDsn = requiredValue(environment, 'SENTRY_DESKTOP_DSN')
   const sidecarDsn = requiredValue(environment, 'SENTRY_SIDECAR_DSN')
+  const promptBundleUrl = requiredValue(environment, 'VESTRY_PROMPT_BUNDLE_URL')
+  const promptUrl = requireHttpsUrl(promptBundleUrl, 'Prompt distribution URL')
+  if (promptUrl.username || promptUrl.password || promptUrl.search || promptUrl.hash ||
+      !promptUrl.pathname.endsWith('/runtime/prompts')) {
+    throw new Error('Prompt distribution URL must be a credential-free /runtime/prompts endpoint')
+  }
 
   requireHttpsUrl(supabaseUrl, 'Desktop Supabase URL')
   const sentryHosts = [
@@ -82,6 +88,7 @@ export function buildPublicAppConfig(environment) {
   return {
     supabaseUrl,
     supabasePublishableKey,
+    prompts: { bundleUrl: promptBundleUrl, label: 'production' },
     sentry: {
       enabled: true,
       desktopDsn,

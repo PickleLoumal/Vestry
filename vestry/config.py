@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from vestry.memories.config import MemoryConfig
@@ -67,6 +67,31 @@ class Settings(BaseSettings):
             "user's machine and treats Supabase as auth-only. public_site "
             "serves Railway-hosted public pages without product data APIs."
         ),
+    )
+    prompt_source: Literal["bundled", "langfuse", "proxy"] = Field(
+        default="bundled", validation_alias="VESTRY_PROMPT_SOURCE"
+    )
+    prompt_label: str = Field(
+        default="production", validation_alias="VESTRY_PROMPT_LABEL"
+    )
+    prompt_bundle_url: str | None = Field(
+        default=None, validation_alias="VESTRY_PROMPT_BUNDLE_URL"
+    )
+    prompt_cache_dir: Path | None = Field(
+        default=None, validation_alias="VESTRY_PROMPT_CACHE_DIR"
+    )
+    prompt_refresh_seconds: int = Field(
+        default=60, ge=5, le=3600, validation_alias="VESTRY_PROMPT_REFRESH_SECONDS"
+    )
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias=AliasChoices("LANGFUSE_BASE_URL", "LANGFUSE_HOST"),
+    )
+    langfuse_public_key: str | None = Field(
+        default=None, validation_alias="LANGFUSE_PUBLIC_KEY"
+    )
+    langfuse_secret_key: SecretStr | None = Field(
+        default=None, validation_alias="LANGFUSE_SECRET_KEY", repr=False
     )
     admin_destructive_reset_enabled: bool = Field(
         default=False,

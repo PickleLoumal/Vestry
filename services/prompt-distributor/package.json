@@ -1,0 +1,14 @@
+{
+  "name": "@vestry/prompt-distributor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.6",
+    "vitest": "4.1.11",
+    "wrangler": "4.151.3"
+  }
+}

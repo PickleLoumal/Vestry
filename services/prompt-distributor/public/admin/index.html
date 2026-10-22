@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Vestry · Prompt 管理</title>
+    <link rel="stylesheet" href="/admin/style.css" />
+    <script type="module" src="/admin/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/admin/">Vestry<span> / Prompt 管理</span></a>
+      <div>
+        <span id="freshness"></span><button id="refresh" hidden>刷新</button
+        ><button id="logout" hidden>退出</button>
+      </div>
+    </header>
+    <main>
+      <section id="login">
+        <p class="eyebrow">管理入口</p>
+        <h1>掌握每一次更新。</h1>
+        <p class="muted">查看发布版本、设备安装回执，以及实际使用情况。</p>
+        <form id="login-form">
+          <label for="token">管理密钥</label
+          ><input
+            id="token"
+            type="password"
+            required
+            autocomplete="current-password"
+          /><button class="primary" type="submit">进入看板</button>
+        </form>
+      </section>
+      <div id="error" role="alert" hidden></div>
+      <div id="dashboard" hidden>
+        <div class="heading">
+          <div>
+            <p class="eyebrow">发布与覆盖情况</p>
+            <h1>Prompt 版本</h1>
+          </div>
+          <button id="directory">同步用户目录</button>
+        </div>
+        <p class="muted" id="source"></p>
+        <section
+          id="releases"
+          class="releases"
+          aria-label="当前发布版本"
+        ></section>
+        <section class="stats" id="stats" aria-label="更新覆盖概况"></section>
+        <div class="heading table-heading">
+          <div>
+            <h2>用户与设备</h2>
+            <p class="muted">
+              “已更新”来自客户端安装回执；“最近使用”来自模型调用记录。没有回执的账号不能推断其设备状态。
+            </p>
+          </div>
+        </div>
+        <div class="filters">
+          <label class="search-label"
+            >搜索<input
+              id="search"
+              type="search"
+              placeholder="邮箱、用户、设备或 ID" /></label
+          ><label
+            >状态<select id="filter">
+              <option value="all">全部状态</option>
+              <option value="pending">待更新</option>
+              <option value="failed">同步失败</option>
+              <option value="unreported">未上报</option>
+              <option value="current">已更新</option>
+              <option value="offline">超过十五分钟未活跃</option>
+            </select></label
+          ><span id="count" aria-live="polite"></span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>用户 / 设备</th>
+                <th>同步状态</th>
+                <th>已安装版本</th>
+                <th>最近使用版本</th>
+                <th>接收与活跃时间</th>
+                <th>记录</th>
+              </tr>
+            </thead>
+            <tbody id="devices"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="empty" hidden>没有符合条件的记录。</p>
+        <div class="pagination">
+          <button id="previous">上一页</button><span id="page"></span
+          ><button id="next">下一页</button>
+        </div>
+        <details id="audit-section">
+          <summary>发布操作记录</summary>
+          <div id="audit"></div>
+        </details>
+        <footer>
+          安装回执按用户与设备记录。活跃状态以最近十五分钟的回执为准；正常心跳约五分钟一次。旧版应用尚不具备回执功能，不能凭未上报状态判断安装版本。
+        </footer>
+      </div>
+      <dialog id="version-dialog">
+        <form method="dialog" class="dialog-heading">
+          <h2 id="version-title">版本历史</h2>
+          <button aria-label="关闭">关闭</button>
+        </form>
+        <div class="version-controls">
+          <label>历史版本<select id="version-select"></select></label
+          ><button id="publish" class="primary">发布所选版本</button
+          ><a id="edit-link" target="_blank" rel="noopener">在 Langfuse 编辑</a>
+        </div>
+        <p id="version-info" class="muted"></p>
+        <div class="compare">
+          <section>
+            <h3>当前 production</h3>
+            <pre id="current-text"></pre>
+          </section>
+          <section>
+            <h3>所选版本</h3>
+            <pre id="version-text"></pre>
+          </section>
+        </div>
+        <p class="muted">
+          发布旧版本即为回滚。已有模型任务保留启动时的版本；在线设备随后安装新版本。
+        </p>
+      </dialog>
+      <dialog id="history-dialog">
+        <form method="dialog" class="dialog-heading">
+          <h2>设备回执历史</h2>
+          <button>关闭</button>
+        </form>
+        <div id="history"></div>
+      </dialog>
+    </main>
+  </body>
+</html>

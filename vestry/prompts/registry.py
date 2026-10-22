@@ -1,9 +1,9 @@
-"""Local prompt registry and renderer.
+"""Registered prompt identities, bundled defaults and active managed revisions.
 
-Markdown files under :mod:`vestry.prompts` are the source of truth. The
+Markdown files under :mod:`vestry.prompts` are bundled defaults. The
 manifest in ``prompts.yaml`` is the only allowed lookup table for runtime
-prompt ids; unknown ids fail fast instead of falling through to remote or
-ad-hoc fallback content.
+prompt ids. Only explicitly managed ids accept compatible remote revisions;
+unknown ids still fail fast.
 """
 
 from __future__ import annotations
@@ -44,6 +44,8 @@ class PromptManifest:
     source: str
     runtime_entrypoint: str
     status: str
+    managed: bool = False
+    langfuse_name: str | None = None
 
     @property
     def source_path(self) -> Path:
@@ -95,9 +97,18 @@ def _manifest_from_raw(raw: object) -> PromptManifest:
         source=str(raw["source"]),
         runtime_entrypoint=str(raw["runtime_entrypoint"]),
         status=str(raw["status"]),
+        managed=raw.get("managed") is True,
+        langfuse_name=raw.get("langfuse_name"),
     )
     if not manifest.id.strip() or "/" not in manifest.id:
         raise PromptRegistryError(f"Invalid prompt id: {manifest.id!r}")
+    if manifest.managed and (
+        not isinstance(manifest.langfuse_name, str)
+        or not manifest.langfuse_name.strip()
+        or manifest.langfuse_name != manifest.langfuse_name.strip()
+        or "/" in manifest.langfuse_name
+    ):
+        raise PromptRegistryError("Managed prompts require a root-level Langfuse name")
     if not manifest.source_path.is_relative_to(PROMPTS_ROOT.resolve()):
         raise PromptRegistryError(
             f"Prompt source for {manifest.id!r} must stay within "
@@ -144,6 +155,12 @@ def _prompt_manifest_map() -> dict[str, PromptManifest]:
         manifest = _manifest_from_raw(item)
         if manifest.id in manifests:
             raise PromptRegistryError(f"Duplicate prompt id: {manifest.id}")
+        if manifest.managed and any(
+            existing.langfuse_name == manifest.langfuse_name
+            for existing in manifests.values()
+            if existing.managed
+        ):
+            raise PromptRegistryError("Duplicate managed Langfuse name")
         manifests[manifest.id] = manifest
     return manifests
 
@@ -211,7 +228,15 @@ def get_prompt(
 ) -> str:
     """Load and strictly render a registered prompt id."""
 
-    return _render_template(_read_prompt_source(prompt_id), vars)
+    manifest = get_prompt_manifest(prompt_id)
+    source = _read_prompt_source(prompt_id)
+    if manifest.managed:
+        from vestry.prompts.remote import active_prompt
+
+        revision = active_prompt(prompt_id)
+        if revision is not None:
+            source = revision.text
+    return _render_template(source, vars)
 
 
 def render_prompt(

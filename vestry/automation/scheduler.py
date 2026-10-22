@@ -47,6 +47,7 @@ class AutomationDispatchRequest:
     attempt_no: int = 1
     started_at: datetime | None = None
     automation_kind: str = "user"
+    prompt_revision: str | None = None
 
 
 AutomationDispatcher = Callable[[AutomationDispatchRequest], Awaitable[bool]]
@@ -158,6 +159,7 @@ class AutomationScheduler:
                 session_id=claimed.attempt.session_id,
                 user_id=claimed.run.user_id,
                 instruction=claimed.run.instruction_snapshot,
+                prompt_revision=config.get("prompt_revision"),
                 provider=profile.provider.value,
                 model=profile.provider_model,
                 options=options,

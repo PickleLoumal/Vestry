@@ -48,6 +48,7 @@ class IntentContractSnapshot(RuntimeModel):
     provider: str = Field(min_length=1)
     provider_model: str = Field(min_length=1)
     attribution_contract_version: str = "1"
+    managed_prompt_revision: str | None = None
 
     @classmethod
     def create(
@@ -59,6 +60,7 @@ class IntentContractSnapshot(RuntimeModel):
         provider: str,
         provider_model: str,
         automation_resume_contract_id: str | None = None,
+        managed_prompt_revision: str | None = None,
     ) -> IntentContractSnapshot:
         """Capture the exact prompt and its digest as one invariant."""
 
@@ -71,6 +73,7 @@ class IntentContractSnapshot(RuntimeModel):
             automation_resume_contract_id=automation_resume_contract_id,
             provider=provider,
             provider_model=provider_model,
+            managed_prompt_revision=managed_prompt_revision,
         )
 
     @model_validator(mode="after")

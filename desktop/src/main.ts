@@ -974,6 +974,9 @@ function sidecarEnvironment(): Record<string, string | undefined> {
     VESTRY_DESKTOP_LIFECYCLE: app.isPackaged ? '1' : undefined,
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : process.env.VESTRY_DESKTOP_DEV ?? '1',
     VESTRY_RUNTIME_MODE: 'local_app',
+    VESTRY_PROMPT_SOURCE: appConfig.prompts?.bundleUrl ? 'proxy' : process.env.VESTRY_PROMPT_SOURCE,
+    VESTRY_PROMPT_BUNDLE_URL: appConfig.prompts?.bundleUrl ?? process.env.VESTRY_PROMPT_BUNDLE_URL,
+    VESTRY_PROMPT_LABEL: appConfig.prompts?.label ?? 'production',
     // The packaged backend has no .env files; without this the sidecar cannot
     // verify Supabase access tokens and /auth/session returns 503.
     SUPABASE_URL: appConfig.supabaseUrl,

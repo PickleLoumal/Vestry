@@ -35,9 +35,11 @@ from vestry.presentation.dependencies.auth import (
     USER_WRITE_HEADER_NAME,
     USER_WRITE_HEADER_VALUE,
     CurrentUser,
+    SupabaseIdentity,
     check_login_rate_limit,
     get_current_user,
     get_supabase_current_user,
+    get_supabase_identity,
     issue_user_session_cookie,
 )
 from vestry.presentation.dependencies.providers import get_automation_service
@@ -127,6 +129,9 @@ async def user_login(
 
 @router.post("/logout", status_code=204)
 async def user_logout(request: Request, response: Response) -> Response:
+    from vestry.prompts.receipts import clear_reporting_session
+
+    clear_reporting_session()
     response.delete_cookie(
         key=USER_SESSION_COOKIE_NAME,
         path="/",
@@ -169,7 +174,30 @@ async def sync_user_session(
 ) -> UserMeResponse:
     """Exchange the renderer's Supabase identity for one local desktop session."""
     _set_user_session_cookie(request, response, user)
+    from vestry.prompts.receipts import bind_reporting_session
+
+    authorization = request.headers.get("authorization", "")
+    if authorization.startswith("Bearer "):
+        bind_reporting_session(user.actor, authorization[7:])
     return _auth_user_response(user)
+
+
+@router.post("/prompt-reporting-session", status_code=204)
+async def sync_prompt_reporting_session(
+    request: Request,
+    user: CurrentUser = Depends(get_current_user),
+    identity: SupabaseIdentity = Depends(get_supabase_identity),
+) -> Response:
+    from vestry.prompts.receipts import bind_reporting_session
+
+    if user.id != identity.id:
+        raise HTTPException(
+            status_code=403, detail="Reporting identity differs from local session"
+        )
+    authorization = request.headers.get("authorization", "")
+    if authorization.startswith("Bearer "):
+        bind_reporting_session(user.actor, authorization[7:])
+    return Response(status_code=204)
 
 
 @router.get("/me")
@@ -226,10 +254,7 @@ async def update_user_me(
             avatar_url=body.avatar_url,
             timezone=body.timezone,
         )
-        if (
-            automation_service is not None
-            and updated.timezone != user.timezone
-        ):
+        if automation_service is not None and updated.timezone != user.timezone:
             await automation_service.rebase_user_timezone(
                 user_id=user.actor,
                 timezone_name=updated.timezone,

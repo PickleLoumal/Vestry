@@ -348,6 +348,7 @@ jobs:
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SENTRY_DESKTOP_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
           SENTRY_SIDECAR_DSN: ${{ secrets.SENTRY_SIDECAR_DSN }}
+          VESTRY_PROMPT_BUNDLE_URL: ${{ vars.VESTRY_PROMPT_BUNDLE_URL }}
         run: |
           set -euo pipefail
           node desktop/scripts/prepare-public-app-config.mjs desktop/config/app-config.json

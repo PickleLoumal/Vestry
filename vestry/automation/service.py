@@ -505,6 +505,7 @@ class AutomationService:
             == timezone_name
         }
         for definition in INSIGHT_DEFINITIONS:
+            instruction, execution_config = definition.snapshot()
             automation_id = definition.automation_id(user_id)
             automation = await self._store.get_automation(
                 user_id=user_id, automation_id=automation_id
@@ -516,9 +517,9 @@ class AutomationService:
                         automation_id=automation_id,
                         name=definition.name,
                         kind="system",
-                        instruction=definition.instruction,
+                        instruction=instruction,
                         triggers=definition.triggers(timezone_name),
-                        execution_config=definition.execution_config(),
+                        execution_config=execution_config,
                     )
                 except Exception:
                     automation = await self._store.get_automation(
@@ -526,13 +527,17 @@ class AutomationService:
                     )
                     if automation is None:
                         raise
+            # A presence callback may have begun before a background prompt
+            # update. Never let its old snapshot overwrite the new definition.
+            if definition.snapshot() != (instruction, execution_config):
+                continue
             desired_config = self._normalize_execution_config(
-                definition.execution_config(),
+                execution_config,
                 catalog=self._capability_catalog_provider(),
             )
             desired_triggers = definition.triggers(timezone_name)
             definition_changed = (
-                automation.instruction != definition.instruction
+                automation.instruction != instruction
                 or automation.execution_config != desired_config
                 or automation.triggers != desired_triggers
             )
@@ -541,7 +546,7 @@ class AutomationService:
                     replace(
                         automation,
                         kind="system",
-                        instruction=definition.instruction,
+                        instruction=instruction,
                         execution_config=desired_config,
                         triggers=desired_triggers,
                         version=automation.version + int(definition_changed),

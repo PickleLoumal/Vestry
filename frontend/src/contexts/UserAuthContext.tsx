@@ -1,4 +1,5 @@
 import { reportStartupPhase, useStartupPhase } from '@/components/desktop/startupTiming'
+import { startPromptReporting } from '@/lib/promptReporting'
 import { getSupabaseClient } from '@/lib/supabaseClient'
 import { captureTelemetryError, captureTelemetryEvent, setTelemetryUser } from '@/lib/telemetry'
 import { UserApiError, onUserUnauthorized, userClient } from '@/lib/userClient'
@@ -118,6 +119,15 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   // request. Across a high-RTT link (us-west-2) this collapses ~10 redundant
   // round-trips on first load into one.
   const inflightRef = useRef<{ epoch: number; promise: Promise<void> } | null>(null)
+
+  useEffect(() => {
+    if (!isLocalAppMode() || status !== 'authed' || !me?.id) return
+    try {
+      return startPromptReporting(me.id)
+    } catch {
+      return
+    }
+  }, [status, me?.id])
 
   useEffect(() => {
     mountedRef.current = true

@@ -344,6 +344,18 @@ def create_app() -> FastAPI:
     app.middleware("http")(_logging_middleware)
     app.middleware("http")(_user_session_middleware)
 
+    # Prompt transport is background-only; startup reads the persistent cache,
+    # never waits for Langfuse or a desktop network connection.
+    from vestry.prompts.lifecycle import start_prompt_sync, stop_prompt_sync
+
+    @app.on_event("startup")
+    async def prompt_startup() -> None:
+        await start_prompt_sync(app, settings)
+
+    @app.on_event("shutdown")
+    async def prompt_shutdown() -> None:
+        await stop_prompt_sync(app)
+
     # Include routers
     from vestry.presentation.routers import account
 

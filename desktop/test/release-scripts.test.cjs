@@ -850,6 +850,8 @@ test('public app config is built from independent validated release values', asy
     VITE_SENTRY_DSN: 'https://renderer@o123.ingest.de.sentry.io/1',
     SENTRY_DESKTOP_DSN: 'https://desktop@o123.ingest.de.sentry.io/2',
     SENTRY_SIDECAR_DSN: 'https://sidecar@o123.ingest.de.sentry.io/3',
+    VESTRY_PROMPT_BUNDLE_URL: 'https://vestry-prompts.test.workers.dev/runtime/prompts',
+    LANGFUSE_SECRET_KEY: 'must-not-be-packaged',
   }
 
   const config = buildPublicAppConfig(environment)
@@ -860,6 +862,10 @@ test('public app config is built from independent validated release values', asy
     environment.VITE_SUPABASE_PUBLISHABLE_KEY
   )
   assert.equal('feedback' in config, false)
+  assert.deepEqual(config.prompts, { bundleUrl: environment.VESTRY_PROMPT_BUNDLE_URL, label: 'production' })
+  assert.equal(JSON.stringify(config).includes('must-not-be-packaged'), false)
+  assert.throws(() => buildPublicAppConfig({ ...environment, VESTRY_PROMPT_BUNDLE_URL: 'http://insecure.test/runtime/prompts' }), /must use HTTPS/)
+  assert.throws(() => buildPublicAppConfig({ ...environment, VESTRY_PROMPT_BUNDLE_URL: 'https://user:secret@host.test/runtime/prompts' }), /credential-free/)
   assert.deepEqual(config.sentry, {
     enabled: true,
     desktopDsn: environment.SENTRY_DESKTOP_DSN,
