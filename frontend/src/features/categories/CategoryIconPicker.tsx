@@ -2,6 +2,7 @@ import { effectiveIconAppearance, supportsSingleIconColor, useIconAppearance } f
 import { useIconStyle } from '@/components/icons/iconStylePreference'
 import { updateIconAppearanceDelays } from '@/components/icons/iconAppearanceMotion'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useNavigate } from 'react-router'
 import './category-icon-picker.css'
 import { vestrySelectionMenuRadiusClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
@@ -42,6 +43,7 @@ export function CategoryIconPicker({
   disabled?: boolean
   onChange: (key: string | null) => void
 }) {
+  const navigate = useNavigate()
   const appearance = useIconAppearance()
   const iconStyle = useIconStyle()
   const canEditColor = iconStyle === 'classic' || supportsSingleIconColor(
@@ -121,14 +123,29 @@ export function CategoryIconPicker({
             onClick={() => { if (icons.length) selectIcon(icons[Math.floor(Math.random() * icons.length)].id) }}>
             <VestryIcon name="ui_shuffle" size={16} />
           </button>
-          {onColorChange ? (
+          {onColorChange ? canEditColor ? (
             <CategoryColorPicker
               value={color ?? defaultColorForName(name)}
-              disabled={disabled || !canEditColor}
-              onChange={(nextColor) => { if (canEditColor) onColorChange(nextColor) }}
+              disabled={disabled}
+              onChange={onColorChange}
               markerClassName="size-4"
               triggerClassName="mr-0 size-8 rounded-lg border border-border hover:bg-muted"
             />
+          ) : (
+            <button
+              type="button"
+              aria-label="Customize icons in settings"
+              title="Customize icons in settings"
+              disabled={disabled}
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              onClick={() => {
+                setOpen(false)
+                setQuery('')
+                navigate('/settings/icons')
+              }}
+            >
+              <VestryIcon name="settings" size={16} />
+            </button>
           ) : null}
         </div>
         <div
