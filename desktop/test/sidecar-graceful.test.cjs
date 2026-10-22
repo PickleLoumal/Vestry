@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict'), test = require('node:test')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const childProcess = require('node:child_process')
+const fixturePython = require('./fixture-python.cjs')
 const sessionProbes = []
 const { SidecarManager, findAvailableLoopbackPort } = require('./source-module.cjs')('sidecar', {
   'node:child_process': {
@@ -45,7 +46,7 @@ finally:
     db.terminate()
     db.wait(timeout=3)
 `)
-  const manager = new SidecarManager({ python: path.resolve(__dirname, '../../venv/bin/python'), backendRoot: dir,
+  const manager = new SidecarManager({ python: fixturePython(), backendRoot: dir,
     staticDir: dir, pgBinDir: null, appConfigFile: '' }, dir, { onStateChange() {}, onLog() {} }, path.join(dir, 'log'), port, false)
   try {
     await manager.ensureReady({})
