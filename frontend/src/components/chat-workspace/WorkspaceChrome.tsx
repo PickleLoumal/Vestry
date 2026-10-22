@@ -11,7 +11,6 @@ import {
 import { BookOpen02Icon, Chatting01Icon } from "@hugeicons/core-free-icons";
 
 import {
-	AnimatePresence,
 	motion,
 	useAnimationControls,
 	useReducedMotion,
@@ -21,6 +20,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import assets from "./codexWorkspaceAssets.json";
 import "./workspaceChrome.css";
+import { HeightReveal } from '@/components/ui/HeightReveal';
 
 type FileIconName = "csv" | "spreadsheet" | "text-file" | "json" | "code" | "image" | "pdf" | "archive";
 export type WorkspaceIconName = keyof typeof assets | FileIconName | "memory" | "conversation" | "usage";
@@ -138,25 +138,7 @@ export function WorkspaceReveal({
 	id,
 	children,
 }: { open: boolean; id: string; children: ReactNode }) {
-	const reduced = useReducedMotion();
-	return (
-		<div id={id} aria-hidden={!open} inert={!open}>
-			<AnimatePresence initial={false}>
-				{open && (
-					<motion.div
-						key="content"
-						initial={{ height: 0, opacity: 0 }}
-						animate={{ height: "auto", opacity: 1 }}
-						exit={{ height: 0, opacity: 0 }}
-						transition={{ duration: reduced ? 0 : 0.18, ease: "easeOut" }}
-						className="-mx-2 overflow-hidden px-2"
-					>
-						{children}
-					</motion.div>
-				)}
-			</AnimatePresence>
-		</div>
-	);
+	return <HeightReveal open={open} id={id} className="-mx-2 px-2">{children}</HeightReveal>;
 }
 
 export function WorkspaceSection({
