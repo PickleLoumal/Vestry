@@ -3,7 +3,7 @@ import { VestrySelectionMenuOption } from "@/components/ui/vestry-selection-menu
 import { useUserAuth } from "@/contexts/UserAuthContext";
 import { useMemoryWiki } from "@/hooks/useMemoryFiles";
 import { BookOpen02Icon } from "@hugeicons/core-free-icons";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { NavigationIcon } from "@/components/icons/NavigationIcon";
 import { Link } from "react-router";
 
 export function MemorySourceLink({
@@ -26,8 +26,10 @@ export function MemorySourceLink({
 		data?.pages.find((page) => page.id === id)?.title ??
 		(note || "Memory");
 	const icon = (
-		<HugeiconsIcon
-			icon={BookOpen02Icon}
+		<NavigationIcon
+			icon="ui_book_open"
+			classicIcon={BookOpen02Icon}
+			style={{ scale: 1.25 }}
 			size={16}
 			className="shrink-0"
 			aria-hidden="true"

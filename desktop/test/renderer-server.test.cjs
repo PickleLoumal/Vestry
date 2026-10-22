@@ -1,0 +1,46 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),http=require('node:http');
+const {startRendererServer}=require('./source-module.cjs')('renderer-server');
+const {SidecarManager,findAvailableLoopbackPort}=require('./source-module.cjs')('sidecar');
+const WebSocket=require(require.resolve('ws',{paths:[path.resolve(__dirname,'../../frontend/node_modules')]}));
+const token='a'.repeat(43),cookie='vestry_desktop_startup='+token;
+test('static resources are available before Python; native proxy preserves API and streaming contracts',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vestry-host-')),socketPath=path.join(dir,'api.sock'),port=await findAvailableLoopbackPort();
+ fs.writeFileSync(path.join(dir,'index.html'),'<html>unchanged SPA</html>');fs.writeFileSync(path.join(dir,'asset.txt'),'0123456789');
+ const outside=dir+'-outside.txt';fs.writeFileSync(outside,'private');fs.symlinkSync(outside,path.join(dir,'outside.txt'));fs.symlinkSync(path.join(dir,'asset.txt'),path.join(dir,'inside.txt'));
+ t.after(()=>fs.rmSync(outside,{force:true}));
+ const host=await startRendererServer({port,socketPath,staticRoot:dir,startupToken:token});
+ const base=`http://127.0.0.1:${port}`;let backend;
+ t.after(async()=>{await host.close();if(backend)await new Promise(r=>backend.close(r));fs.rmSync(dir,{recursive:true,force:true})});
+ const get=(p,opts={})=>fetch(base+p,{...opts,headers:{cookie,...opts.headers}});
+ assert.match(await(await get('/')).text(),/unchanged SPA/);
+ assert.equal((await get('/outside.txt')).status,404);assert.equal(await(await get('/inside.txt')).text(),'0123456789');
+ assert.match(await(await get('/chat',{headers:{accept:'text/html'}})).text(),/unchanged SPA/);
+ assert.equal((await get('/auth/me')).status,503);
+ assert.equal((await fetch(base+'/asset.txt')).status,503);
+ assert.equal((await get('/asset.txt',{headers:{cookie:'vestry_desktop_startup='+encodeURIComponent('界'.repeat(43))}})).status,503);
+ assert.equal(await(await get('/asset.txt',{headers:{Range:'bytes=2-5'}})).text(),'2345');
+ assert.equal(await(await get('/asset.txt',{headers:{Range:'bytes=-3'}})).text(),'789');
+ assert.equal((await get('/asset.txt',{headers:{Range:'bytes=99-100'}})).status,416);
+ const head=await get('/asset.txt',{method:'HEAD'});assert.equal(head.headers.get('content-length'),'10');assert.equal(await head.text(),'');
+ backend=http.createServer((req,res)=>{
+  if(req.url==='/ready'){res.setHeader('content-type','application/json');res.end(JSON.stringify({status:'ready',vestry_sidecar:true,desktop_sidecar_protocol:3}));return}
+  if(req.url==='/redirect'){res.writeHead(302,{Location:'/auth/me','Set-Cookie':'vestry_session=opaque; HttpOnly; SameSite=Strict; Path=/'});res.end();return}
+  if(req.url==='/stream'){res.writeHead(200,{'content-type':'text/event-stream'});res.write('data: first\n\n');setTimeout(()=>res.end('data: last\n\n'),100);return}
+  let data='';req.on('data',b=>data+=b);req.on('end',()=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({path:req.url,method:req.method,body:data,cookie:req.headers.cookie,origin:req.headers.origin}))})
+ });
+ const wss=new WebSocket.Server({server:backend});wss.on('connection',ws=>ws.on('message',b=>ws.send(b)));
+ let upstreamConnections=0;backend.on('connection',()=>{upstreamConnections++});
+ await new Promise(r=>backend.listen(socketPath,r));
+ for(let i=0;i<8;i++){const response=await get('/reuse');assert.equal(response.headers.get('connection'),'keep-alive');await response.text()}
+ assert.ok(upstreamConnections<=2,`Proxy reopened ${upstreamConnections} connections for 8 sequential reads`);
+ const post=await(await get('/auth/session',{method:'POST',headers:{Origin:base,'content-type':'application/json'},body:'{"sample":1}'})).json();
+ assert.deepEqual(post,{path:'/auth/session',method:'POST',body:'{"sample":1}',cookie,origin:base});
+ assert.equal((await(await get('/accounts/42',{method:'DELETE'})).json()).method,'DELETE');
+ const redirect=await get('/redirect',{redirect:'manual'});assert.equal(redirect.status,302);assert.equal(redirect.headers.get('location'),'/auth/me');assert.match(redirect.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
+ const stream=await get('/stream');const reader=stream.body.getReader();assert.equal(new TextDecoder().decode((await reader.read()).value),'data: first\n\n');await reader.cancel();
+ const ws=new WebSocket(base.replace('http:','ws:')+'/agents/ws','vestry.v2',{headers:{cookie}});
+ await new Promise((resolve,reject)=>{ws.on('error',reject);ws.on('open',()=>ws.send('echo'));ws.on('message',b=>{assert.equal(String(b),'echo');ws.close();resolve()})});
+ const manager=new SidecarManager({python:'unused',backendRoot:dir,staticDir:dir,pgBinDir:null,appConfigFile:''},dir,{onStateChange(){},onLog(){}},path.join(dir,'backend.log'),port,true,socketPath);
+ assert.equal(await manager.tryAttach(port),true);assert.equal(manager.getStatus().apiPort,port);assert.equal(manager.isProcessOwner(),false);
+ wss.close();
+});

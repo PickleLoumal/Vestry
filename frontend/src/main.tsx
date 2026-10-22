@@ -1,3 +1,5 @@
+import { reportStartupPhase } from './components/desktop/startupTiming'
+import { initializeTypography } from './components/settings/typographyPreferences'
 import { ThemeProvider } from 'next-themes'
 import { type ComponentType, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -33,14 +35,31 @@ async function loadApp(): Promise<ComponentType> {
   return (await import('./App')).default
 }
 
+initializeTypography()
+
 async function bootstrap() {
-  const telemetry =
-    import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site'
-      ? null
-      : await import('./lib/telemetry')
-  await telemetry?.initializeTelemetry()
+  reportStartupPhase('entry_begin')
+  const [telemetry, App] = await Promise.all([
+    (async () => {
+      const telemetry = import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site'
+        ? null : await import('./lib/telemetry')
+      reportStartupPhase('telemetry_loaded')
+      await telemetry?.initializeTelemetry()
+      reportStartupPhase('telemetry_ready')
+      return telemetry
+    })(),
+    loadApp().then(App => {
+      reportStartupPhase('app_module_ready')
+      if (window.vestryDesktop) {
+        void import('./routePages').then(({ preloadMenuPage }) =>
+          preloadMenuPage(window.location.pathname)
+        ).catch(() => {})
+      }
+      return App
+    }),
+    window.vestryDesktop?.waitForBackendReady(),
+  ])
   telemetry?.captureTelemetryEvent('app_started')
-  const App = await loadApp()
   const root = document.getElementById('root')
 
   if (!root) {

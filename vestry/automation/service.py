@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import UTC, datetime, timezone
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import UUID, uuid4
 
 from vestry.automation.capabilities import (
@@ -18,6 +18,7 @@ from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.models import (
     Automation,
     AutomationAttemptContext,
+    AutomationInsightResult,
     AutomationMemoryStatus,
     AutomationRun,
     AutomationRunAttempt,
@@ -264,6 +265,18 @@ class AutomationStore(Protocol):
 
     async def list_run_sessions(self, *, user_id: str) -> list[tuple[UUID, str]]: ...
 
+    async def retire_system_chat_runs(
+        self, *, user_id: str, automation_id: UUID, version: int
+    ) -> None: ...
+
+    async def list_recent_runs(
+        self, *, user_id: str, automation_ids: list[UUID], since: datetime
+    ) -> list[AutomationRun]: ...
+
+    async def list_latest_runs(
+        self, *, user_id: str, automation_ids: list[UUID]
+    ) -> list[AutomationRun]: ...
+
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
@@ -339,6 +352,7 @@ class AutomationService:
         execution_config: Mapping[str, Any] | None = None,
         grants: Sequence[Mapping[str, Any]] | None = None,
         automation_id: UUID | None = None,
+        kind: Literal["user", "system"] = "user",
     ) -> Automation:
         owner = user_id.strip()
         normalized_name = name.strip()
@@ -382,6 +396,7 @@ class AutomationService:
             id=resolved_automation_id,
             user_id=owner,
             name=normalized_name,
+            kind=kind,
             instruction=normalized_instruction,
             status=AutomationStatus.ACTIVE,
             triggers=normalized_triggers,
@@ -462,6 +477,151 @@ class AutomationService:
 
         return provisioned
 
+    async def ensure_overview_insights(
+        self, *, user_id: str, timezone_name: str
+    ) -> None:
+        """Seed ordinary daily/event Automations, including the initial rolling week."""
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+
+        from vestry.automation.insights import INSIGHT_DEFINITIONS
+
+        now = self._clock().astimezone(UTC)
+        today = now.astimezone(ZoneInfo(timezone_name)).date()
+        recent = await self._store.list_recent_runs(
+            user_id=user_id,
+            automation_ids=[d.automation_id(user_id) for d in INSIGHT_DEFINITIONS],
+            since=now - timedelta(days=8),
+        )
+        seeded = {
+            (
+                r.automation_id,
+                r.config_snapshot.get("insight_scope", {}).get("date"),
+                r.definition_version,
+            )
+            for r in recent
+            if r.status != AutomationRunStatus.CANCELLED
+            and r.config_snapshot.get("insight_scope", {}).get("timezone")
+            == timezone_name
+        }
+        for definition in INSIGHT_DEFINITIONS:
+            automation_id = definition.automation_id(user_id)
+            automation = await self._store.get_automation(
+                user_id=user_id, automation_id=automation_id
+            )
+            if automation is None:
+                try:
+                    automation = await self.create_automation(
+                        user_id=user_id,
+                        automation_id=automation_id,
+                        name=definition.name,
+                        kind="system",
+                        instruction=definition.instruction,
+                        triggers=definition.triggers(timezone_name),
+                        execution_config=definition.execution_config(),
+                    )
+                except Exception:
+                    automation = await self._store.get_automation(
+                        user_id=user_id, automation_id=automation_id
+                    )
+                    if automation is None:
+                        raise
+            desired_config = self._normalize_execution_config(
+                definition.execution_config(),
+                catalog=self._capability_catalog_provider(),
+            )
+            desired_triggers = definition.triggers(timezone_name)
+            definition_changed = (
+                automation.instruction != definition.instruction
+                or automation.execution_config != desired_config
+                or automation.triggers != desired_triggers
+            )
+            if automation.kind != "system" or definition_changed:
+                automation = await self._update_definition(
+                    replace(
+                        automation,
+                        kind="system",
+                        instruction=definition.instruction,
+                        execution_config=desired_config,
+                        triggers=desired_triggers,
+                        version=automation.version + int(definition_changed),
+                    ),
+                    expected_version=automation.version,
+                    cancel_queued=False,
+                )
+            await self._store.retire_system_chat_runs(
+                user_id=user_id, automation_id=automation.id, version=automation.version
+            )
+            if automation.status != AutomationStatus.ACTIVE:
+                continue
+            for offset in range(7 if definition.key == "daily_transactions" else 1):
+                day = (today - timedelta(days=offset)).isoformat()
+                if (automation_id, day, automation.version) in seeded:
+                    continue
+                await self._store.enqueue_run(
+                    AutomationRun(
+                        id=self._id_factory(),
+                        automation_id=automation.id,
+                        user_id=user_id,
+                        trigger=AutomationRunTrigger.MANUAL,
+                        status=AutomationRunStatus.QUEUED,
+                        occurrence_key=f"insight-bootstrap:v{automation.version}:{timezone_name}:{day}",
+                        scheduled_for=None,
+                        available_at=now,
+                        instruction_snapshot=automation.instruction,
+                        config_snapshot={
+                            **automation.execution_config,
+                            "insight_scope": {"date": day},
+                        },
+                        grants_snapshot=automation.grants,
+                        definition_version=automation.version,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+
+    async def complete_insight(
+        self, *, chat_run_id: str, result: AutomationInsightResult
+    ):
+        return await self._store.complete_attempt(
+            chat_run_id=chat_run_id,
+            now=self._clock(),
+            result=result,
+            memory_status=AutomationMemoryStatus.PENDING,
+        )
+
+    async def read_insights(self, *, user_id: str, timezone_name: str):
+        from datetime import timedelta
+
+        from vestry.automation.insights import (
+            INSIGHT_DEFINITIONS,
+            OverviewInsights,
+            project_insight_feed,
+        )
+
+        now = self._clock().astimezone(UTC)
+        ids = [d.automation_id(user_id) for d in INSIGHT_DEFINITIONS]
+        runs = await self._store.list_recent_runs(
+            user_id=user_id, automation_ids=ids, since=now - timedelta(days=8)
+        )
+        automations = {
+            a.id: a for a in await self._store.list_automations(user_id=user_id)
+        }
+        feeds = {
+            d.key: project_insight_feed(
+                user_id=user_id,
+                kind=d.key,
+                runs=runs,
+                timezone=timezone_name,
+                now=now,
+                automation_status=str(automations[d.automation_id(user_id)].status)
+                if d.automation_id(user_id) in automations
+                else None,
+            )
+            for d in INSIGHT_DEFINITIONS
+        }
+        return OverviewInsights(timezone=timezone_name, **feeds)
+
     async def list_automations(self, *, user_id: str) -> list[Automation]:
         automations = await self._store.list_automations(user_id=user_id)
         return [
@@ -473,6 +633,7 @@ class AutomationService:
                 ),
             )
             for automation in automations
+            if automation.kind == "user"
         ]
 
     async def get_automation(self, *, user_id: str, automation_id: UUID) -> Automation:
@@ -908,6 +1069,21 @@ class AutomationService:
             automation_id=automation_id,
             **({"run_id": run_id} if run_id is not None else {}),
         )
+        return await self._with_read_states(user_id=user_id, runs=runs)
+
+    async def read_overview(
+        self, *, user_id: str
+    ) -> tuple[list[Automation], list[AutomationRun]]:
+        automations = await self.list_automations(user_id=user_id)
+        runs = await self._store.list_latest_runs(
+            user_id=user_id,
+            automation_ids=[automation.id for automation in automations],
+        )
+        return automations, await self._with_read_states(user_id=user_id, runs=runs)
+
+    async def _with_read_states(
+        self, *, user_id: str, runs: list[AutomationRun]
+    ) -> list[AutomationRun]:
         if self._session_read_store is None:
             raise RuntimeError("Session read state unavailable")
         session_ids = [run.attempts[-1].session_id for run in runs if run.attempts]

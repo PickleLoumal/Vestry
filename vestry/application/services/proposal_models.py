@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import math
 import uuid
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any, Literal
 
 from pydantic import (
@@ -503,8 +505,14 @@ def validate_grouped_proposal_tool_result(payload: Any) -> dict[str, Any]:
     return GroupedProposalToolResult.model_validate(payload).model_dump(mode="json")
 
 
-def grouped_proposal_tool_output_schema() -> dict[str, Any]:
+@lru_cache(maxsize=1)
+def _grouped_proposal_tool_output_schema() -> dict[str, Any]:
     return GroupedProposalToolResult.model_json_schema()
+
+
+def grouped_proposal_tool_output_schema() -> dict[str, Any]:
+    """Reuse the static model schema while keeping each caller's copy isolated."""
+    return deepcopy(_grouped_proposal_tool_output_schema())
 
 
 def document_to_proposal_tool_group(

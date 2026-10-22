@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '@/components/icons/AppIcons'
 import { useState } from 'react'
 import investorGovIcon from './assets/research/investor-gov.png'
 import oxfordAcademicIcon from './assets/research/oxford-academic.png'

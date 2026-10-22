@@ -1,0 +1,14 @@
+.pace-activity-palette {
+  --pace-activity-blue: light-dark(#007aff, #009aff);
+  --today-bar-top: light-dark(#a5d8ff, #d2edff);
+  --today-bar-middle: light-dark(#4585ed, #6b9fff);
+  --today-bar-bottom: light-dark(#173e8c, #284eaa);
+  --pace-activity-total: light-dark(#dedee3, #39393c);
+  --pace-activity-comparison-top: light-dark(#a3a3ad, #68686d);
+  --pace-activity-comparison-bottom: light-dark(#93939e, #57575c);
+}
+
+.pace-activity-palette:focus:not(:focus-visible),
+.pace-activity-palette .recharts-surface:focus:not(:focus-visible) {
+  outline: none;
+}

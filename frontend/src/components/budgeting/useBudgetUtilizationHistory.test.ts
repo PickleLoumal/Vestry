@@ -134,6 +134,46 @@ describe('useBudgetUtilizationHistory', () => {
       expect.objectContaining({ method: 'GET' })
     )
     expect(result.current.averageSpent).toBe(10_000)
+    expect(result.current.medianSpent).toBe(10_000)
     expect(result.current.averageUtilizationPct).toBe(50)
+  })
+
+  it('uses the six completed months’ median and shares category-scoped amounts from one batch', async () => {
+    fetchMocks.customFetch.mockResolvedValue({
+      points: [0, 100, 200, 300, 400, 9_000, 99_000].map((spent, index) => ({
+        month: `2026-${String(index + 2).padStart(2, '0')}`,
+        spent,
+        comparable_spent: spent / 3,
+        comparable_as_of_date: `2026-${String(index + 2).padStart(2, '0')}-15`,
+        categories: [{ category_id: 'food', spent: spent / 10, comparable_spent: 1 }],
+        total_amount: 20_000,
+        utilization_pct: spent / 200,
+        currency: 'HKD',
+        source_type: 'override',
+        source_revision: 'history',
+        period_state: index === 6 ? 'current' : 'complete',
+      })),
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children)
+    const { result, rerender } = renderHook(
+      ({ categoryId }: { categoryId?: string }) =>
+        useBudgetUtilizationHistory({
+          timezone: 'Asia/Hong_Kong',
+          startDate: '2026-02-01',
+          endDate: '2026-08-15',
+          categoryId,
+        }),
+      { wrapper, initialProps: { categoryId: 'food' } as { categoryId?: string } }
+    )
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(result.current.medianSpent).toBe(25)
+    expect(result.current.points[1].comparableSpent).toBe(1)
+    expect(result.current.points[1].totalAmount).toBeNull()
+    rerender({ categoryId: undefined })
+    expect(result.current.medianSpent).toBe(250)
+    expect(result.current.averageSpent).not.toBe(250)
+    expect(fetchMocks.customFetch).toHaveBeenCalledTimes(1)
   })
 })

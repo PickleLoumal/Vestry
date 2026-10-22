@@ -6,8 +6,9 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/layouts/docs/page";
-import { ArrowUpRight } from "lucide-react";
-import { useParams } from "react-router";
+import { ArrowUpRight01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { redirect, useParams } from "react-router";
 import { DocsMobileHeader } from "@/components/docs-mobile-header";
 import { DocsSidebarResizer } from "@/components/docs-sidebar-resizer";
 import { docsSidebarComponents } from "@/components/docs-sidebar-tree";
@@ -18,6 +19,7 @@ import {
   learnLessons,
   learnPageTree,
 } from "@/lib/learn";
+import { retiredLearnDestination } from "@/lib/retired-routes";
 import type { Route } from "./+types/learn";
 
 export function meta() {
@@ -33,6 +35,8 @@ export function meta() {
 
 export function loader({ params }: Route.LoaderArgs) {
   const slug = params["*"];
+  const destination = retiredLearnDestination(slug);
+  if (destination) throw redirect(destination, 301);
   if (slug && !findLearnLesson(slug)) {
     throw new Response("Not found", { status: 404 });
   }
@@ -139,7 +143,7 @@ function LearnOverview() {
                       <strong>{lesson.title}</strong>
                       <span>{lesson.description}</span>
                     </span>
-                    <ArrowUpRight
+                    <HugeiconsIcon icon={ArrowUpRight01Icon}
                       className="vestry-learn-lesson-arrow"
                       size={17}
                       strokeWidth={1.6}

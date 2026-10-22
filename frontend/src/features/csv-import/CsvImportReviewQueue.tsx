@@ -1,5 +1,5 @@
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
@@ -10,7 +10,6 @@ import {
 } from '@/components/transactions/review-detail'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { CategorySelectionCheckbox } from '@/features/categories/CategorySelectionCheckbox'
-import { defaultColorForName } from '@/features/categories/categoryTree'
 import type { CategoryRecord } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
 import {
@@ -23,7 +22,7 @@ import {
   RepeatIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { LoaderCircle } from 'lucide-react'
+import { LoaderCircle } from '@/components/icons/AppIcons'
 import {
   type MutableRefObject,
   type ReactNode,
@@ -339,7 +338,7 @@ const QueueCategoryCell = memo(function QueueCategoryCell({
           onDismiss={() => onRejectSuggestion(suggestion.id)}
           className="max-w-full"
         >
-          <CategoryTreeMarker color={defaultColorForName(proposedCategory.name)} />
+          <CategoryIconPreview iconKey={categories.find((item) => item.id === ('id' in proposedCategory ? proposedCategory.id : undefined))?.icon_key} name={proposedCategory.name} size={20} />
           <span className="truncate">{proposedCategory.path.at(-1) || proposedCategory.name}</span>
         </MetaSuggestionPill>
       ) : (
@@ -353,7 +352,7 @@ const QueueCategoryCell = memo(function QueueCategoryCell({
             category?.name ? (
               <MetaFilledPill
                 label={category.path?.at(-1) || category.name}
-                leading={<CategoryTreeMarker color={defaultColorForName(category.name)} />}
+                leading={<CategoryIconPreview iconKey={categories.find((item) => item.id === category.id)?.icon_key} name={category.name} size={20} />}
                 aria-label={`Change category for row ${row.row_number}`}
                 disabled={disabled}
               />

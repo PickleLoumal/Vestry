@@ -405,6 +405,71 @@ async def test_attention_cursor_ignores_progress_but_counts_permission_and_owner
 
 
 @pytest.mark.asyncio
+async def test_startup_backfills_only_missing_read_cursors() -> None:
+    memory = await _memory_service_or_skip()
+    suffix = uuid.uuid4().hex
+    user_id = f"backfill-user-{suffix}"
+    other_user_id = f"backfill-other-{suffix}"
+    session_id = f"backfill-session-{suffix}"
+    empty_session_id = f"backfill-empty-{suffix}"
+    try:
+        await memory.register_session(session_id, user_id=user_id)
+        await memory.register_session(session_id, user_id=other_user_id)
+        await memory.register_session(empty_session_id, user_id=user_id)
+        attention = await _append_protocol_attention(
+            memory, user_id=user_id, session_id=session_id,
+            turn_id=f"backfill-turn-{suffix}",
+        )
+        await _append_protocol_attention(
+            memory, user_id=other_user_id, session_id=session_id,
+            turn_id=f"backfill-other-turn-{suffix}", record_kind="sidecar",
+        )
+        async with memory._connection() as conn:
+            # Simulate historical sessions predating read-state creation.
+            await conn.execute(
+                "DELETE FROM chat_session_read_state WHERE user_id = $1",
+                user_id,
+            )
+            original = await conn.fetchrow(
+                "SELECT * FROM chat_session_read_state "
+                "WHERE user_id = $1 AND session_id = $2",
+                other_user_id, session_id,
+            )
+            await memory._create_table_if_needed(conn)
+            states = await conn.fetch(
+                "SELECT user_id, session_id, last_read_global_seq "
+                "FROM chat_session_read_state WHERE user_id = $1",
+                user_id,
+            )
+            cursors = {
+                row["session_id"]: row["last_read_global_seq"] for row in states
+            }
+            assert cursors == {
+                session_id: attention, empty_session_id: 0,
+            }
+            # Another owner with the same session ID retains its unread cursor
+            # and timestamp, even though it has newer attention events.
+            assert await conn.fetchrow(
+                "SELECT * FROM chat_session_read_state "
+                "WHERE user_id = $1 AND session_id = $2",
+                other_user_id, session_id,
+            ) == original
+            await memory._create_table_if_needed(conn)
+            assert await conn.fetchval(
+                "SELECT last_read_global_seq FROM chat_session_read_state "
+                "WHERE user_id = $1 AND session_id = $2",
+                user_id, session_id,
+            ) == attention
+    finally:
+        async with memory._connection() as conn:
+            await conn.execute(
+                "DELETE FROM rag_session_meta WHERE user_id = ANY($1::text[])",
+                [user_id, other_user_id],
+            )
+        await memory.close()
+
+
+@pytest.mark.asyncio
 async def test_unread_cursor_survives_memory_service_restart() -> None:
     memory = await _memory_service_or_skip()
     suffix = uuid.uuid4().hex

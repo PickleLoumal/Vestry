@@ -89,6 +89,13 @@ class Settings(BaseSettings):
         ),
     )
 
+    # WeatherKit credentials belong on the trusted server, never in app bundles.
+    weather_provider: Literal["open_meteo", "weatherkit"] = "open_meteo"
+    weatherkit_team_id: str = ""
+    weatherkit_key_id: str = ""
+    weatherkit_service_id: str = ""
+    weatherkit_private_key_path: str = ""
+
     # =====================================================
     # LLM Provider Configuration
     # =====================================================

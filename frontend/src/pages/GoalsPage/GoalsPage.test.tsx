@@ -400,6 +400,17 @@ describe('Goals library', () => {
     expect(screen.getByRole('link', { name: 'Open Archived resilience' })).toBeInTheDocument()
   })
 
+  it('defaults the effective date to the profile day after Hong Kong midnight', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-21T17:00:00Z'))
+    try {
+      render(<MemoryRouter><GoalCreatePage /></MemoryRouter>)
+      expect(screen.getByRole('button', { name: 'Goal effective date' })).toHaveTextContent('10/22/2026')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps Confirm clickable and highlights missing fields until they are corrected', async () => {
     render(
       <MemoryRouter>

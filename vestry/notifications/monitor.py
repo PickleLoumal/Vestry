@@ -240,7 +240,7 @@ async def refresh_notifications():
     from vestry.ledger.tenancy import ledger_owner_scope
     from vestry.logging import get_logger
     from vestry.presentation.dependencies.providers import (
-        get_automation_update_bus,
+        get_app_update_bus,
         get_market_data_engine,
         get_memories,
         get_runtime_store,
@@ -251,7 +251,7 @@ async def refresh_notifications():
         profiles = ProfileService()
         config = get_settings()
         owners = (
-            get_automation_update_bus().authenticated_user_ids()
+            get_app_update_bus().authenticated_user_ids()
             if config.runtime_mode == "local_app"
             else await profiles.list_active_ledger_owner_ids()
             if config.supabase_url
@@ -337,7 +337,7 @@ async def sync_history(runtime, user_id, memories):
                         COALESCE(a.name,'Automation') AS name
                     FROM memory.automation_runs r
                     LEFT JOIN memory.automations a ON a.id=r.automation_id
-                    WHERE r.user_id=$1 AND r.status IN ('succeeded','failed')
+                    WHERE r.user_id=$1 AND a.kind='user' AND r.status IN ('succeeded','failed')
                         AND r.completed_at IS NOT NULL AND r.id::text > $2
                     ORDER BY r.id::text LIMIT 100""",
                     user_id,

@@ -1,7 +1,7 @@
 ---
 title: Review a completed month
 description: Reconcile records, review obligations and plans, retain the analysis, and prepare the next review.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Use this sequence after your [first financial review](/docs/getting-started/first-review). It connects existing workspaces into a repeatable month-end review. A review does not close accounting periods, reconcile a bank automatically, or create financial changes on its own.
@@ -12,7 +12,7 @@ Choose the completed calendar month and confirm your reporting currency and save
 
 For example:
 
-> Review my completed September in the account timezone and reporting currency. Use posted ledger activity, identify missing account or statement coverage, and separate transfers from income and expenses. Analyze only; do not change records.
+> Review my completed September in my saved profile timezone and reporting currency. Use posted ledger activity, identify missing account or statement coverage, and separate transfers from income and expenses. Analyze only; do not change records.
 
 Check the selected [approval mode](/docs/vestry-intelligence/approval-modes) before a task that may lead to changes. Writing “review” is not a substitute for understanding the run's execution authority.
 
@@ -20,7 +20,7 @@ Check the selected [approval mode](/docs/vestry-intelligence/approval-modes) bef
 
 Open **Transactions**, set the same date range, and inspect the accounts, categories, amounts, currency, and business dates behind important totals. Look for missing exports, duplicate imports, and ordinary transfers represented as income or expenses.
 
-If you import a new file, finish the [CSV review workflow](/docs/ledger/csv-imports) and verify its posting receipt before rerunning the month summary. A parsed file, confirmed account structure, or prepared proposal does not mean its transactions have posted.
+If you supply a new PDF or CSV statement in Chat, review the comparison and verify any saved changes before rerunning the monthly summary. An attached file or prepared proposal does not mean its transactions have posted.
 
 Use [Accounts](/docs/ledger/accounts) to compare saved balances with the external records you actually have. Inspect opening dates and dated history before adding a correction. Reconciliation is for an established discrepancy; it should not hide a missing transfer or an incorrectly classified payment.
 
@@ -63,3 +63,9 @@ If the procedure is useful, create an [Automation](/docs/automations) that runs 
 Read the saved Run and its Attempt, then check any independently saved Automation memory. Notifications help you discover activity, but their read state is not proof that every financial operation succeeded. A local runtime that is quit or unavailable cannot promise continuous unattended execution.
 
 Finish with a short unresolved list. Carry forward missing statements, uncertain classifications, failed reads, and unfinished proposals explicitly rather than reporting a complete review while those items remain unknown.
+
+## Follow alerts back to the selected period
+
+Use [Notifications](/docs/account-and-app/notifications) to inspect budget, installment, usage and Memory events during the review. Keep the alert month distinct from today. Check a posted installment’s original amount against its period, and inspect Memory references from the published revision.
+
+For credit cards, a payment linked to the previous statement must not be counted as a new cycle’s payment merely because the dates overlap. Disabling carry-forward recomputes later derived statements without deleting the source debt or posted account balance.

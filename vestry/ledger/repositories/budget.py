@@ -195,13 +195,34 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             base_currency=currency,
         )
         spend_by_month: dict[str, Decimal] = {}
+        comparable_spend_by_month: dict[str, Decimal] = {}
+        category_spending: dict[str, dict[str, dict[str, Decimal]]] = {}
         for row in flow_rows:
-            month_key = self._flow_month_key(row.get("transaction_date"))
-            if month_key is None:
+            transaction_date = row.get("transaction_date")
+            if isinstance(transaction_date, str):
+                transaction_date = date.fromisoformat(transaction_date[:10])
+            if not isinstance(transaction_date, date):
                 continue
-            spend_by_month[month_key] = spend_by_month.get(
-                month_key, Decimal("0")
-            ) + Decimal(str(row.get("amount_base") or 0))
+            month_key = transaction_date.isoformat()[:7]
+            amount = Decimal(str(row.get("amount_base") or 0))
+            spend_by_month[month_key] = (
+                spend_by_month.get(month_key, Decimal("0")) + amount
+            )
+            if transaction_date.day <= as_of_date.day:
+                comparable_spend_by_month[month_key] = (
+                    comparable_spend_by_month.get(month_key, Decimal("0")) + amount
+                )
+            category_id = row.get("root_category_id") or row.get("category_id")
+            if category_id is not None:
+                category_totals = category_spending.setdefault(
+                    month_key, {}
+                ).setdefault(
+                    str(category_id),
+                    {"spent": Decimal("0"), "comparable_spent": Decimal("0")},
+                )
+                category_totals["spent"] += amount
+                if transaction_date.day <= as_of_date.day:
+                    category_totals["comparable_spent"] += amount
 
         dated_rows = []
         for month, (rows, _, _) in plans.items():
@@ -246,6 +267,27 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 {
                     "month": month,
                     "spent": _published_money(spent, currency),
+                    "comparable_spent": _published_money(
+                        comparable_spend_by_month.get(month, Decimal("0")), currency
+                    ),
+                    "comparable_as_of_date": month_start.replace(
+                        day=min(
+                            as_of_date.day,
+                            calendar.monthrange(month_start.year, month_start.month)[1],
+                        )
+                    ).isoformat(),
+                    "categories": [
+                        {
+                            "category_id": category_id,
+                            "spent": _published_money(amounts["spent"], currency),
+                            "comparable_spent": _published_money(
+                                amounts["comparable_spent"], currency
+                            ),
+                        }
+                        for category_id, amounts in sorted(
+                            category_spending.get(month, {}).items()
+                        )
+                    ],
                     "total_amount": _published_money(total_amount, currency),
                     "utilization_pct": round(float(utilization), 2),
                     "currency": currency,

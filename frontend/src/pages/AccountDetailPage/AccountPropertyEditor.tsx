@@ -1,3 +1,4 @@
+import { Coins01Icon, CreditCardIcon, Globe02Icon, Layers01Icon, Wallet01Icon } from '@hugeicons/core-free-icons'
 import {
   ACCOUNT_KIND_OPTIONS,
   CARD_NETWORK_OPTIONS,
@@ -27,7 +28,7 @@ import {
   formatCurrencyAmountForWire,
   groupCurrencyAmountInput,
 } from '@/shared/currencyMoney'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
@@ -58,7 +59,7 @@ export function AccountPropertyEditor({
   account: AccountResponse
   field: EditableAccountProperty
   label: string
-  icon: ComponentProps<typeof HugeiconsIcon>['icon']
+  icon: ComponentProps<typeof NavigationIcon>['icon']
   children: ReactNode
 }) {
   const queryClient = useQueryClient()
@@ -98,8 +99,15 @@ export function AccountPropertyEditor({
           className="size-4"
         />
       ) : (
-        <HugeiconsIcon
+        <NavigationIcon
           icon={icon}
+          classicIcon={{
+            name: Wallet01Icon,
+            account_type: Layers01Icon,
+            currency_code: Coins01Icon,
+            card_network: Globe02Icon,
+            credit_limit: CreditCardIcon,
+          }[field]}
           size={16}
           strokeWidth={1.7}
           className="shrink-0 text-muted-foreground"
@@ -210,7 +218,7 @@ export function AccountPropertyEditor({
       {isInline ? (
         open ? (
           <div className="-my-1 flex h-7 min-w-0 items-center gap-2">
-            <HugeiconsIcon
+            <NavigationIcon
               icon={icon}
               size={16}
               strokeWidth={1.7}

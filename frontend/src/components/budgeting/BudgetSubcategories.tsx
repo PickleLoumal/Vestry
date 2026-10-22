@@ -1,7 +1,6 @@
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
-import { defaultColorForName } from '@/features/categories/categoryTree'
 import type { CategoryRecord } from '@/features/categories/types'
 import type { BudgetPlanCategoryItem } from '@/shared/api/budgetPlan'
 import { currencyMinorUnits } from '@/shared/currencyMoney'
@@ -27,11 +26,11 @@ export function BudgetSubcategories({
             className="flex items-center justify-between gap-4 py-2.5 text-[13px]"
           >
             <span className="flex min-w-0 items-center gap-2.5">
-              <CategoryTreeMarker
-                color={
-                  categoriesById.get(child.category_id)?.color ||
-                  defaultColorForName(child.category_name)
-                }
+              <CategoryIconPreview
+                iconKey={categoriesById.get(child.category_id)?.icon_key}
+                color={categoriesById.get(child.category_id)?.color}
+                name={child.category_name}
+                size={16}
               />
               <span className="truncate text-foreground" title={child.category_name}>
                 {child.category_name}

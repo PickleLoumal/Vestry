@@ -5,14 +5,17 @@ import { AppLayoutSpendToolbar } from './AppLayoutSpendToolbar'
 const mocks = vi.hoisted(() => ({
   buildExpenseKpiBlock: vi.fn(),
   useBudgetPlan: vi.fn(),
-  useQuantDeepscan: vi.fn(),
+  useQuantFlowSummary: vi.fn(),
   useTransactionSummary: vi.fn(),
 }))
 
 vi.mock('@/components/transactions/api', () => ({
-  QUANT_OVERVIEW_CASH_FLOW_MONTHS: 60,
-  useQuantDeepscan: mocks.useQuantDeepscan,
+  QUANT_OVERVIEW_CASH_FLOW_MONTHS: 12,
   useTransactionSummary: mocks.useTransactionSummary,
+}))
+
+vi.mock('@/shared/api/quantFlowSummary', () => ({
+  useQuantFlowSummary: mocks.useQuantFlowSummary,
 }))
 
 vi.mock('@/hooks/useReportingCurrency', () => ({
@@ -46,7 +49,7 @@ describe('AppLayoutSpendToolbar', () => {
     vi.setSystemTime(new Date(2026, 6, 3, 23, 59, 50))
     mocks.buildExpenseKpiBlock.mockReturnValue({ currency: 'HKD' })
     mocks.useBudgetPlan.mockReturnValue({ data: { currency: 'HKD' } })
-    mocks.useQuantDeepscan.mockReturnValue({
+    mocks.useQuantFlowSummary.mockReturnValue({
       data: {
         metrics: {
           expense_mtd_month: { current_mtd_expense: 2167.8 },
@@ -66,11 +69,7 @@ describe('AppLayoutSpendToolbar', () => {
   it('uses the local day key for topbar summary and quant queries after midnight', () => {
     render(<AppLayoutSpendToolbar />)
 
-    expect(mocks.useQuantDeepscan).toHaveBeenLastCalledWith({
-      cashFlowMonths: 60,
-      overviewAnchorDate: '2026-07-03',
-      overviewRangeStart: '2026-07-01',
-    })
+    expect(mocks.useQuantFlowSummary).toHaveBeenLastCalledWith(12, '2026-07-03')
     expect(mocks.useTransactionSummary).toHaveBeenLastCalledWith({
       startDate: '2026-07-03',
       endDate: '2026-07-03',
@@ -83,11 +82,7 @@ describe('AppLayoutSpendToolbar', () => {
       vi.advanceTimersByTime(11_000)
     })
 
-    expect(mocks.useQuantDeepscan).toHaveBeenLastCalledWith({
-      cashFlowMonths: 60,
-      overviewAnchorDate: '2026-07-04',
-      overviewRangeStart: '2026-07-01',
-    })
+    expect(mocks.useQuantFlowSummary).toHaveBeenLastCalledWith(12, '2026-07-04')
     expect(mocks.useTransactionSummary).toHaveBeenLastCalledWith({
       startDate: '2026-07-04',
       endDate: '2026-07-04',

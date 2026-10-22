@@ -1,4 +1,5 @@
 import { useNavigationState } from '@/components/layout/NavigationState'
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { SettingsPage } from '@/components/settings/SettingsPage'
 import { Button } from '@/components/ui/Button'
@@ -296,8 +297,9 @@ export function ArchivedChatsPage() {
                         aria-label={`Unarchive ${title}`}
                         onClick={() => void restoreSession(session)}
                       >
-                        <HugeiconsIcon
-                          icon={ArchiveRestoreIcon}
+                        <VestryIcon
+                          name="ui_restore"
+                          classicIcon={ArchiveRestoreIcon}
                           size={15}
                           strokeWidth={1.5}
                           aria-hidden

@@ -6,6 +6,8 @@
 
 import type { DesktopBackupResult, DesktopBackupStatus } from '../../../packages/runtime-contracts/src/desktop-backup'
 import type { DiagnosticUser } from '../../../packages/telemetry/sentry'
+import type { DesktopUpdatePreferences, DesktopUpdateSettings } from '../../../packages/runtime-contracts/src/desktop-updates'
+export type { DesktopUpdatePreferences, DesktopUpdateSettings } from '../../../packages/runtime-contracts/src/desktop-updates'
 export type { DesktopBackupResult, DesktopBackupStatus, DesktopBackupStage } from '../../../packages/runtime-contracts/src/desktop-backup'
 
 export interface DesktopBackendStatus {
@@ -74,7 +76,7 @@ export type DesktopUpdateStatus =
       total: number
       bytesPerSecond: number
     }
-  | { phase: 'ready'; sequence: number; version: string }
+  | { phase: 'staging' | 'ready' | 'draining' | 'handing-off'; sequence: number; version: string }
   | { phase: 'failed'; sequence: number }
 
 export type DesktopMenuBarBudgetSnapshot =
@@ -113,6 +115,9 @@ export interface DesktopMenuBarSnapshot {
 }
 
 export interface VestryDesktopApi {
+  reportStartupPhase?(phase: string, rendererMs: number): Promise<void>
+  reportBootstrap?(successful?: boolean): Promise<void>
+  setWorkspaceBackground?(color: string): Promise<void>
   setThemeSource?(theme: 'light' | 'dark' | 'system'): Promise<void>
   getAppInfo(): Promise<{
     version: string
@@ -144,11 +149,16 @@ export interface VestryDesktopApi {
     enabled: boolean
   }): Promise<DesktopMenuBarPreferences>
   updateMenuBarSnapshot(snapshot: DesktopMenuBarSnapshot): Promise<void>
+  installUpdate(): Promise<void>
+  checkForUpdates(): Promise<void>
+  getUpdatePreferences(): Promise<DesktopUpdateSettings>
+  setUpdatePreferences(preferences: DesktopUpdatePreferences): Promise<DesktopUpdateSettings>
   getUpdateStatus(): Promise<DesktopUpdateStatus>
   onUpdateStatus(callback: (status: DesktopUpdateStatus) => void): () => void
   onNavigate(callback: (path: string) => void): () => void
   onReportProblem(callback: () => void): () => void
   getBackendStatus(): Promise<DesktopBackendStatus | null>
+  waitForBackendReady(): Promise<void>
   exportDataBackup(passphrase: string): Promise<DesktopBackupResult>
   restoreDataBackup(passphrase: string): Promise<DesktopBackupResult>
   getBackupStatus(): Promise<DesktopBackupStatus>

@@ -35,7 +35,6 @@ from vestry.imports.review_resolution_agent import (
     CSV_RESOLUTION_AGENT_PROMPT_VERSION,
 )
 from vestry.imports.store import CsvImportStore
-from vestry.imports.workflow import finalize_csv_import_post_commit
 from vestry.market.tools import MarketDataProvider
 from vestry.runtime.model_routing import (
     ModelPreferencesRepository,
@@ -473,6 +472,8 @@ class CsvImportService:
                 version=session.version,
             )
             if recovered.status is CsvImportStatus.COMMITTED:
+                from vestry.imports.workflow import finalize_csv_import_post_commit
+
                 recovered, _ = await finalize_csv_import_post_commit(
                     market_data_provider=self._market_data_provider,
                     store=self._store,

@@ -34,6 +34,10 @@ CREATE TABLE IF NOT EXISTS memory.automations (
     CHECK (jsonb_typeof(grants) = 'array')
 );
 
+ALTER TABLE memory.automations
+    ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'user'
+        CHECK (kind IN ('user', 'system'));
+
 CREATE TABLE IF NOT EXISTS memory.automation_runs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     automation_id UUID NOT NULL
@@ -84,6 +88,9 @@ ALTER TABLE memory.automation_runs
     ADD COLUMN IF NOT EXISTS contributing_event_ids JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE memory.automation_runs
     ADD COLUMN IF NOT EXISTS result JSONB;
+UPDATE memory.automation_runs
+SET result = result - 'source_fingerprint'
+WHERE result->>'schema_version' = '3' AND result ? 'source_fingerprint';
 ALTER TABLE memory.automation_runs
     DROP CONSTRAINT IF EXISTS automation_runs_result_object;
 ALTER TABLE memory.automation_runs
@@ -507,7 +514,7 @@ BEGIN
 
     IF projection_user_id IS NOT NULL AND projection_automation_id IS NOT NULL THEN
         PERFORM pg_notify(
-            'vestry_automation_projection_updates',
+            'vestry_app_updates',
             json_build_object(
                 'user_id', projection_user_id,
                 'update', json_build_object(
@@ -561,9 +568,15 @@ CREATE INDEX IF NOT EXISTS idx_automation_runs_due
     ON memory.automation_runs (available_at, created_at)
     WHERE status = 'queued';
 DROP INDEX IF EXISTS memory.idx_automation_runs_one_queued;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_automation_runs_one_active
-    ON memory.automation_runs (automation_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_automation_runs_one_active_scope
+    ON memory.automation_runs (
+        automation_id,
+        (CASE WHEN config_snapshot->>'executor' = 'insight-v1'
+            THEN COALESCE(config_snapshot->'insight_scope'->>'date', '')
+            ELSE '' END)
+    )
     WHERE status IN ('running', 'needs_approval');
+DROP INDEX IF EXISTS memory.idx_automation_runs_one_active;
 CREATE INDEX IF NOT EXISTS idx_automation_attempts_run
     ON memory.automation_run_attempts (run_id, attempt_no DESC);
 CREATE INDEX IF NOT EXISTS idx_automation_attempts_expired_lease

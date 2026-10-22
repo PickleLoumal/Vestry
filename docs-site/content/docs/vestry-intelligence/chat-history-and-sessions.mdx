@@ -1,7 +1,7 @@
 ---
 title: Chat history and sessions
 description: Continue, queue, steer, restore, organize, branch, archive, and delete work while understanding what is durable and what remains local.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 A session keeps one continuing line of work with Vestry together. It preserves the conversation, completed answers, Evidence, tool activity, permissions, and proposals needed to understand how that work developed.
@@ -21,7 +21,6 @@ Starting a new session removes the previous conversation from the active transcr
 When relevant to the new request, Vestry may still use:
 
 - [Memory](/docs/vestry-intelligence/memory);
-- the current [Dream profile](/docs/vestry-intelligence/dream);
 - durable facts and entities associated with your workspace;
 - source history retrieved explicitly when the task requires it.
 
@@ -66,7 +65,7 @@ As a result:
 - deleting a session does not reverse an approved financial change;
 - the dedicated product page determines the current state of a saved record.
 
-Chat history is also separate from Memory and Dream. History preserves how a conversation developed. Memory preserves selected durable context. Dream maintains a longer-lived profile that Vestry can use across work. Keeping a session does not automatically turn every sentence in it into Memory or Dream.
+Chat history is separate from Memory. History preserves how a conversation developed; Memory preserves selected durable context. Keeping a session does not automatically turn every sentence into a published Memory topic.
 
 ## Leave Vestry working
 
@@ -200,7 +199,7 @@ Regenerate keeps the original request and branch point. It does **not** reproduc
 
 - the model currently selected in the composer;
 - current ledger and product data;
-- current Memory and Dream context;
+- current Memory context;
 - current tools and skills;
 - newly retrieved web information;
 - a newly compiled Evidence record.
@@ -278,7 +277,7 @@ Sessions are scoped to their signed-in owner. Permanent deletion removes the own
 - unfinished permission and continuation state;
 - session-derived short-term context, summaries, and entities.
 
-Deletion cannot be undone from Vestry. It does not reverse records or effects already accepted in the ledger or another product feature. It also does not automatically delete independently managed Memory entries or the current Dream profile.
+Once permanent deletion has committed, it cannot be undone from Vestry. The [Archived chats](/docs/vestry-intelligence/archived-chats#permanently-delete-a-chat) page provides a five-second Undo window before sending its deletion request; this is not recovery after deletion. It does not reverse records or effects already accepted in the ledger or another product feature. It also does not automatically delete independently managed Memory entries or retained internal profile data.
 
 Before deleting, preserve any explanation or Evidence trail you still require and confirm resulting financial records from the feature that owns them. Archive instead when you may need the conversation again.
 
@@ -294,7 +293,7 @@ Chat history keeps that Evidence attached to the correct canonical answer. It do
 
 Long-running work can show **Compacting context** followed by **Context compacted** in Working. These entries explain maintenance of the model's active context and do not create a new financial result. Your active objective and unresolved work should continue in the same session.
 
-Sent images and typed plugin mentions belong to their user turn. Reopening or branching the conversation follows that turn's saved content. Use [Images in Chat](/docs/vestry-intelligence/images) for supported formats and [Financial Missions](/docs/vestry-intelligence/financial-missions) for plan progress.
+Sent images and typed plugin mentions belong to their user turn. Reopening or branching the conversation follows that turn's saved content. Use [Images in Chat](/docs/vestry-intelligence/images) for supported formats.
 
 Regenerate on an Automation attempt starts a new Automation Run; ordinary Chat regeneration retains its conversation-branch behavior.
 
@@ -323,3 +322,13 @@ The preview uses answer text rather than hidden reasoning or tool output. It hel
 Published [analysis artifacts](/docs/vestry-intelligence/analysis-files) remain associated with their session after temporary execution files are cleaned up. Reopen the same conversation to browse or download them. Permanent session deletion removes the associated analysis data; keep separate copies of important files.
 
 The session's token indicator reports recorded AI activity for that session. It is separate from the current context-window size, account monthly allowance, financial ledger, and any provider invoice. If the read is unavailable, retry before interpreting a missing count as zero. See [Plan & usage](/docs/models-and-usage/plan-usage) for the account-level cycle.
+
+## Reorder pinned conversations
+
+Drag a pinned conversation before or after another pinned row. With the reorder row focused, **Alt + ↑/↓** moves it by keyboard. Cancelling a drag leaves its saved order unchanged; hidden conversations keep their relative order when a filtered list is reordered. Hover previews are dismissed while sorting, renaming or using a conversation menu.
+
+## Message time, context and draft recovery
+
+Message timestamps use your saved timezone, with time, yesterday/weekday context or an older date as appropriate. Restored messages keep their recorded time. The context indicator turns red above **80%** usage; this is a context-window reminder, not monthly token usage.
+
+Switching conversations or leaving Chat saves pending draft changes. The send control distinguishes uploads, sending, queued work, steering and stopping. A failed final response can follow already committed work, so inspect the ledger or proposal outcome before repeating a write.

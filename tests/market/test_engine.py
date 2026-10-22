@@ -9,6 +9,8 @@ Tests canonical market provider adapters:
 
 from __future__ import annotations
 
+import sys
+import threading
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -50,10 +52,7 @@ class TestGetFxRate:
         class _Yf:
             Ticker = _Ticker
 
-        monkeypatch.setattr(
-            "vestry.market.engine.yf",
-            _Yf,
-        )
+        monkeypatch.setitem(sys.modules, "yfinance", _Yf)
 
         rates = await market_engine.get_historical_fx_pair_rates(
             "USD",
@@ -125,13 +124,12 @@ class TestGetMacroIndicators:
         assert result is expected
         fetch.assert_called_once_with()
 
-    def test_openbb_adapter_uses_current_routes_fields_and_ratio_units(
+    @pytest.mark.asyncio
+    async def test_openbb_adapter_uses_current_routes_fields_and_ratio_units(
         self,
         market_engine: MarketDataEngine,
         monkeypatch,
     ) -> None:
-        from vestry.market import engine as market_data
-
         class _Result:
             def __init__(self, frame: pd.DataFrame) -> None:
                 self._frame = frame
@@ -172,10 +170,20 @@ class TestGetMacroIndicators:
                 government=SimpleNamespace(treasury_rates=treasury)
             ),
         )
-        monkeypatch.setattr(market_data, "obb", fake_obb)
+        caller_thread = threading.get_ident()
+        import_threads = []
 
-        result = market_engine._fetch_macro_openbb()
+        class _OpenBBModule:
+            @property
+            def obb(self):
+                import_threads.append(threading.get_ident())
+                return fake_obb
 
+        monkeypatch.setitem(sys.modules, "openbb", _OpenBBModule())
+
+        result = await market_engine.get_macro_indicators()
+
+        assert import_threads and all(t != caller_thread for t in import_threads)
         assert {
             observation.metric_id: observation.value_ratio
             for observation in result.observations
@@ -197,7 +205,7 @@ class TestYfinanceIntegration:
         self, market_engine: MarketDataEngine
     ):
         with patch(
-            "vestry.market.engine.yf.download",
+            "yfinance.download",
             side_effect=RuntimeError("provider unavailable"),
         ):
             result = market_engine._fetch_price_history_yfinance(["SPY"], "1y")

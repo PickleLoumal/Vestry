@@ -67,7 +67,7 @@ export function AccountMentionPill({
                     fontFamily: 'var(--font-sans)',
                     fontSize: VESTRY_ACCOUNT_PILL_SM_METRICS.fontSize,
                     lineHeight: `${VESTRY_ACCOUNT_PILL_SM_METRICS.lineHeight}px`,
-                    fontWeight: VESTRY_ACCOUNT_PILL_SM_METRICS.fontWeight,
+                    fontWeight: `calc(${VESTRY_ACCOUNT_PILL_SM_METRICS.fontWeight} + var(--vestry-font-weight-offset, 0))`,
                   }
                 : undefined
             }

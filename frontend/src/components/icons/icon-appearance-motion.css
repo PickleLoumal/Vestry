@@ -1,0 +1,27 @@
+/* Shared Linear-style color wave for the editor and category picker. */
+:is(.icon-editor-grid, .icon-editor-preview) svg,
+:is(.icon-editor-grid, .icon-editor-preview) svg :is(stop, path) {
+  transition-property: color, stop-color, stroke, fill;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+  transition-delay: var(--icon-transition-delay, 0ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.icon-editor-grid, .icon-editor-preview) svg,
+  :is(.icon-editor-grid, .icon-editor-preview) svg :is(stop, path) {
+    transition: none;
+  }
+}
+
+/* A single inherited tint needs one transition per SVG, not another on every path. */
+[data-icon-picker-scroll] [data-icon-visible="true"] svg {
+  transition: color 150ms ease var(--icon-transition-delay, 0ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-icon-picker-scroll] [data-icon-tile] svg { transition: none; }
+}
+
+/* Offscreen tiles resolve immediately instead of scheduling invisible animations. */
+[data-icon-picker-scroll] [data-icon-visible="false"] svg {
+  transition: none;
+}

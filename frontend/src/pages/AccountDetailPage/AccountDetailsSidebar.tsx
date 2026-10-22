@@ -1,3 +1,4 @@
+import { Wallet01Icon } from '@hugeicons/core-free-icons'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import { VestryCard } from '@/components/ui/VestryCard'
@@ -5,19 +6,12 @@ import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSu
 import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import {
-  Coins01Icon,
-  CreditCardIcon,
-  Globe02Icon,
-  Layers01Icon,
-  Wallet01Icon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import type { ComponentProps, ReactNode } from 'react'
 import { AccountCycleEditor } from './AccountCycleEditor'
 import { AccountPropertyEditor, type EditableAccountProperty } from './AccountPropertyEditor'
 
-type PropertyIcon = ComponentProps<typeof HugeiconsIcon>['icon']
+type PropertyIcon = ComponentProps<typeof NavigationIcon>['icon']
 
 export function AccountCardInformation({ account }: { account: AccountResponse }) {
   const credit = account.type === 'credit_card' ? account.credit_card : null
@@ -37,11 +31,16 @@ export function AccountCardInformation({ account }: { account: AccountResponse }
     icon: PropertyIcon | null
     field?: EditableAccountProperty
   }[] = [
-    { label: 'Account', value: account.name, icon: Wallet01Icon, field: 'name' },
+    { label: 'Account', value: account.name, icon: 'fin_billfold', field: 'name' },
     {
       label: 'Type',
       field: 'account_type',
-      icon: Layers01Icon,
+      icon:
+        account.type === 'credit_card'
+          ? 'fin_payment_card'
+          : account.type === 'liability'
+            ? 'loan_payment'
+            : 'fin_asset_allocation_study_a1',
       value:
         account.type === 'credit_card'
           ? 'Credit card'
@@ -49,11 +48,16 @@ export function AccountCardInformation({ account }: { account: AccountResponse }
             ? 'Liability'
             : 'Asset',
     },
-    { label: 'Currency', value: account.currency_code, icon: Coins01Icon, field: 'currency_code' },
+    {
+      label: 'Currency',
+      value: account.currency_code,
+      icon: 'ui_currency',
+      field: 'currency_code',
+    },
     {
       label: 'Network',
       value: account.card_network === 'generic' ? 'Default' : account.card_network.toUpperCase(),
-      icon: Globe02Icon,
+      icon: 'fin_payment_card',
       field: 'card_network',
     },
     ...(credit
@@ -66,10 +70,14 @@ export function AccountCardInformation({ account }: { account: AccountResponse }
           {
             label: 'Credit limit',
             value: money(credit.credit_limit),
-            icon: CreditCardIcon,
+            icon: 'fin_credit_facility_candidate_c1' as const,
             field: 'credit_limit' as const,
           },
-          { label: 'Available credit', value: money(credit.available_credit), icon: Wallet01Icon },
+          {
+            label: 'Available credit',
+            value: money(credit.available_credit),
+            icon: 'fin_billfold' as const,
+          },
           {
             label: 'Utilization',
             icon: null,
@@ -116,8 +124,9 @@ export function AccountCardInformation({ account }: { account: AccountResponse }
                 ) : (
                   <>
                     {icon && (
-                      <HugeiconsIcon
+                      <NavigationIcon
                         icon={icon}
+                        classicIcon={label === 'Available credit' ? Wallet01Icon : undefined}
                         size={16}
                         strokeWidth={1.7}
                         className="mt-0.5 shrink-0 text-muted-foreground"

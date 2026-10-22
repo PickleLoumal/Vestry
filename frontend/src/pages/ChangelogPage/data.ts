@@ -6058,7 +6058,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.3.0',
     'October 10, 2026',
     ['Appearance', 'Chat', 'Memory', 'Accounts', 'Ledger', 'Desktop'],
-    'Appearance, batch bookkeeping, and conversation navigation',
+    'Appearance settings and batch bookkeeping',
     'Vestry now offers light, dark, and system appearance across the desktop workspace, with new account artwork and clearer account references in Chat. You can prepare categories and budget tags for batches of transactions, change categories in bulk, and review credit-card statement controls before applying them. Saved conversations load more efficiently, and a conversation rail helps you revisit earlier questions and answers. Memory pages support richer formatting, while organization preserves original sources and reports the current stage. This release also improves CSV import recovery, budget comparisons, reporting currencies, historical exchange rates, and credit-card balances and payments. Feedback can recover from offline delivery, and desktop updates recover interrupted business-package downloads while keeping your selected application update channel.',
     [
       group('Highlights', [
@@ -6227,7 +6227,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.3.1',
     'October 12, 2026',
     ['Settings', 'Memory', 'AI usage'],
-    'Settings, Memory history, and clearer usage',
+    'Memory history and usage details',
     'Personalize chat models and suggestions, inspect Memory organization history, and review AI usage by conversation run. This update also brings consistent tables and more reliable financial figures.',
     [
       group('Added', [
@@ -6250,7 +6250,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.3.2',
     'October 15, 2026',
     ['Vestry Intelligence', 'Accounts', 'Notifications', 'Memory', 'Desktop'],
-    'AI execution controls, lasting analysis, and account insights',
+    'Approval modes and saved analysis files',
     'Choose how Vestry applies financial changes: review each proposal, delegate approval, or use Unlimited Beta for direct execution. Analysis files stay with their conversation, final answers retain their evidence when reopened, and Memory organization can recover from saved progress. Account history and spending forecasts, a notification inbox, clearer usage, and improvements across chat, spreadsheets, and desktop recovery complete this release.',
     [
       group('Highlights', [
@@ -6472,66 +6472,150 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.3.3',
     'October 17, 2026',
-    ['Accounts', 'Budgeting', 'Chat', 'Navigation'],
-    'A clearer view of accounts and upcoming spending',
-    'Explore account history with balances after each transaction, edit credit-card statement dates, and see how committed and variable spending shape your budget. Navigation preserves your place and drafts, while Chat gains clearer timestamps, pinned conversation ordering, and more reliable input recovery.',
+    ['Credit cards', 'Accounts', 'Budgeting', 'Chat'],
+    'Redesigned credit-card payments',
+    'The redesigned credit-card repayment view puts the amount due, minimum payment and due date together before you record a payment. Favorite accounts stay within reach in the sidebar, with recent activity and repayment progress on hover. This release also expands category budget forecasts, improves account history and preserves more of your work as you move between pages and conversations.',
     [
       group('Highlights', [
         item(
-          'Account details and statement dates',
-          'Open accounts directly from cards, mentions, and proposal results. Flip the account card to edit its properties, manage favorites, archive or restore accounts, and review past activity. Credit cards use concrete closing and due dates, detect conflicting edits, and offer repayment for the current issued statement.'
+          'Redesigned credit-card payments',
+          'Open Make a payment from an eligible issued statement to review the remaining balance, unpaid minimum and due date. Continue to choose a funding account, payment amount and date, or return to the overview before recording the payment.'
         ),
         item(
-          'Category budget forecasts',
-          'Inspect spent amounts, committed payments, variable-spending forecasts, and estimated budget exhaustion by category. Explore subcategories and daily transactions, compare historical spending statistics, and view six previous months, the current month, and five projected months with clearly distinguished estimates.'
+          'Favorite accounts with activity previews',
+          'Keep favorite accounts in the sidebar and hover to inspect account information, recent transactions and credit-card repayment progress. Open the account from the same entry to continue into its full details.'
         ),
         item(
-          'Transaction history with running balances',
-          'Account history shows ledger-owned balances after each transaction in the account currency. Date filtering applies before pagination and counts, while unavailable balance coverage remains visibly unknown.'
+          'Category spending forecasts',
+          'The category budget view now brings actual spending, committed payments, variable-spending estimates and the expected budget exhaustion date together. Daily activity, subcategory spending and historical statistics provide the detail behind the forecast.'
         ),
       ]),
       group('Changed', [
         item(
-          'Navigation that remembers your place',
-          'Intent-based data prefetching and bounded caching reduce repeated loading. Workspace filters, scroll positions, drafts, account favorites, and settings return destinations survive navigation.'
+          'Statement activity and editable cycle dates',
+          'Credit-card details show statement amounts, spending and repayments across the billing cycle and payment window. You can edit the concrete closing and due dates for the statement; conflicting changes are detected before they overwrite newer settings.'
         ),
         item(
-          'Conversation controls and timestamps',
-          'Messages display timestamps in your selected time zone. Reorder pinned conversations, preview sessions on hover, and distinguish sending, uploading, queuing, steering, and stopping. Default-model settings focus on the model and reasoning effort.'
+          'Full account details from more places',
+          'Account cards, account mentions in Chat and completed proposal results now open the full account detail view. Flip the account card to edit its properties, including supported card identity fields. Archived accounts keep their history available and can be restored.'
         ),
         item(
-          'Feedback and notification interactions',
-          'Feedback uses a simpler category selector and always includes diagnostics. Notification actions reconcile unread counts with the server, and Memory notifications open the corresponding revision.'
+          'Balances beside account transactions',
+          'Historical Data in account details now includes the account-currency balance after each covered transaction. Date filtering applies to both the result count and paginated rows. When historical balance coverage is unavailable, the interface does not present a fabricated balance.'
         ),
         item(
-          'Shared input and preview controls',
-          'Money fields retain decimal drafts while formatting digit groups. Date and currency fields, image previews, menus, table edges, and scroll fades share consistent interaction behavior.'
+          'A twelve-month budget spending view',
+          'Budget spending history now combines six previous months, the selected month and five following months. Actual spending, the selected month’s forecast and estimates based on historical averages remain distinguishable.'
         ),
         item(
-          'Expanded documentation',
-          'Docs and Learn cover account and credit-card workflows, budgeting, financial analysis, evidence, Memory, and workspace controls with updated navigation and examples.'
+          'Daily activity and subcategory detail',
+          'The category budget view brings daily spending previews, subcategory contributions and period transactions alongside the forecast. These existing inspection workflows stay scoped to the selected category and period, with access to allocation editing.'
+        ),
+        item(
+          'Historical spending statistics in context',
+          'Review the saved budget plan’s monthly average, spending variation, P75, P90 and P95 estimates alongside category detail. Covered months with no spending remain part of the historical context instead of being silently discarded.'
+        ),
+        item(
+          'Budget previews from Overview',
+          'The monthly budget hover preview brings spending progress, the month-end estimate and remaining budget context into Overview. Missing forecast evidence and overspending have distinct states.'
+        ),
+        item(
+          'Navigation that preserves your work',
+          'Returning to a workspace preserves its filters, scroll position and supported drafts. Account favorites and settings return destinations remain available across navigation, while preparing destination data reduces repeated loading.'
+        ),
+        item(
+          'Pinned conversation ordering',
+          'Drag a pinned conversation to place it before or after another pinned conversation. Keyboard users can use Alt with the Up or Down arrow. Cancelling a drag leaves the saved order unchanged, and filtered-out conversations retain their relative order.'
+        ),
+        item(
+          'Conversation previews',
+          'Hover over a conversation to inspect its preview before opening it. Previews are dismissed while reordering, renaming or interacting with a conversation menu so they do not compete with the active action.'
+        ),
+        item(
+          'Message timestamps',
+          'Chat messages now provide timestamps in your selected time zone, including restored conversations and completed streamed messages. Recent messages use today, yesterday or weekday context, while older messages include a date.'
+        ),
+        item(
+          'Clearer send and stop states',
+          'The composer distinguishes sending, attachment uploads, queued messages, steering an active response and stopping. Attachment and drag-in transitions continue to respect reduced-motion preferences.'
+        ),
+        item(
+          'Context usage reminders',
+          'The context indicator now turns red when usage exceeds 80%, making it easier to notice when a conversation is approaching its context limit.'
+        ),
+        item(
+          'Default model and reasoning settings',
+          'Model settings now focus on the default model for new conversations and its reasoning effort. The duplicate model-enablement list, search controls and add-model dialog have been removed from this settings surface.'
+        ),
+        item(
+          'Response feedback',
+          'Thumbs-up and thumbs-down choices are saved immediately. The issue-reporting dialog follows the feedback interaction without opening unexpectedly after you switch conversations.'
+        ),
+        item(
+          'Feedback reports with diagnostics',
+          'The feedback window uses a simpler category and problem selection flow and includes diagnostic information with submissions.'
+        ),
+        item(
+          'Money, date and currency fields',
+          'Money inputs keep partially typed decimal values while adding digit grouping, including during CSV review. Date and currency pickers support field-level triggers, with more consistent buttons, menus, table separators and scroll fades.'
+        ),
+        item(
+          'Updated Docs and Learn',
+          'Documentation now covers account and credit-card workflows, budget forecasting, financial analysis, evidence, Memory and workspace controls with expanded examples and navigation.'
         ),
       ]),
       group('Fixed', [
         item(
-          'Draft, clipboard, and sidebar recovery',
-          'Switching conversations or leaving Chat flushes pending drafts. Clipboard fallback restores input focus and selection. Sidebar resizing waits for deliberate movement and restores its starting width when cancelled.'
+          'Repayments stay tied to the issued statement',
+          'Payment entry is limited to the current issued statement. A future or still-open billing cycle remains available to inspect without becoming a repayment target, and a passed due date does not silently switch the bill being paid.'
         ),
         item(
-          'Analysis output and evidence persistence',
-          'Analysis output shares a bounded model-visible budget while retaining complete source snapshots. Tool evidence preserves source text losslessly, validates stored identity, and retries only transient persistence failures. Shell pipelines report upstream failures.'
+          'Partial, cross-currency and retried repayments',
+          'After a partial payment, the minimum-payment choice reflects only the unpaid portion. Cross-currency payments preserve the actual sent and received amounts. Repeated clicks and retries reuse the payment identity to avoid recording the same repayment twice, and rejected amounts remain editable.'
         ),
         item(
-          'Context recovery and Memory continuation',
-          'DeepSeek context overflow follows the compaction recovery path, restoring only evidence referenced by the replacement history. Memory jobs that exhaust their budget stop explicitly and reset their allowance when you choose to continue.'
+          'Drafts when leaving Chat',
+          'Switching conversations or navigating away from Chat saves pending draft changes. The clipboard fallback restores the input’s focus and selection after copying.'
         ),
         item(
-          'Unlimited mode and exact amounts',
-          'Unlimited mode retains the shared financial identity and skill-loading protocol while applying its execution permissions. Reconciliation responses preserve exact decimal amounts.'
+          'Accidental sidebar resizing',
+          'Resizing starts only after deliberate pointer movement. Cancelling the gesture restores the starting width rather than committing a partially completed resize.'
         ),
         item(
-          'Desktop startup diagnostics',
-          'Sidecar startup failures retain a bounded tail of process output, and timed-out waiters are cleaned up for reliable recovery diagnostics.'
+          'Unread notification counts',
+          'Read, unread, snooze and delete actions now reconcile the sidebar count with the acknowledged result. Failed actions keep their unread state instead of making the badge suggest that the change succeeded.'
+        ),
+        item(
+          'Opening Memory updates',
+          'Memory notification navigation now resolves the corresponding published revision, keeping the opened update aligned with the notification.'
+        ),
+        item(
+          'Analysis results and their evidence',
+          'Large analysis outputs remain available in complete source snapshots while the content passed back to the model stays bounded. Stored evidence retains its original text and identity, and only temporary storage failures are retried.'
+        ),
+        item(
+          'Failed commands in analysis',
+          'A failure earlier in a shell pipeline is now reported as a failure even when a later command exits successfully, so the analysis does not treat an incomplete operation as completed.'
+        ),
+        item(
+          'Long-conversation recovery',
+          'DeepSeek context-limit errors enter the conversation-compaction recovery path. Evidence retained for the continued conversation follows the references in its replacement history.'
+        ),
+        item(
+          'Continuing interrupted Memory work',
+          'Memory jobs that reach their execution budget now stop explicitly. Choosing to continue grants a fresh allowance instead of repeatedly retrying with the exhausted budget.'
+        ),
+        item(
+          'Unlimited mode instructions',
+          'Unlimited mode now retains the shared financial instructions and skill-loading guidance while applying its direct-execution permissions. This improves continuity between approval modes; tool use itself was already available in Unlimited.'
+        ),
+        item(
+          'Exact reconciliation amounts',
+          'Reconciliation results preserve exact decimal amounts when returned to the interface, avoiding a loss of precision during response formatting.'
+        ),
+        item(
+          'Desktop startup failure details',
+          'Backend startup failures now retain recent process output for diagnosis. Startup waits that time out are cleaned up so they do not interfere with a later recovery attempt.'
         ),
       ]),
     ]
@@ -6540,27 +6624,35 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.3.31',
     'October 17, 2026',
     ['Credit cards', 'Budgeting', 'Subscriptions'],
-    'More accurate credit-card statements',
-    'Credit-card statements now keep excluded prior balances and statement payments in the right place.',
+    'Credit-card statement fixes',
+    'Payments now stay on the chart for the statement they repay, even when billing cycles and payment windows overlap. Turning off balance carry-forward also updates later statements and repayment calculations consistently. This release includes chart refinements and a fix for invalid subscription icon links.',
     [
       group('Fixed', [
         item(
-          'Credit-card carry forward',
-          'Turning off carry forward now updates subsequent derived statements, repayment amounts, and balance charts together. Payments toward excluded debt no longer reduce a new bill twice.'
+          'Repayments appearing in the next billing cycle',
+          'A payment linked to one statement now appears only on that statement’s payment chart. Paying last month’s bill during the new billing cycle no longer inflates the new statement’s payment total or repayment percentage.'
         ),
         item(
-          'Statement payment charts',
-          'Payments linked to a statement now appear only on that statement’s payment chart, even when billing and payment windows overlap.'
+          'Later statements after disabling carry-forward',
+          'Turning off carry-forward now updates subsequent derived statements, their repayment amounts and daily balance curves together. Excluded prior debt stays separate from the new bill instead of remaining in some statement calculations.'
         ),
         item(
-          'Subscription icons',
-          'Invalid source links now fall back to a letter icon without interrupting subscription setup.'
+          'Payments toward excluded prior debt',
+          'A payment used to settle excluded debt no longer reduces a later statement a second time. The correction keeps statement planning aligned without rewriting already posted account balances.'
+        ),
+        item(
+          'Statement breakdowns and Chat answers',
+          'Statement details and the statement information available to Chat now carry the same excluded-debt context as repayment calculations, so explanations follow the corrected statement balance.'
+        ),
+        item(
+          'Invalid subscription icon links',
+          'Malformed icon source links now fall back to a letter icon without interrupting subscription setup.'
         ),
       ]),
       group('Changed', [
         item(
-          'Budget and statement charts',
-          'Refined chart colors, payment-window shading, and legend alignment.'
+          'Budget and statement chart readability',
+          'Refined light-theme chart colors, payment-window shading and legend alignment to make spending, repayments and statement reference amounts easier to distinguish.'
         ),
       ]),
     ]
@@ -6568,39 +6660,138 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.3.32',
     'October 17, 2026',
-    ['Notifications', 'Memory', 'Budgeting'],
-    'More useful notification details',
-    'Explore budget alerts, installment payments, usage and Memory updates directly from your inbox.',
+    ['Notifications', 'Memory', 'Budgeting', 'Accounts'],
+    'Budget and payment details in Inbox',
+    'Budget alerts, installment payments and usage notifications now open into detailed views inside Inbox. Memory updates show changes in formatted text with sources from the published revision. Budget forecasts and health indicators are also aligned across the budget workspace, Overview and Chat, including upcoming payments, refunds and months with no spending.',
     [
-      group('Added', [
+      group('Highlights', [
         item(
-          'Budget alert details',
-          'Open the relevant month, category or business tag with its forecast, spending activity and budget status.'
+          'Explore a budget alert without leaving Inbox',
+          'Open a budget alert to inspect the relevant month and its total, category or business-tag budget. Category details bring the forecast, spending progress, daily activity, subcategories, period transactions and historical statistics into the notification view.'
         ),
         item(
-          'Installment payment details',
-          'See posted principal and fees, repayment progress, the payment timeline and plan details in one place.'
+          'Installment payment details and timeline',
+          'Installment notifications now show the posted principal and fees for the selected payment period, alongside repayment progress, remaining amounts and the plan timeline. Account and category details help you identify the payment without leaving Inbox.'
         ),
         item(
-          'Usage alert details',
-          'View the alert month’s model usage, daily activity and costs without leaving your inbox.'
+          'Read Memory changes with their sources',
+          'Memory updates now show additions and removals within formatted prose, including headings, lists and tables. Navigate changed topics and inspect references from the revision that produced the notification.'
         ),
       ]),
       group('Changed', [
         item(
-          'Memory update previews',
-          'Read additions and removals in formatted text, expand the full diff and inspect references from the published revision.'
+          'Usage details for the alert month',
+          'Usage notifications now open the same plan-usage card used in settings, with model usage, daily activity, costs and access to request details. The view follows the month recorded in the alert rather than automatically showing the current month.'
         ),
         item(
-          'Inbox and account previews',
-          'Resize the notification list. Account previews have lighter separators and balanced brand icons, and account date controls sit beside the view tabs.'
+          'Memory diff controls',
+          'Expand or collapse the full text diff and choose whether long lines wrap. The formatted preview and raw diff remain available together for close review.'
+        ),
+        item(
+          'Memory source previews',
+          'Open a citation to read its saved excerpt and source context, with a link to the source conversation where available. The sidebar’s reference group can be collapsed without fetching every source.'
+        ),
+        item(
+          'Consistent Memory document formatting',
+          'Memory content and Chat answers now share Markdown rendering for headings, lists, tables, code and math. Revision previews preserve the distinction between removed text and added text.'
+        ),
+        item(
+          'Resizable notification list',
+          'Drag the divider to adjust the Inbox list width while preserving space for the selected notification’s details.'
+        ),
+        item(
+          'Notification detail transitions',
+          'Switching notifications keeps the detail-panel shell mounted while the selected content loads. Superseded selections do not replace a newer selection, and detail headers and scroll shading remain consistent.'
+        ),
+        item(
+          'More informative installment summaries',
+          'The Inbox row identifies the installment plan and posted period, so you can distinguish recurring payments before opening their details.'
+        ),
+        item(
+          'Account preview artwork',
+          'Account hover previews now size Visa, Mastercard, American Express, UnionPay and JCB artwork by the visible logo content. Currency flags are smaller, and separators and transaction markers are lighter.'
+        ),
+        item(
+          'Account date controls beside the view tabs',
+          'The date-range control now sits beside Overview and Historical Data in account details, with the existing custom-range and query behavior preserved.'
         ),
       ]),
       group('Fixed', [
         item(
-          'Consistent budget forecasts',
-          'Budget views and Chat now share the same health status, forecast and run-out date. Scheduled payments enter forecasts on their due dates, with refunds and uncategorized commitments included.'
+          'Consistent budget health across views',
+          'Total budgets, categories, business tags, Overview previews and Chat now use the same forecast and health result. Projected overspending and the expected exhaustion date no longer depend on which surface you open.'
         ),
+        item(
+          'Upcoming payments on their due dates',
+          'Pending commitments now enter the forecast on their scheduled dates. Fixed allocations and scheduled payments are not added twice before or after a payment is posted.'
+        ),
+        item(
+          'Refunds and months without spending',
+          'Covered zero-spend months remain part of the historical sample, and refunds retain their negative amounts. Refunds against fixed expenses no longer create an artificial replacement obligation.'
+        ),
+        item(
+          'Uncategorized commitments and installment fees',
+          'Total-budget calculations now include eligible fixed commitments without a category and installment fees, keeping those obligations from disappearing from the overall forecast.'
+        ),
+        item(
+          'Unavailable budget evidence',
+          'When required daily history, exchange rates or commitment evidence is missing, the budget is not labelled on track on the strength of incomplete inputs.'
+        ),
+        item(
+          'Alerts open the correct budget',
+          'Budget details are matched to the notification’s ledger, month and category or tag identity. A missing category, unsaved budget or unmatched alert keeps its original context rather than substituting another budget.'
+        ),
+        item(
+          'Historical installment payment amounts',
+          'Payment details use the original-currency principal and fee actually posted for that period, rather than reconstructing an old payment from the current schedule. A fee notification does not count the same fee twice.'
+        ),
+        item(
+          'The selected installment period',
+          'The timeline highlights the notification’s payment period even when later installments have already been recorded. Cancelled future periods are not presented as completed payments.'
+        ),
+        item(
+          'Installment transaction filtering',
+          'Related activity includes the plan’s principal, fees and associated purchase records. Filtering happens before pagination and counting, so an unrelated transaction does not occupy a page slot or inflate the total.'
+        ),
+        item(
+          'Removed plans and unavailable old payments',
+          'A notification remains readable when its installment plan has been removed. Missing old entries are identified explicitly instead of borrowing dates or amounts from the current plan; failed requests can be retried.'
+        ),
+        item(
+          'Memory references stay with their revision',
+          'An old notification resolves sources from its own published revision and topic. Removed text keeps its old reference mapping, and unavailable historical evidence is not replaced with a different current source.'
+        ),
+        item(
+          'Memory details refresh when the revision changes',
+          'When a notification changes revision, the displayed prose, citation labels and source excerpts refresh together instead of retaining details from the previous revision.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.4.0',
+    'October 22, 2026',
+    ['Overview', 'Budgeting', 'Transactions', 'Appearance', 'Desktop'],
+    'A clearer view of everyday spending',
+    'Daily summaries bring recent transactions into Overview, while Spending trend and Monthly pace show how this month compares with your history. This release also unifies Vestry icons and category appearance, improves transaction editing, and makes notifications and desktop updates more consistent.',
+    [
+      group('Highlights', [
+        item('Daily financial summaries', 'Overview groups the last seven days of transactions with short daily summaries and visible transaction counts. Today opens by default. Budgeting adds a concise monthly insight; previous results stay visible during refresh or failure, with an explicit retry when needed.'),
+        item('Spending trend and monthly pace', 'Compare complete months with spending through the same day, inspect category history, and distinguish expected from projected spending. Large summary values and matching tooltip legends make the chart easier to read in both themes.'),
+        item('A unified Vestry icon library', 'Navigation, files, actions, and financial categories share the native icon library. Settings provides rendering modes, theme previews, colors, gradients, saved local preferences, and a way to restore the original artwork.'),
+      ]),
+      group('Changed', [
+        item('Transaction editing and disclosure', 'Account, category, and tag pills share a controlled editor with reversible opening and closing. Compact account artwork and shorter account options reduce repetition. Daily lists keep their counts while collapsed, animate added rows, and replace the duplicate recent-transactions section.'),
+        item('Category appearance everywhere', 'Transactions and budget details use the current category name, icon, and color. Resetting or editing a category now stays consistent across the ledger views.'),
+        item('Appearance and workspace controls', 'Appearance settings bring Inter and SF Pro typography preferences together with shared controls. Welcome artwork keeps its intended dark presentation, and expert cards crop out source-image edge gutters.'),
+        item('Faster reads and live notifications', 'Account identities, subscription counts, schedules, and automation previews use lighter or batched reads. Notification badges follow authoritative unread counts, and committed updates refresh open views without fixed polling.'),
+        item('Full desktop updates', 'Desktop updates use the signed full application, download and stage in the background, and offer restart only when native staging is ready. Startup separates read readiness from execution setup, and migration checks follow the actual database version.'),
+        item('Product guides', 'Public guides now follow the available navigation and current workflows, with redirects for retired documentation routes and more complete release history.'),
+      ]),
+      group('Fixed', [
+        item('Reliable state and dates', 'Account archive controls retain the saved server state. Chat reconnects after development remounts, notification acknowledgements avoid stale list counts, and new Goals start on the profile timezone date.'),
+        item('Research and model routing', 'DeepSeek can use direct search and fetch evidence with recorded usage. Dedicated model bindings reach the actual provider client, transaction parsing accepts injected market providers, and optional weather data no longer blocks normal operation.'),
+        item('Stable financial interactions', 'Repeated disclosure clicks preserve animation continuity. Transaction actions use native icons, row hover stays inside its intended bounds, chart typography resists Overview overrides, and light-theme separators and expected-spending colors are easier to read.'),
       ]),
     ]
   ),

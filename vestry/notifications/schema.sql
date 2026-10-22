@@ -65,3 +65,27 @@ CREATE INDEX IF NOT EXISTS notifications_owner_chronology ON memory.notification
 ALTER TABLE memory.notifications ADD COLUMN IF NOT EXISTS payment_amount NUMERIC;
 ALTER TABLE memory.notifications ADD COLUMN IF NOT EXISTS payment_currency TEXT;
 ALTER TABLE memory.notifications ADD COLUMN IF NOT EXISTS payment_date DATE;
+
+-- All inbox producers and mutations share this commit boundary. Identical
+-- payloads coalesce within a transaction; clients reload actor-owned REST state.
+CREATE OR REPLACE FUNCTION memory.publish_notification_projection_change()
+RETURNS trigger LANGUAGE plpgsql SET search_path = memory, pg_temp AS $$
+DECLARE owner_id TEXT;
+BEGIN
+    owner_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.user_id ELSE NEW.user_id END;
+    PERFORM pg_notify('vestry_app_updates', json_build_object(
+        'user_id', owner_id,
+        'update', json_build_object(
+            'schema_version', 1, 'event', 'notification_projection_changed'
+        )
+    )::text);
+    RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS notifications_projection_change ON memory.notifications;
+CREATE TRIGGER notifications_projection_change
+AFTER INSERT OR UPDATE OR DELETE ON memory.notifications
+FOR EACH ROW EXECUTE FUNCTION memory.publish_notification_projection_change();
+
+CREATE INDEX IF NOT EXISTS notifications_owner_snooze
+ON memory.notifications(user_id, snoozed_until)
+WHERE deleted_at IS NULL AND snoozed_until IS NOT NULL;

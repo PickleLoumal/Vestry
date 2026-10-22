@@ -1,7 +1,7 @@
 ---
 title: Data and history lifecycles
 description: Understand which records are preserved, hidden, changed, or deleted by archive, reset, forgetting, and backup actions.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Vestry stores financial records, conversations, files, Memory, Automation definitions, notifications, and preferences with different lifecycles. An action on one surface is not a general Undo or erasure command for the entire workspace.
@@ -36,20 +36,19 @@ Managed rows have stricter correction rules. Read [Correct and protect transacti
 
 Queued follow-ups have local persistence until their user turn commits. An unsaved editor draft, an in-memory preview, a queued message, and a saved transcript are different states. Preserve important input before a full reload. See [Chat history](/docs/vestry-intelligence/chat-history-and-sessions) and [Analysis files](/docs/vestry-intelligence/analysis-files).
 
-## CSV source, review, and posted results
+## Earlier CSV imports and posted records
 
-Raw CSV bytes expire after seven days unless removed earlier. **Delete raw data** removes the retained original/source material; it does not roll back normalized review state or posted rows. Deleting the import session also does not reverse its committed transactions.
+Retiring the Settings CSV workspace does not undo transactions or account/category structures created by earlier imports. Inspect Accounts and Transactions before adding the same records from a statement again. Source cleanup, staged import records and posted ledger transactions have separate lifecycles; there is no current Import history screen to manage them.
 
-Account and category confirmation can save structure before row posting. Abandoning a later review does not automatically remove those created entities. Inspect Accounts and Categories before repeating setup. Use [import recovery](/docs/ledger/csv-imports/import-and-recover) for partial posting.
+Use [Chat statement review](/docs/vestry-intelligence/statement-review) for new PDF/CSV work and [Data controls](/docs/account-and-app/privacy-and-backups) for current backup and account-reset controls.
 
-## Memory, Dream, and Automation memory
+## Memory and Automation memory
 
 | Surface | Correct control for a change |
 | --- | --- |
 | Current Memory topics | Edit a topic, explicitly save a correction, or forget the topic |
 | Learning from conversations | Change the learning preference; switching it off does not delete existing topics |
 | Using Memory in answers | Change the independent use preference |
-| Dream profile | Edit or commit a supported profile revision |
 | One Automation's continuity | Reset that Automation's memory |
 | An Automation definition | Edit, pause, or delete that job |
 
@@ -63,11 +62,11 @@ Marking a notification or result read changes attention state. It does not appro
 
 ## Backups, credentials, and external copies
 
-An encrypted backup is a portable snapshot of the configured local database and files. Important analysis output may require a separate download. Restore replaces current local data after its warning and safety-snapshot checks; it is not a merge of two independent workspaces.
+An encrypted backup is a portable snapshot of the configured local database and files. Important analysis output may require a separate download. Restore replaces current local data after its warning and safety-snapshot checks; it is not a merge of two independent workspaces. Local `.vestrysnapshot` safety archives are permission-restricted but not encrypted like portable `.vestrybackup` exports. Keep their storage protected. A failed replacement triggers a recovery attempt, not a guarantee that rollback and service restart succeeded.
 
 Removing a saved API key affects future credential loading. It does not revoke the provider key or erase requests already received externally. Local deletion, optional diagnostics controls, explicit feedback, provider records, and exported backups have separate effects. See the [Privacy policy](/docs/privacy/privacy-policy) and [Data controls](/docs/account-and-app/privacy-and-backups).
 
-**Reset Vestry data** clears the signed-in account's local workspace and returns it to onboarding. It is different from resetting the pseudonymous installation ID, deleting the account identity, or deleting independent provider and backup copies. Read the reset warning and save needed data first.
+**Reset Vestry data** clears the signed-in account's local workspace and returns it to onboarding. It is different from resetting the pseudonymous installation ID, deleting the account identity, or deleting independent provider and backup copies. Resetting that ID does not unlink signed-in crash reports from the account or remove previously sent reports. Read the reset warning and save needed data first.
 
 ## Before retrying a write
 

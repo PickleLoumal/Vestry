@@ -65,8 +65,8 @@ describe('CategoryTreeTable', () => {
       'group-hover:placeholder:text-disabled',
       'focus:placeholder:text-disabled'
     )
-    expect(container.querySelector('[data-category-marker="group"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-category-marker="label"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-vestry-icon="housing"]')).toBeInTheDocument()
+    expect(container.querySelector('[data-vestry-icon="rent"]')).toBeInTheDocument()
     expect(container.querySelectorAll('[data-category-spine]')).toHaveLength(1)
     expect(container.querySelector('[data-category-spine]')).toHaveClass(
       'left-[7.5px]',
@@ -188,7 +188,7 @@ describe('CategoryTreeTable', () => {
     const selectedMarkerButton = screen
       .getByDisplayValue('Rent')
       .closest('[data-category-row]')
-      ?.querySelector('button[aria-label="Change color"]')
+      ?.querySelector('button[aria-label="Change icon for Rent"]')
     expect(selectedMarkerButton).toBeEnabled()
     expect(selectedMarkerButton).not.toHaveClass('bg-muted', 'group-hover:bg-muted')
     expect(screen.getByLabelText('Actions for Housing')).toHaveClass(
@@ -233,4 +233,13 @@ describe('CategoryTreeTable', () => {
       '-rotate-90'
     )
   })
+})
+
+it('patches the selected category icon without changing its stored color', () => {
+  const onPatch = vi.fn().mockResolvedValue(undefined)
+  render(<MemoryRouter><CategoryTreeTable nodes={nodes} selectedIds={new Set()} onToggleSelect={vi.fn()} onToggleSelectAll={vi.fn()} onPatch={onPatch} onDelete={vi.fn()} roots={[nodes[0]]} /></MemoryRouter>)
+  fireEvent.click(screen.getByRole('button', { name: 'Change icon for Rent' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search icons' }), { target: { value: 'golf' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Golf', exact: true }))
+  expect(onPatch).toHaveBeenCalledWith('rent', { icon_key: 'vestry:sport_golf' })
 })

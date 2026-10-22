@@ -3,6 +3,7 @@ import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { SETTINGS_PAGES, SETTINGS_FIELDS as fields } from '@/components/layout/settingsNavigation'
 import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
 import { MenuBarSetting } from '@/components/settings/MenuBarSetting'
+import { UpdateSettings } from '@/components/settings/UpdateSettings'
 import { SettingsPage, SettingsRow } from '@/components/settings/SettingsPage'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -11,14 +12,12 @@ import {
   GROUPED_FORM_DIVIDER_CLASS,
   GROUPED_FORM_SURFACE_CLASS,
 } from '@/components/ui/grouped-form-surface'
-import { VestrySelection } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useListAccountsAccountsGet, useUpdateLedgerLedgersLedgerIdPatch } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useTheme } from 'next-themes'
 import { Suspense, lazy, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -31,7 +30,6 @@ const groupClass = `${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`
 
 export function GeneralSettingsPage() {
   const { me, updateProfile } = useUserAuth()
-  const { theme = 'system', setTheme } = useTheme()
   const { currency, ledger } = useReportingCurrency()
   const accounts = useListAccountsAccountsGet().data?.data ?? []
   const updateLedger = useUpdateLedgerLedgersLedgerIdPatch()
@@ -95,25 +93,6 @@ export function GeneralSettingsPage() {
   return (
     <SettingsPage title={SETTINGS_PAGES.general.text}>
       <section className="space-y-3">
-        <SettingsSectionTitle>Appearance</SettingsSectionTitle>
-        <div className={groupClass}>
-          <SettingsRow id={fields.appearance.id}>
-            <SettingsRowTitle>{fields.appearance.text}</SettingsRowTitle>
-            <VestrySelection
-              value={theme}
-              onValueChange={setTheme}
-              ariaLabel={fields.appearance.text}
-              options={[
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-                { value: 'system', label: 'System' },
-              ]}
-              triggerClassName="h-8 w-36 shrink-0 rounded-[9px] px-2.5"
-            />
-          </SettingsRow>
-        </div>
-      </section>
-      <section className="space-y-3">
         <SettingsSectionTitle>Regional preferences</SettingsSectionTitle>
         <div className={groupClass}>
           <SettingsRow id={fields.timezone.id}>
@@ -159,6 +138,7 @@ export function GeneralSettingsPage() {
           </div>
         </section>
       )}
+      <UpdateSettings />
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

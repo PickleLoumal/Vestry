@@ -39,6 +39,37 @@ export function DesktopUpdateProgressView({
 }: {
   status: DesktopUpdateStatus | null
 }) {
+  if (status?.phase === 'draining' || status?.phase === 'handing-off')
+    return (
+      <aside
+        aria-live="polite"
+        className="fixed bottom-5 right-5 z-[500] rounded-2xl border border-border bg-background px-4 py-3 shadow-lg"
+      >
+        <p className="text-sm">
+          {status.phase === 'draining'
+            ? 'Finishing current work before restarting…'
+            : 'Restarting Vestry…'}
+        </p>
+      </aside>
+    )
+  if (status?.phase === 'ready')
+    return (
+      <aside
+        aria-live="polite"
+        className="fixed bottom-5 right-5 z-[500] rounded-2xl border border-border bg-background px-4 py-3 shadow-lg"
+      >
+        <p className="text-sm">Vestry {status.version} will update when you quit.</p>
+        <button
+          type="button"
+          className="mt-2 text-sm font-medium underline"
+          onClick={() => {
+            void window.vestryDesktop?.installUpdate().catch(() => undefined)
+          }}
+        >
+          Restart to Update
+        </button>
+      </aside>
+    )
   if (status?.phase !== 'downloading') return null
   const percent = Math.round(status.percent)
 

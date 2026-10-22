@@ -32,6 +32,7 @@ type CategoryRowPropsOnPatch = (
     name?: string
     notes?: string | null
     color?: string | null
+    icon_key?: string | null
     parent_id?: string | null
   }
 ) => Promise<void>

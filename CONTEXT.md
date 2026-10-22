@@ -437,6 +437,12 @@ binding without changing the contract identity. Permission resume verifies the
 contract digests of the pending and deferred calls under the persisted admission
 request. Unrelated catalog changes do not invalidate consent. Historical pending
 records without per-call digests still require their original snapshot identity.
+Automations also persist a versioned resume-compatibility digest over their
+immutable admission request, every admitted tool (including searchable targets),
+provider declarations and invocation pipeline. Unrelated catalog changes may
+advance the full snapshot identity only when this saved digest still matches;
+provider, model, original request and execution permissions remain pinned.
+Legacy checkpoints without this proof require the original full snapshot ID.
 Direct Python callable behavior is fingerprinted
 in the snapshot; changes in transitive services require an explicit tool
 `contract_version` advance. Durable frontiers persist the normalized tool-pool

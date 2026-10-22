@@ -1,6 +1,5 @@
 import { Button } from '@/components/ui/Button'
-import { ArrowLeft02Icon, ArrowRight02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { useEffect, useState } from 'react'
 
 const INITIAL_NAVIGATION_STATE = {
@@ -69,7 +68,7 @@ export function DesktopNavigationControls() {
         onClick={goBack}
         className="electron-no-drag size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-muted-foreground hover:bg-surface-pressed/50 hover:text-foreground disabled:opacity-30"
       >
-        <HugeiconsIcon icon={ArrowLeft02Icon} size={17} strokeWidth={1.5} aria-hidden />
+        <NavigationIcon icon="ui_back" size={17} strokeWidth={1.5} aria-hidden />
       </Button>
       <Button
         type="button"
@@ -81,7 +80,7 @@ export function DesktopNavigationControls() {
         onClick={goForward}
         className="electron-no-drag size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-muted-foreground hover:bg-surface-pressed/50 hover:text-foreground disabled:opacity-30"
       >
-        <HugeiconsIcon icon={ArrowRight02Icon} size={17} strokeWidth={1.5} aria-hidden />
+        <NavigationIcon icon="ui_forward" size={17} strokeWidth={1.5} aria-hidden />
       </Button>
     </nav>
   )

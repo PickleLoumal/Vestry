@@ -134,8 +134,14 @@ def _match_category(
 class TransactionParseService:
     """Extract an editable draft without reading or writing a ledger."""
 
-    def __init__(self, llm: ProviderClientProtocol | None = None) -> None:
+    def __init__(
+        self,
+        llm: ProviderClientProtocol | None = None,
+        *,
+        market_data_provider: MarketDataProvider | None = None,
+    ) -> None:
         self._llm = llm
+        self._market_data_provider = market_data_provider
 
     async def parse(
         self,
@@ -146,7 +152,12 @@ class TransactionParseService:
     ) -> dict[str, Any]:
         legacy_context = context is None
         if context is None:
-            context = await load_transaction_parse_context(market_data_provider=MarketDataEngine())
+            provider = self._market_data_provider
+            if provider is None:
+                provider = MarketDataEngine()
+            context = await load_transaction_parse_context(
+                market_data_provider=provider
+            )
         request = TransactionParseRequest(
             text=text, images=images or [], context=context
         )

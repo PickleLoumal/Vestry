@@ -104,9 +104,7 @@ from vestry.runtime.durable_intent import (
 )
 from vestry.runtime.json_types import thaw_json_object, thaw_json_value
 from vestry.runtime.loop.context import TurnContextSnapshot
-from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
-from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 from vestry.runtime.loop.models import (
     PendingTurnInputSource,
     TurnOutcome,
@@ -134,6 +132,7 @@ from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.run_usage import run_usage_registry
 
 if TYPE_CHECKING:
+    from vestry.runtime.loop.engine import VestryLoop
     from vestry.runtime.model_routing import ModelPreferencesRepository
 
 logger = get_logger(__name__)
@@ -645,7 +644,8 @@ class TurnCoordinator:
     def __init__(
         self,
         *,
-        loop: VestryLoop,
+        loop: VestryLoop | Callable[[], VestryLoop],
+        execution_ready: Callable[[], Awaitable[Any]] | None = None,
         memory_service: RuntimeStore | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
@@ -658,7 +658,8 @@ class TurnCoordinator:
         intent_checkpoint_store: DurableIntentCheckpointStore | None = None,
         accounting_barrier_store: RunAccountingBarrierStore | None = None,
     ) -> None:
-        self._loop = loop
+        self._loop_source = loop
+        self._execution_ready = execution_ready
         self._memory_service = memory_service
         self._tool_permission_store = tool_permission_store
         self._permission_session = PermissionSession(
@@ -687,6 +688,10 @@ class TurnCoordinator:
         self._background_tasks: set[asyncio.Task[Any]] = (
             background_tasks if background_tasks is not None else set()
         )
+
+    @property
+    def _loop(self) -> VestryLoop:
+        return self._loop_source() if callable(self._loop_source) else self._loop_source
 
     async def _load_model_preferences(self, actor: str) -> UserModelPreferences:
         return await load_user_model_preferences(
@@ -719,6 +724,8 @@ class TurnCoordinator:
         _sequence_start: int = 0,
         _pending_input_source: PendingTurnInputSource | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        if self._execution_ready is not None:
+            await self._execution_ready()
         trace_run_id = _run_id or str(uuid.uuid4())
         preparation_started_at_ns = (
             _preparation_started_at_ns
@@ -1054,6 +1061,8 @@ class TurnCoordinator:
         _sequence_start: int = 0,
         _resolution_already_published: bool = False,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        if self._execution_ready is not None:
+            await self._execution_ready()
         if not _intent_lease_id.strip():
             raise ValueError("Detached tool continuation requires an intent lease")
         # Bind actor model preferences for the entire resumed turn: the
@@ -1676,6 +1685,8 @@ class TurnCoordinator:
                 ToolRegistry(tool_defs=()),
                 request_ctx,
             )
+        from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
+
         return compile_tool_snapshot_for_turn(
             self._tool_registry_factory(request_ctx),
             request_metadata=request_metadata,

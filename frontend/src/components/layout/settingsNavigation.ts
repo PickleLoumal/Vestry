@@ -1,4 +1,5 @@
 import { ComputerIcon } from '@/components/common/computerIcon'
+import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
 import type { ModelSlotApi } from '@/components/settings/modelPreferences'
 import { isModelSettingsSlot } from '@/components/settings/modelPreferences'
 import {
@@ -12,41 +13,114 @@ import {
   Key01Icon,
   Knowledge02Icon,
   SecurityCheckIcon,
+  Sun03Icon,
   UserCircleIcon,
 } from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
 
-type SidebarIcon = typeof UserCircleIcon
 export type SettingsField = { id: string; text: string; keywords?: readonly string[] }
 export type SettingsNavItem = {
   text: string
   href: string
-  icon: SidebarIcon
+  icon: VestryIconName
+  classicIcon: IconSvgElement
   keywords?: readonly string[]
   settings?: readonly SettingsField[]
 }
 export type SettingsNavSection = { title: string; items: SettingsNavItem[] }
-export type SettingsSearchResult = Pick<SettingsNavItem, 'text' | 'href' | 'icon'> & {
+export type SettingsSearchResult = Pick<
+  SettingsNavItem,
+  'text' | 'href' | 'icon' | 'classicIcon'
+> & {
   page?: string
 }
 
 export const SETTINGS_PAGES = {
-  general: { text: 'General', href: '/settings/general', icon: ComputerIcon },
-  profile: { text: 'Profile', href: '/settings/profile', icon: UserCircleIcon },
-  plan: { text: 'Plan & usage', href: '/settings/plan-usage', icon: CreditCardIcon },
+  appearance: {
+    text: 'Appearance',
+    href: '/settings/appearance',
+    icon: 'sun',
+    classicIcon: Sun03Icon,
+  },
+  icons: {
+    text: 'Category icons',
+    href: '/settings/icons',
+    icon: 'color_palette',
+    classicIcon: Knowledge02Icon,
+  },
+  general: {
+    text: 'General',
+    href: '/settings/general',
+    icon: 'electronics',
+    classicIcon: ComputerIcon,
+  },
+  profile: {
+    text: 'Profile',
+    href: '/settings/profile',
+    icon: 'ui_profile',
+    classicIcon: UserCircleIcon,
+  },
+  plan: {
+    text: 'Plan & usage',
+    href: '/settings/plan-usage',
+    icon: 'fin_payment_card',
+    classicIcon: CreditCardIcon,
+  },
   suggestions: {
     text: 'Suggested prompts',
     href: '/settings/suggested-prompts',
-    icon: AiChat02Icon,
+    icon: 'pencil',
+    classicIcon: AiChat02Icon,
   },
-  memory: { text: 'Memory', href: '/settings/memory', icon: BookOpen02Icon },
-  models: { text: 'AI models', href: '/settings/ai-models', icon: AiBrain01Icon },
-  keys: { text: 'API keys', href: '/settings/ai-providers', icon: Key01Icon },
-  usage: { text: 'Analytics', href: '/settings/ai-usage', icon: Analytics01Icon },
-  skills: { text: 'Skills', href: '/settings/skills', icon: Knowledge02Icon },
-  data: { text: 'Data controls', href: '/settings/data-controls', icon: SecurityCheckIcon },
-  imports: { text: 'CSV imports', href: '/settings/imports/csv', icon: FileImportIcon },
-  archived: { text: 'Archived chats', href: '/settings/archived-chats', icon: Archive03Icon },
-} as const
+  memory: {
+    text: 'Memory',
+    href: '/settings/memory',
+    icon: 'ui_book_open',
+    classicIcon: BookOpen02Icon,
+  },
+  models: {
+    text: 'AI models',
+    href: '/settings/ai-models',
+    icon: 'ui_brain',
+    classicIcon: AiBrain01Icon,
+  },
+  keys: {
+    text: 'API keys',
+    href: '/settings/ai-providers',
+    icon: 'ui_keys',
+    classicIcon: Key01Icon,
+  },
+  usage: {
+    text: 'Analytics',
+    href: '/settings/ai-usage',
+    icon: 'trade_trading_volume_finance_b_r2',
+    classicIcon: Analytics01Icon,
+  },
+  skills: {
+    text: 'Skills',
+    href: '/settings/skills',
+    icon: 'ui_skills_procedure',
+    classicIcon: Knowledge02Icon,
+  },
+  data: {
+    text: 'Data controls',
+    href: '/settings/data-controls',
+    icon: 'ui_data_control',
+    classicIcon: SecurityCheckIcon,
+  },
+  imports: {
+    text: 'CSV imports',
+    href: '/settings/imports/csv',
+    icon: 'ui_file_csv',
+    classicIcon: FileImportIcon,
+  },
+  archived: {
+    text: 'Archived chats',
+    href: '/settings/archived-chats',
+    icon: 'archive_box',
+    classicIcon: Archive03Icon,
+  },
+} as const satisfies Record<string, SettingsNavItem>
 
 // Page controls and search share these labels and stable targets.
 export const SETTINGS_FIELDS = {
@@ -55,9 +129,36 @@ export const SETTINGS_FIELDS = {
     text: 'Appearance',
     keywords: ['theme', 'light', 'dark', 'system', '外观'],
   },
+  font: { id: 'settings-font', text: 'Font', keywords: ['字体', 'Inter', 'SF Pro Rounded', '圆润'] },
+  fontWeight: { id: 'settings-font-weight', text: 'Font weight', keywords: ['字重', '粗细', 'bold'] },
+  iconStyle: {
+    id: 'settings-icon-style',
+    text: 'Icon style',
+    keywords: ['icons', 'classic', 'vestry', '图标'],
+  },
   timezone: { id: 'settings-timezone', text: 'Timezone', keywords: ['time zone', '时区'] },
   currency: { id: 'settings-currency', text: 'Reporting currency', keywords: ['currency', '币种'] },
   menuBar: { id: 'settings-menu-bar', text: 'Show in menu bar', keywords: ['菜单栏'] },
+  autoCheckUpdates: {
+    id: 'settings-auto-check-updates',
+    text: 'Automatically check for updates',
+    keywords: ['updates', '自动检查更新'],
+  },
+  autoDownloadUpdates: {
+    id: 'settings-auto-download-updates',
+    text: 'Automatically download updates',
+    keywords: ['updates', '自动下载更新'],
+  },
+  releaseChannel: {
+    id: 'settings-release-channel',
+    text: 'Release channel',
+    keywords: ['production', 'beta', '发布渠道'],
+  },
+  checkUpdates: {
+    id: 'settings-check-updates',
+    text: 'Check for updates',
+    keywords: ['updates', '检查更新'],
+  },
   avatar: { id: 'settings-avatar', text: 'Change profile photo', keywords: ['avatar', '头像'] },
   name: { id: 'settings-display-name', text: 'Display name', keywords: ['姓名', '昵称'] },
   username: { id: 'settings-username', text: 'Username', keywords: ['用户名'] },
@@ -209,13 +310,14 @@ export function searchSettings(
         matches([setting.text, ...(setting.keywords ?? [])].join(' '))
       )
       if (matches(item.text) || (!settings.length && matches((item.keywords ?? []).join(' ')))) {
-        results.push({ text: item.text, href: item.href, icon: item.icon })
+        results.push({ text: item.text, href: item.href, icon: item.icon, classicIcon: item.classicIcon })
       }
       for (const setting of settings)
         results.push({
           text: setting.text,
           href: settingHref(item, setting),
           icon: item.icon,
+          classicIcon: item.classicIcon,
           page: item.text,
         })
     }
@@ -239,12 +341,15 @@ export function buildSettingsSections(
         {
           ...p.general,
           settings: [
-            f.appearance,
             f.timezone,
             f.currency,
-            ...(showDesktopSettings ? [f.menuBar] : []),
+            ...(showDesktopSettings
+              ? [f.menuBar, f.autoCheckUpdates, f.autoDownloadUpdates, f.releaseChannel, f.checkUpdates]
+              : []),
           ],
         },
+        { ...p.appearance, settings: [f.appearance, f.iconStyle, f.font, f.fontWeight] },
+        { ...p.icons, keywords: ['icon', 'palette', 'gradient', 'color', '图标', '渐变', '配色'] },
         { ...p.profile, settings: [f.avatar, f.name, f.username, f.bookkeeping] },
         {
           ...p.plan,

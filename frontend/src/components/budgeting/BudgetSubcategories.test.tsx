@@ -8,19 +8,17 @@ const category = {
   category_name: 'Food',
   subcategories: [{ category_id: 'meals', category_name: 'Meals', spent: 40.25, share_pct: 33.54 }],
 } as BudgetPlanCategoryItem
-const categoriesById = new Map([['meals', { id: 'meals', color: '#26B5CE' } as CategoryRecord]])
+const categoriesById = new Map([['meals', { id: 'meals', color: '#26B5CE', icon_key: 'vestry:food' } as CategoryRecord]])
 
 describe('budget subcategory spending', () => {
-  it('uses canonical color and the backend share without treating the child amount as a budget', () => {
+  it('uses the saved category icon and the backend share without treating the child amount as a budget', () => {
     const { container } = render(
       <BudgetSubcategories category={category} currency="HKD" categoriesById={categoriesById} />
     )
     expect(screen.getByText('Meals')).toBeInTheDocument()
     expect(screen.getByLabelText('Share of Food spending')).toHaveTextContent('33.5%')
     expect(screen.getByRole('listitem')).toHaveTextContent('40.25 HKD')
-    expect(container.querySelector('[data-category-marker]')).toHaveStyle({
-      backgroundColor: '#26B5CE',
-    })
+    expect(container.querySelector('[data-vestry-icon="food"]')).toBeInTheDocument()
     const progress = container.querySelectorAll('circle')[1]
     expect(Number(progress.getAttribute('stroke-dashoffset'))).toBeCloseTo(
       2 * Math.PI * 6 * (1 - 0.3354)

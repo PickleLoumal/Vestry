@@ -1,7 +1,7 @@
 ---
 title: Suggested prompts
 description: Start a conversation from a personalized suggestion, manage background preparation, and understand the data and AI services involved.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Suggested prompts appear below the composer in a new Chat. They offer starting points for questions about your finances, plans, and everyday life.
@@ -14,7 +14,7 @@ Select a suggestion to place its full question in the composer. Review it, edit 
 
 The resulting conversation uses the model and reasoning effort selected in the Chat composer. Financial changes follow your current [approval mode](/docs/vestry-intelligence/approval-modes). Preparing or selecting a suggestion does not authorize an operation by itself.
 
-When you send a generated suggestion unchanged, Vestry records it as used, removes it from the prepared list, and makes it eligible for a later refresh under your saved schedule. Editing the question before sending starts an ordinary Chat request; it may leave the original suggestion in the list.
+When you send a generated suggestion unchanged, Vestry records it as used, removes it from the prepared list, and makes it eligible for a later refresh under your saved schedule. Editing the question before sending starts an ordinary Chat request; it may leave the original suggestion in the list. If **Unable to update suggested prompts** appears after sending, the Chat send has already succeeded and updating the suggestion list failed. Check the existing conversation; do not resend the question merely to clear that list error.
 
 ## How suggestions are prepared
 
@@ -44,13 +44,23 @@ Open **Settings → Suggested prompts**.
 3. Choose **Update frequency**: Manual only, or every 1, 6, 12, 24, 72, or 168 hours.
 4. Edit **Prompt** to describe the kinds of questions you want, up to 12,000 characters.
 5. Choose the sources: **Finances and goals**, **Recent conversations**, **Memory**, and **Web research**.
-6. Select **Save changes**, or **Update now** to save changed settings and request a fresh batch.
+6. Select **Save changes** to save the draft. To save and request a fresh batch together, select **Save and update**; when there are no changes, that action is labelled **Update now**.
 
-Update now requires the feature to be enabled, a non-empty prompt, and at least one source. While a refresh is active, wait rather than submitting it again. Inspect the displayed generation time and activity state to distinguish earlier suggestions from a newly completed batch.
+Both save actions require a non-empty prompt and at least one source. Update now additionally requires the feature to be enabled. While a refresh is active, wait rather than submitting it again. Inspect the displayed generation time and activity state to distinguish earlier suggestions from a newly completed batch.
 
 These settings are separate from the Chat composer, Automation models, and transaction **Quick suggestions**. See [AI settings](/docs/models-and-usage/ai-settings) for the supporting-feature controls.
 
 Disabling the feature stops future background preparation and hides the suggestions once the saved setting reaches Chat. It does not erase previously stored suggestions, usage records, or data already sent to a provider, and it does not guarantee cancellation of a request already in progress.
+
+## Drafts, saving, and recovery
+
+Changes to the enable switch, model, frequency, prompt and sources remain a draft until saved. Navigating away and back within the app, or receiving a background settings refresh, preserves unsaved edits. This does not promise draft recovery after the whole app or browser is closed.
+
+**Save and update** runs two operations in order: save the settings, then request generation. If saving fails, generation is not requested and the draft remains. If generation fails after saving succeeded, the new settings remain saved; retry generation rather than assuming the settings reverted.
+
+The **Retry** button beside a settings error reloads saved settings. It does not repeat a failed save or request a new batch. After checking the loaded state, use **Save changes**, **Save and update**, or **Update now** for the intended action.
+
+If **Save changes** is disabled, check for an empty prompt, no selected sources, no changed settings, or a pending save/update request. Removing every source also prevents saving a disabled feature; retain at least one source, turn the feature off, then save when you want to stop background preparation.
 
 ## Data, providers, and usage
 

@@ -868,7 +868,7 @@ test('public app config is built from independent validated release values', asy
   })
   assert.deepEqual(config.updates, {
     enabled: true,
-    checkIntervalMinutes: 10,
+    checkIntervalMinutes: 60,
     channel: 'beta',
   })
 
@@ -919,21 +919,21 @@ test('update manifest validation pins version, checksum, and staged rollout', as
   assert.match(fs.readFileSync(manifest, 'utf8'), /stagingPercentage: 25/)
 })
 
-test('update policy requires explicit download and install for both channels', () => {
-  const { resolveUpdatePolicy } = require('../dist/update-policy.js')
+test('update policy enables background download and quit installation for both channels', () => {
+  const { resolveUpdatePolicy } = require('./source-module.cjs')('update-policy')
 
   assert.deepEqual(resolveUpdatePolicy('beta'), {
     feedChannel: 'beta',
     allowPrerelease: true,
-    autoDownload: false,
-    autoInstallOnAppQuit: false,
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
     allowDowngrade: false,
   })
   assert.deepEqual(resolveUpdatePolicy('stable'), {
     feedChannel: 'latest',
     allowPrerelease: false,
-    autoDownload: false,
-    autoInstallOnAppQuit: false,
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
     allowDowngrade: false,
   })
 })

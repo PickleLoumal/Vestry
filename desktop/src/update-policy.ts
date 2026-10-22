@@ -13,8 +13,8 @@ export function resolveUpdatePolicy(value: unknown): UpdatePolicy {
   return {
     feedChannel: channel === 'beta' ? 'beta' : 'latest',
     allowPrerelease: channel === 'beta',
-    autoDownload: false,
-    autoInstallOnAppQuit: false,
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
     allowDowngrade: false,
   }
 }

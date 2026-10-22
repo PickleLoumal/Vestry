@@ -52,7 +52,7 @@ export function vestryAccountPillStyle(
     zoom: size === 'inline' ? 24 / (16 * (13 / 12) + 8 + 2) : undefined,
     fontSize: VESTRY_ACCOUNT_PILL_SM_METRICS.fontSize * scale,
     lineHeight: `${VESTRY_ACCOUNT_PILL_SM_METRICS.lineHeight * scale}px`,
-    fontWeight: VESTRY_ACCOUNT_PILL_SM_METRICS.fontWeight,
+    fontWeight: `calc(${VESTRY_ACCOUNT_PILL_SM_METRICS.fontWeight} + var(--vestry-font-weight-offset, 0))`,
     gap: VESTRY_ACCOUNT_PILL_SM_METRICS.gap * scale,
     paddingBlock: size === 'inline' ? 4 : VESTRY_ACCOUNT_PILL_SM_METRICS.paddingBlock * scale,
     boxShadow:
@@ -126,7 +126,7 @@ export function VestryAccountLast4({
         fontFamily: 'var(--font-sans)',
         fontSize: VESTRY_ACCOUNT_PILL_SM_METRICS.fontSize * scale,
         lineHeight: `${VESTRY_ACCOUNT_PILL_SM_METRICS.lineHeight * scale}px`,
-        fontWeight: 400,
+        fontWeight: 'var(--font-weight-normal)',
         letterSpacing: '0.025em',
         fontVariantNumeric: 'tabular-nums',
         fontFeatureSettings: '"lnum", "tnum"',

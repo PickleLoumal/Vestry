@@ -1,3 +1,4 @@
+import { useStartupPhase } from '@/components/desktop/startupTiming'
 import { VestryLogoShimmer } from '@/components/brand/VestryLogoShimmer'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { hasPendingOnboardingCompletion } from '@/shared/userStorage'
@@ -33,6 +34,7 @@ export function OnboardingGate() {
     queryFn: onboardingApi.getState,
     enabled: Boolean(userId),
   })
+  useStartupPhase('workspace_ready', stateQuery.data?.status === 'completed')
   const startMutation = useMutation({
     mutationFn: onboardingApi.start,
     onSuccess: (state) => queryClient.setQueryData(onboardingQueryKey(userId), state),
@@ -54,9 +56,11 @@ export function OnboardingGate() {
   )
 
   if (
-    stateQuery.isPending ||
-    stateQuery.data?.status === 'not_started' ||
-    startMutation.isPending
+    !stateQuery.isError &&
+    !startMutation.isError &&
+    (stateQuery.isPending ||
+      stateQuery.data?.status === 'not_started' ||
+      startMutation.isPending)
   ) {
     return (
       <output

@@ -16,6 +16,6 @@ export interface ExpenseOverviewDayCategory {
   amount: number
   /** Ledger category UUID when known; aligns breakdown with transaction rows */
   category_id?: string | null
-  /** Persisted Lucide icon name from Category row; matches transaction list */
+  /** Persisted category icon key; matches transaction list */
   icon_key?: string | null
 }

@@ -12,7 +12,7 @@ import {
   UpdateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse,
   UpdateAutomationAutomationsAutomationIdPatchResponse,
 } from '@/shared/api/generated/zod'
-import type { z } from 'zod'
+import { z } from 'zod'
 import type {
   Automation,
   AutomationAttempt,
@@ -29,6 +29,10 @@ import type {
 } from './types'
 
 const AUTOMATIONS_BASE = '/automations'
+const AutomationOverviewSchema = z.object({
+  automations: ListAutomationsAutomationsGetResponse.shape.automations,
+  runs: ListAutomationRunsAutomationsAutomationIdRunsGetResponse.shape.runs,
+})
 
 type ParsedAutomation = z.infer<typeof GetAutomationAutomationsAutomationIdGetResponse>
 type ParsedAutomationRun = z.infer<
@@ -202,7 +206,11 @@ export async function listAutomationRuns(automationId: string, runId?: string, s
     signal
   )
   const response = ListAutomationRunsAutomationsAutomationIdRunsGetResponse.parse(raw)
-  for (const run of response.runs) {
+  return validatedAutomationRuns(response.runs)
+}
+
+function validatedAutomationRuns(runs: ParsedAutomationRun[]): AutomationRun[] {
+  for (const run of runs) {
     for (const evidence of run.trigger_evidence_snapshot ?? []) {
       for (const input of evidence.derivation?.inputs ?? []) {
         if ((input.locator == null) === (input.alias == null)) {
@@ -211,7 +219,16 @@ export async function listAutomationRuns(automationId: string, runId?: string, s
       }
     }
   }
-  return response.runs.map(normalizeAutomationRun)
+  return runs.map(normalizeAutomationRun)
+}
+
+export async function readAutomationOverview(signal?: AbortSignal) {
+  const raw = await customFetch<unknown>(`${AUTOMATIONS_BASE}/overview`, { method: 'GET' }, signal)
+  const response = AutomationOverviewSchema.parse(raw)
+  return {
+    automations: response.automations.map(normalizeAutomation),
+    runs: validatedAutomationRuns(response.runs),
+  }
 }
 
 export async function getAutomationMemory(automationId: string): Promise<AutomationMemory> {

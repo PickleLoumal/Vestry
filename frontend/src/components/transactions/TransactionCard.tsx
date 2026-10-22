@@ -1,3 +1,5 @@
+import { BalanceScaleIcon, Calendar03Icon, Coins01Icon, HashtagIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import {
   TransactionAccountPill,
   TransactionCategoryPill,
@@ -7,10 +9,10 @@ import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { BalanceScaleIcon, Calendar03Icon, Coins01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
-import { Pencil, Trash2 } from 'lucide-react'
-import { type KeyboardEvent, memo } from 'react'
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import type { VestryIconName } from '@/components/icons/vestryIconCatalog'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
+import { type KeyboardEvent, type ReactNode, memo } from 'react'
 import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
@@ -18,8 +20,7 @@ import { RecurringChargeCount } from '../subscriptions/RecurringChargeCount'
 import { SubscriptionBrandMark } from '../subscriptions/SubscriptionBrandMark'
 import { useSubscriptionYearChargeCount } from '../subscriptions/ledger'
 import { useDeleteTransaction } from './api'
-import { resolveCategoryIcon } from './categoryResolve'
-import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from './categoryUi'
+import { resolveTransactionCategory, type TransactionCategoryRecord, type TransactionCategoryPresentation } from './categoryResolve'
 import {
   type TransactionResponse,
   isBalanceReconciliationTransaction,
@@ -52,11 +53,16 @@ function resolveInstallmentProgress(
   return { current, total }
 }
 
+export type TransactionMetaField = 'category' | 'source' | 'destination' | 'money' | `tag:${string}`
+
 interface TransactionCardProps {
   transaction: TransactionResponse
-  categoryColor?: string | null
+  category?: TransactionCategoryRecord | null
   accountsById?: ReadonlyMap<string, TransactionAccountMeta>
   onEdit?: (transaction: TransactionResponse) => void
+  layout?: 'default' | 'compact'
+  subscriptionChargeCount?: number | null
+  renderMetadata?: (field: TransactionMetaField, content: ReactNode) => ReactNode
   className?: string
 }
 
@@ -64,6 +70,10 @@ interface TransactionCardProps {
 
 function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: string }) {
   const count = useSubscriptionYearChargeCount(subscriptionId)
+  return <SubscriptionChargeCount count={count} />
+}
+
+function SubscriptionChargeCount({ count }: { count: number | null }) {
   if (count === null) return null
   return (
     <RecurringChargeCount
@@ -77,11 +87,9 @@ function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: strin
  * Leading mark — the row's identity at a glance:
  * subscription charges show the vendor brand icon, installments a schedule glyph,
  * transfers the exchange glyph, reconciliations a scale; everything else falls
- * back to its category icon. Category marks use the journal's muted steel-blue
- * rounded-square identity surface; special journal marks use the same geometry
- * with their own restrained semantic tones.
+ * back to its category icon. Vestry marks sit directly on the row surface.
  */
-function TransactionMark({ transaction }: { transaction: TransactionResponse }) {
+function TransactionMark({ transaction, category }: { transaction: TransactionResponse; category: TransactionCategoryPresentation }) {
   const kind = transaction.entry_kind ?? ''
   const type = transaction.type
 
@@ -101,40 +109,40 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
 
   let specialMark:
     | {
-        icon: IconSvgElement
+        icon: VestryIconName
+        classicIcon: IconSvgElement
         kind: 'installment' | 'installment_fee' | 'installment_adjustment' | 'reconciliation' | 'transfer'
-        className: string
       }
     | undefined
   if (transaction.installment_kind === 'charge' || kind === 'installment_charge') {
     specialMark = {
-      icon: Calendar03Icon,
+      icon: 'fin_installment_steps',
+      classicIcon: Calendar03Icon,
       kind: 'installment',
-      className: 'bg-purple-soft text-purple-ink',
     }
   } else if (transaction.installment_kind === 'fee') {
     specialMark = {
-      icon: Coins01Icon,
+      icon: 'bank_financial_fees',
+      classicIcon: Coins01Icon,
       kind: 'installment_fee',
-      className: 'bg-sky-soft text-sky-ink',
     }
   } else if (transaction.installment_kind === 'adjustment') {
     specialMark = {
-      icon: BalanceScaleIcon,
+      icon: 'fin_reconciliation_candidate_c1',
+      classicIcon: BalanceScaleIcon,
       kind: 'installment_adjustment',
-      className: 'bg-blue-soft text-blue-ink',
     }
   } else if (kind === 'reconciliation') {
     specialMark = {
-      icon: BalanceScaleIcon,
+      icon: 'fin_reconciliation_candidate_c1',
+      classicIcon: BalanceScaleIcon,
       kind: 'reconciliation',
-      className: 'bg-amber-soft text-amber-ink',
     }
   } else if (type === 'transfer' || kind === 'fx_exchange') {
     specialMark = {
-      icon: ArrowLeftRightIcon,
+      icon: 'fin_exchange',
+      classicIcon: ArrowLeftRightIcon,
       kind: 'transfer',
-      className: 'bg-blue-soft text-blue-ink',
     }
   }
 
@@ -142,33 +150,23 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
     return (
       <span
         data-transaction-special-mark={specialMark.kind}
-        className={cn(
-          'flex size-6 shrink-0 items-center justify-center rounded-md',
-          specialMark.className
-        )}
+        className="flex size-6 shrink-0 items-center justify-center"
         role="img"
         aria-label={specialMark.kind.replaceAll('_', ' ')}
         title={specialMark.kind.replaceAll('_', ' ')}
       >
-        <HugeiconsIcon icon={specialMark.icon} size={12} strokeWidth={1.7} />
+        <VestryIcon name={specialMark.icon} size={20} classicIcon={specialMark.classicIcon} classicSize={12} />
       </span>
     )
   }
 
-  const categoryDisplay =
-    transaction.category_path ?? transaction.category_name ?? transaction.category
-  const categoryMeta = splitCategoryPath(categoryDisplay)
-  const CategoryIcon = resolveCategoryIcon({
-    iconKey: transaction.category_icon_key,
-    label: categoryMeta?.parent,
-  })
   return (
     <span
       data-transaction-category-mark
-      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-transaction-icon-surface"
+      className="flex size-6 shrink-0 items-center justify-center"
       aria-hidden
     >
-      <CategoryIcon {...CATEGORY_ICON_DISPLAY} size={12} className="text-sky-ink" />
+      <CategoryIconPreview iconKey={category.iconKey} name={category.name} color={category.color} size={20} />
     </span>
   )
 }
@@ -182,16 +180,17 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
  */
 export const TransactionCard = memo(function TransactionCard({
   transaction,
-  categoryColor,
+  category,
   accountsById,
   onEdit,
+  layout = 'default',
+  renderMetadata,
+  subscriptionChargeCount,
   className,
 }: TransactionCardProps) {
-  const deleteTransaction = useDeleteTransaction()
   const readOnly = isBalanceReconciliationTransaction(transaction)
   const canEdit = !readOnly && Boolean(onEdit)
-  const categoryDisplay =
-    transaction.category_path ?? transaction.category_name ?? transaction.category
+  const categoryPresentation = resolveTransactionCategory(transaction, category)
   const visibleTags = (transaction.tags ?? []).filter(Boolean)
   const installmentProgress = resolveInstallmentProgress(transaction)
   const subscriptionId =
@@ -211,17 +210,7 @@ export const TransactionCard = memo(function TransactionCard({
     sourceAccount?.system_purpose === 'installment_adjustment_contra' ||
     (!sourceAccount && /^(Reconciliation|Installment Adjustment) · /.test(transaction.source_account ?? ''))
 
-  const handleDelete = async () => {
-    if (!confirm('Delete this transaction?')) return
-
-    try {
-      await deleteTransaction.mutateAsync(transaction)
-    } catch (error) {
-      console.error('Failed to delete transaction:', error)
-      toast.error(error instanceof Error ? error.message : 'Could not delete transaction.')
-    }
-  }
-
+  const meta = renderMetadata ?? ((_field: TransactionMetaField, content: ReactNode) => content)
   const reportingCurrency = transaction.reporting_currency ?? transaction.currency
   const reportingAmount =
     typeof transaction.amount_base === 'number' && Number.isFinite(transaction.amount_base)
@@ -237,7 +226,7 @@ export const TransactionCard = memo(function TransactionCard({
     if (canEdit) onEdit?.(transaction)
   }
   const handleOpenEditKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!canEdit || (event.key !== 'Enter' && event.key !== ' ')) return
+    if (event.target !== event.currentTarget || !canEdit || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
     onEdit?.(transaction)
   }
@@ -248,19 +237,21 @@ export const TransactionCard = memo(function TransactionCard({
       tabIndex={canEdit ? 0 : undefined}
       className={cn(
         'group flex items-center gap-3 py-3.5 transition-colors',
+        layout === 'compact' && 'h-11 min-w-0 gap-1.5 py-0',
         canEdit ? 'cursor-pointer' : 'cursor-default',
         className
       )}
       onClick={handleOpenEdit}
       onKeyDown={handleOpenEditKeyDown}
     >
-      <TransactionMark transaction={transaction} />
+      <TransactionMark transaction={transaction} category={categoryPresentation} />
 
       {/* Transaction identity and metadata share one line. */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <div
           className={cn(
             'min-w-0 max-w-[45%] shrink text-[13px] font-medium leading-snug',
+            layout === 'compact' && 'max-w-none flex-1',
             installmentProgress || subscriptionId ? 'flex items-center gap-1.5' : 'truncate',
             readOnly ? 'text-muted-foreground' : 'text-foreground'
           )}
@@ -287,64 +278,84 @@ export const TransactionCard = memo(function TransactionCard({
               <span className="min-w-0 truncate">
                 {transaction.description || transaction.subscription_name || '\u2014'}
               </span>
-              <SubscriptionYearChargeCount subscriptionId={subscriptionId} />
+              {subscriptionChargeCount === undefined ? <SubscriptionYearChargeCount subscriptionId={subscriptionId} /> : <SubscriptionChargeCount count={subscriptionChargeCount} />}
             </>
           ) : (
             transaction.description || (readOnly ? 'Balance reconciliation' : '\u2014')
           )}
         </div>
         <div
-          className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle"
+          className={cn(
+            'vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-subtle',
+            layout === 'compact' && 'ml-auto max-w-[60%] flex-none gap-1.5'
+          )}
           data-transaction-meta
         >
-          <TransactionCategoryPill display={categoryDisplay} color={categoryColor} />
+          {categoryPresentation.label ? meta('category', <TransactionCategoryPill category={categoryPresentation} />) : null}
           {readOnly || transaction.installment_kind === 'adjustment' ? (
-            <TransactionAccountPill
+            meta(systemEntryUsesDestination ? 'destination' : 'source', <TransactionAccountPill
+              muted={layout === 'compact'}
               account={systemEntryUsesDestination ? destinationAccount : sourceAccount}
               accountId={systemEntryUsesDestination ? transaction.destination_account_id : transaction.source_account_id}
               fallback={systemEntryUsesDestination ? transaction.destination_account : transaction.source_account}
-            />
+            />)
           ) : type === 'transfer' && (hasSourceAccount || hasDestinationAccount) ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              <TransactionAccountPill
+              {meta('source', <TransactionAccountPill
+              muted={layout === 'compact'}
                 account={sourceAccount}
                 accountId={transaction.source_account_id}
                 fallback={transaction.source_account}
-              />
-              <HugeiconsIcon
-                icon={ArrowLeftRightIcon}
-                className="size-3 shrink-0"
-                strokeWidth={1.5}
-                aria-hidden
-              />
+              />)}
+              <VestryIcon name="fin_exchange" size={12} classicIcon={ArrowLeftRightIcon} className="shrink-0" />
               {hasDestinationAccount ? (
-                <TransactionAccountPill
+                meta('destination', <TransactionAccountPill
+              muted={layout === 'compact'}
                   account={destinationAccount}
                   accountId={transaction.destination_account_id}
                   fallback={transaction.destination_account}
-                />
+                />)
               ) : (
                 <span className="truncate">{'\u2014'}</span>
               )}
             </span>
           ) : hasSourceAccount ? (
-            <TransactionAccountPill
+            meta('source', <TransactionAccountPill
+              muted={layout === 'compact'}
               account={sourceAccount}
               accountId={transaction.source_account_id}
               fallback={transaction.source_account}
-            />
+            />)
           ) : null}
           {visibleTags.length > 0 ? (
             <span className="flex min-w-0 items-center gap-1.5">
-              {visibleTags.slice(0, 3).map((tag) => (
-                <span key={tag} className="max-w-[7rem] truncate">
-                  #{tag}
-                </span>
+              {(layout === 'compact' ? visibleTags : visibleTags.slice(0, 3)).map((tag) => (
+                <span key={tag} data-meta-kind="tag">{meta(`tag:${tag}`, <span title={tag} className={cn('inline-flex min-w-0 max-w-[7rem] items-center', layout === 'compact' && 'gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px]')}>
+                  {layout === 'compact' ? (
+                    <HugeiconsIcon icon={HashtagIcon} size={12} strokeWidth={1.7} className="shrink-0" aria-hidden />
+                  ) : '#'}
+                  <span className="min-w-0 truncate">{tag}</span>
+                </span>)}</span>
               ))}
-              {visibleTags.length > 3 ? (
+              {layout !== 'compact' && visibleTags.length > 3 ? (
                 <span className="shrink-0 tabular-nums">+{visibleTags.length - 3}</span>
               ) : null}
             </span>
+          ) : null}
+          {layout === 'compact' && shouldShowOriginalAmount ? (
+            <span data-meta-kind="money">{meta('money', <span
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 px-2 py-0.5 text-[12px] leading-4 tabular-nums text-secondary-text"
+              aria-label={`Original amount in ${originalCurrency}`}
+              title={`Original amount in ${originalCurrency}`}
+            >
+              <CurrencyFlag code={originalCurrency} variant="small" appearance="picker" className="size-3" />
+              <MoneyParts
+                amount={originalAmount}
+                currency={originalCurrency}
+                options={TX_LIST_DECIMALS}
+                sign={amountSign}
+              />
+            </span>)}</span>
           ) : null}
         </div>
       </div>
@@ -364,29 +375,18 @@ export const TransactionCard = memo(function TransactionCard({
                 aria-label="Edit transaction"
                 title="Edit transaction"
               >
-                <Pencil className="size-3" />
+                <VestryIcon name="pencil" size={16} />
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                void handleDelete()
-              }}
-              disabled={deleteTransaction.isPending}
-              className="inline-flex size-6 items-center justify-center rounded-md text-subtle transition-colors hover:bg-muted hover:text-rose-ink disabled:opacity-40"
-              aria-label="Delete transaction"
-              title="Delete transaction"
-            >
-              <Trash2 className="size-3" />
-            </button>
+            <DeleteTransactionButton transaction={transaction} />
           </div>
         ) : null}
-        <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+        <div className={cn('flex items-center gap-2 whitespace-nowrap tabular-nums', layout === 'compact' && 'min-w-[84px] justify-end')}>
           <span
             className={cn(
               'text-[14px] font-normal tracking-tight',
-              readOnly ? 'text-muted-foreground' : 'text-foreground'
+              readOnly ? 'text-muted-foreground' : 'text-foreground',
+              layout === 'compact' && 'text-[13px]'
             )}
           >
             <MoneyParts
@@ -396,7 +396,7 @@ export const TransactionCard = memo(function TransactionCard({
               sign={amountSign}
             />
           </span>
-          {shouldShowOriginalAmount ? (
+          {layout !== 'compact' && shouldShowOriginalAmount ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
@@ -425,3 +425,22 @@ export const TransactionCard = memo(function TransactionCard({
     </div>
   )
 })
+
+function DeleteTransactionButton({ transaction }: { transaction: TransactionResponse }) {
+  const deleteTransaction = useDeleteTransaction()
+  const handleDelete = async () => {
+    if (!confirm('Delete this transaction?')) return
+
+    try {
+      await deleteTransaction.mutateAsync(transaction)
+    } catch (error) {
+      console.error('Failed to delete transaction:', error)
+      toast.error(error instanceof Error ? error.message : 'Could not delete transaction.')
+    }
+  }
+
+  return <button type="button" onClick={(event) => { event.stopPropagation(); void handleDelete() }}
+    disabled={deleteTransaction.isPending}
+    className="inline-flex size-6 items-center justify-center rounded-md text-subtle hover:bg-muted hover:text-rose-ink disabled:opacity-40"
+    aria-label="Delete transaction" title="Delete transaction"><VestryIcon name="trash" size={16} /></button>
+}

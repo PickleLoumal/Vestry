@@ -456,26 +456,12 @@ export function useTransactionCategoryBreakdown(
   })
 }
 
-/** Warm every range-bound Overview surface so preset switches are cache-only. */
+/** Warm Overview metrics for a preset range. */
 export async function prefetchOverviewRangeData(
   queryClient: QueryClient,
-  {
-    startDate,
-    endDate,
-    recentActivityLimit,
-  }: { startDate: string; endDate: string; recentActivityLimit: number }
+  { startDate, endDate }: { startDate: string; endDate: string }
 ) {
-  const recentParams = {
-    page: 1,
-    limit: recentActivityLimit,
-    startDate,
-    endDate,
-  }
-
-  await Promise.all([
-    queryClient.prefetchQuery(overviewPeriodQueryOptions(startDate, endDate)),
-    queryClient.prefetchQuery(transactionsListQueryOptions(recentParams)),
-  ])
+  await queryClient.prefetchQuery(overviewPeriodQueryOptions(startDate, endDate))
 }
 
 export type UseQuantDeepscanOptions = {

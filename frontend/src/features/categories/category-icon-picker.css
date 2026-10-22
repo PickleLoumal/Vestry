@@ -1,0 +1,8 @@
+[data-icon-picker-scroll] {
+  --picker-fade-top: 0px;
+  --picker-fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--picker-fade-top), #000 calc(100% - var(--picker-fade-bottom)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--picker-fade-top), #000 calc(100% - var(--picker-fade-bottom)), transparent);
+}
+[data-icon-picker-scroll][data-top-fade="true"] { --picker-fade-top: 36px; }
+[data-icon-picker-scroll][data-bottom-fade="true"] { --picker-fade-bottom: 36px; }

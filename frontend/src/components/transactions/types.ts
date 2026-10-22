@@ -27,7 +27,7 @@ export interface CategoryOption {
   is_budgetable?: boolean
   notes?: string | null
   color?: string | null
-  /** Lucide React export name (PascalCase), e.g. ShoppingBag */
+  /** Vestry icon key, e.g. vestry:shopping */
   icon_key?: string | null
 }
 

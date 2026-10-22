@@ -647,6 +647,37 @@ class AccountResponse(BaseModel):
     )
 
 
+class AccountIdentity(BaseModel):
+    """Account labels and classification without balance or billing analytics."""
+
+    model_config = ConfigDict(strict=True)
+
+    id: str
+    name: str
+    type: str
+    currency_code: str
+    card_network: str = "generic"
+    card_last4: str | None = None
+    is_system: bool = False
+    system_purpose: str | None = None
+    managed_by_goal_id: str | None = None
+
+
+class AccountIdentitiesResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    data: list[AccountIdentity]
+    count: int = Field(ge=0)
+
+
+class AccountArchiveStateResponse(BaseModel):
+    """Archive identities for card state; no balance or billing projection."""
+
+    model_config = ConfigDict(strict=True)
+
+    archived_account_ids: list[str]
+
+
 class AccountListResponse(BaseModel):
     """Typed account collection returned by the canonical list endpoint."""
 

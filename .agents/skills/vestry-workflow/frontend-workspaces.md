@@ -232,10 +232,14 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 - Budget history uses the shared `DailyPaceChart` for the previous six months,
   current month, and next five months, without a date-range picker. Actuals use
   neutral bars; the current month uses Account detail’s shared blue gradient.
-  The current-month remainder uses canonical Budget pace; future months use an
-  explicitly labeled completed-month-average estimate in pale bars.
+  Completed-month bars layer full-month spending behind spending through the
+  same day of month. The current-month remainder uses canonical Budget pace;
+  future months use the previous six completed months' median spending in pale bars.
+  Category details reuse this monthly chart and the same batched history snapshot.
 - Average/reference lines use completed months only; current-month pace and
   projection stay separately labeled.
+- On desktop, Budget history occupies the wider left column and Monthly pace
+  the narrower right column, with an AI insight area reserved below its metrics.
 - Match Overview section/surface language. Pace KPIs and projected markers are
   explanatory financial signals, not decorative cards.
 - History bars are keyboard-selectable and expose accessible tooltips. Month

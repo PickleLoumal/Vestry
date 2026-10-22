@@ -18,9 +18,9 @@ import {
   ArrowUpIcon,
   CalendarIcon,
   Crosshair2Icon,
-  TokensIcon,
 } from '@radix-ui/react-icons'
-import { PlaneTakeoff, Receipt, Wallet } from 'lucide-react'
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import { PlaneTakeoff, Receipt, Wallet } from '@/components/icons/AppIcons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 function ProseSpan({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -471,7 +471,7 @@ export function buildChatPageSummary({
       <ProseSpan>Income-stable runway stands at </ProseSpan>
       <MetricSpan icon={PlaneTakeoff}>{runwayDisplay}</MetricSpan>
       <ProseSpan>; net worth is </ProseSpan>
-      <MetricSpan icon={TokensIcon}>{formatMoney(netWorth, currency)}</MetricSpan>
+      <MetricSpan leading={<VestryIcon name="wallet_horizontal_unified_stroke" size={14} />}>{formatMoney(netWorth, currency)}</MetricSpan>
       <ProseSpan>, and liabilities are </ProseSpan>
       <MetricSpan icon={Receipt}>{formatMoney(liabilities, currency)}</MetricSpan>
       <ProseSpan>.</ProseSpan>

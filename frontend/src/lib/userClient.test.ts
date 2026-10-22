@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const getSupabaseAccessTokenMock = vi.hoisted(() => vi.fn())
+const getSupabaseAccessContextMock = vi.hoisted(() => vi.fn())
+const getSupabaseStoredUserIdMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseAccessToken: getSupabaseAccessTokenMock,
+  getSupabaseAccessContext: getSupabaseAccessContextMock,
+  getSupabaseStoredUserId: getSupabaseStoredUserIdMock,
 }))
 
 import { UserApiError, onUserUnauthorized, userClient } from './userClient'
@@ -70,7 +74,9 @@ describe('userClient', () => {
       removeItem: vi.fn((key: string) => storage.delete(key)),
       clear: vi.fn(() => storage.clear()),
     })
+    getSupabaseStoredUserIdMock.mockReturnValue(null)
     getSupabaseAccessTokenMock.mockResolvedValue('supabase-access-token')
+    getSupabaseAccessContextMock.mockResolvedValue({ accessToken: 'supabase-access-token', userId: null })
   })
 
   afterEach(() => {
@@ -78,6 +84,8 @@ describe('userClient', () => {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
     getSupabaseAccessTokenMock.mockReset()
+    getSupabaseAccessContextMock.mockReset()
+    getSupabaseStoredUserIdMock.mockReset()
   })
 
   it('sends product requests to the configured API base URL with Supabase bearer auth', async () => {
@@ -119,6 +127,39 @@ describe('userClient', () => {
     expect(calls[0]?.init.credentials).toBe('include')
   })
 
+  it('reuses only a server-validated local session for the same SDK identity', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    getSupabaseAccessContextMock.mockResolvedValue({ accessToken: 'token', userId: 'current' })
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { id: 'current', username: 'verified' }))
+    await expect(userClient.syncLocalSession()).resolves.toEqual({ id: 'current', username: 'verified' })
+    expect(calls.map(call => call.url)).toEqual(['/auth/me'])
+    expect(new Headers(calls[0]?.init.headers).has('Authorization')).toBe(false)
+  })
+
+  it('exchanges credentials on account mismatch and never returns the old user on failure', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    getSupabaseAccessContextMock.mockResolvedValue({ accessToken: 'new-token', userId: 'new' })
+    const { calls } = captureFetch(async url => url === '/auth/me'
+      ? makeJsonResponse(200, { id: 'old' }) : makeJsonResponse(503, { detail: 'exchange failed' }))
+    await expect(userClient.syncLocalSession()).rejects.toMatchObject({ status: 503 })
+    expect(calls.map(call => call.url)).toEqual(['/auth/me', '/auth/session'])
+    expect(new Headers(calls[1]?.init.headers).get('Authorization')).toBe('Bearer new-token')
+  })
+
+  it.each([401, 503])('preserves restoration failure semantics for local status %s', async status => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    getSupabaseAccessContextMock.mockResolvedValue({ accessToken: 'token', userId: 'current' })
+    const { calls } = captureFetch(async url => url === '/auth/me'
+      ? makeJsonResponse(status, { detail: 'local unavailable' }) : makeJsonResponse(200, { id: 'current' }))
+    if (status === 401) {
+      await expect(userClient.syncLocalSession()).resolves.toEqual({ id: 'current' })
+      expect(calls.map(call => call.url)).toEqual(['/auth/me', '/auth/session'])
+    } else {
+      await expect(userClient.syncLocalSession()).rejects.toMatchObject({ status: 503 })
+      expect(calls.map(call => call.url)).toEqual(['/auth/me'])
+    }
+  })
+
   it('does not set JSON content-type for avatar FormData upload', async () => {
     const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
     const body = new FormData()
@@ -142,5 +183,53 @@ describe('userClient', () => {
     expect(handler).toHaveBeenCalledTimes(1)
     expect(handler.mock.calls[0]?.[0]).toMatchObject({ url: 'https://railway.test/auth/me' })
     off()
+  })
+})
+
+
+describe('local restoration while cloud refresh is pending', () => {
+  afterEach(() => {
+    globalThis.fetch = ORIGINAL_FETCH
+    vi.unstubAllEnvs()
+    getSupabaseStoredUserIdMock.mockReset()
+    getSupabaseAccessContextMock.mockReset()
+  })
+
+  it('restores a server-verified matching account without waiting for a cloud token', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    getSupabaseStoredUserIdMock.mockReturnValue('current')
+    getSupabaseAccessContextMock.mockImplementation(() => new Promise(() => {}))
+    const { calls } = captureFetch(async () => makeJsonResponse(200, { id: 'current' }))
+    await expect(userClient.syncLocalSession()).resolves.toEqual({ id: 'current' })
+    expect(calls.map(call => call.url)).toEqual(['/auth/me'])
+    expect(getSupabaseAccessContextMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['different-cookie', 'changed-account', 'signed-out', 'cookie-expired'])(
+    'requires the SDK exchange when %s', async scenario => {
+      vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+      getSupabaseStoredUserIdMock.mockReturnValue('current')
+      if (scenario === 'changed-account' || scenario === 'signed-out') {
+        getSupabaseStoredUserIdMock.mockReturnValueOnce('current')
+          .mockReturnValue(scenario === 'signed-out' ? null : 'next')
+      }
+      getSupabaseAccessContextMock.mockResolvedValue({ accessToken: 'fresh-token', userId: 'next' })
+      const { calls } = captureFetch(async url => url === '/auth/me'
+        ? makeJsonResponse(scenario === 'cookie-expired' ? 401 : 200, {
+          id: scenario === 'different-cookie' ? 'old' : 'current',
+        }) : makeJsonResponse(200, { id: 'next' }))
+      await expect(userClient.syncLocalSession()).resolves.toEqual({ id: 'next' })
+      expect(calls.map(call => call.url)).toEqual(['/auth/me', '/auth/session'])
+      expect(new Headers(calls[1]?.init.headers).get('Authorization')).toBe('Bearer fresh-token')
+    }
+  )
+
+  it('preserves a local service failure instead of exchanging or restoring an account', async () => {
+    vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
+    getSupabaseStoredUserIdMock.mockReturnValue('current')
+    const { calls } = captureFetch(async () => makeJsonResponse(503, { detail: 'unavailable' }))
+    await expect(userClient.syncLocalSession()).rejects.toMatchObject({ status: 503 })
+    expect(calls.map(call => call.url)).toEqual(['/auth/me'])
+    expect(getSupabaseAccessContextMock).not.toHaveBeenCalled()
   })
 })

@@ -44,6 +44,7 @@ from vestry.ledger.subscription_recurrence import (
 )
 from vestry.ledger.subscription_schedule_store import (
     load_subscription_schedule_state,
+    load_subscription_schedule_states,
     schedule_revision_from_model,
 )
 from vestry.ledger.tag_query import (
@@ -155,8 +156,13 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 .scalars()
                 .all()
             )
+            schedules = await load_subscription_schedule_states(
+                session, [row.id for row in rows]
+            )
             results = [
-                await self._serialize(session=session, row=row, as_of=as_of)
+                await self._serialize(
+                    session=session, row=row, as_of=as_of, schedule=schedules[row.id]
+                )
                 for row in rows
             ]
             return sorted(
@@ -471,10 +477,11 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                         "transaction_id": str(transaction.id),
                     }
                 )
+            schedules = await load_subscription_schedule_states(
+                session, [row.id for row in subscriptions]
+            )
             for subscription in subscriptions:
-                revisions, bindings, pauses = await load_subscription_schedule_state(
-                    session, subscription.id
-                )
+                revisions, bindings, pauses = schedules[subscription.id]
                 if any(
                     pause.paused_from <= as_of
                     and (pause.resumed_on is None or as_of < pause.resumed_on)
@@ -973,10 +980,13 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         session: Any,
         row: SubscriptionModel,
         as_of: date,
+        schedule=None,
     ) -> dict[str, Any]:
         await self._refresh_server_managed_fields(session=session, row=row)
-        revisions, bindings, pauses = await load_subscription_schedule_state(
-            session, row.id
+        revisions, bindings, pauses = (
+            schedule
+            if schedule is not None
+            else await load_subscription_schedule_state(session, row.id)
         )
         posted_dates = {binding.due_date for binding in bindings}
         projection = project_schedule(

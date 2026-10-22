@@ -1,7 +1,7 @@
 ---
 title: Troubleshoot transactions
 description: Diagnose missing activity, incorrect totals, transfer problems, and protected records.
-lastUpdated: 2026-10-06
+lastUpdated: 2026-10-17
 ---
 
 Start with the transaction's type, accounts, date, and ownership. These explain most differences between a row, an account balance, and a period summary.
@@ -14,14 +14,19 @@ Check:
 - profile timezone and date boundaries;
 - category and tag filters;
 - **is not** exclusion filters;
-- later pages in a long custom range;
+- later pages in a custom range longer than 62 days;
+- the 500-record display limit on presets and shorter custom ranges;
 - the account where the event was recorded.
 
 A managed row can remain in account history while being excluded from the Transactions income and expense summary.
 
+If a preset has reached 500 records, use a narrower range or filters, or select a custom range longer than 62 days and browse its pages. The summary can include records that are not currently visible.
+
 ## Totals do not match the visible row
 
 The top summary uses reporting-currency values and contains income and expense activity included for the selected period. It does not represent total account balances.
+
+Daily group subtotals describe loaded rows and do not apply the top summary’s income/expense exclusion rule. Do not add them together as proof of the full filtered period total.
 
 Check whether:
 

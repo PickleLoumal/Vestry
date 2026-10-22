@@ -124,6 +124,7 @@ export function CategoriesPage() {
         name?: string
         notes?: string | null
         color?: string | null
+        icon_key?: string | null
         parent_id?: string | null
       }
     ) => {
@@ -278,7 +279,7 @@ export function CategoriesPage() {
             <header className="mb-8">
               <h1
                 className="font-sans text-foreground [font-synthesis:none]"
-                style={{ fontSize: 24, fontWeight: 500, lineHeight: 1.33, letterSpacing: '-0.012em' }}
+                style={{ fontSize: 24, fontWeight: 'var(--font-weight-medium)', lineHeight: 1.33, letterSpacing: '-0.012em' }}
               >
                 Categories
               </h1>

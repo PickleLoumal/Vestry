@@ -35,6 +35,7 @@ class NotificationPage(BaseModel):
     items: list[Notification]
     next_cursor: int | None
     unread_count: int
+    next_snooze_seconds: float | None = None
 
 
 async def insert_event(
@@ -83,6 +84,10 @@ class NotificationStore:
         return await conn.fetchval(
             "SELECT COUNT(*) FROM memory.notifications "
             "WHERE user_id=$1 AND read_at IS NULL AND deleted_at IS NULL "
+            "AND NOT (category='automation' AND EXISTS ("
+            "SELECT 1 FROM memory.automation_runs ir JOIN memory.automations ia "
+            "ON ia.id=ir.automation_id WHERE ir.user_id=$1 AND ia.kind='system' "
+            "AND ir.id::text=split_part(event_key, ':', 2))) "
             "AND (snoozed_until IS NULL OR snoozed_until <= NOW())",
             user_id,
         )
@@ -112,6 +117,11 @@ class NotificationStore:
                     href, occurred_at, read_at, favorite, snoozed_until, source_id,
                     payment_amount, payment_currency, payment_date
                 FROM memory.notifications WHERE user_id=$1 AND deleted_at IS NULL
+                    AND NOT (category='automation' AND EXISTS (
+                    SELECT 1 FROM memory.automation_runs ir
+                    JOIN memory.automations ia ON ia.id=ir.automation_id
+                    WHERE ir.user_id=$1 AND ia.kind='system'
+                        AND ir.id::text=split_part(event_key, ':', 2)))
                     AND ($6::boolean OR snoozed_until IS NULL OR snoozed_until <= NOW())
                     AND (NOT $7::boolean OR favorite)
                     AND (cardinality($2::text[]) = 0 OR category=ANY($2::text[]))
@@ -165,10 +175,17 @@ class NotificationStore:
                     )
                     row["source_id"] = run["automation_id"]
             count = await self._unread_count(conn, user_id)
+            next_snooze_seconds = await conn.fetchval(
+                """SELECT EXTRACT(EPOCH FROM MIN(snoozed_until) - NOW())::float8
+                FROM memory.notifications WHERE user_id=$1 AND deleted_at IS NULL
+                    AND snoozed_until > NOW()""",
+                user_id,
+            )
         return NotificationPage(
             items=[Notification(**dict(row)) for row in rows[:limit]],
             next_cursor=rows[limit - 1]["id"] if len(rows) > limit else None,
             unread_count=count,
+            next_snooze_seconds=next_snooze_seconds,
         )
 
     async def mark_read(

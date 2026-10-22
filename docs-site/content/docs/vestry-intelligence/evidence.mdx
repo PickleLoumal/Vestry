@@ -1,7 +1,7 @@
 ---
 title: Evidence
 description: Inspect the facts and calculations behind an answer, then replay deterministic checks against its saved source proofs.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Evidence lets you inspect what an answer relied on. You can open an exact value to see where it came from, inspect the sources supporting a complete sentence, and replay deterministic checks against the information Vestry used when the answer was generated.
@@ -53,6 +53,12 @@ The action appears only when:
 A qualitative answer with no eligible cited numbers does not show the action.
 
 While verification runs, the applicable values display an amber wave. Vestry saves the result with the interaction, so the latest result for the same answer and proof set can be restored when the session is reopened.
+
+### If the verification request fails
+
+**Could not verify citations** means the request did not complete successfully. It is different from a returned **Failed** result, which reports a mismatch in the saved evidence. Resolve the connection or reported request error, then select the shield again. The button is disabled while a verification request is pending.
+
+An earlier displayed result can remain after a failed retry. Read it as the earlier result for that saved answer, not confirmation that the latest request succeeded. A missing result establishes neither a pass nor a failed calculation.
 
 ### What the replay checks
 
@@ -211,11 +217,10 @@ Amounts, percentages, durations, and other quantities in the current request can
 
 Where available, user Evidence retains the quoted value, its range in the message, and a content hash for that message. If the source proof is unavailable, the item remains user-supplied or unverifiable.
 
-### Memory and Dream
+### Remembered context
 
-Memory and Dream provide durable context about preferences, circumstances, and goals. They are not automatically promoted to current ledger truth.
+Memory provides durable context about preferences, circumstances, and goals. They are not automatically promoted to current ledger truth.
 
-Exact Dream values preserve their stored Decimal identity and use controlled rounding when projected into a supported display or calculation. That prevents a profile revision from drifting merely because a financial value requires a different display precision; it does not upgrade the value into current-ledger Evidence.
 
 If an answer needs an exact financial value, Vestry must obtain current Evidence from an authoritative read or clearly state that the analysis is conditional on the information you supplied.
 

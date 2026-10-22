@@ -1,3 +1,4 @@
+import { BookOpen02Icon } from '@hugeicons/core-free-icons'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -36,4 +37,17 @@ describe('AccountsWorkspaceHeader', () => {
     expect(onClick).toHaveBeenCalledOnce()
     expect(screen.getByText('statement.csv')).toBeInTheDocument()
   })
+})
+
+// Explicit page-level icons must use the same artwork as the sidebar/tab metadata.
+it('migrates explicit Memory and inferred Overview icons to original colored SVGs', () => {
+  const { container, rerender } = render(
+    <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Memory', icon: BookOpen02Icon }]} />
+  )
+  const memory = container.querySelector('[data-vestry-icon="ui_book_open"]') as HTMLElement
+  expect(memory).not.toBeNull()
+  expect(memory).toHaveAttribute('data-vestry-icon', 'ui_book_open')
+  expect(memory.style.mask).toBe('')
+  rerender(<AccountsWorkspaceHeader breadcrumbs={[{ label: 'Overview' }]} />)
+  expect(container.querySelector('[data-vestry-icon="housing"]')).not.toBeNull()
 })

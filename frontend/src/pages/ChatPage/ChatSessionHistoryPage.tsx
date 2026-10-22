@@ -9,7 +9,7 @@ import {
 } from '@/pages/ChatPage/chatStreamUtils'
 import { Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Plus } from 'lucide-react'
+import { Plus } from '@/components/icons/AppIcons'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ChatSessionSidebar } from './ChatSessionSidebar'

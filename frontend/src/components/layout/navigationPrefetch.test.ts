@@ -31,6 +31,13 @@ afterEach(() => {
 })
 
 describe('navigation first-screen queries', () => {
+  it('warms account identities on Quant without requesting balance analytics', async () => {
+    const value = client()
+    await prefetchNavigationData(value, '/quant', 'Asia/Hong_Kong', 'user')
+    expect(fetcher.mock.calls.some(([url]) => url === '/accounts/identities')).toBe(true)
+    expect(fetcher.mock.calls.some(([url]) => url === '/accounts/')).toBe(false)
+  })
+
   it('warms the saved custom range, filters and page using the same cache entry as the page', async () => {
     const value = client()
     const view = transactionListView({

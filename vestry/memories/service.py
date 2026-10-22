@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -24,6 +25,9 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDone,
     ResponseCompleted,
 )
+from vestry.infrastructure.clients.responses_types import (
+    response_terminal_disposition as _response_terminal_disposition,
+)
 from vestry.infrastructure.sentry_telemetry import (
     diagnostic_user_scope,
     resolve_diagnostic_user,
@@ -32,7 +36,6 @@ from vestry.infrastructure.sentry_telemetry import (
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.runtime_context import set_runtime_identity
-from vestry.runtime.loop.model_loop import _response_terminal_disposition
 from vestry.runtime.loop_state import LOOP_STATE_SCHEMA_VERSION
 from vestry.runtime.model_routing.catalog import ModelSlot
 from vestry.runtime.model_routing.clients import resolve_provider_client
@@ -67,7 +70,6 @@ from .rollout import redact_secrets, serialize_tiered_input, token_limit
 from .store import PHASE2, STAGE1, MemoryBudgetExceeded, MemoryStore
 from .text import truncate_text
 from .verification import verify_knowledge
-from .worker import consolidate
 from .workspace import (
     clear_workspace,
     ensure_layout,
@@ -184,6 +186,21 @@ class Memories:
             if self.config.use_memories and wiki.preferences(root).use_in_answers
             else []
         )
+
+    def language_context(self, user_id: str) -> list[dict[str, str]]:
+        """Read language-related knowledge without Chat's tool-reading protocol."""
+        root = self.files(user_id).root
+        if not self.config.use_memories or not wiki.preferences(root).use_in_answers:
+            return []
+        return [
+            {"title": page.title, "text": page.body}
+            for page in wiki.pages(root)
+            if re.search(
+                r"\blanguages?\b|语言|語言",
+                "\n".join((page.title, page.summary, *page.aliases)),
+                re.IGNORECASE,
+            )
+        ]
 
     async def readiness(self, user_id: str, minimum: int = 20) -> dict:
         if not 1 <= minimum <= 4096:
@@ -666,6 +683,8 @@ class Memories:
         user_requested: bool = False,
         organization: wiki.WikiOrganization | None = None,
     ) -> str:
+        from .worker import consolidate
+
         run_id = organization.id if organization else str(uuid4())
         diagnostics = {"run_id": run_id, "user_id": user_id, "stage": "memory_claim"}
         worker_id = worker_id or str(uuid4())

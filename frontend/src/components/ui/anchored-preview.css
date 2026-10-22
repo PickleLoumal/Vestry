@@ -8,8 +8,8 @@
   padding: 8px;
   font-size: 13px;
   line-height: 20px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-weight: 430;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  font-weight: calc(430 + var(--vestry-font-weight-offset, 0));
   box-shadow: 0 0 0 .5px var(--border), 0 8px 16px -4px #0000001f;
   overflow: hidden;
   pointer-events: none;

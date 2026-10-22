@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
+import * as http from 'node:http'
 import * as net from 'node:net'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
@@ -192,7 +193,8 @@ export class SidecarManager {
       process.env.VESTRY_DESKTOP_API_PORT,
       DEFAULT_API_PORT
     ),
-    private readonly allowAttachToExisting = true
+    private readonly allowAttachToExisting = true,
+    private readonly socketPath?: string
   ) {}
 
   getStatus(): SidecarStatus {
@@ -215,6 +217,7 @@ export class SidecarManager {
   /** Resolves when the API is ready (or rejects on fatal startup error). */
   waitUntilReady(timeoutMs = 120_000): Promise<SidecarStatus> {
     if (this.status.state === 'ready') return Promise.resolve(this.getStatus())
+    if (this.status.state === 'failed') return Promise.reject(new Error(this.status.lastError ?? 'Backend failed to start'))
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.readyResolvers = this.readyResolvers.filter((resolver) => resolver !== finish)
@@ -236,7 +239,7 @@ export class SidecarManager {
   async ensureReady(secretsEnv: Record<string, string | undefined>): Promise<void> {
     const apiPort = this.preferredApiPort()
     const healthUrl = `http://127.0.0.1:${apiPort}/ready`
-    const probe = await probeSidecar(healthUrl)
+    const probe = await probeSidecar(healthUrl, this.socketPath)
     const expectedBuildId = secretsEnv.VESTRY_DESKTOP_BUILD_ID ?? null
     if (
       this.allowAttachToExisting &&
@@ -254,7 +257,15 @@ export class SidecarManager {
     const managedSidecarListener =
       preferredPortOccupied &&
       (await hasOnlyManagedSidecarListeners(apiPort, this.dataHome))
-    if (probe.reachable || preferredPortOccupied || managedSidecarProcessPresent) {
+    let ownedRendererListener = false
+    if (this.socketPath && preferredPortOccupied && !managedSidecarListener) {
+      const listeners = await listenerPidsOnPort(apiPort)
+      if (listeners.some(pid => pid !== process.pid)) {
+        throw new Error(`Port ${apiPort} is occupied by another process; Vestry's saved address must remain unchanged`)
+      }
+      ownedRendererListener = listeners.length > 0
+    }
+    if (probe.reachable || (preferredPortOccupied && !ownedRendererListener) || managedSidecarProcessPresent) {
       if (
         !probe.isVestry &&
         !managedSidecarListener &&
@@ -262,7 +273,7 @@ export class SidecarManager {
       ) {
         throw new Error(`Port ${apiPort} is occupied by a non-Vestry service`)
       }
-      if (!this.allowAttachToExisting && preferredPortOccupied && !managedSidecarListener) {
+      if (!this.allowAttachToExisting && preferredPortOccupied && !managedSidecarListener && !ownedRendererListener) {
         throw new Error(
           `Port ${apiPort} is occupied by another process; Vestry's saved address must remain unchanged`
         )
@@ -277,7 +288,13 @@ export class SidecarManager {
               : 'health-probe'
           } ---\n`
       )
-      if (managedSidecarProcessPresent) {
+      if (this.socketPath && managedSidecarProcessPresent) {
+        // Python owns its session and Unix socket; Electron owns the TCP host.
+        // A backend replacement must neither wait for nor stop that host.
+        for (const pid of managedSidecarPids) await terminateOwnedSession(this.paths.python, pid, 10_000)
+      } else if (this.socketPath && !managedSidecarListener) {
+        throw new Error('Refusing to replace an unidentified backend socket owner')
+      } else if (managedSidecarProcessPresent) {
         await terminateProcessTrees(managedSidecarPids, apiPort)
       } else {
         await killListenersOnPort(apiPort)
@@ -292,7 +309,7 @@ export class SidecarManager {
    */
   async tryAttach(apiPort: number): Promise<boolean> {
     if (this.child || this.status.state === 'ready') return this.status.state === 'ready'
-    const probe = await probeSidecar(`http://127.0.0.1:${apiPort}/ready`)
+    const probe = await probeSidecar(`http://127.0.0.1:${apiPort}/ready`, this.socketPath)
     if (!isCompatibleSidecar(probe, null)) return false
     this.attach(apiPort)
     return true
@@ -329,6 +346,7 @@ export class SidecarManager {
       String(preferredApiPort),
       '--static',
       this.paths.staticDir,
+      ...(this.socketPath ? ['--no-spa'] : []),
     ]
 
     const env: NodeJS.ProcessEnv = {
@@ -336,6 +354,7 @@ export class SidecarManager {
       ...secretsEnv,
       PYTHONPATH: this.paths.backendRoot,
       PYTHONUNBUFFERED: '1',
+      ...(this.socketPath ? { VESTRY_DESKTOP_SOCKET: this.socketPath } : {}),
     }
     if (this.paths.pgBinDir && fs.existsSync(this.paths.pgBinDir)) {
       env.VESTRY_PG_BIN = this.paths.pgBinDir
@@ -480,6 +499,47 @@ export class SidecarManager {
         this.ownedSessionId = null
       }
     })
+  }
+
+  /** Recover an aborted exit without replacing a still-running packaged backend. */
+  async recoverAfterExit(secretsEnv: Record<string, string | undefined>): Promise<void> {
+    if (this.child) {
+      if (this.stopRequestedChildren.has(this.child)) {
+        throw new Error('Backend shutdown is still completing; reopen Vestry after it exits')
+      }
+      await this.waitUntilReady()
+      return
+    }
+    if (this.ownedSessionId !== null) {
+      if (!await waitForSessionToExit(this.paths.python, this.ownedSessionId, 1000)) {
+        throw new Error('Previous runtime still owns processes; refusing to start a second backend')
+      }
+      this.clearOwnedRuntime(this.ownedSessionId)
+    }
+    await this.ensureReady(secretsEnv)
+  }
+
+  /** Application exit: signal the launcher only; it closes services before PostgreSQL.
+   * No session-wide SIGTERM/SIGKILL on the normal update path. */
+  async stopGracefully(timeoutMs: number): Promise<void> {
+    const child = this.child
+    const sessionId = this.ownedSessionId
+    if (!child || !this.ownsChild) {
+      if (sessionId !== null) throw new Error('Runtime has an unresolved owned session')
+      return
+    }
+    const deadline = performance.now() + timeoutMs
+    this.stopRequestedChildren.add(child)
+    signalOwnedChild(child, false, 'SIGTERM')
+    await waitForChildToExit(child, Math.max(0, deadline - performance.now()))
+    if (child.exitCode === null && child.signalCode === null) throw new Error('Backend did not finish its graceful shutdown')
+    if (sessionId !== null) {
+      if (!await waitForSessionToExit(this.paths.python, sessionId, Math.max(0, deadline - performance.now()))) {
+        throw new Error('Owned runtime processes have not exited')
+      }
+      this.clearOwnedRuntime(sessionId)
+    }
+    if (child.exitCode !== 0) throw new Error('Backend reported incomplete shutdown')
   }
 
   async stop(timeoutMs = 25_000): Promise<void> {
@@ -729,6 +789,11 @@ export class SidecarManager {
       return
     }
     const port = this.status.apiPort ?? this.preferredApiPort()
+    if (this.socketPath) {
+      const pids = await findManagedSidecarPids(port, this.dataHome)
+      for (const pid of pids) await terminateOwnedSession(this.paths.python, pid, 10_000)
+      return
+    }
     // An exited backend has no listener to identify or stop. Still refuse to
     // terminate another application's process if the port has been reused.
     if (!(await isPortListening(port))) return
@@ -865,9 +930,17 @@ async function lastSuccessfulRendererPort(logFile: string): Promise<number | nul
   return lastPort
 }
 
-async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {
+async function probeSidecar(healthUrl: string, socketPath?: string): Promise<SidecarHealthProbe> {
   try {
-    const response = await fetch(healthUrl, { signal: AbortSignal.timeout(1500) })
+    const response = socketPath ? await new Promise<Response>((resolve, reject) => {
+      const request = http.get({ socketPath, path: new URL(healthUrl).pathname, signal: AbortSignal.timeout(1500) }, incoming => {
+        const chunks: Buffer[] = []
+        incoming.on('data', chunk => chunks.push(chunk))
+        incoming.on('error', reject)
+        incoming.on('end', () => resolve(new Response(Buffer.concat(chunks), { status: incoming.statusCode })))
+      })
+      request.on('error', reject)
+    }) : await fetch(healthUrl, { signal: AbortSignal.timeout(1500) })
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
     return {
       reachable: true,
@@ -1001,7 +1074,7 @@ function signalSessionSync(
   try {
     const probe = spawnSync(
       python,
-      ['-I', '-c', MACOS_SESSION_PROCESS_GROUP_QUERY, String(sessionId)],
+      ['-I', '-B', '-c', MACOS_SESSION_PROCESS_GROUP_QUERY, String(sessionId)],
       {
         encoding: 'utf8',
         maxBuffer: 4 * 1024 * 1024,
@@ -1046,7 +1119,7 @@ function readSessionProcessGroups(
   return new Promise((resolve, reject) => {
     const probe = spawn(
       python,
-      ['-I', '-c', MACOS_SESSION_PROCESS_GROUP_QUERY, String(sessionId)],
+      ['-I', '-B', '-c', MACOS_SESSION_PROCESS_GROUP_QUERY, String(sessionId)],
       { stdio: ['ignore', 'pipe', 'pipe'] }
     )
     let stdout = ''

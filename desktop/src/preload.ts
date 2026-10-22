@@ -4,6 +4,7 @@ import type { DiagnosticUser } from '../../packages/telemetry/sentry'
 import type { MenuBarSnapshot } from './menu-bar-content'
 import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
 import type { DesktopUpdateStatus } from './update-status'
+import type { DesktopUpdatePreferences, DesktopUpdateSettings } from '../../packages/runtime-contracts/src/desktop-updates'
 
 export type { DesktopNavigationState } from './navigation'
 
@@ -46,6 +47,9 @@ export interface DesktopMenuBarPreferences {
 }
 
 const api = {
+  reportStartupPhase: (phase: string, rendererMs: number): Promise<void> => ipcRenderer.invoke('startup:phase', phase, rendererMs),
+  reportBootstrap: (successful = true): Promise<void> => ipcRenderer.invoke('workspace:bootstrap', successful),
+  setWorkspaceBackground: (color: string): Promise<void> => ipcRenderer.invoke('workspace:background', color),
   getAppInfo: (): Promise<{
     version: string
     platform: string
@@ -89,6 +93,11 @@ const api = {
   updateMenuBarSnapshot: (snapshot: MenuBarSnapshot): Promise<void> =>
     ipcRenderer.invoke('menu-bar:snapshot:update', snapshot),
 
+  installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
+  checkForUpdates: (): Promise<void> => ipcRenderer.invoke('update:check'),
+  getUpdatePreferences: (): Promise<DesktopUpdateSettings> => ipcRenderer.invoke('update:preferences:get'),
+  setUpdatePreferences: (preferences: DesktopUpdatePreferences): Promise<DesktopUpdateSettings> =>
+    ipcRenderer.invoke('update:preferences:set', preferences),
   getUpdateStatus: (): Promise<DesktopUpdateStatus> => ipcRenderer.invoke('update:status:get'),
 
   onUpdateStatus: (callback: (status: DesktopUpdateStatus) => void): (() => void) => {
@@ -112,6 +121,7 @@ const api = {
   },
 
   getBackendStatus: (): Promise<BackendStatus | null> => ipcRenderer.invoke('backend:status'),
+  waitForBackendReady: (): Promise<void> => ipcRenderer.invoke('backend:wait-ready'),
   setThemeSource: (theme: 'light' | 'dark' | 'system'): Promise<void> =>
     ipcRenderer.invoke('appearance:set-theme', theme),
 

@@ -1,7 +1,7 @@
 ---
 title: Tools and execution contracts
 description: Understand how Vestry executes tools and where to inspect their user-facing results.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 The current app redirects `/settings/tools` to **Settings → Skills**. A standalone Tool Playground is not exposed by the current route tree. Older instructions to open argument forms or select **Run** there no longer describe the app.
@@ -30,4 +30,4 @@ The general analysis runtime owns code execution, calculations, and published se
 
 An invocation can fail after its handler has started or after a side effect committed. Read execution and publication outcomes separately; a result-validation error is not evidence of rollback. Confirm the saved ledger state before replaying a write. See [Approval modes](/docs/vestry-intelligence/approval-modes) and [Analysis files](/docs/vestry-intelligence/analysis-files) for the user workflow.
 
-Legacy dedicated bulk-import and admin-reset commands are retired. Use the current CSV review workflow, account-scoped Data controls reset, or the authorized general analysis/ledger path appropriate to the job. An old endpoint or command in a historical release note is not a current operating interface.
+Legacy dedicated bulk-import and admin-reset commands are retired. Use account-scoped Data controls reset or the authorized general analysis/ledger path appropriate to the job. The former Settings CSV review workspace is also retired; source files can be reviewed in [Chat](/docs/vestry-intelligence/statement-review). A retained component, endpoint or historical release note is not a current user interface.

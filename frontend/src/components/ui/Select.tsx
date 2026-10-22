@@ -4,7 +4,7 @@ import {
 } from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import * as SelectPrimitive from '@radix-ui/react-select'
-import { Check } from 'lucide-react'
+import { Check } from '@/components/icons/AppIcons'
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'

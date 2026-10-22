@@ -1,3 +1,4 @@
+import { DesktopInteractiveTiming } from '@/components/desktop/DesktopInteractiveTiming'
 import { AppNavigationLink } from './AppNavigationLink'
 import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings'
@@ -41,29 +42,13 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import { hasSeenFirstEntryWelcome, markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import {
   AddMoneyCircleIcon,
-  BookOpen02Icon,
-  Notification03Icon,
   BubbleChatIcon,
   HelpCircleIcon,
   SecurityCheckIcon,
-  Calendar03Icon,
-  CreditCardChangeIcon,
-  DashboardSpeed01Icon,
-  Home03Icon,
-  Layers01Icon,
-  LayoutAlignLeftIcon,
-  LayoutAlignRightIcon,
   LogoutSquare01Icon,
-  Menu01Icon,
-  MoreHorizontalIcon,
-  PencilEdit02Icon,
-  Settings02Icon,
-  Target02Icon,
-  TransactionIcon,
-  WalletCardsIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import type { CSSProperties, MouseEvent, MutableRefObject } from 'react'
 import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -95,7 +80,7 @@ import {
 import { useWorkspaceTabs } from '@/components/layout/useWorkspaceTabs'
 import { workspaceChatHref } from '@/components/layout/workspaceTabs'
 
-type SidebarIcon = any
+type SidebarIcon = import('@/components/icons/NavigationIcon').NavigationIconSource
 
 /**
  * Keep the active route outside AppLayout's resize render cycle. The outlet
@@ -272,7 +257,7 @@ function ChatListControlsPopover({
             hasActiveFilter && 'text-foreground'
           )}
         >
-          <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.7} />
+          <NavigationIcon icon="ui_more" size={15} strokeWidth={1.7} />
         </Button>
       </PopoverTrigger>
       <VestrySelectionMenuContent align="end" side="bottom" sideOffset={6}>
@@ -352,13 +337,13 @@ function buildSidebarSections({
         {
           text: 'New chat',
           href: '/chat?new=1',
-          icon: PencilEdit02Icon,
+          icon: 'pencil',
           activeChatRoot: true,
         },
         {
           text: 'Notifications',
           href: '/notifications',
-          icon: Notification03Icon,
+          icon: 'bell',
           badgeCount: unreadNotifications,
           badgeTone: 'blue',
         },
@@ -371,7 +356,7 @@ function buildSidebarSections({
         {
           text: 'Memory',
           href: '/memory',
-          icon: BookOpen02Icon,
+          icon: 'ui_book_open',
         },
         { text: 'Mobile', href: '/mobile', icon: AppleLogoIcon },
       ],
@@ -379,14 +364,14 @@ function buildSidebarSections({
     {
       title: 'Core Ledger',
       items: [
-        { text: 'Overview', href: '/quant', icon: Home03Icon },
-        { text: 'Transactions', href: '/transactions', icon: TransactionIcon },
-        { text: 'Accounts', href: '/accounts', icon: WalletCardsIcon },
-        { text: 'Categories', href: '/categories', icon: Layers01Icon },
-        { text: 'Budgeting', href: '/budgeting', icon: DashboardSpeed01Icon },
-        { text: 'Goals', href: '/goals', icon: Target02Icon },
-        { text: 'Subscriptions', href: '/subscriptions', icon: Calendar03Icon },
-        { text: 'Installments', href: '/installments', icon: CreditCardChangeIcon },
+        { text: 'Overview', href: '/quant', icon: 'housing' },
+        { text: 'Transactions', href: '/transactions', icon: 'fin_exchange' },
+        { text: 'Accounts', href: '/accounts', icon: 'wallet_horizontal_unified_stroke' },
+        { text: 'Categories', href: '/categories', icon: 'ui_categories' },
+        { text: 'Budgeting', href: '/budgeting', icon: 'ui_budget_gauge' },
+        { text: 'Goals', href: '/goals', icon: 'fin_savings_goal' },
+        { text: 'Subscriptions', href: '/subscriptions', icon: 'subscriptions' },
+        { text: 'Installments', href: '/installments', icon: 'fin_installment_steps' },
       ],
     },
   ]
@@ -480,7 +465,7 @@ function SidebarAccountMenu({
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={DashboardSpeed01Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon="ui_budget_gauge" size={15} strokeWidth={1.6} aria-hidden />
         <span>
           Usage
           <sup className="ml-1 text-[9px] font-medium tracking-wide text-muted-foreground">
@@ -504,7 +489,7 @@ function SidebarAccountMenu({
           onNavigate()
         }}
       >
-        <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon="settings" size={15} strokeWidth={1.6} aria-hidden />
         Settings
         <kbd className="ml-auto font-sans text-[11px] text-muted-foreground" aria-hidden>
           ⌘,
@@ -516,7 +501,7 @@ function SidebarAccountMenu({
         label="Help"
         value=""
         className="sidebar-menu-typography h-[26px] gap-1.5"
-        icon={<HugeiconsIcon icon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
+        icon={<NavigationIcon icon="status_unknown" classicIcon={HelpCircleIcon} size={15} strokeWidth={1.6} aria-hidden />}
         active={accountSubmenu === 'help'}
         onHover={() => setAccountSubmenu('help')}
         onSelect={() => setAccountSubmenu((current) => current === 'help' ? null : 'help')}
@@ -536,15 +521,15 @@ function SidebarAccountMenu({
           }}
         >
           {[
-            { label: 'Docs', icon: BookOpen02Icon, action: () => window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer') },
-            { label: 'Contact us', icon: BubbleChatIcon, action: () => requestBetaFeedback('help_menu') },
-            { label: 'Privacy policy', icon: SecurityCheckIcon, action: () => window.open('https://vestry-docs.vercel.app/docs/privacy/privacy-policy', '_blank', 'noopener,noreferrer') },
-          ].map(({ label, icon, action }) => (
+            { label: 'Docs', icon: 'ui_book_open' as const, classicIcon: undefined, action: () => window.open('https://vestry-docs.vercel.app/docs', '_blank', 'noopener,noreferrer') },
+            { label: 'Contact us', icon: 'social' as const, classicIcon: BubbleChatIcon, action: () => requestBetaFeedback('help_menu') },
+            { label: 'Privacy policy', icon: 'insurance' as const, classicIcon: SecurityCheckIcon, action: () => window.open('https://vestry-docs.vercel.app/docs/privacy/privacy-policy', '_blank', 'noopener,noreferrer') },
+          ].map(({ label, icon, classicIcon, action }) => (
             <VestrySelectionMenuOption
               key={label}
               className="sidebar-menu-typography h-[26px] gap-1.5"
               label={label}
-              icon={<HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} aria-hidden />}
+              icon={<NavigationIcon icon={icon} classicIcon={classicIcon} size={15} strokeWidth={1.6} aria-hidden />}
               selected={false}
               showCheck={false}
               onSelect={() => {
@@ -565,7 +550,7 @@ function SidebarAccountMenu({
           void handleLogout()
         }}
       >
-        <HugeiconsIcon icon={LogoutSquare01Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon="ui_log_out" classicIcon={LogoutSquare01Icon} size={15} strokeWidth={1.6} className="w-4" aria-hidden />
         Log out
       </button>
     </div>
@@ -611,7 +596,7 @@ function SidebarAccountMenu({
           <span className="min-w-0 flex-1 truncate text-left text-[14px] font-medium leading-5 tracking-normal">
             {primary}
           </span>
-          <HugeiconsIcon
+          <NavigationIcon
             icon={ArrowDown01Icon}
             size={12}
             strokeWidth={1.7}
@@ -673,7 +658,7 @@ function SidebarHeader({
           }}
           className="electron-no-drag flex size-7 items-center justify-center rounded-[10px] border border-border-soft bg-card text-muted-foreground shadow-control outline-none transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-border-strong"
         >
-          <HugeiconsIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
+          <NavigationIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
         </button>
       </div>
     )
@@ -706,7 +691,7 @@ function SidebarHeader({
           }}
           className="electron-no-drag flex size-7 shrink-0 items-center justify-center rounded-[10px] border border-border-soft bg-card text-muted-foreground shadow-control outline-none transition-colors hover:bg-surface-soft hover:text-foreground focus-visible:ring-2 focus-visible:ring-border-strong"
         >
-          <HugeiconsIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
+          <NavigationIcon icon={AddMoneyCircleIcon} size={15} strokeWidth={1.8} aria-hidden />
         </button>
       </div>
     </div>
@@ -733,7 +718,7 @@ function NavIcon({
             active ? 'bg-surface-pressed/80' : 'bg-muted/80'
           )}
         >
-          <HugeiconsIcon icon={icon} size={13} strokeWidth={1.8} className={className} />
+          <NavigationIcon icon={icon} size={13} strokeWidth={1.8} className={className} />
         </span>
       </span>
     )
@@ -741,7 +726,7 @@ function NavIcon({
 
   return (
     <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
-      <HugeiconsIcon icon={icon} size={15} strokeWidth={1.6} className={className} />
+      <NavigationIcon icon={icon} size={15} strokeWidth={1.6} className={className} />
     </span>
   )
 }
@@ -822,7 +807,7 @@ function SidebarNavSections({
                   onClick={onLedgerToggle}
                 >
                   <h3 className="min-w-0 flex-1 truncate">{section.title}</h3>
-                  <HugeiconsIcon
+                  <NavigationIcon
                     icon={ArrowDown01Icon}
                     size={12}
                     strokeWidth={1.8}
@@ -867,14 +852,7 @@ function SidebarNavSections({
                         icon={item.icon}
                         badge={item.iconBadge}
                         active={isActive}
-                        className={cn(
-                          isActive
-                            ? 'text-foreground'
-                            : item.iconBadge
-                              ? 'text-subtle'
-                              : 'text-secondary-text',
-                          item.comingSoon && 'text-muted-foreground'
-                        )}
+                        className="text-inherit"
                       />
                       {!collapsed ? <SidebarTitle>{item.text}</SidebarTitle> : null}
                       {!collapsed && item.badgeCount ? (
@@ -978,7 +956,7 @@ function AppSidebarContent({
         onClick={() => setChatListCollapsed((collapsed) => !collapsed)}
       >
         <h3 className="sidebar-section-title overflow-hidden whitespace-nowrap">Recents</h3>
-        <HugeiconsIcon
+        <NavigationIcon
           icon={ArrowDown01Icon}
           size={12}
           strokeWidth={1.8}
@@ -1004,7 +982,7 @@ function AppSidebarContent({
         className="flex size-6 shrink-0 items-center justify-center bg-transparent text-muted-foreground opacity-0 outline-none transition-[color,opacity] hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-subtle group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100"
         onClick={onNewSession}
       >
-        <HugeiconsIcon icon={PencilEdit02Icon} size={15} strokeWidth={1.6} aria-hidden />
+        <NavigationIcon icon="pencil" size={15} strokeWidth={1.6} aria-hidden />
       </button>
     </div>
   )
@@ -1649,8 +1627,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             }}
             className="electron-no-drag electron-titlebar-control-pos electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-muted-foreground hover:bg-surface-pressed/50 hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground"
           >
-            <HugeiconsIcon
-              icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
+            <NavigationIcon
+              icon={sidebarCollapsed ? 'ui_sidebar_expand' : 'ui_sidebar_collapse'}
               size={16}
               strokeWidth={1.6}
             />
@@ -1721,8 +1699,8 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               'left-3 top-2.5 size-10 rounded-[10px] supports-[corner-shape:squircle]:rounded-[calc(10px*1.8)]'
             )}
           >
-            <HugeiconsIcon
-              icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
+            <NavigationIcon
+              icon={sidebarCollapsed ? 'ui_sidebar_expand' : 'ui_sidebar_collapse'}
               size={16}
               strokeWidth={1.6}
             />
@@ -1816,7 +1794,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 onClick={toggleMobileMenu}
                 aria-label="Open navigation menu"
               >
-                <HugeiconsIcon icon={Menu01Icon} size={15} strokeWidth={1.6} aria-hidden />
+                <NavigationIcon icon="ui_menu" size={15} strokeWidth={1.6} aria-hidden />
               </button>
               <WorkspaceTabStrip
                 className="hidden md:flex"
@@ -1853,6 +1831,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <Suspense fallback={<div className="min-h-0 flex-1 bg-background" aria-busy="true" />}>
                   <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />
+                  <DesktopInteractiveTiming />
                 </Suspense>
               </div>
             </main>

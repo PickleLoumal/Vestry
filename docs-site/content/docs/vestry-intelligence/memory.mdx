@@ -1,7 +1,7 @@
 ---
 title: Memory
 description: Read, edit, and organize current knowledge with traceable sources and independent learning preferences.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Memory retains useful preferences, decisions, and personal context across conversations. Its main view contains current knowledge topics, grouped by subject, with a short summary and supporting sources. Current balances and financial status still come from the ledger.
@@ -17,6 +17,8 @@ Open **Memory** in the main sidebar. Select a topic to read its content and sour
 Use **New memory** on the topic list to create a topic. Open an existing topic and select **Edit** to correct its title, group, summary, or content. Save the form and wait for success before leaving. You can also ask Chat to save, correct, or forget a particular topic. Ask it to read the resulting topic when you need to confirm the change.
 
 Direct topic edits update current knowledge; they do not have to wait for a later summary before becoming a saved topic. Editing retains earlier sources and adds an **Edited by you** source for the direct input. Changing a topic's group or identity updates its related links. A personal edit records what you supplied; it does not independently verify an external fact.
+
+Open a topic’s **Delete** action, review the dialog, and select **Delete memory**. After success, the **Memory deleted** notification offers **Undo** for ten seconds. Undo requests restoration and can fail; wait for **Memory restored** and check the topic rather than assuming a click restored it.
 
 Deleting a topic records a forgetting rule so background organization does not simply recreate the same topic. Explicitly saving that subject again can lift the corresponding rule. Turning learning off is different from deleting knowledge.
 
@@ -45,11 +47,11 @@ Default Memory lookup reads current knowledge topics. Original conversation reco
 
 When remembered material informs an answer, inspect **Sources**. Memory, historical conversations, files, and web sources can appear there. Open a Memory source to read its full topic in a source tab and follow its references. A historical source remains historical evidence; it is not a new ledger read.
 
-## Deletion, backups, and Dream
+## Deletion and backups
 
 Deleting a Chat removes its conversation and associated extraction records, but does not automatically delete every published knowledge topic or independent edit derived from it. Forget the relevant topics separately. Exported backups retain their own lifecycle.
 
-Dream is a separate revisioned personal financial profile, comparable to an about-me context. General topic organization does not by itself merge or remove that profile. See [Dream](/docs/vestry-intelligence/dream) for its current access and update boundaries, and [backups](/docs/account-and-app/privacy-and-backups) for restoration scope.
+The current user interface manages Memory topics. A retained internal financial profile is separate from these topics; removing its navigation does not prove historical profile data was deleted. Use [Data controls](/docs/account-and-app/privacy-and-backups) for the documented reset and backup boundaries.
 
 ## Organization history
 
@@ -61,8 +63,16 @@ Selecting **Organize memory** keeps earlier entries in place while the new run u
 
 ## Interrupted organization and topic history
 
-Organization retains durable progress so eligible work can recover after an interruption. Request and cost budgets belong to the logical job and survive retries; repeatedly restarting the same work is not a way to reset those limits. Keep Vestry available, inspect the saved job state, and resolve a reported failure before launching duplicate organization work.
+Organization retains durable progress so eligible work can recover after an interruption. Request and cost budgets belong to the logical job and survive automatic retries. If a job explicitly stops because its allowance is exhausted, use its supported **Continue** action to grant a fresh allowance; repeated automatic retries do not reset it. Keep Vestry available, inspect the saved job state, and resolve a reported failure before launching duplicate organization work.
 
 Only accepted, published revisions become current knowledge. Failed intermediate edits do not become published topic changes. Topic history reads the corresponding saved version; compare it with the current topic rather than assuming an old revision is today's content.
 
 [Memory notifications](/docs/account-and-app/notifications#memory-and-automation-history) provide another entry into published changes. Dismissing a notification does not forget its topic, and viewing a diff does not restore that revision.
+
+## Review published changes and references
+
+Open a Memory notification to review the topic changes published for that event. Formatted additions and removals preserve headings, lists, tables, code and mathematical notation. Expand the full diff for exact text and choose whether long lines wrap. The reference group can be collapsed without loading every source.
+
+Select a reference to inspect the excerpt from that notification’s revision and topic. Removed text retains its earlier reference mapping. If historical evidence is unavailable, retry the read when offered; a newer source is not used as a substitute. Follow the linked source conversation when it remains available.
+
+When the selected revision changes, its prose, reference labels and excerpts update together. Current-topic editing and historical diff viewing remain separate: inspecting a previous version does not roll back current Memory.

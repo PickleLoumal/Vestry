@@ -1,3 +1,4 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
@@ -26,7 +27,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger, usePopoverOpenState, type PopoverControlProps } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -53,12 +54,10 @@ import currencyCodes from '@/shared/currency-codes.json'
 import {
   Alert02Icon,
   BulbChargingIcon,
-  Calendar03Icon,
   Cancel01Icon,
   HashtagIcon,
   Layers01Icon,
   Tick02Icon,
-  WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -326,6 +325,8 @@ function DetailsChipSlot({
         },
       }}
       className={cn(
+        // Keep icon and text baselines from changing the slot's height.
+        'flex items-center',
         // Radix PopoverTrigger sets data-state=open on the chip — lift the width cap while editing.
         shrink
           ? 'min-w-0 max-w-[10.5rem] shrink has-[[data-state=open]]:max-w-none has-[[data-state=open]]:shrink-0'
@@ -602,6 +603,12 @@ export function AccountPicker({
   placeholder = label,
   readOnly = false,
   invalid = false,
+  trigger,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  motion,
+  closeOnSelect = true,
 }: {
   label: string
   value: string
@@ -614,19 +621,24 @@ export function AccountPicker({
   placeholder?: string
   readOnly?: boolean
   invalid?: boolean
-}) {
-  const [open, setOpen] = useState(false)
+  trigger?: ReactElement
+  closeOnSelect?: boolean
+} & PopoverControlProps) {
+  const [open, setOpen] = usePopoverOpenState({ open: controlledOpen, defaultOpen, onOpenChange })
   const selected = accounts.find((account) => account.id === value)
 
   return (
     <Popover
       open={readOnly ? false : open}
+      motion={motion}
       onOpenChange={(nextOpen) => {
-        if (!readOnly) setOpen(nextOpen)
+        if (!readOnly) {
+          setOpen(nextOpen)
+        }
       }}
     >
       <PopoverTrigger asChild>
-        <AccountPickerTrigger
+        {trigger ?? <AccountPickerTrigger
           previousValue={previousValue}
           account={selected ?? null}
           label={label}
@@ -635,7 +647,7 @@ export function AccountPicker({
           aria-invalid={invalid}
           disabled={disabled || loading || readOnly}
           className={readOnly ? 'pointer-events-none cursor-default opacity-100' : undefined}
-        />
+        />}
       </PopoverTrigger>
       <AccountIdentityMenuContent
         value={value}
@@ -645,7 +657,7 @@ export function AccountPicker({
         listTestId="account-picker-list"
         onSelect={(account) => {
           onValueChange(account.id)
-          setOpen(false)
+          if (closeOnSelect) setOpen(false)
         }}
       />
     </Popover>
@@ -707,7 +719,7 @@ export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerT
     return (
       <AttributeChip
         ref={ref}
-        icon={WalletCardsIcon}
+        icon="wallet_horizontal_unified_stroke"
         label={placeholder}
         value={account?.name}
         previousValue={previousValue}
@@ -889,6 +901,12 @@ export function TagPicker({
   onValueChange,
   disabled,
   invalid = false,
+  trigger,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  motion,
+  closeOnSelect = true,
 }: {
   value: string
   options: string[]
@@ -896,8 +914,10 @@ export function TagPicker({
   disabled?: boolean
   previousValue?: string
   invalid?: boolean
-}) {
-  const [open, setOpen] = useState(false)
+  trigger?: ReactElement
+  closeOnSelect?: boolean
+} & PopoverControlProps) {
+  const [open, setOpen] = usePopoverOpenState({ open: controlledOpen, defaultOpen, onOpenChange })
   const [search, setSearch] = useState('')
   const displayValue = value ? shortBusinessTagLabel(value) : value
   const normalizedSearch = search.trim().toLowerCase()
@@ -913,21 +933,22 @@ export function TagPicker({
   return (
     <Popover
       open={open}
+      motion={motion}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen)
-        if (!nextOpen) setSearch('')
+        if (!nextOpen && !motion) setSearch('')
       }}
     >
       <PopoverTrigger asChild>
-        <AttributeChip
-          icon={HashtagIcon}
+        {trigger ?? <AttributeChip
+          icon="ui_tag"
           label="Ledger tag"
           previousValue={previousValue}
           value={displayValue}
           open={open}
           aria-invalid={invalid}
           disabled={disabled}
-        />
+        />}
       </PopoverTrigger>
       <VestrySelectionMenuContent
         align="start"
@@ -956,19 +977,13 @@ export function TagPicker({
                   <VestrySelectionMenuOption
                     key={tag || '__none__'}
                     icon={
-                      <HugeiconsIcon
-                        icon={HashtagIcon}
-                        size={14}
-                        strokeWidth={1.7}
-                        className="text-subtle"
-                        aria-hidden
-                      />
+                      <VestryIcon name="ui_tag" size={18} />
                     }
                     label={optionLabel}
                     selected={tag === value}
                     onSelect={() => {
                       onValueChange(tag)
-                      setOpen(false)
+                      if (closeOnSelect) setOpen(false)
                     }}
                   />
                 )
@@ -1004,9 +1019,9 @@ export function DatePickerChip({
   const draftIsInvalid = draftInput.trim().length > 0 && !parsedDraftDate
   const todayKey = getRelativeLocalDateKey(0, timezone)
   const dateShortcuts = [
-    { label: 'Today', value: todayKey },
-    { label: 'Yesterday', value: getRelativeLocalDateKey(-1, timezone) },
-    { label: 'Tomorrow', value: getRelativeLocalDateKey(1, timezone) },
+    { label: 'Today', value: todayKey, icon: 'calendar' as const },
+    { label: 'Yesterday', value: getRelativeLocalDateKey(-1, timezone), icon: 'ui_calendar_move_left' as const },
+    { label: 'Tomorrow', value: getRelativeLocalDateKey(1, timezone), icon: 'ui_calendar_move' as const },
   ]
 
   const openCustomPicker = () => {
@@ -1041,7 +1056,7 @@ export function DatePickerChip({
 
   const defaultTrigger = (
     <AttributeChip
-      icon={Calendar03Icon}
+      icon="calendar"
       label="Date"
       previousValue={previousValue}
       value={formatDateChipLabel(value, timezone)}
@@ -1072,13 +1087,7 @@ export function DatePickerChip({
             <>
               <VestrySelectionMenuOption
                 icon={
-                  <HugeiconsIcon
-                    icon={Calendar03Icon}
-                    size={15}
-                    strokeWidth={1.8}
-                    className="text-strong"
-                    aria-hidden
-                  />
+                  <VestryIcon name="calendar" size={18} />
                 }
                 label={<span className="font-medium text-foreground">Custom…</span>}
                 selected={false}
@@ -1089,13 +1098,7 @@ export function DatePickerChip({
                 <VestrySelectionMenuOption
                   key={shortcut.label}
                   icon={
-                    <HugeiconsIcon
-                      icon={Calendar03Icon}
-                      size={15}
-                      strokeWidth={1.7}
-                      className="text-muted-foreground"
-                      aria-hidden
-                    />
+                    <VestryIcon name={shortcut.icon} size={18} />
                   }
                   label={shortcut.label}
                   value={formatDateMenuLabel(shortcut.value)}

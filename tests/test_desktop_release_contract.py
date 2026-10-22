@@ -87,13 +87,6 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     (repo / "alembic.ini").write_text("[alembic]\n")
     for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         (repo / notice).write_text("test distribution notice\n")
-    config = repo / "desktop/config"
-    config.mkdir()
-    (config / "business-update-root.json").write_text("{}")
-    (repo / "VERSION").write_text("0.2.97")
-    (scripts / "business-updates.mjs").write_text(
-        "import fs from 'node:fs'; fs.writeFileSync(process.argv[6], '{}')\n"
-    )
     runtime = repo / "desktop/resources/python"
     package = runtime / "lib/python3.12/site-packages/demo"
     cache = package / "__pycache__"
@@ -633,7 +626,7 @@ def test_desktop_sidecar_protocol_matches_across_processes() -> None:
     assert "DESKTOP_SIDECAR_PROTOCOL = 3" in sidecar
     assert "DESKTOP_SIDECAR_PROTOCOL = 3" in health
     assert "`http://127.0.0.1:${apiPort}/ready`" in sidecar
-    assert "await waitForHealth(`${backendUrl}ready`)" in main
+    assert "await waitForHealth(`http://127.0.0.1:${status.apiPort}/ready`)" in main
     assert "http://127.0.0.1:${smoke_port}/ready" in smoke
 
 
@@ -644,9 +637,12 @@ def test_desktop_ready_is_announced_only_after_required_startup() -> None:
     main = launcher.split("def main(", 1)[1]
     assert '_announce("VESTRY_DESKTOP_READY"' not in main
     assert 'os.environ["VESTRY_DESKTOP_API_PORT"]' in main
-    required = app.index("await initialize_runtime_store()")
-    announced = app.index('print(f"VESTRY_DESKTOP_READY port={api_port}"')
-    assert required < announced
+    server = (ROOT / "vestry/desktop/server.py").read_text(encoding="utf-8")
+    assert "await initialize_runtime_store()" in app
+    assert "VESTRY_DESKTOP_READY" not in app
+    assert server.index("await super().startup(sockets=sockets)") < server.index(
+        'print(f"VESTRY_DESKTOP_READY port={api_port}"'
+    )
 
 
 def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:

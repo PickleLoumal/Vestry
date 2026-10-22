@@ -11,4 +11,5 @@ export interface NotificationPage {
   items: Notification[];
   next_cursor: number | null;
   unread_count: number;
+  next_snooze_seconds?: number | null;
 }

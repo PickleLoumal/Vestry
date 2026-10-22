@@ -1,7 +1,7 @@
 ---
 title: Factor-driven Goals
 description: Define measurable Goal factors, read current health, and inspect ledger-backed metric history.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 A factor-driven Goal turns a financial objective into one or more measurable conditions. Each factor is evaluated from the ledger with an explicit metric, window, unit, direction, and pair of health boundaries.
@@ -80,10 +80,12 @@ Each factor receives one health result:
 
 | Health | Meaning |
 | --- | --- |
-| Healthy | The value meets the healthy side of the rule. |
+| On track (healthy) | The value meets the healthy side of the rule. |
 | At risk | The value lies between the healthy and critical boundaries. |
-| Critical | The value has reached or crossed the critical boundary. |
-| Unknown | A current value cannot be established from the required ledger inputs. |
+| Off track (critical) | The value has reached or crossed the critical boundary. |
+| No update (unknown) | A current value cannot be established from the required ledger inputs. |
+
+The status badge uses **On track**, **At risk**, **Off track**, and **No update**. The factor editor still calls its thresholds **Healthy boundary** and **Critical boundary**; those are rule inputs, not different statuses.
 
 Aggregate Goal health is the weakest Required factor when those values can be established. An unavailable Required factor makes health **Unknown**. A computable current-month value can retain its health while completeness is **partial**; an unfinished period alone does not force Unknown.
 

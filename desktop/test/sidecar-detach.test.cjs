@@ -7,7 +7,7 @@ const path = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 
 async function loadManager() {
-  return require('../dist/sidecar.js')
+  return require('./source-module.cjs')('sidecar')
 }
 
 if (process.argv[2] === 'host') {

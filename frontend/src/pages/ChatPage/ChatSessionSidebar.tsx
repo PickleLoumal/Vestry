@@ -1,3 +1,4 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { useSidebarHoverPreview } from '@/components/layout/useSidebarHoverPreview'
 import { SidebarHoverPreview } from '@/components/layout/SidebarHoverPreview'
 import { AnimatedSidebarRow as AnimatedSessionRow, AnimatedSidebarGroup as AnimatedSessionGroup } from '@/components/layout/AnimatedSidebarEntry'
@@ -57,6 +58,9 @@ import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+
+// Crop excess pin whitespace and match the archive's longest painted side in a 15px slot.
+const SESSION_PIN_VIEW_BOX = '2.825 0.95 20.85 20.85'
 
 const formatRelativeTime = (dateString: string | undefined): string => {
   if (!dateString) return ''
@@ -417,8 +421,9 @@ function SessionMetadataHoverContent({ session, loadData }: { session: SessionIn
         <div className="mt-1.5 flex flex-col gap-1">
           {session.automationId ? (
             <div className="flex min-w-0 items-start gap-1.5">
-              <HugeiconsIcon
-                icon={WorkflowCircle06Icon}
+              <VestryIcon
+                name="ui_clock"
+                classicIcon={WorkflowCircle06Icon}
                 size={16}
                 strokeWidth={1.5}
                 className="mt-0.5 shrink-0 text-subtle"
@@ -509,7 +514,7 @@ function AutomationSessionIndicator({
       title={title}
       className="flex size-4 shrink-0 items-center justify-center text-subtle"
     >
-      <HugeiconsIcon icon={WorkflowCircle06Icon} size={14} strokeWidth={1.6} aria-hidden />
+      <VestryIcon name="ui_clock" classicIcon={WorkflowCircle06Icon} size={14} strokeWidth={1.6} aria-hidden />
     </span>
   )
 }
@@ -1173,7 +1178,7 @@ export function ChatSessionSidebar({
             <input
               ref={renameInputRef}
               type="text"
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-[450] leading-5 tracking-normal text-foreground outline-none [font-family:inherit] focus:outline-none focus:ring-0"
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-[calc(450+var(--vestry-font-weight-offset,0))] leading-5 tracking-normal text-foreground outline-none [font-family:inherit] focus:outline-none focus:ring-0"
               value={renameDraft}
               maxLength={200}
               aria-label="Session name"
@@ -1308,11 +1313,13 @@ export function ChatSessionSidebar({
               {pendingAction === 'pin' || pendingAction === 'unpin' ? (
                 <RunningSpinner aria-label="Updating pinned chat" className="size-3.5" />
               ) : (
-                <HugeiconsIcon
-                  icon={session.isPinned ? PinOffIcon : PinIcon}
+                <VestryIcon
+                  name="ui_pinned"
+                  viewBox={SESSION_PIN_VIEW_BOX}
+                  classicIcon={session.isPinned ? PinOffIcon : PinIcon}
                   size={15}
                   strokeWidth={1.5}
-                  className="size-[15px]"
+                  className={cn('size-[15px]', session.isPinned && '[&_[data-role=primary]]:fill-current')}
                   data-pin-state={session.isPinned ? 'pinned' : 'unpinned'}
                   aria-hidden
                 />
@@ -1336,8 +1343,9 @@ export function ChatSessionSidebar({
               }}
             >
               {pendingAction === 'archive' ? <RunningSpinner aria-label="Archiving chat" className="size-3.5" /> : (
-                <HugeiconsIcon
-                  icon={Archive03Icon}
+                <VestryIcon
+                  name="archive_box"
+                  classicIcon={Archive03Icon}
                   size={15}
                   strokeWidth={1.5}
                   className="size-[15px]"

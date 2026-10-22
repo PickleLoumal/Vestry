@@ -71,18 +71,15 @@ describe('circular account network identity', () => {
     }
   })
 
-  it('selection options use the same brand avatar and generic accounts use a card fallback', () => {
+  it('selection options show a card thumbnail without card digits, while generic marks use a card fallback', () => {
     const { container, rerender } = render(
       <AccountVestrySelectionOption
         account={{ id: 'u', name: 'UnionPay', card_network: 'unionpay', card_last4: '3197' }}
         onSelect={() => {}}
       />
     )
-    expect(container.querySelector('[data-account-network-avatar]')).toHaveAttribute(
-      'src',
-      unionpay
-    )
-    expect(container).toHaveTextContent('•••• 3197')
+    expect(container.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
+    expect(container).not.toHaveTextContent(/••••|3197/)
     rerender(<AccountNetworkMark account={{ name: 'Cash', card_network: 'generic' }} />)
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('svg')).not.toBeNull()

@@ -1,7 +1,7 @@
 ---
 title: Troubleshoot budget numbers
 description: Trace an unexpected budget total, allocation, forecast, AI recommendation, or proposal conflict to its owning data.
-lastUpdated: 2026-10-06
+lastUpdated: 2026-10-17
 ---
 
 Budgeting combines an authored plan with posted ledger activity, category and tag classification, exclusions, time scope, and historical analysis. Diagnose the owning layer before changing the target.
@@ -181,3 +181,9 @@ Use this order:
 - review proposal revision and effective scope.
 
 If the underlying record is wrong, correct that record. If the evidence is correct but the target is unrealistic, change the budget through [Create and manage a budget](/docs/ledger/budgeting/create-and-manage) or [Vestry Intelligence](/docs/ledger/budgeting/vestry-intelligence).
+
+## Forecasts differ between pages
+
+First align the month, as-of date, ledger, currency and total/category/tag scope. Budgeting, Overview, notification details and Chat share the same forecast and health for matching inputs. An account spending estimate has a different scope and need not match the budget forecast.
+
+Check pending payment dates, installment fees, uncategorized commitments, refunds and zero-spend history before changing the plan. A missing exchange rate or commitment read can leave **No estimate** rather than **On track**. A budget notification retains its event month but loads available details for that scope; it is not a frozen copy of the original forecast.

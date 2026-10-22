@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pandas as pd
 import pytest
+import yfinance
 from curl_cffi.requests.exceptions import Timeout as CurlTimeout
 from pydantic import ValidationError
 
@@ -25,7 +26,7 @@ async def test_provider_transport_timeout_retains_specific_reason(monkeypatch):
         def history(self, **_kwargs):
             raise CurlTimeout("provider transport timed out")
 
-    monkeypatch.setattr(engine_module.yf, "Ticker", Ticker)
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
     result = await MarketDataEngine().get_fx_pair_rate("CNY", "HKD")
     assert result.rate is None
     assert result.source_issues == ["fx_provider_timeout"]
@@ -70,7 +71,7 @@ async def test_requested_pair_is_not_blocked_by_unrelated_currency():
                 {"Close": [1.100123456789]}, index=pd.to_datetime(["2026-09-18"])
             )
 
-    with patch.object(engine_module.yf, "Ticker", Ticker):
+    with patch.object(yfinance, "Ticker", Ticker):
         result = await market_fx_rates(
             MarketDataEngine(), base_currency="CNY", quote_currency="HKD"
         )
@@ -100,7 +101,7 @@ async def test_timeout_is_dated_and_later_query_can_recover(monkeypatch):
             return pd.DataFrame({"Close": [1.1]}, index=pd.to_datetime(["2026-09-18"]))
 
     monkeypatch.setattr(engine_module, "_FX_PROVIDER_TIMEOUT_SECONDS", 0.05)
-    monkeypatch.setattr(engine_module.yf, "Ticker", Ticker)
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
     engine = MarketDataEngine()
     try:
         failed = await engine.get_fx_pair_rate("CNY", "HKD")
@@ -186,7 +187,7 @@ async def test_missing_direct_pair_uses_only_its_inverse(monkeypatch, missing):
             assert self.symbol == "HKDCNY=X"
             return pd.DataFrame({"Close": [0.8]}, index=pd.to_datetime(["2026-09-18"]))
 
-    monkeypatch.setattr(engine_module.yf, "Ticker", Ticker)
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
     result = await MarketDataEngine().get_fx_pair_rate("CNY", "HKD")
     assert seen == ["CNYHKD=X", "HKDCNY=X"]
     assert result.rate == 1.25
@@ -209,7 +210,7 @@ async def test_distinct_pairs_are_independent_and_later_quotes_are_refetched(
                 raise RuntimeError("one pair failed")
             return pd.DataFrame({"Close": [1.1]}, index=pd.to_datetime(["2026-09-18"]))
 
-    monkeypatch.setattr(engine_module.yf, "Ticker", Ticker)
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
     engine = MarketDataEngine()
     good, bad = await asyncio.gather(
         engine.get_fx_pair_rate("CNY", "HKD"),
@@ -227,7 +228,7 @@ async def test_same_currency_does_not_query_provider(monkeypatch):
     def unexpected(*_args, **_kwargs):
         raise AssertionError("same currency has no market dependency")
 
-    monkeypatch.setattr(engine_module.yf, "Ticker", unexpected)
+    monkeypatch.setattr(yfinance, "Ticker", unexpected)
     result = await MarketDataEngine().get_fx_pair_rate("hkd", "HKD")
     assert result.rate == 1.0
     assert result.source == "identity"
@@ -245,7 +246,7 @@ async def test_invalid_provider_values_never_become_rates(monkeypatch, invalid_r
                 {"Close": [invalid_rate]}, index=pd.to_datetime(["2026-09-18"])
             )
 
-    monkeypatch.setattr(engine_module.yf, "Ticker", Ticker)
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
     result = await MarketDataEngine().get_fx_pair_rate("CNY", "HKD")
     assert result.rate is None
     assert result.source_issues == ["fx_pair_unavailable"]

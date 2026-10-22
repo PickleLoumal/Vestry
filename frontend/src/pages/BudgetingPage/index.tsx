@@ -1,9 +1,10 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { BudgetOverview } from '@/components/budgeting/BudgetOverview'
 import { BudgetPaceKpiRow } from '@/components/budgeting/BudgetPaceKpiRow'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
 import { BudgetUtilizationHistory } from '@/components/budgeting/BudgetUtilizationHistory'
 import { CategoryBudgetForecast } from '@/components/budgeting/CategoryBudgetForecast'
-import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
+import { setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
@@ -26,7 +27,7 @@ import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSu
 import { Skeleton } from '@/components/ui/skeleton'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelection } from '@/components/ui/vestry-selection-menu'
-import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
+import { getLocalMonthKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
@@ -154,7 +155,7 @@ export function BudgetingPage() {
     useReportingCurrency()
   const currentMonth = getLocalMonthKey(new Date(), timezone)
   const [selectedMonth, setSelectedMonth] = useState(currentMonth)
-  const budgetAsOfDate = getLocalDateKey(new Date(), timezone)
+  const budgetAsOfDate = useLocalDateKey(timezone)
   const planQuery = useBudgetPlan(selectedMonth, { asOfDate: budgetAsOfDate })
   const savePlan = useSaveBudgetPlan()
   const planResult = planQuery.data ?? null
@@ -334,14 +335,14 @@ export function BudgetingPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Budgeting' }]} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <main className="px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
+        <main className="px-6 pb-20 pt-10 lg:px-10 lg:pt-12">
+          <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-8">
             <header>
               <h1
                 className="font-sans text-foreground [font-synthesis:none]"
                 style={{
                   fontSize: 24,
-                  fontWeight: 500,
+                  fontWeight: 'var(--font-weight-medium)',
                   lineHeight: 1.33,
                   letterSpacing: '-0.012em',
                 }}
@@ -428,13 +429,7 @@ export function BudgetingPage() {
                   </Alert>
                 ) : null}
 
-                <MonthlyPaceCard plan={plan} />
-
-                <BudgetUtilizationHistory
-                  timezone={timezone}
-                  selectedMonth={selectedMonth}
-                  onSelectMonth={setSelectedMonth}
-                />
+                <BudgetOverview plan={plan} onSelectMonth={setSelectedMonth} />
 
                 <section aria-labelledby="budgeting-tag-allocations-heading">
                   <OverviewSectionTitle id="budgeting-tag-allocations-heading">

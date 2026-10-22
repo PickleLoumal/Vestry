@@ -16,7 +16,7 @@ import {
 import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow, parseISO } from 'date-fns'
-import { BookPlus } from 'lucide-react'
+import { BookPlus } from '@/components/icons/AppIcons'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'

@@ -1,5 +1,5 @@
-// Drive the real Electron updater. Approve its native Download/Restart dialogs
-// in the isolated test app. Requires old/new ZIPs, blockmaps and a mounted-DMG
+// Drive the real Electron updater without confirmation dialogs
+// in an explicitly isolated test app. Requires old/new ZIPs, blockmaps and a mounted-DMG
 // installation prepared under the same external probe root.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,9 +8,9 @@ import crypto from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const [appPath, artifacts, home, probe] = process.argv.slice(2)
+const [appPath, artifacts, home, probe, oldVersion, newVersion, action = 'quit'] = process.argv.slice(2)
 if (!probe || ![appPath, artifacts, home].every(value => value && path.resolve(value).startsWith(path.resolve(probe) + path.sep))) throw new Error('Expected isolated app/artifacts/home/probe paths')
-const oldVersion = '0.2.96', newVersion = '0.2.97'
+if (![oldVersion, newVersion].every(v => /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(v ?? '')) || !['quit', 'install'].includes(action)) throw new Error('Supply old/new versions and quit or install action')
 const zip = `Vestry-${newVersion}-arm64.zip`
 const oldZip = `Vestry-${oldVersion}-arm64.zip`
 fs.mkdirSync(home, { recursive: true, mode: 0o700 })
@@ -19,9 +19,12 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyo
 const length = fs.statSync(path.join(artifacts, zip)).size
 const sha512 = crypto.createHash('sha512').update(fs.readFileSync(path.join(artifacts, zip))).digest('base64')
 const requests = []
+let allowManifest
+const manifestReady = new Promise(resolve => { allowManifest = resolve })
 const server = http.createServer(async (req, res) => {
   const name = path.basename(new URL(req.url, 'http://localhost').pathname)
   if (name === 'beta-mac.yml') {
+    await manifestReady
     res.end(`version: ${newVersion}\nfiles:\n  - url: ${zip}\n    sha512: ${sha512}\n    size: ${length}\npath: ${zip}\nsha512: ${sha512}\nstagingPercentage: 100\nreleaseDate: '${new Date().toISOString()}'\n`)
     return
   }
@@ -55,15 +58,21 @@ const server = http.createServer(async (req, res) => {
   }
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-fs.writeFileSync(path.join(home, 'update-test.json'), JSON.stringify({ repositoryUrl: 'https://unused.invalid/', caFile: cert,
-  appRepositoryUrl: `http://127.0.0.1:${server.address().port}/`, visible: true }), { mode: 0o600 })
+fs.writeFileSync(path.join(home, 'update-test.json'), JSON.stringify({ action, caFile: cert,
+  appRepositoryUrl: `http://127.0.0.1:${server.address().port}/`, visible: false }), { mode: 0o600 })
 const cache = path.join(home, 'cache/updater')
 fs.mkdirSync(cache, { recursive: true })
 fs.copyFileSync(path.join(artifacts, oldZip), path.join(cache, 'update.zip'))
 fs.copyFileSync(path.join(artifacts, `${oldZip}.blockmap`), path.join(cache, 'current.blockmap'))
+const bundleId = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
+if (!bundleId.startsWith('com.vestry.upgradeprobe.')) throw new Error('Use an isolated upgrade-probe bundle identifier')
+const updateLog = path.join(home, 'logs/vestry-updates.log')
+const logOffset = fs.existsSync(updateLog) ? fs.statSync(updateLog).size : 0
+const readUpdateLog = () => fs.existsSync(updateLog) ? fs.readFileSync(updateLog).subarray(logOffset).toString('utf8') : ''
 const executable = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
 const fd = fs.openSync(path.join(probe, 'full-electron.log'), 'a')
-let child = spawn(path.join(appPath, 'Contents/MacOS', executable), [], { stdio: ['ignore', fd, fd] })
+const env = { ...process.env, VESTRY_API_TOKEN: 'fc062aa1-2cc9-46e1-b2a2-0e420df25d9c', CI: 'true', VESTRY_DESKTOP_HEADLESS: '1', VESTRY_DESKTOP_DATA_HOME: home, VESTRY_DESKTOP_UPDATE_E2E: '1' }
+let child = spawn(path.join(appPath, 'Contents/MacOS', executable), [], { env, stdio: ['ignore', fd, fd] })
 fs.closeSync(fd)
 let url
 async function ready() {
@@ -80,11 +89,12 @@ async function until(predicate, label, ms = 120_000) {
 async function api(route, body) {
   const token = fs.readFileSync(path.join(home, 'desktop_startup_token'), 'utf8').trim()
   const r = await fetch(`${url}${route}`, { method: body ? 'POST' : 'GET', headers: { Cookie: `vestry_desktop_startup=${token}`,
-    Authorization: 'Bearer fc062aa1-2cc9-46e1-b2a2-0e420df25d9c', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
-  if (!r.ok) throw new Error(`API ${route}: ${r.status}`)
+    Authorization: 'Bearer fc062aa1-2cc9-46e1-b2a2-0e420df25d9c',
+    'X-Vestry-User': '1', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  if (!r.ok) throw new Error(`API ${route}: ${r.status} ${await r.text()}`)
   return r.json()
 }
-const report = { kind: 'real native Electron updater with isolated test signing', appPath, home, checks: [] }
+const report = { action, kind: 'real native Electron updater with isolated test signing', appPath, home, checks: [] }
 const startedAt = Date.now()
 try {
   await until(async () => (await ready())?.desktop_build_id === oldVersion, 'old installed app')
@@ -92,8 +102,25 @@ try {
   await api('/accounts/', { name: `Full updater canary ${crypto.randomUUID()}`, account_type: 'asset', currency_code: 'HKD', opening_balance: '234.56' })
   const before = JSON.stringify(await api('/accounts/'))
   const upload = path.join(home, 'uploads/full-update-canary.txt'); fs.mkdirSync(path.dirname(upload), { recursive: true }); fs.writeFileSync(upload, 'preserved through native app upgrade')
-  console.log(JSON.stringify({ event: 'await_native_dialogs', appVersion: oldVersion, home, appPath, cache }))
-  await until(async () => (await ready())?.desktop_build_id === newVersion, 'native update installation and restart', 900_000)
+  allowManifest()
+  console.log(JSON.stringify({ event: 'await_background_staging', appVersion: oldVersion, home, appPath, cache }))
+  await until(() => readUpdateLog().includes('"to":"ready"'), 'native staging without user interaction')
+  const readyAt = Date.now()
+  report.checks.push('background download and native staging completed without confirmation')
+  if (action === 'quit') {
+    await until(() => child.exitCode !== null, 'normal application exit')
+    report.exitSecondsAfterReady = (Date.now() - readyAt) / 1000
+    await until(() => {
+      // Squirrel temporarily removes the old bundle while replacing it across volumes.
+      // A missing Info.plist during that swap is pending installation, not a failure.
+      try {
+        return execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === newVersion
+      } catch { return false }
+    }, 'installed bundle after normal quit')
+    child = spawn(path.join(appPath, 'Contents/MacOS', executable), [], { env, stdio: 'ignore' })
+  }
+  await until(async () => (await ready())?.desktop_build_id === newVersion, 'native update installation and restart', 180_000)
+  report.healthySecondsAfterReady = (Date.now() - readyAt) / 1000
   report.checks.push('native updater installed and launched the new app version')
   if (JSON.stringify(await api('/accounts/')) !== before) throw new Error('Ledger changed through full update')
   report.checks.push('authenticated ledger data preserved through full update')
@@ -107,12 +134,20 @@ try {
   report.checks.push('real updater used HTTP byte ranges without a full ZIP fallback')
   report.download = { fullBytes: length, rangedBytes, savingsPercent: Math.round((1 - rangedBytes / length) * 1000) / 10 }
   report.upgradeSecondsFromFirstAssetRequest = (Date.now() - requests[0].at) / 1000
+  await until(() => readUpdateLog().includes('installed-and-healthy'), 'healthy boot receipt')
+  report.transitions = readUpdateLog().trim().split('\n').map(line => JSON.parse(line))
+  execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'pipe' })
+  report.checks.push('installed application signature remains valid after startup')
   report.status = 'passed'
 } catch (error) { report.status = 'failed'; report.error = String(error); process.exitCode = 1 }
 finally {
+  allowManifest()
   // A successful native restart is launched by Squirrel rather than this child.
   // The caller stops that exact isolated application after examining the result.
   if (child.exitCode === null) child.kill('SIGTERM')
+  if (report.status === 'failed') {
+    try { execFileSync('launchctl', ['remove', `${bundleId}.ShipIt`], { stdio: 'ignore' }) } catch {}
+  }
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
   report.requests = requests
   fs.writeFileSync(path.join(probe, 'full-update-report.json'), JSON.stringify(report, null, 2))

@@ -59,6 +59,7 @@ _PARENT_PIPE_ENV = "VESTRY_DESKTOP_PARENT_PIPE"
 _PARENT_PIPE_SHUTDOWN_SECONDS = 25.0
 _DESKTOP_STARTUP_COOKIE = "vestry_desktop_startup"
 
+
 def _init_sentry() -> None:
     dsn = os.environ.get("SENTRY_DSN", "").strip()
     if not dsn:
@@ -79,7 +80,9 @@ def _init_sentry() -> None:
         environment=os.environ.get("SENTRY_ENVIRONMENT", "beta"),
         release=os.environ.get("SENTRY_RELEASE") or None,
         # Recovered provider failures and runtime degradations are warnings.
-        integrations=[LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)],
+        integrations=[
+            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
+        ],
         sample_rate=1.0,
         auto_session_tracking=False,
         enable_logs=True,
@@ -98,12 +101,6 @@ def _init_sentry() -> None:
         before_breadcrumb=structure_sentry_breadcrumb,
         before_send_transaction=enrich_sentry_event,
         before_send_log=authorize_sentry_log,
-    )
-    sentry_sdk.set_tag(
-        "business_bundle", os.environ.get("VESTRY_BUSINESS_BUNDLE_ID", "bundled")
-    )
-    sentry_sdk.set_tag(
-        "business_source_sha", os.environ.get("VESTRY_BUSINESS_SOURCE_SHA", "bundled")
     )
 
 
@@ -236,6 +233,8 @@ def _run_migrations(root: Path) -> None:
 
     config = AlembicConfig(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
+    # Executing revision scripts does not use autogeneration metadata.
+    config.attributes["target_metadata"] = None
     command.upgrade(config, "head")
 
 
@@ -359,10 +358,10 @@ def create_desktop_app():
     # Install this last so it remains the outer authorization boundary even
     # when SPA navigation middleware serves index.html before API routing.
     install_desktop_startup_guard(app)
-    from vestry.desktop.business_updates import install_business_update_admission
+    from vestry.desktop.lifecycle import install_runtime_admission
     from vestry.desktop.mobile_access import install_mobile_listener
 
-    install_business_update_admission(app)
+    install_runtime_admission(app)
     install_mobile_listener(app)
     _start_parent_pipe_watchdog()
     return app
@@ -382,6 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     ledger_dsn: str | None = None
     runtime_dsn: str | None = None
     postgres: EmbeddedPostgres | None = None
+    runtime: Any = None
     existing_installation = (home / "pgdata" / "PG_VERSION").exists()
 
     if not args.no_embedded_pg:
@@ -441,10 +441,18 @@ def main(argv: list[str] | None = None) -> int:
     _export_environment(home, ledger_dsn, runtime_dsn)
 
     snapshot: Path | None = None
+    migration_inspection = None
     if postgres is not None:
         try:
-            from vestry.desktop.backups import backup_before_pending_migrations
+            from vestry.config import settings
+            from vestry.desktop.backups import (
+                backup_before_pending_migrations,
+                inspect_migrations,
+            )
 
+            migration_inspection = inspect_migrations(
+                postgres, runtime, root, ledger_schema=settings.ledger_db_schema
+            )
             snapshot = backup_before_pending_migrations(
                 home,
                 postgres,
@@ -452,6 +460,7 @@ def main(argv: list[str] | None = None) -> int:
                 root,
                 app_version=os.environ.get("VESTRY_DESKTOP_BUILD_ID", "development"),
                 existing_installation=existing_installation,
+                inspection=migration_inspection,
             )
             if snapshot is not None:
                 _announce("VESTRY_DESKTOP_BACKUP_CREATED", file=snapshot.name)
@@ -462,13 +471,14 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     try:
-        _run_migrations_with_rollback(
-            root,
-            home,
-            postgres,
-            runtime,
-            snapshot,
-        )
+        if migration_inspection is None or not migration_inspection.ledger_current:
+            _run_migrations_with_rollback(
+                root,
+                home,
+                postgres,
+                runtime,
+                snapshot,
+            )
     except Exception as exc:  # pragma: no cover - surfaced to Electron
         _capture_exception(exc, stage="migrations")
         print(f"VESTRY_DESKTOP_FATAL stage=migrations error={exc}", flush=True)
@@ -491,16 +501,54 @@ def main(argv: list[str] | None = None) -> int:
 
     dev_reload = os.environ.get("VESTRY_DESKTOP_DEV") == "1"
     _announce_startup_stage("uvicorn_starting", started_at=startup_started_at)
-    uvicorn.run(
+    options = {
+        "factory": True,
+        "host": "127.0.0.1",
+        "port": api_port,
+        "log_level": "info",
+        "timeout_graceful_shutdown": 5,
+    }
+    socket_path = os.environ.get("VESTRY_DESKTOP_SOCKET")
+    if socket_path:
+        options["uds"] = socket_path
+    from vestry.desktop.server import DesktopServer
+
+    config = uvicorn.Config(
         "vestry.desktop.serve:create_desktop_app",
-        factory=True,
-        host="127.0.0.1",
-        port=api_port,
-        log_level="info",
         reload=dev_reload,
         reload_dirs=[str(root / "vestry")] if dev_reload else None,
-        timeout_graceful_shutdown=20,
+        **options,
     )
+    server = DesktopServer(config)
+    try:
+        if config.should_reload:
+            from uvicorn.supervisors import ChangeReload
+
+            # Use Uvicorn's own reload supervisor and socket hand-off. The
+            # worker retains DesktopServer's listening/readiness boundary.
+            sock = config.bind_socket()
+            ChangeReload(config, target=server.run, sockets=[sock]).run()
+        else:
+            server.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if config.uds:
+            Path(config.uds).unlink(missing_ok=True)
+        if postgres is not None:
+            from vestry.desktop.lifecycle import admission
+
+            remaining = (
+                max(0.1, admission.deadline - time.monotonic())
+                if admission.deadline
+                else 5.0
+            )
+            atexit.unregister(postgres.stop)
+            postgres.stop(timeout_seconds=remaining, force=False)
+    from vestry.desktop.lifecycle import admission
+
+    if admission.shutdown_failed or (not config.should_reload and not server.started):
+        return 1
     return 0
 
 

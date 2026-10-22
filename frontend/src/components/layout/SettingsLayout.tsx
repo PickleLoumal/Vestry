@@ -1,3 +1,4 @@
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { AppNavigationLink } from './AppNavigationLink'
 import { useAppReturnLocation, useNavigationState } from './NavigationState'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
@@ -13,7 +14,6 @@ import {
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
 import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
@@ -120,8 +120,9 @@ export function SettingsLayout() {
               )}
             >
               <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
-                <HugeiconsIcon
-                  icon={ArrowLeft01Icon}
+                <NavigationIcon
+                  icon="ui_back"
+                  classicIcon={ArrowLeft01Icon}
                   size={15}
                   strokeWidth={1.6}
                   className="text-secondary-text"
@@ -132,6 +133,7 @@ export function SettingsLayout() {
             <VestrySearchInput
               ref={searchInput}
               label="Search settings"
+              iconLibrary="vestry"
               placeholder="Search settings"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -159,8 +161,9 @@ export function SettingsLayout() {
                           aria-label={result.page ? `${result.text} ${result.page}` : result.text}
                           className="flex min-h-8 items-start gap-2 rounded-[10px] px-2 py-2 text-[13px] text-secondary-text transition-colors hover:bg-surface-pressed/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
                         >
-                          <HugeiconsIcon
+                          <NavigationIcon
                             icon={result.icon}
+                            classicIcon={result.classicIcon}
                             size={15}
                             strokeWidth={1.6}
                             className="mt-0.5 shrink-0"
@@ -210,8 +213,9 @@ export function SettingsLayout() {
                               className="flex size-4 shrink-0 items-center justify-center"
                               aria-hidden
                             >
-                              <HugeiconsIcon
+                              <NavigationIcon
                                 icon={item.icon}
+                                classicIcon={item.classicIcon}
                                 size={15}
                                 strokeWidth={1.6}
                                 className={isActive ? 'text-foreground' : 'text-secondary-text'}

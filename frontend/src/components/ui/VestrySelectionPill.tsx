@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown } from '@/components/icons/AppIcons'
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export type VestrySelectionPillSize = 'default' | 'compact'

@@ -1,3 +1,4 @@
+import { reportStartupPhase, useStartupPhase } from '@/components/desktop/startupTiming'
 import { getSupabaseClient } from '@/lib/supabaseClient'
 import { captureTelemetryError, captureTelemetryEvent, setTelemetryUser } from '@/lib/telemetry'
 import { UserApiError, onUserUnauthorized, userClient } from '@/lib/userClient'
@@ -108,6 +109,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UserAuthStatus>('loading')
   const [me, setMe] = useState<UserMe | null>(null)
   const [error, setError] = useState<string | null>(null)
+  useStartupPhase('auth_ready', status === 'authed')
   const mountedRef = useRef(true)
   const authEpochRef = useRef(0)
   const authEpochStartedAtRef = useRef(performance.now())
@@ -169,6 +171,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const loadSessionForEpoch = useCallback(
     async (epoch: number) => {
+      reportStartupPhase('auth_begin')
       try {
         let response: UserMeResponse
         if (isLocalAppMode()) {

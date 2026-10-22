@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCategories } from '@/features/categories/hooks'
 import { formatCurrency } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight } from '@/components/icons/AppIcons'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import type { SelectedMatrixCell } from './CategoryMatrixTable'
@@ -157,7 +157,7 @@ function DrilldownList({
         <TransactionCard
           key={tx.id}
           transaction={tx}
-          categoryColor={tx.category_id ? categoriesById.get(tx.category_id)?.color : undefined}
+          category={tx.category_id ? categoriesById.get(tx.category_id) : undefined}
         />
       ))}
     </div>

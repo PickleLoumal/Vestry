@@ -42,9 +42,11 @@ class AutomationDispatchRequest:
     trigger: AutomationRunTrigger
     scheduled_for: datetime | None
     trigger_evidence: tuple[EvidenceObservation, ...] = ()
+    input_scope: Mapping[str, Any] | None = None
     automation_name: str = "Automation"
     attempt_no: int = 1
     started_at: datetime | None = None
+    automation_kind: str = "user"
 
 
 AutomationDispatcher = Callable[[AutomationDispatchRequest], Awaitable[bool]]
@@ -62,6 +64,7 @@ class AutomationScheduler:
         *,
         service: AutomationService,
         dispatcher: AutomationDispatcher,
+        system_dispatcher: AutomationDispatcher | None = None,
         worker_id: str,
         user_id: str | None = None,
         clock: Callable[[], datetime] = _utc_now,
@@ -74,6 +77,7 @@ class AutomationScheduler:
     ) -> None:
         self._service = service
         self._dispatcher = dispatcher
+        self._system_dispatcher = system_dispatcher
         self._worker_id = worker_id
         self._user_id = user_id
         self._clock = clock
@@ -143,6 +147,8 @@ class AutomationScheduler:
             profile = resolve_chat_model_mode_strict(options.get("mode"))
             request = AutomationDispatchRequest(
                 automation_id=claimed.run.automation_id,
+                automation_kind=claimed.automation_kind,
+                input_scope=config.get("insight_scope"),
                 automation_name=claimed.automation_name,
                 attempt_no=claimed.attempt.attempt_no,
                 started_at=claimed.attempt.started_at,
@@ -176,7 +182,14 @@ class AutomationScheduler:
             return None
         accepted = False
         try:
-            accepted = bool(await self._dispatcher(request))
+            dispatcher = (
+                self._system_dispatcher
+                if claimed.automation_kind == "system"
+                else self._dispatcher
+            )
+            if dispatcher is None:
+                raise RuntimeError("System Automation executor is unavailable")
+            accepted = bool(await dispatcher(request))
         except Exception as exc:
             with ledger_owner_scope(claimed.run.user_id):
                 await self._service.fail_attempt(
@@ -195,14 +208,25 @@ class AutomationScheduler:
         return request
 
     async def run_forever(self, *, stop: asyncio.Event) -> None:
+        from vestry.desktop.lifecycle import admission
+
         while not stop.is_set():
             self._wake_event.clear()
             dispatched = 0
+            last_was_insight = False
             try:
                 while dispatched < self._max_dispatches_per_cycle:
-                    request = await self.run_once(relay_events=dispatched == 0)
+                    with admission.background_activity() as admitted:
+                        if not admitted:
+                            break
+                        request = await self.run_once(relay_events=dispatched == 0)
                     if request is None:
                         break
+                    last_was_insight = (
+                        isinstance(request, AutomationDispatchRequest)
+                        and request.automation_kind == "system"
+                        and request.input_scope is not None
+                    )
                     dispatched += 1
                     if stop.is_set():
                         break
@@ -217,7 +241,7 @@ class AutomationScheduler:
             if stop.is_set():
                 break
             if dispatched == self._max_dispatches_per_cycle:
-                if self._dispatch_batch_delay_seconds <= 0:
+                if last_was_insight or self._dispatch_batch_delay_seconds <= 0:
                     await asyncio.sleep(0)
                 else:
                     with contextlib.suppress(TimeoutError):

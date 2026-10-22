@@ -1,0 +1,257 @@
+{
+  "sourceArchive": "Vestry-Expand-Collapse-SVG.zip",
+  "sourceSHA256": "b7bafd8c801a338011628515414244de22533bf6d65b267414e3a8a21bc6337e",
+  "importScope": "User supplied expand/collapse controls; geometry and multicolor originals preserved",
+  "sources": [
+    {
+      "path": "source/ui_expand_diagonal.svg",
+      "sha256": "7f2abb9c512bf9baabbaee3fa00c7ce4e46903e31bd930f732c2e5a2a394188a"
+    },
+    {
+      "path": "source/ui_collapse_diagonal.svg",
+      "sha256": "5fe13b098161bafbadaac488ecdca883ad2a3c80f55836b0febfebbee5260d4d"
+    }
+  ],
+  "files": [
+    {
+      "path": "svg/automatic/light/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "automatic",
+      "theme": "light",
+      "sha256": "188d3441f0c819b047569a65139aa74f0da151244ce43be7a431f72a3a55892f"
+    },
+    {
+      "path": "svg/automatic/dark/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "automatic",
+      "theme": "dark",
+      "sha256": "188d3441f0c819b047569a65139aa74f0da151244ce43be7a431f72a3a55892f"
+    },
+    {
+      "path": "svg/monochrome/light/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "monochrome",
+      "theme": "light",
+      "sha256": "7d64145b3bef7b82485fc150bb74edbd9a1bb246c70cdb6aeadf2f99eda3d9e8"
+    },
+    {
+      "path": "svg/monochrome/dark/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "monochrome",
+      "theme": "dark",
+      "sha256": "7d64145b3bef7b82485fc150bb74edbd9a1bb246c70cdb6aeadf2f99eda3d9e8"
+    },
+    {
+      "path": "svg/hierarchical/light/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "hierarchical",
+      "theme": "light",
+      "sha256": "3c6d6c674662ea907a4166a5b70d5cfb55cf8371324472d22557d54e698ad25d"
+    },
+    {
+      "path": "svg/hierarchical/dark/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "hierarchical",
+      "theme": "dark",
+      "sha256": "3c6d6c674662ea907a4166a5b70d5cfb55cf8371324472d22557d54e698ad25d"
+    },
+    {
+      "path": "svg/palette/light/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "palette",
+      "theme": "light",
+      "sha256": "f1a620dd2ace41e413fedf9047d29c0fe53f2db6d92e51ad5171a62ef43587cf"
+    },
+    {
+      "path": "svg/palette/dark/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "palette",
+      "theme": "dark",
+      "sha256": "f1a620dd2ace41e413fedf9047d29c0fe53f2db6d92e51ad5171a62ef43587cf"
+    },
+    {
+      "path": "svg/multicolor/light/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "multicolor",
+      "theme": "light",
+      "sha256": "7f2abb9c512bf9baabbaee3fa00c7ce4e46903e31bd930f732c2e5a2a394188a"
+    },
+    {
+      "path": "svg/multicolor/dark/ui_expand_diagonal.svg",
+      "id": "ui_expand_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Expand diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "multicolor",
+      "theme": "dark",
+      "sha256": "7f2abb9c512bf9baabbaee3fa00c7ce4e46903e31bd930f732c2e5a2a394188a"
+    },
+    {
+      "path": "svg/automatic/light/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "automatic",
+      "theme": "light",
+      "sha256": "c428d2f6a5bcf74bc6cc2e30693e552149f4e81c9ceaba8aab44c5f38c5b4943"
+    },
+    {
+      "path": "svg/automatic/dark/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "automatic",
+      "theme": "dark",
+      "sha256": "c428d2f6a5bcf74bc6cc2e30693e552149f4e81c9ceaba8aab44c5f38c5b4943"
+    },
+    {
+      "path": "svg/monochrome/light/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "monochrome",
+      "theme": "light",
+      "sha256": "c2ae538dc7f8ebfd994811fc48ce026227cc7a40fa1f7d5a147dc29cdafadb46"
+    },
+    {
+      "path": "svg/monochrome/dark/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "monochrome",
+      "theme": "dark",
+      "sha256": "c2ae538dc7f8ebfd994811fc48ce026227cc7a40fa1f7d5a147dc29cdafadb46"
+    },
+    {
+      "path": "svg/hierarchical/light/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "hierarchical",
+      "theme": "light",
+      "sha256": "82cdc96dd4eb86a817113525d4cea7e2f59efb048dfdf0de1779da90409a0b1d"
+    },
+    {
+      "path": "svg/hierarchical/dark/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "hierarchical",
+      "theme": "dark",
+      "sha256": "82cdc96dd4eb86a817113525d4cea7e2f59efb048dfdf0de1779da90409a0b1d"
+    },
+    {
+      "path": "svg/palette/light/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "palette",
+      "theme": "light",
+      "sha256": "e92594a115531070b356a8ef941e60afa4537e7c14fea9c90e1e673d8af1f8ee"
+    },
+    {
+      "path": "svg/palette/dark/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "palette",
+      "theme": "dark",
+      "sha256": "e92594a115531070b356a8ef941e60afa4537e7c14fea9c90e1e673d8af1f8ee"
+    },
+    {
+      "path": "svg/multicolor/light/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "multicolor",
+      "theme": "light",
+      "sha256": "5fe13b098161bafbadaac488ecdca883ad2a3c80f55836b0febfebbee5260d4d"
+    },
+    {
+      "path": "svg/multicolor/dark/ui_collapse_diagonal.svg",
+      "id": "ui_collapse_diagonal",
+      "parentId": null,
+      "colorVariant": "outline",
+      "label": "Collapse diagonally",
+      "displayGroup": "interface",
+      "historical": false,
+      "mode": "multicolor",
+      "theme": "dark",
+      "sha256": "5fe13b098161bafbadaac488ecdca883ad2a3c80f55836b0febfebbee5260d4d"
+    }
+  ]
+}

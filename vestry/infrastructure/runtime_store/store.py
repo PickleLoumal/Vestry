@@ -1643,6 +1643,8 @@ class RuntimeStore:
         """)
         # Existing sessions without read state begin at their current canonical
         # attention cursor. register_session creates a zero cursor for new work.
+        # Filter before reading protocol payloads: existing cursors must remain
+        # unchanged, and ON CONFLICT alone still aggregates their full history.
         await conn.execute(
             """
             INSERT INTO chat_session_read_state (
@@ -1669,6 +1671,12 @@ class RuntimeStore:
               ON record.thread_id = meta.session_id
              AND record.user_id = meta.user_id
             WHERE meta.user_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM chat_session_read_state AS existing
+                  WHERE existing.user_id = meta.user_id
+                    AND existing.session_id = meta.session_id
+              )
             GROUP BY meta.user_id, meta.session_id
             ON CONFLICT (user_id, session_id) DO NOTHING
         """,
@@ -3701,6 +3709,13 @@ class RuntimeStore:
                 activity_totals AS (
                     SELECT session_id, MAX(last_activity) AS last_activity_at
                     FROM combined_activity
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM memory.automation_run_attempts AS attempt
+                        JOIN memory.automation_runs AS insight_run ON insight_run.id=attempt.run_id
+                        JOIN memory.automations AS definition ON definition.id=insight_run.automation_id
+                        WHERE attempt.user_id=$2 AND attempt.session_id=combined_activity.session_id
+                            AND definition.kind='system'
+                    )
                     GROUP BY session_id
                 ),
                 prompt_edit_lineage AS (

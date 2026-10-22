@@ -1,4 +1,5 @@
 import { SourceFavicon } from '@/components/widgets/SourceFavicon'
+import { VestryIcon } from '@/components/icons/VestryIcon'
 import { toastIcons } from '@/components/ui/toast-icons'
 import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import { AccountReconciliationProposalStack } from '@/components/tool-permission/ToolPermissionCard/accountReconciliation'
@@ -855,7 +856,7 @@ const MessageFooterToolbar = ({
           >
             <IconSwapPair
               state={copyIconState}
-              iconA={<HugeiconsIcon icon={Copy01Icon} size={15} strokeWidth={1.6} aria-hidden />}
+              iconA={<VestryIcon name="copy" classicIcon={Copy01Icon} size={15} aria-hidden />}
               iconB={
                 <HugeiconsIcon
                   icon={CheckmarkCircle01Icon}
@@ -945,7 +946,7 @@ const MessageFooterToolbar = ({
                 void onRegenerate?.(msg.id)
               }}
             >
-              <HugeiconsIcon icon={Refresh01Icon} size={15} strokeWidth={1.6} aria-hidden />
+              <VestryIcon name="ui_regenerate" classicIcon={Refresh01Icon} size={15} aria-hidden />
             </button>
           </MessageFooterIconTooltip>
         ) : null}

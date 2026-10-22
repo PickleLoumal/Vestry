@@ -1,15 +1,19 @@
-import { isBudgetCritical } from '@/components/budgeting/BudgetHealthStatus'
+import { getBudgetHealthColor, isBudgetCritical } from '@/components/budgeting/BudgetHealthStatus'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import type { BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { BudgetHealth, BudgetPlanPace, BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { BudgetPaceRuler } from './BudgetPaceRuler'
+import { useBudgetPaceRulerGeometry } from './useBudgetPaceRulerGeometry'
+import './budget-forecast-progress.css'
 
 /** Prefill for `/chat?new=1&prefill=` when the user starts budget setup from Overview. */
 export const SET_MONTHLY_BUDGET_CHAT_PREFILL =
@@ -101,39 +105,6 @@ function PacePositionValue({
   return <>{getPaceStatusLabel(pace)}</>
 }
 
-function PaceMetaStat({
-  label,
-  value,
-  hint,
-  className,
-  valueClassName,
-}: {
-  label: string
-  value: ReactNode
-  hint?: ReactNode
-  className?: string
-  valueClassName?: string
-}) {
-  return (
-    <div className={cn('min-w-0 w-full', className)}>
-      <p className="text-[11px] leading-none text-subtle">{label}</p>
-      <div
-        className={cn(
-          'mt-1.5 min-w-0 text-sm leading-snug break-words tabular-nums text-foreground',
-          valueClassName
-        )}
-      >
-        {value}
-      </div>
-      {hint ? (
-        <div className="mt-1 min-w-0 text-[11px] leading-snug break-words text-muted-foreground">
-          {hint}
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
 function paceTickFillColor(filledIndex: number, filledCount: number): string {
   if (filledCount <= 0) return PACE_TICK_EMPTY_FILL
   const t = filledIndex / Math.max(filledCount - 1, 1)
@@ -166,22 +137,30 @@ function PaceStripMarkerHotspot({
   tickIndex,
   label,
   description,
+  rulerLeft,
 }: {
   tickIndex: number
   label: string
   description: ReactNode
+  rulerLeft?: number
 }) {
   return (
     <div
-      className="absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
-      style={{ left: tickCenterLeftPx(tickIndex) }}
+      className={cn(
+        'absolute z-10 -translate-x-1/2',
+        rulerLeft == null ? 'top-1/2 -translate-y-1/2' : 'bottom-0'
+      )}
+      style={{ left: rulerLeft == null ? tickCenterLeftPx(tickIndex) : rulerLeft }}
     >
       <Tooltip>
         <TooltipTrigger asChild>
           <button
             type="button"
             aria-label={label}
-            className="h-4 w-3 cursor-help rounded-sm border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+            className={cn(
+              'w-3 cursor-help rounded-sm border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
+              rulerLeft == null ? 'h-4' : 'h-[21px]'
+            )}
           />
         </TooltipTrigger>
         <TooltipContent side="top" className="leading-relaxed whitespace-normal">
@@ -224,6 +203,8 @@ export function BudgetPaceTickStrip({
   criticalRisk = false,
   className,
   progressbarLabel,
+  appearance = 'compact',
+  health,
 }: {
   ratio: number
   paceMarkerRatio?: number
@@ -235,8 +216,11 @@ export function BudgetPaceTickStrip({
   criticalRisk?: boolean
   className?: string
   progressbarLabel?: string
+  appearance?: 'compact' | 'ruler'
+  health?: BudgetHealth
 }) {
   const stripRef = useRef<HTMLDivElement | null>(null)
+  const rulerGeometry = useBudgetPaceRulerGeometry(stripRef, appearance === 'ruler', ratio)
   const [tickCount, setTickCount] = useState(PACE_TICK_FALLBACK_COUNT)
   const tickIndices = useMemo(
     () => Array.from({ length: tickCount }, (_, tick) => tick),
@@ -263,7 +247,12 @@ export function BudgetPaceTickStrip({
       : projectedOverBudget
         ? tickCount - 1
         : tickIndexForRatio(projected, tickCount)
-  const markersOverlap = paceStripMarkersShouldMerge(markerIdx, projectedIdx)
+  const paceLeft = rulerGeometry.markerCenter(marker)
+  const projectedLeft = rulerGeometry.markerCenter(projected)
+  const markersOverlap =
+    appearance === 'ruler'
+      ? paceLeft != null && projectedLeft != null && Math.abs(paceLeft - projectedLeft) < 12
+      : paceStripMarkersShouldMerge(markerIdx, projectedIdx)
   const paceMarkerLabel =
     marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
   const projectedMarkerLabel =
@@ -311,7 +300,7 @@ export function BudgetPaceTickStrip({
 
   useEffect(() => {
     const strip = stripRef.current
-    if (!strip) return
+    if (!strip || appearance === 'ruler') return
 
     const updateTickCount = () => {
       const width = strip.clientWidth
@@ -332,11 +321,15 @@ export function BudgetPaceTickStrip({
     const observer = new ResizeObserver(updateTickCount)
     observer.observe(strip)
     return () => observer.disconnect()
-  }, [])
+  }, [appearance])
 
   return (
     <figure
-      className={cn('relative flex w-full items-center py-0', className)}
+      className={cn(
+        'relative flex w-full items-center py-0',
+        appearance === 'ruler' && 'budget-pace-ruler',
+        className
+      )}
       role={progressbarLabel ? 'progressbar' : undefined}
       aria-label={
         progressbarLabel ??
@@ -347,44 +340,58 @@ export function BudgetPaceTickStrip({
       aria-valuenow={progressbarLabel ? Math.round(r * 100) : undefined}
       tabIndex={progressbarLabel ? 0 : undefined}
     >
-      <div
-        ref={stripRef}
-        className="flex w-full items-end overflow-hidden"
-        style={{ gap: PACE_TICK_GAP }}
-        aria-hidden="true"
-      >
-        {tickIndices.map((tick) => {
-          const isProjectedMarker = projectedIdx === tick
-          const isPaceMarker = markerIdx === tick
-          const isCriticalOverPace =
-            criticalRisk && markerIdx != null && tick > markerIdx && tick < filled
-          return (
-            <span
-              key={`budget-pace-tick-${tick}`}
-              className="block shrink-0 rounded-full"
-              style={{
-                height: PACE_TICK_HEIGHT,
-                width: PACE_TICK_WIDTH,
-                backgroundColor: isProjectedMarker
-                  ? projectedOverBudget
-                    ? PACE_TICK_CRITICAL_FILL
-                    : PACE_TICK_PROJECTED_FILL
-                  : isPaceMarker
-                    ? PACE_TICK_MARKER_FILL
-                    : isCriticalOverPace
+      {appearance === 'ruler' ? (
+        <div ref={stripRef} className="w-full">
+          <BudgetPaceRuler
+            ratio={ratio}
+            geometry={rulerGeometry}
+            health={health}
+            paceRatio={marker}
+            projectedRatio={projected}
+            projectedOverBudget={projectedOverBudget}
+          />
+        </div>
+      ) : (
+        <div
+          ref={stripRef}
+          className="flex w-full items-end overflow-hidden"
+          style={{ gap: PACE_TICK_GAP }}
+          aria-hidden="true"
+        >
+          {tickIndices.map((tick) => {
+            const isProjectedMarker = projectedIdx === tick
+            const isPaceMarker = markerIdx === tick
+            const isCriticalOverPace =
+              criticalRisk && markerIdx != null && tick > markerIdx && tick < filled
+            return (
+              <span
+                key={`budget-pace-tick-${tick}`}
+                className="block shrink-0 rounded-full"
+                style={{
+                  height: PACE_TICK_HEIGHT,
+                  width: PACE_TICK_WIDTH,
+                  backgroundColor: isProjectedMarker
+                    ? projectedOverBudget
                       ? PACE_TICK_CRITICAL_FILL
-                      : tick < filled
-                        ? paceTickFillColor(tick, filled)
-                        : PACE_TICK_EMPTY_FILL,
-              }}
-            />
-          )
-        })}
-      </div>
+                      : PACE_TICK_PROJECTED_FILL
+                    : isPaceMarker
+                      ? PACE_TICK_MARKER_FILL
+                      : isCriticalOverPace
+                        ? PACE_TICK_CRITICAL_FILL
+                        : tick < filled
+                          ? paceTickFillColor(tick, filled)
+                          : PACE_TICK_EMPTY_FILL,
+                }}
+              />
+            )
+          })}
+        </div>
+      )}
 
       {markersOverlap && paceTooltipNode && projectedTooltipNode && markerIdx != null ? (
         <PaceStripMarkerHotspot
           tickIndex={markerIdx}
+          rulerLeft={appearance === 'ruler' ? paceLeft : undefined}
           label={`${paceAriaLabel}; ${projectedAriaLabel}`}
           description={
             <>
@@ -398,6 +405,7 @@ export function BudgetPaceTickStrip({
           {markerIdx != null && paceTooltipNode && paceAriaLabel ? (
             <PaceStripMarkerHotspot
               tickIndex={markerIdx}
+              rulerLeft={appearance === 'ruler' ? paceLeft : undefined}
               label={paceAriaLabel}
               description={paceTooltipNode}
             />
@@ -405,6 +413,7 @@ export function BudgetPaceTickStrip({
           {projectedIdx != null && projectedTooltipNode && projectedAriaLabel ? (
             <PaceStripMarkerHotspot
               tickIndex={projectedIdx}
+              rulerLeft={appearance === 'ruler' ? projectedLeft : undefined}
               label={projectedAriaLabel}
               description={projectedTooltipNode}
             />
@@ -431,29 +440,49 @@ function getProjectedMarkerRatio(pace: BudgetPlanPace, totalAmount: number): num
 export function MonthlyPaceCard({
   plan,
   className,
+  insight,
 }: {
   plan: BudgetPlanResponse
   className?: string
+  insight?: ReactNode
 }) {
   const pace = plan.pace
   const actualPct = clampPercent(pace.actual_pct)
   const expectedPct = clampPercent(pace.expected_pct)
   const deltaLabel = getPaceDeltaLabel(pace)
-  const outcomeLabel = getPaceOutcomeLabel(pace)
   const criticalRisk = isBudgetCritical(pace.health)
   const projectedMarkerRatio = getProjectedMarkerRatio(pace, plan.total_amount)
 
   return (
-    <section className={cn('min-w-0', className)} aria-labelledby="budgeting-monthly-pace-heading">
-      <OverviewSectionTitle id="budgeting-monthly-pace-heading">Monthly pace</OverviewSectionTitle>
+    <section
+      data-slot="budget-monthly-pace"
+      className={cn('flex min-w-0 flex-col [font-family:var(--font-family-sans)]', className)}
+      aria-labelledby="budgeting-monthly-pace-heading"
+    >
+      <OverviewSectionTitle
+        id="budgeting-monthly-pace-heading"
+        className="font-[family-name:inherit]"
+      >
+        Monthly pace
+      </OverviewSectionTitle>
       <MetricCard
         padding="md"
-        className={cn('relative w-full', OVERVIEW_OUTER_CARD_SHADOW_CLASS)}
+        data-budget-panel-static
+        className={cn(
+          'relative w-full',
+          insight ? 'z-10 shrink-0' : 'flex-1',
+          OVERVIEW_OUTER_CARD_SHADOW_CLASS
+        )}
         contentClassName="p-5"
       >
         <div className="flex min-w-0 flex-col">
           <div className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-1">
-            <p className="text-3xl leading-none text-foreground">
+            <p
+              className={cn(
+                'vestry-type-money text-foreground',
+                OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME
+              )}
+            >
               {formatOneDecimalPercent(pace.actual_pct)}
             </p>
             {deltaLabel ? (
@@ -470,6 +499,8 @@ export function MonthlyPaceCard({
           </div>
 
           <BudgetPaceTickStrip
+            appearance="ruler"
+            health={pace.health}
             ratio={actualPct / 100}
             paceMarkerRatio={expectedPct / 100}
             projectedMarkerRatio={projectedMarkerRatio}
@@ -477,44 +508,54 @@ export function MonthlyPaceCard({
             projectedMarkerAmount={pace.projected_month_end_amount}
             currency={plan.currency}
             criticalRisk={criticalRisk}
-            className="mt-5 w-full"
+            className="w-full"
           />
 
-          <div className="mt-5 flex w-full min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
-            <PaceMetaStat
-              className="sm:w-auto"
-              label="Spent"
-              value={
-                <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                  <MoneyParts
-                    amount={plan.spent}
-                    currency={plan.currency}
-                    options={PACE_MONEY_OPTS}
-                  />
-                  <span className="text-subtle">/</span>
-                  <span className="text-subtle">
-                    <MoneyParts
-                      amount={plan.total_amount}
-                      currency={plan.currency}
-                      options={PACE_MONEY_OPTS}
+          <div className="mt-3 min-w-0">
+            <dl className="budget-progress-legend budget-pace-legend min-w-0 text-muted-foreground">
+              {[
+                { label: 'Spent', amount: plan.spent, color: getBudgetHealthColor(pace.health) },
+                {
+                  label: 'Expected',
+                  amount: pace.expected_amount,
+                  color: 'var(--budget-pace-expected)',
+                },
+                {
+                  label: 'Projected',
+                  amount: pace.projected_month_end_amount,
+                  color:
+                    projectedMarkerRatio != null && projectedMarkerRatio > 1
+                      ? 'var(--budget-pace-over-budget)'
+                      : 'var(--budget-pace-projected)',
+                },
+              ].map(({ label, amount, color }) => (
+                <div key={label}>
+                  <dt>
+                    <span
+                      className="budget-progress-key shrink-0"
+                      style={{ backgroundColor: color }}
+                      aria-hidden="true"
                     />
-                  </span>
-                </p>
-              }
-            />
-            <PaceMetaStat
-              className="sm:w-auto sm:text-right"
-              label="Position"
-              valueClassName={cn(
-                pace.status === 'reserve' && 'text-emerald-ink',
-                pace.status === 'deficit' && 'text-red-ink'
-              )}
-              value={<PacePositionValue pace={pace} currency={plan.currency} />}
-              hint={outcomeLabel}
-            />
+                    {label}
+                  </dt>
+                  <dd>
+                    {amount == null ? (
+                      '—'
+                    ) : (
+                      <MoneyParts
+                        amount={amount}
+                        currency={plan.currency}
+                        options={PACE_MONEY_OPTS}
+                      />
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </div>
       </MetricCard>
+      {insight}
     </section>
   )
 }

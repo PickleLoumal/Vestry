@@ -1,7 +1,7 @@
 ---
 title: Charges and cost analysis
 description: Compare expected subscription commitments with matched ledger charges, price changes, and upcoming payment dates.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Subscription analysis uses two related but different sources:
@@ -57,7 +57,9 @@ The matched history supports:
 
 The Quant subscription preview can surface paid-this-year and lifetime-matched totals. The subscription detail page surfaces recent matched charges and material price drift.
 
-These figures depend on the transaction history available to the client. They should not be interpreted as a provider statement or as proof that older, imported, renamed, or differently described charges do not exist.
+The current history calculation reads one page of up to **500 transactions across the whole ledger**, then selects transactions linked to the subscription. The limit is not 500 charges per subscription. Paid-this-year, lifetime and monthly charge-history figures can therefore omit older linked charges in a busy ledger.
+
+These figures are not a complete payment history or a provider statement. Investigate a specific period in [Transactions](/docs/ledger/transactions), using date and account filters and reviewing all available pages. Missing activity in the subscription preview does not prove a charge never occurred.
 
 ## Price drift
 
@@ -106,7 +108,7 @@ It does not by itself prove that:
 - the user still owes the provider;
 - Vestry should create a transaction.
 
-Check the account activity, provider record, matching fields, and subscription schedule before posting or changing the anchor.
+Check the account activity, provider record, explicit occurrence link, and subscription schedule before posting or changing the anchor.
 
 ## Review duplicate subscriptions
 

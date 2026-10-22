@@ -32,6 +32,14 @@ from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 # =============================================================================
 
 
+class SubscriptionChargeCountsResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    start_date: date_type
+    transaction_limit: int = Field(ge=1, le=500)
+    counts: dict[str, Annotated[int, Field(ge=0)]]
+
+
 class BookkeepingActivityDay(BaseModel):
     date: date_type
     count: int = Field(ge=0)

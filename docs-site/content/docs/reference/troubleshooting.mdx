@@ -1,7 +1,7 @@
 ---
 title: Troubleshooting
 description: Diagnose common ledger, chat, approval, import, automation, AI, desktop, and backup problems from the owning layer.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 ## Start with the owning record
@@ -92,23 +92,9 @@ Queued follow-ups are local until their canonical user item reaches the server. 
 - use Vestry Intelligence to identify unsupported assumptions;
 - rerun with a clearer evidence requirement.
 
-## CSV import is blocked
+## A statement cannot be reviewed
 
-Use the status:
-
-- **Mapping** — fix date, sign, amount, currency, or header interpretation, then reanalyze.
-- **Accounts** — link, create, or correctly merge every source-account identity.
-- **Categories** — confirm the file-derived tree or select and edit a category preset.
-- **To review** — open the row's status checklist; a visible review flag alone is not the import gate.
-- **Needs user** after Intelligence Resolve — fix the row manually; the model did not find a safe allowed suggestion.
-- **Outdated** Intelligence Resolve result — refresh the row and run Resolve again if it still needs review.
-- **Needs input** — complete the remaining structural, recurring, or included-row checks.
-- **Failed** — read the error and determine whether analysis or posting failed before retrying.
-- **Posting to ledger** — refresh the same session; do not create a duplicate import.
-
-After a posting failure, compare committed and remaining counts. Successful rows can remain posted while rejected rows return to review. Preserve the source file and session until you understand which rows posted.
-
-Read [CSV imports](/docs/ledger/csv-imports) for the lifecycle and [Intelligence Resolve](/docs/ledger/csv-imports/intelligence-resolve) for suggestion states.
+Attach the PDF or CSV in [Chat](/docs/vestry-intelligence/statement-review), identify the account and period, and start with a read-only comparison. The former Settings CSV import page redirects to General. Do not follow old mapping-editor or Intelligence Resolve instructions. If extraction is incomplete, preserve the original and ask Vestry to identify unreadable sections before authorizing changes.
 
 ## Auto-post created nothing
 
@@ -173,7 +159,6 @@ Do not include provider keys, backup passphrases, or sensitive full financial ex
 | Setup returns after a refresh | Resume the saved [setup](/docs/getting-started/setup) checkpoint; inspect completion before repeating account creation |
 | An image will not send | Check format, size, attachment count, and vision credentials in [Images in Chat](/docs/vestry-intelligence/images) |
 | A model cannot be selected | Configure the provider key, then reopen the picker |
-| Mission steps ran but the objective is incomplete | Inspect the original Chat's pending work, terminal error, and current evidence; the plan chip is execution progress |
 | Goal exists but funding is missing | Use Retry funding or finish binding on the created Goal |
 | Open-cycle payment proposal became stale | Reread payment options; new card activity can change the live forecast |
 | Tools opens Skills | This is the current route behavior; inspect results through Chat and Evidence |

@@ -364,7 +364,7 @@ export function PaymentFundingAccount({
                       alignItems: 'center',
                       gap: 6,
                       fontSize: 14,
-                      fontWeight: 500,
+                      fontWeight: 'var(--font-weight-medium)',
                       color: 'var(--foreground)',
                       letterSpacing: '-0.01em',
                     }}

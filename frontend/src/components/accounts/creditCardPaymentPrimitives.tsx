@@ -223,7 +223,7 @@ export function PaymentPreset({
             fontWeight: 'var(--vestry-type-normal-weight)',
             lineHeight: 'var(--vestry-type-normal-line-height)',
             color: INK,
-            letterSpacing: 0,
+            letterSpacing: '0',
           }}
         >
           {e}
@@ -325,7 +325,7 @@ export function PaymentSuccess({
       <div
         style={{
           fontSize: 'var(--vestry-type-normal-size)',
-          fontWeight: 400,
+          fontWeight: 'var(--font-weight-normal)',
           color: MUTED,
           marginTop: 6,
         }}
@@ -402,7 +402,7 @@ export function PaymentActionButton({
         padding: size === 'sm' ? '0 13px' : undefined,
         fontSize:
           size === 'sm' ? 'var(--vestry-type-small-size)' : 'var(--vestry-type-normal-size)',
-        letterSpacing: 0,
+        letterSpacing: '0',
         ...style,
       }}
     >

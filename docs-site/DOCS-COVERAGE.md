@@ -2,6 +2,83 @@
 
 This matrix describes the operating guides in this checkout. A workflow is covered when its guide explains the entry point, prerequisites, supported fields, result, and relevant recovery boundary. Coverage does not certify a deployment or installed release.
 
+## October 17, 2026 — mounted settings and account-menu audit
+
+Confirmed Skills and Suggested prompts are mounted in App routes and included in Settings sections/search. Traced their actual controls, queries and mutations. Checked Help → Contact us against Data controls' status-only action, and suggestion consumption after successful Chat send. Updated three guides plus documentation changelog. Evidence: `artifacts/docs-site-settings-audit-20261017/`.
+
+## October 17, 2026 — capability and preview audit
+
+Checked App routes and AppLayout navigation, MobilePage's unconditional Coming soon overlay and runtime branches, config/auth capability exposure through ChatPage and ChatInput, and AccountMentionPlugin's current Goal/Budget catalog. Removed prototype mobile operating instructions. At the user’s direction, removed Mission entirely from public guides, navigation, search, exports and changelog references; retained only a legacy URL redirect to ordinary Chat. Current collection: 87 guides and 18 Learn lessons. No feature availability was inferred from a component's existence alone. Evidence: `artifacts/docs-site-availability-audit-20261017/`.
+
+## October 17, 2026 — user-entry-point correction
+
+Current coverage is 88 Docs guides and 18 Learn lessons. Earlier audits below record their historical scope and are superseded where they treated retained implementations as visible features. App routes, Settings sections/search, Skills visibility and starter Automation provisioning now determine current instructions. Removed seven manual CSV guides and the Dream guide; moved their historical source copies into the audit artifact. Rewrote Learn around Memory and current PDF/CSV Chat workflows. Old guide URLs redirect; old Markdown/preview endpoints no longer publish retired manuals. Evidence: `artifacts/docs-site-entrypoints-audit-20261017/`.
+
+## October 17, 2026 — backup and diagnostic-control audit
+
+Traced PrivacyDiagnosticsPage through desktop main/sidecar handlers and Python backup verification, replacement and rollback. Checked telemetry identity reset and AI-settings draft/reset behavior. Updated two operating/reference guides plus changelog; retained matching AI-settings descriptions. Evidence: `artifacts/docs-site-backup-audit-20261017/`.
+
+## October 17, 2026 — CSV import recovery audit
+
+Checked the mounted CsvImportReviewWorkspace rather than legacy card controls, upload selection and parser limits, service failure recovery, raw-source cleanup and history deletion. Corrected four operating/reference guides and the documentation changelog. Evidence: `artifacts/docs-site-csv-audit-20261017/`.
+
+## October 17, 2026 — subscription reconciliation source audit
+
+Traced occurrence bindings and payment reads, frontend history queries through the shared 500-row limit, and detail-page deletion through repository version checks. Corrected three subscription guides and the documentation changelog. Evidence: `artifacts/docs-site-subscriptions-audit-20261017/`. This documents the current history limit; it does not fix the product query.
+
+## October 17, 2026 — account controls and search cross-check
+
+Checked global search destinations and entity limits, authenticated keyboard handlers and onboarding entry points; retained matching descriptions. Traced account archive/restore/delete controls and forecast inputs/calculation. Corrected six guides including cross-guide timezone wording and documentation changelog. Evidence: `artifacts/docs-site-accounts-audit-20261017/`.
+
+## October 17, 2026 — Evidence and usage source audit
+
+Rechecked StructuredStrategistRow verification requests and stored-result handling, FinancialMissionPlanChip state projection and its processing gate, AiUsagePage grouping/pagination/token segments, planUsagePresentation calendar averaging and AiModelsPage draft/save/reset behavior. Updated six guides. Source findings and deployment evidence: `artifacts/docs-site-evidence-audit-20261017/`.
+
+## October 17, 2026 — Automation and history source audit
+
+Traced AutomationForm editor serialization through schedule and trigger validation, including anchored intervals, manual transaction and signal conditions, five-minute coalescing and the 24-hour AND window. Rechecked ArchivedChatsPage search, Unarchive, error Retry and deferred deletion, plus MemoryManagerPage confirmation and ten-second restoration action. Corrected six guides; retained the old restore heading anchor. Evidence: `artifacts/docs-site-automation-audit-20261017/`.
+
+## October 17, 2026 — transaction and Settings source audit
+
+Checked transaction query limits, pagination controls, daily group calculations and full-period analytics; tag picker options, stored-tag extraction and update preservation; Profile refresh behavior; encrypted backup format; and dated FX lookup windows. Corrected eight guides including the documentation changelog. Evidence: `artifacts/docs-site-transactions-audit-20261017/`.
+
+## October 17, 2026 — lifecycle source audit
+
+Rechecked account balance snapshot predicates and archive writes; installment serialization, active-only posting and detail timeline grouping; Goal badge labels and editor boundaries; notification source navigation; and CSV resolution limits. Corrected the corresponding operating guides, retaining older Goal heading anchors. Source and deployment evidence: `artifacts/docs-site-lifecycle-audit-20261017/`.
+
+## October 17, 2026 — second source audit
+
+The collection now contains **96 Docs guides** and **18 Learn lessons**. This pass checks cross-guide assertions against current callers and persistence, rather than treating the earlier editorial date as proof of accuracy.
+
+| Verified source | Corrections |
+| --- | --- |
+| `DesktopApiKeysCard.handleSubmit`, onboarding caller and tests | Both provider keys are required; removed the nonexistent setup-skip instruction |
+| `ProposalService.create_group`, approval unit of work, runtime execution setup | Manual versus automatic proposal approval; Automation proposals use account preferences, while interactive Unlimited access is not inherited |
+| `AnalysisRuntimeService`, attachment upload router, workspace storage and Chat file controls | Dedicated PDF/CSV statement-review workflow, readable-source checks, precise write scope and partial-execution recovery |
+| `AutomationService.complete_attempt/fail_attempt`, PostgreSQL completion writes | Run success and Memory persistence are separate; failure-memory errors can prevent retry |
+| `project_budget_execution_for_model`, budget handlers and shared pace | Chat receives canonical health and selected metrics, not an identical copy of every product chart |
+| `useSidebarPreferences`, `FavoriteAccounts` | Local favorite storage, archived-account filtering and storage-failure boundary |
+| Credit-card payment and projection services | Closing-date balances versus bank-confirmed amounts, and remaining minimum due |
+| Chat defaults and existing Docs headings | Removed stale picker-visibility instruction and restored four earlier public anchor targets |
+
+The source sweep also checked CSV file/row limits and raw expiry, transaction category/tag controls, Settings shortcuts, desktop update policy, and the related operating guides. Historical dated reviews below retain their original scope. Search validation now includes the statement-review, category-budget and setup guides. Evidence lives in `artifacts/docs-site-audit-20261017/`.
+
+## October 17, 2026 — 0.3.32 reconciliation
+
+Current baseline: Desktop 0.3.32, source `2be01cda94fbc6d282e83ffdc004147e557f5bb6`, with this documentation overlay. The collection contains **95 Docs guides** and **18 Learn lessons**. Changed guides carry October 17 editorial dates. Earlier sections below describe historical baselines.
+
+| Source inspected | Documentation outcome |
+| --- | --- |
+| Current CONTEXT, credit-card payment and statement projection services | Current-issued payment eligibility, statement-specific payment curves, carry-forward exclusions and later statement anchors |
+| Account detail and favorites components | Date controls, transaction balances, pagination and favorite previews |
+| Budget history, health, pace and category components/services | Today-anchored history, assumed budgets, shared health labels, fixed commitments, refunds and category forecast guide |
+| Notification detail components | Budget month scope, installment event attribution, monthly usage and revision-bound Memory references |
+| Memory organization and history | Explicit continuation allowance, historical references and missing-source behavior |
+| Chat model settings, session controls and Plan usage | Actual default controls, pinned ordering, timestamps and distinct context/monthly usage indicators |
+| Feedback provider and Privacy settings | Automatic feedback diagnostics, available controls and accurate privacy disclosure |
+
+Learn adds complete statement and notification reviews and updates account-history and interrupted-work lessons. Validation and publication evidence is retained in `artifacts/docs-site-update-20261017/`. Learn remains separate from Docs search and Markdown exports.
+
 ## October 15, 2026 — practical guides and Learn expansion
 
 The current collection now contains **94 Docs guides** and **16 Learn lessons** across three chapters. This extends the earlier 88-guide reconciliation without changing the Desktop 0.3.2 source baseline. Six dedicated guides cover global/Settings/Docs search, feedback and offline delivery, AI failures, public webpage research, comparable financial metrics, and a completed-month review. Provider-key errors, Quick suggestions, and Goal/Budget mentions now include the actual request controls and recovery steps.

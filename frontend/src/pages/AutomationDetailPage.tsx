@@ -58,7 +58,7 @@ import {
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight } from '@/components/icons/AppIcons'
 import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { Link, useNavigate, useParams } from 'react-router'

@@ -100,4 +100,28 @@ describe('OnboardingGate', () => {
     await waitFor(() => expect(onboardingApi.start).toHaveBeenCalledTimes(1))
     expect(await screen.findByTestId('location')).toHaveTextContent('/onboarding')
   })
+  it('shows the existing error when starting the workspace fails', async () => {
+    vi.mocked(onboardingApi.getState).mockResolvedValue({
+      ...inProgressState,
+      status: 'not_started',
+      version: 0,
+    })
+    vi.mocked(onboardingApi.start).mockRejectedValue(new Error('controlled failure'))
+    renderGate('/chat')
+    expect(
+      await screen.findByText('We could not load your setup. Refresh to try again.')
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Preparing your workspace')).not.toBeInTheDocument()
+    expect(onboardingApi.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the existing error when workspace state cannot be read', async () => {
+    vi.mocked(onboardingApi.getState).mockRejectedValue(new Error('controlled failure'))
+    renderGate('/chat')
+    expect(
+      await screen.findByText('We could not load your setup. Refresh to try again.')
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Preparing your workspace')).not.toBeInTheDocument()
+    expect(onboardingApi.start).not.toHaveBeenCalled()
+  })
 })

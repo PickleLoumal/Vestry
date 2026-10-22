@@ -1,7 +1,7 @@
 ---
 title: Create an automation
 description: Turn a successful Vestry task into durable instructions, a trigger, and a reviewed execution boundary.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open **Automations**, then choose **Create with AI**, **Manual setup**, or one of the suggested starting points.
@@ -77,7 +77,9 @@ Do not put internal tool names, function-call syntax, API-style parameters, or i
 
 ### Choose a trigger
 
-Choose a recurring schedule or a one-time future date. **Add trigger** can add schedule conditions, combined with **AND** or **OR** in one trigger definition; these are not separate independent jobs.
+Choose **Schedule**, **One time**, **Transaction**, or **Signal accumulation**. Schedule supports an anchored interval of 1–12 days, weeks or months. Transaction can filter created, updated or deleted events; Signal accumulation compares their count or reporting-amount sum over a selected window.
+
+**Add trigger** combines supported rows with **AND** or **OR** in one definition. Manual AND uses a 24-hour matching window; these rows are not separate independent jobs.
 
 Timezone comes from the saved preference in **Settings → General**. Existing complex event/compound definitions may need their preserved definition or Chat for changes; do not assume every event structure has a manual editor. See [Triggers and schedules](/docs/automations/triggers-and-schedules).
 
@@ -119,7 +121,7 @@ A selected skill can suggest useful capabilities, but it never grants access. Re
 
 ### Understand access scope
 
-Selected capabilities determine the execution configuration. The server derives their actor-scoped invocation grants; the manual form no longer requires a separate grant-review step. Runtime policy and financial proposal approval still apply.
+Selected capabilities determine the execution configuration. The server derives their actor-scoped invocation grants; the manual form no longer requires a separate grant-review step. Runtime policy and the account’s proposal-approval preference still apply. Approve for me can process a new valid proposal automatically; enabling a capability alone does not select that mode. Interactive Unlimited access is not inherited by the Automation.
 
 ### Create the automation
 

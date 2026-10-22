@@ -21,7 +21,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducedMotion } from 'framer-motion'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight } from '@/components/icons/AppIcons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'

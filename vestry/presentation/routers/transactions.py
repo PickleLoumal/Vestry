@@ -51,6 +51,7 @@ from vestry.presentation.schemas.transactions import (
     BookkeepingActivityResponse,
     BusinessTagCountItem,
     BusinessTagsResponse,
+    SubscriptionChargeCountsResponse,
     TransactionCategoryBreakdownItem,
     TransactionCategoryBreakdownResponse,
     TransactionCreateRequest,
@@ -298,6 +299,24 @@ async def bookkeeping_activity(
     """Owner-scoped daily booking counts in the authenticated profile timezone."""
     return BookkeepingActivityResponse(
         **await _get_repo().bookkeeping_activity(days=days)
+    )
+
+
+@router.get(
+    "/subscription-charge-counts",
+    response_model=SubscriptionChargeCountsResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def read_subscription_charge_counts(
+    start_date: date = Query(...),
+    transaction_limit: int = Query(500, ge=1, le=500),
+) -> SubscriptionChargeCountsResponse:
+    return SubscriptionChargeCountsResponse(
+        start_date=start_date,
+        transaction_limit=transaction_limit,
+        counts=await _get_repo().subscription_charge_counts(
+            start_date=start_date, limit=transaction_limit
+        ),
     )
 
 

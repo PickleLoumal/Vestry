@@ -6,6 +6,7 @@ import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestr
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
 import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiRow'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { WORKSPACE_PAGE_CONTAINER_CLASS } from '@/components/layout/workspacePageLayout'
 import { CategoryMatrixDrilldown } from '@/components/accounts/CategoryMatrixDrilldown'
 import {
   CategoryMatrixTable,
@@ -308,7 +309,7 @@ export function AccountsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-8 p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className={WORKSPACE_PAGE_CONTAINER_CLASS}
           aria-label="Accounts workspace"
         >
           <h1 className="sr-only">Accounts</h1>

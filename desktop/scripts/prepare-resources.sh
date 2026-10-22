@@ -58,7 +58,7 @@ mkdir -p "$RESOURCES"
 echo "==> backend source"
 rm -rf "$RESOURCES/backend"
 mkdir -p "$RESOURCES/backend"
-rsync -a \
+rsync -a --delete \
   --exclude '.DS_Store' --exclude '__pycache__' --exclude '*.py[co]' \
   --exclude '.pytest_cache' \
   "$REPO_ROOT/vestry" "$RESOURCES/backend/"
@@ -70,10 +70,9 @@ rsync -a --delete --exclude '.DS_Store' \
 cp "$REPO_ROOT/alembic.ini" "$RESOURCES/backend/"
 cp "$REPO_ROOT/LICENSE" "$RESOURCES/backend/"
 cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/backend/"
-cp "$REPO_ROOT/desktop/config/business-update-root.json" "$RESOURCES/backend/"
-node "$SCRIPT_DIR/business-updates.mjs" contract "$REPO_ROOT" HEAD \
-  "$(tr -d '[:space:]' < "$REPO_ROOT/VERSION")" \
-  "$RESOURCES/backend/business-update-contract.json"
+
+# Retire generated business-loader contracts left by older resource assemblies.
+rm -f "$RESOURCES/backend/business-update-root.json" "$RESOURCES/backend/business-update-contract.json"
 
 bash "$SCRIPT_DIR/prepare-genui-resources.sh"
 

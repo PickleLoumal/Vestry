@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 
-import { Pencil } from 'lucide-react'
+import { Pencil } from '@/components/icons/AppIcons'
 
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import type { AccountOption, TransactionType } from '@/components/transactions/types'

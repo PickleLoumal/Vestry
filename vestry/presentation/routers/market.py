@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import asyncio
 
-import yfinance as yf
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
-from starlette.concurrency import run_in_threadpool
+from anyio import CapacityLimiter, to_process
 
 from vestry.presentation.dependencies import get_current_user
 
@@ -21,6 +20,9 @@ router = APIRouter(
     dependencies=[Depends(get_current_user)],
 )
 
+# Header quote fan-out shares yfinance's global HTTP/cookie machinery. Bound
+# this optional workload so dated Ledger FX reads keep provider capacity.
+_QUOTE_LIMITER = CapacityLimiter(2)
 MAX_QUOTE_BATCH_SIZE = 12
 MAX_MARKET_SYMBOL_LENGTH = 20
 MAX_MARKET_LABEL_LENGTH = 60
@@ -127,6 +129,8 @@ DEFAULT_CRYPTO = [
 
 def _fetch_quote_sync(symbol: str, label: str) -> MarketQuote:
     """Fetch a single quote synchronously (for thread pool)."""
+    import yfinance as yf
+
     try:
         ticker = yf.Ticker(symbol)
         info = ticker.info
@@ -158,8 +162,10 @@ def _fetch_quote_sync(symbol: str, label: str) -> MarketQuote:
 
 
 async def _fetch_quote(symbol: str, label: str) -> MarketQuote:
-    """Keep blocking market I/O off the coding runtime's default executor."""
-    return await run_in_threadpool(_fetch_quote_sync, symbol, label)
+    """Isolate provider imports and CPU work from local reads and execution."""
+    return await to_process.run_sync(
+        _fetch_quote_sync, symbol, label, cancellable=True, limiter=_QUOTE_LIMITER
+    )
 
 
 # --- Routes ---

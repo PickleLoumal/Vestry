@@ -1,10 +1,10 @@
 ---
 title: Set up your workspace
 description: Establish your profile, providers, accounts, categories, and monthly cash flow, then resume saved progress.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
-After sign-in, first-time setup opens at `/onboarding`. New setup starts from a blank workspace; the former upload-or-blank choice screen is no longer part of the flow. CSV import remains available in Settings, and an older saved CSV setup can resume its existing path.
+After sign-in, first-time setup opens at `/onboarding`. New setup starts from a blank workspace. The former upload-or-blank choice and Settings CSV import page are no longer available. After setup, attach PDF or CSV statements in [Chat](/docs/vestry-intelligence/statement-review) to review them against your records.
 
 ## Before you begin
 
@@ -13,7 +13,7 @@ Have current account balances, native currencies, and any card statement informa
 ## Complete setup
 
 1. Enter your preferred name, confirm the timezone, and optionally upload your own profile image.
-2. On **Connect your AI providers**, enter TypeSafe/Jev or DeepSeek keys, or select **Set up later**. Entered keys must validate before continuing; do not put them in Chat.
+2. On **Connect your AI providers**, configure both the **TypeSafe API key (Jev)** and **DeepSeek API key**. Both displayed providers must be configured before continuing; newly entered keys are verified before saving. There is no **Set up later** action in this step. Keep keys out of Chat.
 3. Add accounts and check type, currency, balance, and liquidity or debt classification. Use issuer information for cards and any seed statement.
 4. Choose a category template. Hover or focus a template to preview its tree; click to select it. The selected template determines what you confirm.
 5. Enter monthly take-home income, all-in expenses, and income stability in reporting currency.
@@ -38,7 +38,7 @@ When completion already succeeded, continue from that state instead of creating 
 
 ## Continue an older CSV setup
 
-Wait for its analysis, confirm accounts and categories, and finish review in [CSV imports](/docs/ledger/csv-imports). A timeout does not prove the file is damaged or the existing import was cancelled. Inspect existing imports before uploading it again.
+An older saved CSV onboarding draft can still resume its saved setup state. This compatibility path does not restore the retired Settings import workspace. Finish the available onboarding steps and inspect Accounts and Transactions to determine what was saved. If recovery fails, preserve the error and contact support; do not use the old Settings URL or repeat the upload without checking existing records.
 
 Estimates use complete months and transaction-date FX when usable history exists. Partial calculations can omit rows without FX. Enter averages yourself when history is insufficient or reporting currency changes. Profile averages do not rewrite posted transactions.
 
@@ -54,6 +54,6 @@ Open [Overview](/docs/ledger/overview), [API keys](/docs/models-and-usage/provid
 
 After completion, inspect the Accounts roster, native currencies, opening positions, category tree, and General settings. Your entered income and spending averages are planning context; they are not income or expense transactions. A preview of financial health does not certify complete historical coverage.
 
-If you chose Set up later for providers, configure a usable key before expecting Chat, personalized suggestions, or other AI tasks to run. You can still inspect the saved financial workspace and use supported manual forms.
+If a saved key later expires or is removed, update the affected provider in Settings before retrying Chat or a supporting AI task. Settings lets you replace one provider independently. Manual ledger forms remain separate from AI-provider availability.
 
 Continue with [Your first financial review](/docs/getting-started/first-review) to check current records before introducing forecasts or recurring writes.

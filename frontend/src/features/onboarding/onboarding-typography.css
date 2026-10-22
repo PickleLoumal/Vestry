@@ -12,7 +12,7 @@
   font-family: var(--font-family-sans);
   font-synthesis: none;
   font-size: 15px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: 1.6;
   letter-spacing: -0.011em;
   font-feature-settings: normal;
@@ -21,7 +21,7 @@
 
 .onboarding-title {
   font-size: 24px;
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   line-height: 1.33;
   letter-spacing: -0.012em;
   text-wrap: balance;
@@ -29,14 +29,14 @@
 
 .onboarding-section-title {
   font-size: 16px;
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   line-height: 1.5;
   letter-spacing: -0.006em;
 }
 
 .onboarding-copy {
   font-size: 15px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: 1.6;
   letter-spacing: -0.011em;
 }
@@ -44,19 +44,19 @@
 .onboarding-detail,
 .onboarding-label {
   font-size: 13px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: -0.011em;
 }
 
 .onboarding-label {
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
 }
 
 /* Match docs-site's compact actions while retaining the shared button surface. */
 .onboarding-typography .group\/button {
   font-size: 13px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: 18px;
   letter-spacing: -0.011em;
 }

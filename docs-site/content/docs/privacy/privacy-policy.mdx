@@ -1,10 +1,10 @@
 ---
 title: Privacy policy
 description: How Vestry handles personal data, sensitive financial information, connected services, diagnostics, support, and privacy rights for invited users.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
-Last updated: **12 October 2026**
+Last updated: **17 October 2026**
 
 This Privacy Policy explains how Vestry handles your personal data and the rights available to you. It applies to the invited-access version of Vestry Desktop, including its features, account verification, connected services, software updates, and user support.
 
@@ -21,7 +21,7 @@ Vestry Desktop distinguishes between two categories of data based on where and h
 Your core ledger and deterministic processing run locally on your Mac. Connected AI, external research, icon loading, feedback, and optional diagnostics have the separate network flows described below. The following information is stored on your device by default:
 
 - **Financial and asset records:** accounts, balances, transactions, transfers, categories, tags, budgets, goals, subscriptions, installments, and credit-card statements.
-- **Files and interaction records:** imported CSV statements, uploaded supporting documents, conversation history, tool-call records, pending Proposals, Evidence chains, verification records, and workflow memory, including Memory and Dream.
+- **Files and interaction records:** imported CSV statements, uploaded supporting documents, conversation history, tool-call records, pending Proposals, Evidence chains, verification records, and workflow memory, including Memory and retained internal profile records.
 - **Configuration and backups:** profile information, timezone, reporting currency, runtime logs, encrypted third-party API keys, and exported local backup files.
 
 **Financial-institution credentials:** Vestry does not access, obtain, or store your bank or financial-institution login ID, login password, one-time verification code, or transaction password. You create local accounts and records yourself or import them from files.
@@ -88,7 +88,7 @@ Vestry does not authorize any third party to use your personal data to train Ves
 When you create a scheduled Automation or enable background assistance:
 
 - **Permission scope:** The server derives access from the Automation's enabled tools and applies policy checks; the current creation form has no separate manual grants-review step. You can pause, modify, or delete it from the management interface at any time.
-- **Human oversight:** AI analysis and Automation execution do not directly change your financial data. Any operation that would write to the ledger first creates a structured Proposal containing the supporting Citations and the proposed changes. The change is written to the underlying ledger only after you review and approve it, or expressly override it.
+- **Execution choices:** In **Ask for approval**, supported financial changes are prepared as proposals for your review. **Approve for me** authorizes automatic approval of new proposals under the existing validation rules. **Unlimited** permits interactive Chat analysis to access the local database and network and apply changes without ordinary proposal cards. An Automation retains its own capabilities and does not inherit interactive Unlimited access; proposals it creates can still follow the account’s automatic-approval preference. Inspect saved results after an error or interruption because already committed changes are not undone by stopping a run.
 
 ## Product analytics and crash diagnostics
 
@@ -113,7 +113,7 @@ If enabled, Vestry sends technical diagnostic information to Sentry in Germany w
 
 When you contact or request support from the Vestry team:
 
-- **Purpose:** Feedback is voluntary and is not a condition of retaining invited access. **Send feedback** sends the entered report, category, and account identity directly to Sentry, independently of the automatic crash-reporting preference. Related session/tool identifiers and diagnostics are included only when **Include diagnostics** is selected. The local feedback outbox holds at most 20 items and expires them after seven days. Closing an answer-feedback form does not undo a thumbs vote already saved locally.
+- **Purpose:** Feedback is voluntary and is not a condition of retaining invited access. **Send feedback** sends the entered report, category, and account identity directly to Sentry, independently of the automatic crash-reporting preference. The current feedback form automatically includes diagnostics and related session/tool identifiers when available. This explicit submission does not use a per-report diagnostics toggle and remains separate from automatic analytics and crash-report preferences. The local feedback outbox holds at most 20 items and expires them after seven days. Closing an answer-feedback form does not undo a thumbs vote already saved locally.
 - **Protecting your information:** Do not send passwords, verification codes, private API keys, payment-card numbers, or unredacted financial records through a communication channel. If an investigation requires data, Vestry will explain the necessary scope and use redacted material.
 - **Public disclosure:** Vestry will not publish your name, financial screenshots, or quoted comments without your express consent.
 
@@ -147,7 +147,7 @@ Vestry interacts with these providers only to the extent required to provide the
 Vestry retains data only for as long as necessary to fulfill the purpose for which it was collected.
 
 - **Core on-device data:** Remains in the local workspace until removed through the relevant record or data-management operation. Deleting the application package does not remove its separate application data directory. Vestry's automatically managed migration snapshots retain only the five most recent copies in rotation. You control the retention and destruction of exported encrypted backups. Saved conversation, progress, and tool-execution records can grow with continued use; compacting a model's active context does not automatically erase stored history or reclaim its disk space.
-- **Files and analysis:** Chat analysis workspaces can persist across turns and follow session deletion. Execution workspaces have a default seven-day cleanup period. Raw CSV import files have a separate seven-day expiry. Some outputs and exported files remain until separately deleted; app exit does not guarantee removal of every intermediate file. A Chat deletion can report pending analysis cleanup and require retrying that same deletion.
+- **Files and analysis:** Chat analysis workspaces can persist across turns and follow session deletion. Execution workspaces have a default seven-day cleanup period. Raw files retained from earlier CSV imports have a separate seven-day expiry. Some outputs and exported files remain until separately deleted; app exit does not guarantee removal of every intermediate file. A Chat deletion can report pending analysis cleanup and require retrying that same deletion.
 - **Derived knowledge and backups:** Deleting a Chat removes its thread extraction records, but does not automatically forget published Memory topics, independent edits, or earlier backups. Manage those separately.
 - **API keys:** Remain encrypted locally until you remove them in Settings or clear the app's stored data.
 - **Account-verification data:** Remains while your invited account is active. After receiving a request to close the account, Vestry deletes the data in accordance with applicable requirements and within the backup-rotation period.

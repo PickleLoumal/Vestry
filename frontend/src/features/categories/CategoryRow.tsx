@@ -1,3 +1,4 @@
+import { CategoryIconPreview } from './categoryIcons'
 import {
   CategoryTreeChildConnector,
 } from '@/components/common/CategoryTreeBranch'
@@ -21,6 +22,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { CategoryIconPicker } from './CategoryIconPicker'
 import { CategoryColorPicker } from './CategoryColorPicker'
 import { CategoryNameInput } from './CategoryNameInput'
 import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
@@ -67,6 +69,7 @@ type CategoryRowProps = {
       name?: string
       notes?: string | null
       color?: string | null
+      icon_key?: string | null
       parent_id?: string | null
     }
   ) => Promise<void>
@@ -198,11 +201,11 @@ export function CategoryRow({
             </button>
           ) : null}
 
-          <CategoryColorPicker
-            value={color}
-            group={isGroup}
-            onChange={(nextColor) => void onPatch(item.id, { color: nextColor })}
-          />
+          {mode === 'import-draft' ? (
+            <CategoryColorPicker value={color} group={isGroup} onChange={(nextColor) => void onPatch(item.id, { color: nextColor })} />
+          ) : (
+            <CategoryIconPicker value={item.icon_key} name={item.name} color={color} onColorChange={(nextColor) => void onPatch(item.id, { color: nextColor })} onChange={(icon_key) => void onPatch(item.id, { icon_key })} />
+          )}
 
           <CategoryNameInput
             ref={nameRef}
@@ -323,6 +326,7 @@ export function CategoryRow({
                   <VestrySelectionMenuOption
                     key={root.id}
                     label={root.name}
+                    icon={<CategoryIconPreview iconKey={root.icon_key} name={root.name} color={root.color} size={20} />}
                     selected={item.parent_id === root.id}
                     onSelect={() => {
                       setGroupsOpen(false)

@@ -16,6 +16,10 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 
 from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.category_icons import (
+    LEGACY_CATEGORY_ICON_KEYS,
+    VESTRY_CATEGORY_ICON_IDS,
+)
 from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
 from vestry.ledger.models import (
@@ -60,13 +64,13 @@ def _coerce_category_icon_key(raw: str | None) -> str | None:
     if len(key) > 64:
         msg = "icon_key must be at most 64 characters"
         raise ValueError(msg)
-    if not key.isascii():
-        msg = "icon_key must be ASCII (Lucide component export name)"
-        raise ValueError(msg)
-    if not key.isidentifier() or not key[0].isupper():
-        msg = "icon_key must be a PascalCase Lucide export name (e.g. ShoppingBag)"
-        raise ValueError(msg)
-    return key
+    icon_id = key.removeprefix("vestry:")
+    icon_id = LEGACY_CATEGORY_ICON_KEYS.get(icon_id, icon_id)
+    if icon_id not in VESTRY_CATEGORY_ICON_IDS:
+        raise ValueError(
+            "icon_key must identify an available Vestry icon (e.g. vestry:shopping)"
+        )
+    return f"vestry:{icon_id}"
 
 
 def _coerce_category_color(raw: str | None) -> str | None:

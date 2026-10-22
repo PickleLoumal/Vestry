@@ -16,7 +16,10 @@ from vestry.ledger.repositories.category import (
     CategoryReorderError,
     LedgerCategoryRepository,
 )
-from vestry.presentation.routers.categories import bulk_delete_categories
+from vestry.presentation.routers.categories import (
+    bulk_delete_categories,
+    update_category,
+)
 from vestry.presentation.schemas.categories import (
     CategoryBulkDeleteRequest,
     CategoryCreateRequest,
@@ -255,7 +258,9 @@ class _Session:
             handled = self._execute_handler(stmt)
             if handled is not None:
                 return handled
-        entities = [description.get("entity") for description in stmt.column_descriptions]
+        entities = [
+            description.get("entity") for description in stmt.column_descriptions
+        ]
         if CategoryModel not in entities:
             return _ScalarResult([])
         return _ScalarResult(list(self.categories.values()))
@@ -460,3 +465,60 @@ async def test_create_rejects_nesting_under_label(monkeypatch) -> None:
 
     with pytest.raises(ValueError, match="one parent level"):
         await repo.create(name="TooDeep", parent_id=str(mid.id))
+
+
+def test_category_icon_catalog_matches_shipped_library() -> None:
+    import json
+    from pathlib import Path
+
+    from vestry.ledger.category_icons import VESTRY_CATEGORY_ICON_IDS
+    from vestry.ledger.repositories.category import _coerce_category_icon_key
+
+    shipped_ids = set()
+    for edition in ("edition59", "edition62", "interface-controls"):
+        manifest = json.loads(
+            (
+                Path(__file__).parents[1]
+                / f"frontend/public/icons/vestry/{edition}/manifest.json"
+            ).read_text()
+        )
+        shipped_ids.update(entry["id"] for entry in manifest["files"])
+    assert shipped_ids == VESTRY_CATEGORY_ICON_IDS
+    for icon_id in VESTRY_CATEGORY_ICON_IDS:
+        key = f"vestry:{icon_id}"
+        assert _coerce_category_icon_key(key) == key
+    assert _coerce_category_icon_key("ShoppingBag") == "vestry:shopping"
+    assert _coerce_category_icon_key(None) is None
+    for key in ["vestry:missing", "../../food", "vestry:food.svg", "<script>"]:
+        with pytest.raises(ValueError, match="available Vestry icon"):
+            _coerce_category_icon_key(key)
+
+
+@pytest.mark.asyncio
+async def test_category_icon_create_update_and_reset_persist(monkeypatch) -> None:
+    ledger_id = uuid4()
+    category = _category(
+        ledger_id=ledger_id, name="Food", color="#123456", icon_key="ShoppingBag"
+    )
+    session = _Session(ledger_id=ledger_id, categories=[category])
+
+    @asynccontextmanager
+    async def scope():
+        yield session
+
+    monkeypatch.setattr("vestry.ledger.repositories.category.session_scope", scope)
+    repo = LedgerCategoryRepository()
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    key = "vestry:coffee-starbucks-aligned-c02--mist_blue"
+    result = await update_category(
+        CategoryUpdateRequest(icon_key=key), repo=repo, category_id=str(category.id)
+    )
+    assert result.icon_key == key
+    assert category.icon_key == key
+    assert category.color == "#123456"
+    result = await repo.get_by_id(str(category.id))
+    assert result["icon_key"] == key
+    await repo.update(str(category.id), icon_key=None, patch_icon_key=True)
+    assert category.icon_key is None
+    result = await repo.create(name="Golf", icon_key="vestry:sport_golf")
+    assert result["icon_key"] == "vestry:sport_golf"

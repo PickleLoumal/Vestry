@@ -1,6 +1,6 @@
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { InstallmentTimeline } from '@/components/installments/InstallmentTimeline'
-import { Pencil } from 'lucide-react'
+import { Pencil } from '@/components/icons/AppIcons'
 
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'

@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SettingsLayout } from './SettingsLayout'
+import { setIconStyle } from '@/components/icons/iconStylePreference'
 
 vi.mock('@/shared/api', () => ({
   customFetch: async () => ({
@@ -29,6 +30,7 @@ vi.mock('@/shared/api/runtime', () => ({
 
 describe('SettingsLayout', () => {
   afterEach(() => {
+    act(() => setIconStyle('vestry'))
     Reflect.deleteProperty(window, 'vestryDesktop')
   })
 
@@ -126,6 +128,30 @@ describe('SettingsLayout', () => {
     return screen.getByRole('searchbox', { name: 'Search settings' })
   }
 
+  it('renders every sidebar control and search result from Vestry while retaining Classic', () => {
+    const search = renderSearch()
+    const sidebar = search.closest('aside')
+    if (!sidebar) throw new Error('Settings search must be inside the sidebar')
+    const icons = () => [...sidebar.querySelectorAll('svg')]
+    expect(icons().length).toBeGreaterThan(2)
+    for (const icon of icons()) expect(icon).toHaveAttribute('data-vestry-icon')
+    expect(screen.getByRole('link', { name: 'Category icons' }).querySelector('svg'))
+      .toHaveAttribute('data-vestry-icon', 'color_palette')
+    expect(screen.getByRole('link', { name: 'Skills' }).querySelector('svg'))
+      .toHaveAttribute('data-vestry-icon', 'ui_skills_procedure')
+
+    act(() => setIconStyle('classic'))
+    for (const icon of icons()) expect(icon).toHaveAttribute('data-classic-icon')
+    act(() => setIconStyle('vestry'))
+
+    fireEvent.change(search, { target: { value: 'keys' } })
+    expect(screen.getByRole('link', { name: 'API keys' }).querySelector('svg'))
+      .toHaveAttribute('data-vestry-icon', 'ui_keys')
+    expect(screen.getByRole('button', { name: 'Clear search' }).querySelector('svg'))
+      .toHaveAttribute('data-vestry-icon', 'ui_close')
+    for (const icon of icons()) expect(icon).toHaveAttribute('data-vestry-icon')
+  })
+
   it('replaces groups with setting results and navigates to the owning page', async () => {
     const search = renderSearch()
     fireEvent.change(search, { target: { value: 'frequency' } })
@@ -164,6 +190,10 @@ describe('SettingsLayout', () => {
     expect(results.getByRole('link', { name: 'Organize memory Memory' })).toBeInTheDocument()
     expect(results.getByRole('link', { name: 'Use memory in answers Memory' })).toBeInTheDocument()
 
+    fireEvent.change(search, { target: { value: 'font weight' } })
+    expect(screen.getByRole('link', { name: 'Font weight Appearance' })).toHaveAttribute(
+      'href', '/settings/appearance#settings-font-weight'
+    )
     fireEvent.change(search, { target: { value: 'time zone' } })
     expect(screen.getByRole('link', { name: 'Timezone General' })).toHaveAttribute(
       'href',

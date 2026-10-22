@@ -13,3 +13,16 @@
   document.documentElement.classList.toggle('light', !dark)
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
 })()
+
+// Apply typography before the first paint; React owns subsequent updates.
+;(() => {
+  try {
+    const value = JSON.parse(localStorage.getItem('vestry-typography') || '{}')
+    document.documentElement.dataset.font = value?.font === 'rounded' ? 'rounded' : 'inter'
+    const savedWeight = value?.weight === '50' ? '15' : value?.weight === '100' ? '30' : value?.weight
+    const weight = ['-100', '0', '15', '30'].includes(savedWeight) ? savedWeight : '0'
+    document.documentElement.style.setProperty('--vestry-font-weight-offset', weight)
+  } catch {
+    // CSS defaults preserve the original appearance without storage.
+  }
+})()

@@ -1,15 +1,16 @@
 import {
   CategoryTreeChildConnector,
-  CategoryTreeMarker,
   CategoryTreeTableGroupRail,
 } from '@/components/common/CategoryTreeBranch'
-import { defaultColorForName } from '@/features/categories/categoryTree'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { cn } from '@/lib/utils'
 import type { ReactNode } from 'react'
 import { MetaStaticPill } from './metaPills'
 
 export type CategoryPathPreviewModel = {
   name: string
+  iconKey?: string | null
+  parentIconKey?: string | null
   /** Hierarchy segments; last segment is the selected category. */
   path?: string[] | null
 }
@@ -74,7 +75,7 @@ export function CategoryPathPreview({
   const selectedRow = leafSlot ?? (
     <>
       <span className="flex size-4 shrink-0 items-center justify-center">
-        <CategoryTreeMarker color={defaultColorForName(selected)} />
+        <CategoryIconPreview iconKey={category.iconKey} name={selected} size={20} />
       </span>
       <span className="min-w-0 truncate font-medium text-foreground">{selected}</span>
     </>
@@ -98,7 +99,7 @@ export function CategoryPathPreview({
             label={parent ?? ''}
             leading={
               <span className="flex size-4 shrink-0 items-center justify-center">
-                <CategoryTreeMarker color={defaultColorForName(parent ?? '')} group />
+                <CategoryIconPreview iconKey={category.parentIconKey} name={parent ?? ''} size={20} />
               </span>
             }
           />

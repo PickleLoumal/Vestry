@@ -1,7 +1,7 @@
 ---
 title: Goals with Vestry Intelligence
 description: Use the current Goal catalog and ledger state to design or change one Goal through an approval-gated proposal.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 The proposal procedures on this page describe **Ask for approval** and **Approve for me**. **Unlimited · BETA** permits direct analysis/database changes without ordinary preview cards. Choose the intended [approval mode](/docs/vestry-intelligence/approval-modes) before starting and confirm applied changes on the owning product page.
@@ -143,9 +143,11 @@ For a contribution or release, confirm:
 
 For a funded archive, review every return leg and replacement account. The archive proposal freezes the required definition, lifecycle, binding, balance, provenance, quote, and settlement state so approval can return funds and archive the Goal atomically.
 
-## Approval remains explicit
+<span id="approval-remains-explicit" />
 
-The Goal remains unchanged until you approve the ProposalCard. Typing “yes,” “approve,” or “go ahead” in chat does not approve it.
+## How Goal changes are approved
+
+In **Ask for approval**, the Goal remains unchanged until you approve the ProposalCard. Typing “yes,” “approve,” or “go ahead” in Chat does not press that control. **Approve for me** can apply a new valid proposal automatically; inspect its execution result rather than assuming the card is still waiting. **Unlimited** follows the direct-execution boundary described above.
 
 Tool permission and proposal approval are also different:
 
@@ -158,7 +160,7 @@ After approval, open the Goal workspace to confirm the definition, lifecycle, fu
 
 An Automation can prepare a Goal proposal only when its confirmed instruction resolves every material choice needed for that one state machine.
 
-If the definition, account, amount, settlement, or archive return remains ambiguous, the run stops for review instead of inventing a choice. An Automation capability grant can allow proposal preparation without another tool-permission prompt, but it never approves the ProposalCard or posts Goal funds automatically.
+If the definition, account, amount, settlement, or archive return remains ambiguous, the run stops for review instead of inventing a choice. An Automation capability grant can allow proposal preparation without another tool-permission prompt; it is not itself ledger approval. A new proposal follows the account’s approval preference: manual review can leave it pending, while Approve for me can apply it automatically. Verify the resulting Goal and transfers.
 
 ## Current boundaries
 

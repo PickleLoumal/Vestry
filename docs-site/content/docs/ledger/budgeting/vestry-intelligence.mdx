@@ -1,7 +1,7 @@
 ---
 title: Budgeting with Vestry Intelligence
 description: Analyze spending, choose a planning tier, and approve a first budget or a complete replacement.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 The proposal procedures on this page describe **Ask for approval** and **Approve for me**. **Unlimited · BETA** permits direct analysis/database changes without ordinary preview cards. Choose the intended [approval mode](/docs/vestry-intelligence/approval-modes) before starting and confirm applied changes on the owning product page.
@@ -43,7 +43,7 @@ If no effective plan exists, the initial-plan proposal preserves that fact and t
 
 ## Analyze current execution
 
-Vestry reads current execution facts separately from the authored plan. Product-page forecasts are not automatically copied into Chat as authoritative facts. For projections, percentiles, run-out risk, or scenarios, it reads relevant history and calculates the requested measures in its analysis workspace.
+Vestry reads current execution facts separately from the authored plan. Its budget execution read includes the server health used by the product for the same plan and scope. The model receives selected metrics rather than every chart point. For additional projections, percentiles, run-out risk, or scenarios, it can read relevant history and calculate the requested measures in its analysis workspace; those extra scenarios must keep their assumptions distinct from the saved plan and its canonical health.
 
 Review the method, period, missing-data assumptions, and Evidence for each derived number. The live Budgeting page and a new Chat calculation can differ in scope or method; neither should silently become a new target.
 

@@ -1,7 +1,7 @@
 import { captureTelemetryError } from '@/lib/telemetry'
 import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import { requestBodyDiagnostics } from '../../../packages/telemetry/sentry'
-import { getSupabaseAccessToken } from './supabaseClient'
+import { getSupabaseAccessToken, getSupabaseAccessContext, getSupabaseStoredUserId } from './supabaseClient'
 
 const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
 
@@ -173,11 +173,32 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
 }
 
 async function syncLocalSession<T>(): Promise<T> {
-  const accessToken = await getSupabaseAccessToken()
+  const storedUserId = getSupabaseStoredUserId()
+  let local: (T & { id: string }) | undefined
+  if (storedUserId) {
+    try {
+      // /auth/me verifies the signed cookie, active profile and admission. The
+      // persisted SDK identity only prevents restoring another account's cookie;
+      // restoring this local session does not require refreshing a cloud token.
+      local = await userFetch<T & { id: string }>('/auth/me', { silentOn401: true })
+      if (local.id === storedUserId && getSupabaseStoredUserId() === storedUserId) return local
+    } catch (error) {
+      if (!(error instanceof UserApiError) || error.status !== 401) throw error
+    }
+  }
+  const { accessToken, userId } = await getSupabaseAccessContext()
   if (!accessToken) {
     throw new UserApiError(401, 'Supabase session is unavailable', {
       detail: 'Missing Supabase access token',
     })
+  }
+  if (userId && !storedUserId) {
+    try {
+      local = await userFetch<T & { id: string }>('/auth/me', { silentOn401: true })
+      if (local.id === userId) return local
+    } catch (error) {
+      if (!(error instanceof UserApiError) || error.status !== 401) throw error
+    }
   }
   return userFetch<T>('/auth/session', {
     method: 'POST',

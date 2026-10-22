@@ -1,0 +1,127 @@
+.budget-pace-ruler {
+  display: block;
+  min-width: 0;
+  height: 53px;
+}
+
+.budget-pace-ruler-visual,
+.budget-pace-legend {
+  --budget-pace-expected: var(--emerald-ink);
+  --budget-pace-projected: #8b7cf0;
+  --budget-pace-over-budget: #dc2626;
+}
+
+:root:not(.dark) .budget-pace-ruler-visual,
+:root:not(.dark) .budget-pace-legend {
+  --budget-pace-expected: #10b981;
+}
+
+.budget-progress-legend.budget-pace-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-top: 0;
+}
+
+.budget-pace-ruler-visual {
+  --budget-pace-material: color-mix(in srgb, var(--budget-pace-fill) 90%, transparent);
+  --budget-pace-edge: color-mix(in srgb, var(--budget-pace-fill) 80%, #222);
+  position: relative;
+  width: 100%;
+  height: 53px;
+  isolation: isolate;
+}
+
+.budget-pace-ruler-art {
+  position: relative;
+  z-index: 1;
+  display: block;
+  overflow: visible;
+}
+
+.budget-pace-ruler-tick { fill: #e2e2e2; }
+.budget-pace-ruler-end { fill: #d8d8d8; }
+.budget-pace-ruler-needle {
+  stroke: var(--budget-pace-fill);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.budget-pace-ruler-pace { fill: var(--budget-pace-expected); }
+.budget-pace-ruler-projected { fill: var(--budget-pace-projected); }
+.budget-pace-ruler-projected[data-over-budget] { fill: var(--budget-pace-over-budget); }
+
+.budget-pace-ruler-limit {
+  position: absolute;
+  top: -6px;
+  right: 12px;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.budget-pace-ruler-fill {
+  position: absolute;
+  top: 32px;
+  height: 21px;
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%), transparent 50%, rgb(255 255 255 / 4%)),
+    var(--budget-pace-material);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
+  backdrop-filter: blur(8px) saturate(115%);
+  box-shadow:
+    inset 0 0 0 1px var(--budget-pace-edge),
+    inset 0 2px 0 -1px rgb(255 255 255 / 56%),
+    0 2px 4px -2px color-mix(in srgb, var(--budget-pace-fill) 16%, transparent),
+    0 0 6px color-mix(in srgb, var(--budget-pace-fill) 8%, transparent);
+}
+
+/* Keep semantic hue, but bound perceptual lightness independently of the page.
+   On a flat backdrop, blur alone supplies no detail: the tint must stay legible. */
+@supports (color: oklch(from red l c h)) {
+  .budget-pace-ruler-visual {
+    --budget-pace-material: oklch(from var(--budget-pace-fill) 0.82 min(c, 0.14) h / 0.9);
+    --budget-pace-edge: oklch(from var(--budget-pace-fill) 0.56 min(c, 0.15) h);
+  }
+}
+
+/* White surfaces need a lighter tint and a translucent edge, rather than the
+   dark material's high-contrast gold outline. Keep dark mode unchanged. */
+:root:not(.dark) .budget-pace-ruler-visual {
+  --budget-pace-material: color-mix(in srgb, var(--budget-pace-fill) 68%, white);
+}
+
+:root:not(.dark) .budget-pace-ruler-fill {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 12%), transparent 65%),
+    var(--budget-pace-material);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--budget-pace-fill) 40%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 48%),
+    0 2px 4px -2px color-mix(in srgb, var(--budget-pace-fill) 12%, transparent),
+    0 0 5px color-mix(in srgb, var(--budget-pace-fill) 5%, transparent);
+}
+
+@supports (color: oklch(from red l c h)) {
+  :root:not(.dark) .budget-pace-ruler-visual {
+    --budget-pace-material: oklch(from var(--budget-pace-fill) 0.86 min(c, 0.13) h / 0.9);
+    --budget-pace-edge: oklch(from var(--budget-pace-fill) 0.65 min(c, 0.14) h);
+  }
+}
+
+/* Match the existing Overview continuous-corner treatment and 1.8x radius compensation. */
+@supports (corner-shape: squircle) {
+  .budget-pace-ruler-fill {
+    border-radius: 7.2px;
+    corner-shape: squircle;
+  }
+}
+
+.dark .budget-pace-ruler-tick {
+  fill: color-mix(in srgb, var(--foreground) 18%, var(--card));
+}
+.dark .budget-pace-ruler-end {
+  fill: color-mix(in srgb, var(--foreground) 25%, var(--card));
+}

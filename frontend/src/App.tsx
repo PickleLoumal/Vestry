@@ -1,3 +1,4 @@
+import { DesktopWorkspaceBridge } from './components/desktop/DesktopWorkspaceBridge'
 import { AccountArchiveStateProvider } from './components/accounts/AccountArchiveState'
 import { NavigationDataWarmup } from './components/layout/navigationPrefetch'
 import {
@@ -38,6 +39,8 @@ import {
   ArchivedChatsPage,
   OnboardingPage,
   DesktopSettingsPage,
+  IconSettingsPage,
+  AppearanceSettingsPage,
 } from './routePages'
 import { NavigationStateProvider } from './components/layout/NavigationState'
 import NotificationsPage from '@/features/notifications/NotificationsPage'
@@ -52,29 +55,19 @@ import { DevProfiler } from '@/components/dev/PerformanceMonitor'
 import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
-import { AutomationUpdatesBridge } from '@/features/automations/AutomationUpdatesBridge'
+import { AppUpdatesBridge } from '@/features/updates/AppUpdatesBridge'
 import { OnboardingGate } from '@/features/onboarding/OnboardingGate'
 import { beforeSendAnalyticsEvent } from '@/lib/analytics'
 import { isLocalAppMode } from '@/shared/api/runtime'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { appQueryClient } from '@/lib/appQueryClient'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { Analytics } from '@vercel/analytics/react'
 import { Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
 import { SettingsLayout } from './components/layout/SettingsLayout'
 import { SettingsShortcut } from './components/layout/SettingsShortcut'
-import { useMarketData } from './hooks'
-
-// Create a client
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-})
+import { useMarketData } from './hooks/useMarketData'
 
 function DesktopNavigationBridge() {
   const navigate = useNavigate()
@@ -92,6 +85,7 @@ function DesktopAuthenticatedBridge() {
   return (
     <>
       <NavigationStateProvider>
+        <DesktopWorkspaceBridge />
         <NavigationDataWarmup />
         <DesktopMenuBarBridge />
         <SettingsShortcut />
@@ -103,9 +97,12 @@ function DesktopAuthenticatedBridge() {
   )
 }
 
-function AppContent() {
+function AuthenticatedAppLayout() {
   const { marketData, marketLoading } = useMarketData()
+  return <AppLayout marketData={marketData} marketLoading={marketLoading} />
+}
 
+function AppContent() {
   return (
     <Suspense fallback={<div className="min-h-screen bg-background" aria-busy="true" />}>
       <Routes>
@@ -121,7 +118,7 @@ function AppContent() {
           <Route element={<DesktopAuthenticatedBridge />}>
             <Route element={<OnboardingGate />}>
               <Route path="/onboarding" element={<OnboardingPage />} />
-              <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
+              <Route element={<AuthenticatedAppLayout />}>
                 <Route path="/quant" element={<QuantPage />} />
                 <Route path="/quant/:metric" element={<QuantMetricDetailPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
@@ -157,6 +154,8 @@ function AppContent() {
                 <Route index element={<Navigate to="general" replace />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="general" element={<DesktopSettingsPage />} />
+                <Route path="icons" element={<IconSettingsPage />} />
+                <Route path="appearance" element={<AppearanceSettingsPage />} />
                 <Route path="desktop" element={<Navigate to="/settings/general" replace />} />
                 <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
                 <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />
@@ -187,13 +186,13 @@ function AppContent() {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={appQueryClient}>
       <BrowserRouter>
         <DesktopNavigationBridge />
         <DesktopUpdateProgress />
         <DesktopBackendBridge />
         <UserAuthProvider>
-          <AutomationUpdatesBridge />
+          <AppUpdatesBridge />
           <BetaFeedbackProvider>
             <Toaster />
             <DesktopBackupNotifications />

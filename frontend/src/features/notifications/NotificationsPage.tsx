@@ -1,3 +1,5 @@
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
+import type { ComponentProps } from 'react'
 import { budgetNotificationSummary } from './budgetNotificationSummary'
 import { installmentNotificationSummary } from './installmentNotificationSummary'
 import { ReadyNotificationPanel } from './ReadyNotificationPanel'
@@ -14,7 +16,7 @@ import { TransactionFilterChip } from '@/components/transactions/TransactionFilt
 import { VestryCard } from '@/components/ui/VestryCard'
 import { NotificationMenu } from './NotificationMenu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { Star, Clock } from 'lucide-react'
+import { Star, Clock } from '@/components/icons/AppIcons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
@@ -61,8 +63,15 @@ const NotificationMemoryDiff = lazy(() =>
   import('./NotificationMemoryDiff').then((module) => ({ default: module.NotificationMemoryDiff }))
 )
 
-// Notification-list-only duotone variant: raised page solid, facing page light grey.
-// Keep the original book geometry and outline; do not fill the open outer edge.
+function NotificationCategoryIcon(props: ComponentProps<typeof HugeiconsIcon>) {
+  return <NavigationIcon
+    {...props}
+    icon={props.icon === notificationBookIcon ? BookOpen02Icon : props.icon}
+    classicIcon={props.icon}
+  />
+}
+
+// Preserve the existing duotone book when the user selects Classic.
 const notificationBookIcon: IconSvgElement = BookOpen02Icon.map(
   ([tag, attributes], index): IconSvgElement[number] => [tag, {
     ...attributes,
@@ -109,7 +118,7 @@ const NotificationRow = memo(function NotificationRow({
     item.payment_currency
   const defaultAvatar = (
     <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted/70 text-muted-foreground">
-      <HugeiconsIcon icon={item.category === 'memory' ? notificationBookIcon : category.icon} size={20} strokeWidth={1.6} aria-hidden />
+      <NotificationCategoryIcon icon={item.category === 'memory' ? notificationBookIcon : category.icon} size={20} strokeWidth={1.6} aria-hidden />
     </span>
   )
   return (
@@ -433,7 +442,7 @@ function NotificationInbox() {
                       <VestrySelectionMenuOption
                         key={entry.value}
                         label={entry.label}
-                        icon={<HugeiconsIcon icon={entry.icon} size={16} strokeWidth={1.6} aria-hidden />}
+                        icon={<NotificationCategoryIcon icon={entry.icon} size={16} strokeWidth={1.6} aria-hidden />}
                         selected={
                           entry.value === 'all'
                             ? selectedCategories.length === 0
@@ -647,7 +656,7 @@ function NotificationInbox() {
                         size="sm"
                         className="size-4"
                         fallback={
-                          <HugeiconsIcon
+                          <NotificationCategoryIcon
                             icon={selectedCategory.icon}
                             size={15}
                             strokeWidth={1.6}

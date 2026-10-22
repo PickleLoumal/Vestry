@@ -13,13 +13,13 @@ from fastapi.testclient import TestClient
 
 from vestry.automation.service import AutomationService
 from vestry.automation.triggers import schedule_trigger
-from vestry.automation.updates import (
+from vestry.runtime.app_updates import (
     AutomationProjectionChanged,
-    AutomationUpdateBus,
-    AutomationUpdateTransportError,
+    AppUpdateBus,
+    AppUpdateTransportError,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.presentation.routers import automations as automations_router
+from vestry.presentation.routers import updates as automations_router
 
 USER_ID = "00000000-0000-0000-0000-000000000101"
 AUTOMATION_ID = UUID("00000000-0000-0000-0000-000000000102")
@@ -44,7 +44,7 @@ async def _create_automation(store, *, user_id: str, now: datetime, name: str):
 
 async def test_postgres_bus_fans_out_only_after_notify(automation_db) -> None:
     memory, store, user_id = automation_db
-    bus = AutomationUpdateBus(connection_factory=memory.notification_connection)
+    bus = AppUpdateBus(connection_factory=memory.notification_connection)
     now = datetime(2026, 8, 14, 12, 0, tzinfo=UTC)
 
     async with bus.subscribe(user_id=user_id) as subscription:
@@ -65,7 +65,7 @@ async def test_postgres_notification_endpoint_passes_session_capability_probe(
     automation_db,
 ) -> None:
     memory, _store, _user_id = automation_db
-    bus = AutomationUpdateBus(connection_factory=memory.notification_connection)
+    bus = AppUpdateBus(connection_factory=memory.notification_connection)
 
     await bus.verify_transport(timeout=1)
 
@@ -74,7 +74,7 @@ async def test_postgres_bus_listens_outside_request_tenant_transaction(
     automation_db,
 ) -> None:
     memory, store, user_id = automation_db
-    bus = AutomationUpdateBus(connection_factory=memory.notification_connection)
+    bus = AppUpdateBus(connection_factory=memory.notification_connection)
     now = datetime(2026, 8, 14, 12, 0, tzinfo=UTC)
 
     with ledger_owner_scope(user_id):
@@ -95,7 +95,7 @@ async def test_last_unsubscribe_cannot_stop_listener_for_new_subscriber(
     automation_db,
 ) -> None:
     memory, store, user_id = automation_db
-    bus = AutomationUpdateBus(connection_factory=memory.notification_connection)
+    bus = AppUpdateBus(connection_factory=memory.notification_connection)
     first_scope = bus.subscribe(user_id=user_id)
     await first_scope.__aenter__()
 
@@ -164,12 +164,12 @@ async def test_transport_failure_closes_socket_for_reconnect(
         async def subscribe(self, *, user_id: str) -> AsyncIterator[object]:
             assert user_id == USER_ID
             if failure_phase == "subscribe":
-                raise AutomationUpdateTransportError("Private database failure")
+                raise AppUpdateTransportError("Private database failure")
             yield object()
 
         async def receive(self, _subscription: object, *, timeout: float):
             assert timeout > 0
-            raise AutomationUpdateTransportError("Private database failure")
+            raise AppUpdateTransportError("Private database failure")
 
     async def authorize(_websocket, *, access_token):
         assert access_token is None
@@ -178,14 +178,14 @@ async def test_transport_failure_closes_socket_for_reconnect(
     monkeypatch.setattr(automations_router, "authorize_ws", authorize)
     monkeypatch.setattr(automations_router, "ws_origin_allowed", lambda _ws: True)
     monkeypatch.setattr(
-        automations_router, "get_automation_update_bus", FailingUpdateBus
+        automations_router, "get_app_update_bus", FailingUpdateBus
     )
     incoming = iter(
         [
             {"type": "websocket.connect"},
             {
                 "type": "websocket.receive",
-                "text": json.dumps({"type": "automation_updates_subscribe"}),
+                "text": json.dumps({"type": "app_updates_subscribe"}),
             },
         ]
     )
@@ -207,7 +207,7 @@ async def test_transport_failure_closes_socket_for_reconnect(
         receive=receive,
         send=send,
     )
-    await automations_router.automation_updates_ws(websocket)
+    await automations_router.app_updates_ws(websocket)
 
     assert outgoing[-1]["type"] == "websocket.close"
     assert outgoing[-1]["code"] == 1011
@@ -225,27 +225,27 @@ def test_user_subscription_receives_typed_projection_update(monkeypatch) -> None
     monkeypatch.setattr(automations_router, "ws_origin_allowed", lambda _ws: True)
     monkeypatch.setattr(
         automations_router,
-        "get_automation_update_bus",
+        "get_app_update_bus",
         lambda: bus,
     )
     app = FastAPI()
-    app.include_router(automations_router.updates_router)
+    app.include_router(automations_router.router)
 
     with TestClient(app).websocket_connect(
-        "/automations/ws",
+        "/updates/ws",
         subprotocols=["vestry.v2"],
     ) as websocket:
         websocket.send_json(
             {
                 "schema_version": 1,
-                "type": "automation_updates_subscribe",
+                "type": "app_updates_subscribe",
                 "access_token": "valid-token",
             }
         )
 
         assert websocket.receive_json() == {
             "schema_version": 1,
-            "event": "automation_updates_ready",
+            "event": "app_updates_ready",
         }
         assert websocket.receive_json() == {
             "schema_version": 1,

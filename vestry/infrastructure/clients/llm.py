@@ -77,34 +77,36 @@ class AsyncLLMClient:
         provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"] | None = None,
         timeout: int = 120,
         provider_options: dict[str, Any] | None = None,
+        *,
+        model: str | None = None,
     ):
         self.timeout = timeout
         self._provider = provider or settings.llm_provider
         self._provider_options = dict(provider_options or {})
 
         if self._provider == "xai":
-            self._model = settings.xai_model
+            self._model = model or settings.xai_model
             self._responses = XAIResponsesClient(
                 base_url=_PROVIDER_BASE_URLS["xai"],
                 timeout=timeout,
             )
         elif self._provider == "gemini":
-            self._model = settings.gemini_model
+            self._model = model or settings.gemini_model
             self._responses = None
         elif self._provider == "glm":
-            self._model = settings.glm_model
+            self._model = model or settings.glm_model
             self._responses = GLMResponsesClient(
                 base_url=settings.glm_base_url,
                 timeout=timeout,
             )
         elif self._provider == "deepseek":
-            self._model = settings.deepseek_model
+            self._model = model or settings.deepseek_model
             self._responses = DeepSeekResponsesClient(
                 base_url=settings.deepseek_base_url,
                 timeout=timeout,
             )
         elif self._provider == "qwen":
-            self._model = settings.qwen_model
+            self._model = model or settings.qwen_model
             self._responses = QwenResponsesClient(
                 base_url=settings.qwen_base_url,
                 timeout=timeout,

@@ -41,25 +41,6 @@ class PostgresSessionReadStateStore:
                 """
                 WITH requested AS (
                     SELECT UNNEST($1::text[]) AS session_id
-                ),
-                latest_attention AS (
-                    SELECT record.thread_id AS session_id,
-                           MAX(record.sequence) AS global_seq
-                    FROM chat_protocol_records AS record
-                    JOIN requested AS requested_session
-                      ON requested_session.session_id = record.thread_id
-                    WHERE record.user_id = $2
-                      AND (
-                        (
-                          record.record_kind = 'turn_completed'
-                          AND record.payload #>> '{turn,status}' = ANY($3::text[])
-                        )
-                        OR (
-                          record.record_kind = 'sidecar'
-                          AND record.payload->>'method' = ANY($4::text[])
-                        )
-                      )
-                    GROUP BY record.thread_id
                 )
                 SELECT
                     requested_session.session_id,
@@ -74,8 +55,24 @@ class PostgresSessionReadStateStore:
                 LEFT JOIN chat_session_read_state AS cursor
                   ON cursor.session_id = requested_session.session_id
                  AND cursor.user_id = $2
-                LEFT JOIN latest_attention AS latest
-                  ON latest.session_id = requested_session.session_id
+                LEFT JOIN LATERAL (
+                    SELECT record.sequence AS global_seq
+                    FROM chat_protocol_records AS record
+                    WHERE record.thread_id = requested_session.session_id
+                      AND record.user_id = $2
+                      AND (
+                        (
+                          record.record_kind = 'turn_completed'
+                          AND record.payload #>> '{turn,status}' = ANY($3::text[])
+                        )
+                        OR (
+                          record.record_kind = 'sidecar'
+                          AND record.payload->>'method' = ANY($4::text[])
+                        )
+                      )
+                    ORDER BY record.sequence DESC
+                    LIMIT 1
+                ) AS latest ON TRUE
                 """,
                 session_ids,
                 user_id,
@@ -105,7 +102,8 @@ class PostgresSessionReadStateStore:
                     WHERE session_id = $1 AND user_id = $2
                 ),
                 latest_attention AS (
-                    SELECT COALESCE(MAX(record.sequence), 0) AS global_seq
+                    SELECT COALESCE((
+                    SELECT record.sequence
                     FROM chat_protocol_records AS record
                     WHERE record.thread_id = $1
                       AND record.user_id = $2
@@ -119,6 +117,9 @@ class PostgresSessionReadStateStore:
                           AND record.payload->>'method' = ANY($5::text[])
                         )
                       )
+                    ORDER BY record.sequence DESC
+                    LIMIT 1
+                    ), 0) AS global_seq
                 ),
                 target AS (
                     SELECT LEAST(

@@ -1,7 +1,7 @@
 ---
 title: Archived chats
 description: Restore archived conversations or permanently remove their conversational history.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Open **Settings → Archived chats**.
@@ -12,11 +12,13 @@ Archiving removes a session from active chat history while preserving it here. I
 
 ### Find the session
 
-Use its title and time information to identify the correct conversation.
+Use **Search archived chats** to filter the loaded list by title, then use its archive date to identify the correct conversation. This search does not search message contents or fetch older history.
 
-### Select Restore
+<span id="select-restore" />
 
-Wait for the action to complete.
+### Select Unarchive
+
+Wait for the action to complete. The five-second **Chat restored** notification offers **View** to open the conversation and **Undo** to archive it again.
 
 ### Return to Vestry Intelligence
 
@@ -26,8 +28,10 @@ The session appears in active history with its messages, Evidence, and proposal 
 
 1. identify the session;
 2. confirm that any resulting ledger or product records are independently correct;
-3. select the permanent delete action;
-4. read and confirm the warning.
+3. select the row’s delete icon;
+4. use **Undo** in the five-second **Chat deleted** notification if you selected the wrong session.
+
+There is no separate confirmation dialog on this page. The row disappears immediately, but the permanent DELETE request is sent when the notification expires or is dismissed. Dismissing it early commits the deletion; it does not cancel it. Once that request succeeds, the deletion cannot be undone. A failed request returns the row and shows an error; inspect the result before retrying.
 
 Deletion removes the session's stored interactions, replay history, session-scoped Evidence proofs and verification results, and unfinished continuation state. It does not undo:
 
@@ -43,7 +47,7 @@ Archive first when uncertain. Restore is available after archiving. Permanent de
 
 ## List limits and errors
 
-The current archived list loads up to 2,000 sessions, ordered by archive time, without an older-page control. Absence from this list does not prove deletion. If loading fails, the page can show an error alongside **No archived chats**; the error means emptiness has not been confirmed. Retry opening the page after restoring connectivity.
+The current archived list loads up to 2,000 sessions, ordered by archive time, without an older-page control. Absence from this list does not prove deletion. If loading fails, the page can show an error alongside **No archived chats**; the error means emptiness has not been confirmed. Select **Retry** after restoring connectivity. Clear the search if **No matching chats** appears; that is different from an empty archive.
 
 Permanent deletion can remove the conversation before analysis-file cleanup completes. If cleanup is pending, retry the same deletion. Published Memory topics and previously exported backups have independent deletion controls.
 
@@ -51,4 +55,4 @@ Permanent deletion can remove the conversation before analysis-file cleanup comp
 
 Archive retains the session's published [analysis files](/docs/vestry-intelligence/analysis-files), while permanent deletion removes its session-owned analysis data. Download needed outputs first. A file in an exported backup or a downloaded folder has its own lifecycle.
 
-A published Memory topic or Dream revision can survive deletion of its source Chat. Forget or revise that content through its own controls when that is the intended outcome; deleting the conversation is not a general erasure command for every derived record.
+A published Memory topic or retained internal profile can survive deletion of its source Chat. Use current Memory controls for published topics. Deleting the conversation is not a general erasure command for derived records or backups; see [Data and history](/docs/reference/data-and-history).

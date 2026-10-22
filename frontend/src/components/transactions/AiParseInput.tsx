@@ -5,7 +5,7 @@ import { toastIcons } from '@/components/ui/toast-icons'
 
 import { Button } from '@/components/ui/Button'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp } from '@/components/icons/AppIcons'
 import { useState } from 'react'
 import { toast } from 'sonner'
 

@@ -752,6 +752,59 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
+    @staticmethod
+    def _ordered_page_statement(*, offset: int, limit: int):
+        return (
+            select(CurrentTransactionModel)
+            .order_by(
+                CurrentTransactionModel.date.desc(),
+                CurrentTransactionModel.created_at.desc(),
+                CurrentTransactionModel.id.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+
+    async def subscription_charge_counts(
+        self, *, start_date: date, limit: int = 500
+    ) -> dict[str, int]:
+        """Project the existing recent-page counting rule without monetary data."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            stmt = (
+                self._ordered_page_statement(offset=0, limit=limit)
+                .options(
+                    load_only(
+                        CurrentTransactionModel.ledger_id,
+                        CurrentTransactionModel.date,
+                        CurrentTransactionModel.source_type,
+                        CurrentTransactionModel.source_id,
+                    )
+                )
+                .where(and_(*self._build_conditions(ledger_id=ledger_id)))
+            )
+            rows = (await session.scalars(stmt)).all()
+            linked = [
+                identity
+                for row in rows
+                if row.date >= start_date
+                if (identity := self._subscription_source_id(transaction_row=row))
+                is not None
+            ]
+            if not linked:
+                return {}
+            visible = set(
+                await session.scalars(
+                    select(SubscriptionModel.id).where(
+                        SubscriptionModel.ledger_id == ledger_id,
+                        SubscriptionModel.id.in_(set(linked)),
+                    )
+                )
+            )
+            return dict(
+                Counter(str(identity) for identity in linked if identity in visible)
+            )
+
     async def get_page(
         self,
         page: int,
@@ -812,16 +865,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 category_operator=category_operator,
             )
             count_stmt = select(func.count(CurrentTransactionModel.id))
-            list_stmt = (
-                select(CurrentTransactionModel)
-                .order_by(
-                    CurrentTransactionModel.date.desc(),
-                    CurrentTransactionModel.created_at.desc(),
-                    CurrentTransactionModel.id.desc(),
-                )
-                .offset(offset)
-                .limit(safe_limit)
-            )
+            list_stmt = self._ordered_page_statement(offset=offset, limit=safe_limit)
             count_stmt = count_stmt.where(and_(*conditions))
             list_stmt = list_stmt.where(and_(*conditions))
 

@@ -69,6 +69,7 @@ import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface
 import { Switch } from '@/components/ui/switch'
 import { VestryItemAlignedSelection } from '@/components/ui/vestry-selection-menu'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import {
@@ -111,10 +112,6 @@ function formatUpdated(value: string) {
   return Number.isNaN(date.getTime())
     ? '—'
     : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date)
-}
-
-function today() {
-  return new Date().toISOString().slice(0, 10)
 }
 
 function GoalPageError({ retry }: { retry: () => void }) {
@@ -648,6 +645,7 @@ type GoalCreateSubmission = {
 }
 
 function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
+  const timeZone = useProfileTimezone()
   const creating = props.mode === 'create'
   const goal = creating ? null : props.goal
   const navigate = useNavigate()
@@ -660,7 +658,9 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
   const [title, setTitle] = useState(goal?.definition.title ?? '')
   const [purpose, setPurpose] = useState(goal?.definition.purpose ?? '')
   const [priority, setPriority] = useState(goal?.definition.priority ?? 'none')
-  const [effectiveFrom, setEffectiveFrom] = useState(goal?.definition.effective_from ?? today())
+  const [effectiveFrom, setEffectiveFrom] = useState(
+    () => goal?.definition.effective_from ?? getLocalDateKey(new Date(), timeZone)
+  )
   const [factorDrafts, setFactorDrafts] = useState<GoalFactorDraft[]>(() =>
     goal ? goal.definition.factors.map(factorDraftFromRule) : []
   )

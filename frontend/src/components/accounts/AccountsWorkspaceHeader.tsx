@@ -1,3 +1,4 @@
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import {
   Activity03Icon,
   BookOpen02Icon,
@@ -16,14 +17,13 @@ import {
   WalletCardsIcon,
   WalletDone02Icon,
 } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { ChevronRightIcon } from '@radix-ui/react-icons'
 import type { ComponentProps, ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { cn } from '@/lib/utils'
 
-type HeaderIcon = ComponentProps<typeof HugeiconsIcon>['icon']
+type HeaderIcon = ComponentProps<typeof NavigationIcon>['icon']
 
 interface BreadcrumbItem {
   label: string
@@ -126,7 +126,7 @@ export function AccountsWorkspaceHeader({
                 {!item.onClick
                   ? (item.iconNode ??
                     (isFirst && firstIcon ? (
-                      <HugeiconsIcon
+                      <NavigationIcon
                         icon={firstIcon}
                         size={15}
                         strokeWidth={1.6}

@@ -1,7 +1,7 @@
 ---
 title: Create and classify transactions
 description: Record an expense or income with the correct account, category, date, and reporting context.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Create an ordinary transaction when the event is not already managed by a subscription, installment, Goal, credit-card statement, or reconciliation.
@@ -43,7 +43,9 @@ An expense requires an expense category and income requires an income category. 
 
 A broad parent such as **Food** can be selected directly even when it contains **Groceries** and **Dining**. Choose a child when the additional detail is useful; it is not required merely because the child exists.
 
-Categories describe economic purpose. A ledger tag adds a separate reporting dimension such as a project, trip, business context, or another cross-category grouping.
+Categories describe economic purpose. The **Ledger tag** picker selects a budget grouping: **Fixed**, **Daily**, or **Unexpected** (stored as Fixed Expenses, Daily Expenses, and Unexpected Expenses). Expense requires one; Income also offers **No tag**. Searching this picker filters its options rather than creating a tag.
+
+Records can carry additional custom labels through supported Chat transaction writes. Those labels are separate from the canonical budget tag; this picker is not a multi-label editor. Editing the budget tag preserves additional labels outside its options.
 
 Read [Categories](/docs/ledger/categories) for hierarchy, matching, and reporting behavior.
 

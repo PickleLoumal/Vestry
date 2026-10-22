@@ -12,7 +12,7 @@
   --font-family-mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Monaco,
     Consolas, "Liberation Mono", "Courier New", monospace;
   --font-family-sans:
-    "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    var(--vestry-font-family-override, "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
   --font-serif: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia,
     ui-serif, serif;
   --font-family-serif: var(--font-serif);
@@ -27,25 +27,26 @@
   /* Vestry application typography — canonical compact scale. */
   --vestry-type-xs-size: 10px;
   --vestry-type-xs-line-height: 15px;
-  --vestry-type-xs-weight: 400;
+  --vestry-type-xs-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   --vestry-type-small-size: 12px;
   --vestry-type-small-line-height: 18px;
-  --vestry-type-small-weight: 400;
+  --vestry-type-small-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   --vestry-type-detail-size: 13px;
   --vestry-type-detail-line-height: 20px;
-  --vestry-type-detail-weight: 400;
+  --vestry-type-detail-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   --vestry-type-normal-size: 14px;
   --vestry-type-normal-line-height: 1.5;
-  --vestry-type-normal-weight: 400;
-  --vestry-type-title-tracking: -0.01em;
+  --vestry-type-normal-weight: calc(400 + var(--vestry-font-weight-offset, 0));
+  --vestry-font-tracking-adjustment: 0em;
+  --vestry-type-title-tracking: calc(-0.01em + var(--vestry-font-tracking-adjustment));
   --vestry-type-display-size: 26px;
   --vestry-type-display-line-height: 30px;
-  --vestry-type-display-weight: 450;
-  --vestry-type-display-tracking: -0.02em;
+  --vestry-type-display-weight: calc(450 + var(--vestry-font-weight-offset, 0));
+  --vestry-type-display-tracking: calc(-0.02em + var(--vestry-font-tracking-adjustment));
   --vestry-type-money-size: 26px;
   --vestry-type-money-line-height: 28px;
-  --vestry-type-money-weight: 300;
-  --vestry-type-money-tracking: -0.02em;
+  --vestry-type-money-weight: calc(300 + var(--vestry-font-weight-offset, 0));
+  --vestry-type-money-tracking: calc(-0.02em + var(--vestry-font-tracking-adjustment));
 
   /* Vestry semantic text tones — compose with any vestry-type-* role. */
   --vestry-text-primary: var(--color-foreground);
@@ -157,12 +158,10 @@ body {
   background-color: var(--color-background);
   color: var(--color-foreground);
   font-family: var(--font-family-sans);
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "lnum", "tnum";
-  letter-spacing: -0.005em;
+  letter-spacing: calc(-0.005em + var(--vestry-font-tracking-adjustment));
   line-height: 1.6;
 }
 
@@ -180,7 +179,7 @@ body {
   color: var(--foreground);
   font-family: var(--font-serif);
   font-size: 5.75rem;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: 0.72;
 }
 
@@ -376,7 +375,7 @@ input[type="number"] {
   /* Text defaults */
   color: #1a1a1a;
   font-family: var(--font-family-sans);
-  font-weight: 600;
+  font-weight: calc(600 + var(--vestry-font-weight-offset, 0));
   text-transform: capitalize; /* As per "Alert" in image */
 }
 
@@ -434,7 +433,7 @@ input[type="number"] {
 .status-value {
   font-family: var(--font-family-sans);
   font-size: 14px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   letter-spacing: -0.01em;
   line-height: 1.1;
   color: #1a1a1a;
@@ -613,7 +612,7 @@ input[type="number"] {
   font-size: var(--vestry-type-normal-size);
   font-weight: var(--vestry-type-normal-weight);
   line-height: var(--vestry-type-normal-line-height);
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-compact-typography
@@ -666,6 +665,10 @@ input[type="number"] {
     pre *,
     .katex,
     .katex *,
+    [data-slot="budget-history"],
+    [data-slot="budget-history"] *,
+    [data-slot="budget-monthly-pace"],
+    [data-slot="budget-monthly-pace"] *,
     .quant-overview-monthly-pace .font-light,
     .quant-overview-monthly-pace .font-light *,
     [data-slot="vestry-account-pill"],
@@ -684,13 +687,13 @@ input[type="number"] {
     .vestry-feedback-actions .vestry-button *,
     .vestry-feedback-actions [data-button],
     .vestry-feedback-actions [data-button] *,
-    .whitespace-nowrap.tabular-nums,
-    .whitespace-nowrap.tabular-nums *
+    .vestry-money,
+    .vestry-money *
   ) {
   font-size: var(--vestry-type-normal-size);
   font-weight: var(--vestry-type-normal-weight);
   line-height: var(--vestry-type-normal-line-height);
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-compact-typography
@@ -716,28 +719,27 @@ input[type="number"] {
   font-weight: var(--vestry-type-money-weight);
   line-height: var(--vestry-type-money-line-height);
   letter-spacing: var(--vestry-type-money-tracking);
-  font-variant-numeric: tabular-nums;
 }
 
 .vestry-type-xs {
   font-size: var(--vestry-type-xs-size);
   font-weight: var(--vestry-type-xs-weight);
   line-height: var(--vestry-type-xs-line-height);
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-type-small {
   font-size: var(--vestry-type-small-size);
   font-weight: var(--vestry-type-small-weight);
   line-height: var(--vestry-type-small-line-height);
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-type-detail {
   font-size: var(--vestry-type-detail-size);
   font-weight: var(--vestry-type-detail-weight);
   line-height: var(--vestry-type-detail-line-height);
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 @layer components {
@@ -775,7 +777,7 @@ input[type="number"] {
 .vestry-data-table :where(th, td) {
   padding: 10px 16px;
   font-size: inherit;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   line-height: inherit;
 }
 
@@ -835,6 +837,15 @@ input[type="number"] {
 .vestry-answer-table tbody,
 .vestry-answer-table tbody tr + tr {
   border-top: 0;
+}
+
+/* Keep settings headings slightly more open without changing other workspaces. */
+.vestry-settings-page h1 {
+  letter-spacing: calc(-0.015em + var(--vestry-font-tracking-adjustment));
+}
+
+.vestry-settings-page :is(h2, h3, h4, h5, h6) {
+  letter-spacing: calc(0.005em + var(--vestry-font-tracking-adjustment));
 }
 
 /* Settings groups keep their existing border space while insetting the rule. */
@@ -902,25 +913,29 @@ input[type="number"] {
 /* Quant's grey text is supporting information, never the default UI voice. */
 .vestry-compact-typography.vestry-quant-typography
   :is(.text-muted-foreground, .text-disabled, .text-subtle, .text-secondary-text):not(
+    [data-slot="budget-history"],
+    [data-slot="budget-history"] *,
+    [data-slot="budget-monthly-pace"],
+    [data-slot="budget-monthly-pace"] *,
     [data-slot="vestry-account-pill"],
     [data-slot="vestry-account-pill"] *
   ) {
   font-size: var(--vestry-type-small-size);
   font-weight: var(--vestry-type-small-weight);
   line-height: var(--vestry-type-small-line-height);
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-type-normal {
   font-size: var(--vestry-type-normal-size);
   font-weight: var(--vestry-type-normal-weight);
   line-height: var(--vestry-type-normal-line-height);
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-type-title {
   font-size: var(--vestry-type-normal-size);
-  font-weight: var(--vestry-type-title-weight, var(--vestry-type-normal-weight));
+  font-weight: calc(var(--vestry-type-title-weight, 400) + var(--vestry-font-weight-offset, 0));
   line-height: var(--vestry-type-normal-line-height);
   letter-spacing: var(--vestry-type-title-tracking);
 }
@@ -937,13 +952,12 @@ input[type="number"] {
   font-weight: var(--vestry-type-money-weight);
   line-height: var(--vestry-type-money-line-height);
   letter-spacing: var(--vestry-type-money-tracking);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Budget proposals: keep money size/tracking, but regular weight (not KPI 300). */
 .budget-plan-hero-money,
 .vestry-compact-typography .budget-plan-hero-money {
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   letter-spacing: -0.025em;
 }
 
@@ -955,7 +969,7 @@ input[type="number"] {
 /* Shared Markdown heading typography for every answer renderer. */
 .vestry-markdown-heading {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: calc(600 + var(--vestry-font-weight-offset, 0));
   line-height: 1.5;
   letter-spacing: var(--vestry-type-title-tracking);
 }
@@ -1069,9 +1083,9 @@ h3.vestry-markdown-heading { font-size: 16px; }
   --conversation-item-gap: 16px;
   --conversation-grouped-item-gap: 4px;
   color: var(--vcw-body);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif);
   font-size: 14px;
-  font-weight: 445;
+  font-weight: calc(445 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   -webkit-font-smoothing: antialiased;
 }
@@ -1110,18 +1124,18 @@ h3.vestry-markdown-heading { font-size: 16px; }
 .vestry-chat-working [data-work-status-text] {
   font-family: inherit;
   font-size: 14px;
-  font-weight: 445;
+  font-weight: calc(445 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-chat-working [data-agent-message],
 .vestry-chat-working [data-agent-message] :where(p, li, blockquote) {
   font-family: inherit;
   font-size: 14px;
-  font-weight: 445;
+  font-weight: calc(445 + var(--vestry-font-weight-offset, 0));
   line-height: 22px;
-  letter-spacing: 0;
+  letter-spacing: var(--vestry-font-tracking-adjustment);
 }
 
 .vestry-chat-working
@@ -1138,7 +1152,7 @@ h3.vestry-markdown-heading { font-size: 16px; }
   overflow: hidden;
   font-family: inherit;
   font-size: 14px;
-  font-weight: 445;
+  font-weight: calc(445 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   text-overflow: ellipsis;
   text-decoration-line: underline;
@@ -1549,14 +1563,6 @@ h3.vestry-markdown-heading { font-size: 16px; }
   box-shadow: var(--composer-before-shadow);
 }
 
-/* Financial and interface figures use Inter's lining tabular numerals. */
-.vestry-numerals,
-.vestry-chat-typography
-  .tabular-nums:not(.font-mono, .font-mono *, code, code *, pre, pre *, .katex, .katex *) {
-  font-family: var(--font-family-sans);
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
 .vestry-text-primary {
   color: var(--vestry-text-primary);
 }
@@ -1588,4 +1594,117 @@ h3.vestry-markdown-heading { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-settings-highlight] { animation: none; outline: 1px solid var(--border-strong); }
+}
+
+/* Device-local typography, shared by the app and portaled controls. */
+@theme inline {
+  --font-sans: var(--vestry-font-family-override, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+  --font-weight-thin: calc(100 + var(--vestry-font-weight-offset, 0));
+  --font-weight-extralight: calc(200 + var(--vestry-font-weight-offset, 0));
+  --font-weight-light: calc(300 + var(--vestry-font-weight-offset, 0));
+  --font-weight-normal: calc(400 + var(--vestry-font-weight-offset, 0));
+  --font-weight-medium: calc(500 + var(--vestry-font-weight-offset, 0));
+  --font-weight-semibold: calc(600 + var(--vestry-font-weight-offset, 0));
+  --font-weight-bold: calc(700 + var(--vestry-font-weight-offset, 0));
+  --font-weight-extrabold: calc(800 + var(--vestry-font-weight-offset, 0));
+  --font-weight-black: calc(900 + var(--vestry-font-weight-offset, 0));
+}
+
+/* Local SF Rounded faces calibrated against Inter; no font files are bundled. */
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Ultralight");
+  font-style: normal;
+  font-weight: 100;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Thin");
+  font-style: normal;
+  font-weight: 200;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Light");
+  font-style: normal;
+  font-weight: 300;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Regular");
+  font-style: normal;
+  font-weight: 400;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Medium");
+  font-style: normal;
+  font-weight: 500;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Semibold");
+  font-style: normal;
+  font-weight: 600;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Bold");
+  font-style: normal;
+  font-weight: 700;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Heavy");
+  font-style: normal;
+  font-weight: 800;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Vestry SF Rounded";
+  src: local("SFProRounded-Black");
+  font-style: normal;
+  font-weight: 900;
+  size-adjust: 106.5%;
+  ascent-override: 90.96%;
+  descent-override: 22.65%;
+  line-gap-override: 0%;
+}
+
+:root[data-font="rounded"] {
+  /* Optical compensation for the tighter SF Pro Rounded letterforms. */
+  --vestry-font-tracking-adjustment: 0.027em;
+  --font-serif: var(--vestry-font-family-override);
+  --vestry-font-family-override: "Vestry SF Rounded", ui-rounded, "SF Pro Rounded", "PingFang HK", "PingFang TC", "PingFang SC", system-ui, sans-serif;
 }

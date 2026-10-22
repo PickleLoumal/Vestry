@@ -1,38 +1,27 @@
 ---
-title: Mobile companion preview
-description: Understand supported capture, pairing, and sync boundaries in the native iPhone prototype.
-lastUpdated: 2026-10-15
+title: Mobile availability
+description: Understand what the current Mobile page exposes and which pairing and synchronization workflows are not yet available.
+lastUpdated: 2026-10-17
 ---
 
-Vestry's SwiftUI iOS 26 companion is an engineering prototype. This guide does not announce an App Store release or production mobile login.
+Open **Mobile** in the sidebar to view **Pair with Mobile app**. The pairing area is covered by **Coming soon**. The current user interface does not provide a usable pairing flow.
 
 ## Current scope
 
-The **Ledger** view supports expense, income, and transfer capture, editing ledger fields, local persistence, and **All**, **Pending**, and **Posted** filters. It also supports Face ID app locking. Text search, receipt capture, note editing, a user-facing delete action, and AI analysis/on-device model fallback are not complete capture flows in this prototype.
+The page describes planned account access, recording transactions on an iPhone, and synchronization over the same local network. These descriptions are a preview, not confirmation that a phone is connected or that mobile transactions have reached your ledger.
 
-Debug samples are not evidence that desktop data synchronized. The phone is not a complete mirror of Chat, Goals, Budgeting, Automations, or account history.
+Continue to use [Accounts](/docs/ledger/accounts), [Transactions](/docs/ledger/transactions), and [Chat](/docs/vestry-intelligence/statement-review) in the current app for financial work. Opening Mobile does not import a phone's records or certify synchronization.
 
 ## Bind a computer
 
-Open **Profile → Bind computer** and scan the pairing QR code or choose its image. Pasted connection information is under **Other connection methods**. Review the computer identity, certificate, and reference snapshot before saving the binding. The device credential is stored in Keychain.
+Pairing is not currently available through the ordinary interface. The **Coming soon** cover remains present even if the desktop prepares pairing information underneath it. A backend pairing endpoint or an engineering prototype does not establish an available user workflow.
 
-The desktop sidebar now has a **Mobile** page labelled **Pair with Mobile app**. Its QR area remains covered by **Coming soon**, so the ordinary UI does not yet provide an open pairing flow. Although the authenticated backend can prepare a QR code, use only the engineering instructions supplied with the prototype when testing a supported build. This is not a Desktop Settings pairing button or a public mobile launch. The QR contains a revocable device credential, not a one-use short code; keep it private. Its approximate one-year validity does not prevent earlier revocation. The device has reference-read and specified transaction API access, not unrestricted desktop access.
+When the page is opened outside desktop mode, it can ask you to use the desktop app. In desktop mode, a preparation failure can show **Try again**. That button retries preparation; it does not remove the **Coming soon** restriction or enable pairing.
 
-The computer must be online and network-reachable. Use the instructions supplied with the build and `ios/VestryMobile/README.md` for requirements.
+Do not follow older prototype instructions for **Profile → Bind computer**, QR scanning or pasted connection information as current product setup steps. No App Store availability or public mobile login is established by this page.
 
 ## Check synchronization
 
-A local phone save is not yet a posted desktop transaction. Inspect its state and confirm the result on desktop.
+There is no supported synchronization check to complete from the current covered pairing screen. A preview label, prepared QR code or locally saved prototype record does not prove a transaction was posted to the desktop ledger.
 
-| State | Next step |
-| --- | --- |
-| Queued | Restore connectivity and allow retry |
-| Needs review | Correct invalid input; a 400/422 is not a network retry |
-| Conflict | Reload current desktop state and review the change before retrying |
-| Posted | Verify the intended account and transaction on desktop |
-
-Currency must match the source account. Transfers need two valid, different, same-currency accounts. Preview accounts cannot be synced, and records bound to another ledger do not automatically migrate.
-
-While active, retry polling normally starts around three seconds and backs off up to sixty seconds after failures. Background refresh is requested no earlier than fifteen minutes; iOS controls actual execution, so this is not a fifteen-minute delivery guarantee. Tombstone processing exists internally but does not supply a user-facing delete control.
-
-Physical-device signing, background behavior, and release availability require separate validation. Consult [Changelog](/docs/reference/changelog) for released-product availability.
+For current records, verify the account, date, native amount and transaction directly in Vestry. Refer to [release notes](/docs/reference/changelog) for an announced change in mobile availability before attempting a new pairing workflow.

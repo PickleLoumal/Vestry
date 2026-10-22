@@ -17,7 +17,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
-from vestry.agents.quant.models import CategoryMatrixResponse, QuantReport
+from vestry.agents.quant.models import (
+    CategoryMatrixResponse,
+    QuantFlowSummary,
+    QuantReport,
+)
 from vestry.agents.quant.overview_period import (
     OverviewPeriodRangeError,
     QuantOverviewPeriodReader,
@@ -36,6 +40,7 @@ from vestry.presentation.dependencies import (
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.quant import (
     QuantDeepScanRequest,
+    QuantFlowSummaryRequest,
     QuantOverviewPeriodResponse,
     QuantPositionResponse,
 )
@@ -144,6 +149,36 @@ async def quant_overview_period(
         raise HTTPException(
             status_code=500,
             detail="Failed to serialize Overview period",
+        ) from exc
+
+
+@router.post(
+    "/flow-summary",
+    response_model=QuantFlowSummary,
+    dependencies=[Depends(get_current_user)],
+)
+async def quant_flow_summary(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    body: QuantFlowSummaryRequest = Body(default_factory=QuantFlowSummaryRequest),
+) -> QuantFlowSummary:
+    """Read the canonical flow facts without constructing a full deep scan."""
+    from vestry.agents.quant.flow_summary import QuantFlowSummaryReader
+
+    reader = QuantFlowSummaryReader(
+        LedgerAnalyticsRepository(
+            market_data_provider=get_market_data_engine(),
+            owner_user_id=current_user.actor,
+        )
+    )
+    try:
+        with ledger_owner_scope(current_user.actor):
+            return await reader.read(cash_flow_months=body.cash_flow_months)
+    except MissingFxRatesError as exc:
+        raise missing_fx_http_exception(exc) from exc
+    except Exception as exc:
+        logger.exception("quant_flow_summary_error", error=str(exc))
+        raise HTTPException(
+            status_code=500, detail="Failed to read quant flows"
         ) from exc
 
 

@@ -264,6 +264,32 @@ async def test_legacy_cli_parse_and_account_matcher_remain_supported(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("device_context", [False, True])
+async def test_parse_accepts_caller_market_provider(monkeypatch, device_context):
+    provider = SimpleNamespace()
+    loader = AsyncMock(return_value=context())
+    monkeypatch.setattr(module, "load_transaction_parse_context", loader)
+
+    def unexpected_engine():
+        pytest.fail("Parsing must reuse the caller's market provider")
+
+    monkeypatch.setattr(module, "MarketDataEngine", unexpected_engine)
+    service = TransactionParseService(
+        client(transaction()), market_data_provider=provider
+    )
+    result = await service.parse(
+        "Lunch 80.10", context=context() if device_context else None
+    )
+
+    assert result["amount_decimal"] == "80.10"
+    assert result["source_account_id"] == "local-hsbc"
+    if device_context:
+        loader.assert_not_awaited()
+    else:
+        loader.assert_awaited_once_with(market_data_provider=provider)
+
+
+@pytest.mark.asyncio
 async def test_numeric_model_output_preserves_decimal_cents(monkeypatch):
     llm = client()
     raw = transaction(amount="99999999999999.99")

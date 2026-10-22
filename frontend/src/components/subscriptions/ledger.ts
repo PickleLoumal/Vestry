@@ -2,7 +2,9 @@ import { useTransactionsList } from '@/components/transactions/api'
 import type { TransactionResponse } from '@/components/transactions/types'
 import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet } from '@/shared/api/generated/endpoints/transactions/transactions'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 /** Subscription ↔ ledger linkage is the persisted subscription occurrence identity. */
@@ -172,16 +174,25 @@ export function useSubscriptionChargeStats(subscription: SubscriptionResponse | 
   return { stats, isLoading }
 }
 
-/** Shares the subscription detail's history query and calendar-year counting rule. */
-export function useSubscriptionYearChargeCount(subscriptionId: string): number | null {
+/** Same recent 500-row window and year boundary as the existing history read. */
+export function useSubscriptionYearChargeCounts(enabled = true): Readonly<Record<string, number>> | null {
   const timezone = useProfileTimezone()
-  const { data, isPending, isError } = useTransactionsList({ limit: 5000 })
+  const startDate = `${getLocalDateKey(new Date(), timezone).slice(0, 4)}-01-01`
+  const { data, isPending, isError } = useQuery({
+    queryKey: ['transactions', 'subscription-charge-counts', startDate, 500],
+    enabled,
+    queryFn: ({ signal }) => readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet(
+      { start_date: startDate, transaction_limit: 500 }, { signal }
+    ),
+    staleTime: 30_000,
+  })
   if (!data || isPending || isError) return null
-  return chargesThisYear(
-    data.transactions.filter((tx) => tx.subscription_id === subscriptionId),
-    timezone,
-    new Date()
-  ).length
+  return data.counts
+}
+
+export function useSubscriptionYearChargeCount(subscriptionId: string): number | null {
+  const counts = useSubscriptionYearChargeCounts()
+  return counts ? counts[subscriptionId] ?? 0 : null
 }
 
 /* ────────────────────────── aggregate ledger view ────────────────────────── */

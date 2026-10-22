@@ -4,6 +4,7 @@ Reporting helpers for QuantAgent.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -34,6 +35,73 @@ from vestry.ledger.currencies import quantize_currency_amount
 
 def _money(value: Decimal | int | float | str, currency: str) -> float:
     return float(quantize_currency_amount(Decimal(str(value)), currency))
+
+
+@dataclass(frozen=True, slots=True)
+class FlowReportParts:
+    cash_flow: list[CashFlowItem]
+    average_income: Decimal
+    average_expense: Decimal
+    expense_mtd: ExpenseMtdMonthComparison | None
+    income_mtd: IncomeMtdMonthComparison | None
+
+
+def build_flow_report_parts(
+    *,
+    cash_flow: list[dict[str, Any]],
+    reporting_currency: str,
+    expense_mtd_month: dict[str, Any] | None = None,
+    income_mtd_month: dict[str, Any] | None = None,
+) -> FlowReportParts:
+    """One monetary projection shared by the full report and its flow read."""
+    return FlowReportParts(
+        cash_flow=[
+            CashFlowItem(
+                period=str(item["period"]),
+                income=_money(item["income"], reporting_currency),
+                expense=_money(item["expense"], reporting_currency),
+                net=_money(item["net"], reporting_currency),
+                is_partial=bool(item["is_partial"]),
+                transaction_count=int(item["transaction_count"]),
+            )
+            for item in cash_flow
+        ],
+        # Averages are calculation inputs, so preserve fractional minor units.
+        average_income=(
+            sum(Decimal(str(row["income"])) for row in cash_flow) / len(cash_flow)
+            if cash_flow
+            else Decimal(0)
+        ),
+        average_expense=(
+            sum(Decimal(str(row["expense"])) for row in cash_flow) / len(cash_flow)
+            if cash_flow
+            else Decimal(0)
+        ),
+        expense_mtd=(
+            ExpenseMtdMonthComparison(
+                current_mtd_expense=_money(
+                    expense_mtd_month["current_mtd_expense"], reporting_currency
+                ),
+                prior_mtd_expense=_money(
+                    expense_mtd_month["prior_mtd_expense"], reporting_currency
+                ),
+            )
+            if expense_mtd_month is not None
+            else None
+        ),
+        income_mtd=(
+            IncomeMtdMonthComparison(
+                current_mtd_income=_money(
+                    income_mtd_month["current_mtd_income"], reporting_currency
+                ),
+                prior_mtd_income=_money(
+                    income_mtd_month["prior_mtd_income"], reporting_currency
+                ),
+            )
+            if income_mtd_month is not None
+            else None
+        ),
+    )
 
 
 def _expense_chart_averages(
@@ -88,17 +156,13 @@ def build_report(
         mad=burn_stats["mad"],
     )
 
-    cash_flow_models = [
-        CashFlowItem(
-            period=str(item["period"]),
-            income=_money(item["income"], reporting_currency),
-            expense=_money(item["expense"], reporting_currency),
-            net=_money(item["net"], reporting_currency),
-            is_partial=bool(item["is_partial"]),
-            transaction_count=int(item["transaction_count"]),
-        )
-        for item in cash_flow
-    ]
+    flow = build_flow_report_parts(
+        cash_flow=cash_flow,
+        reporting_currency=reporting_currency,
+        expense_mtd_month=expense_mtd_month,
+        income_mtd_month=income_mtd_month,
+    )
+    cash_flow_models = flow.cash_flow
     sorted_cash_flow_models = sorted(cash_flow_models, key=lambda x: x.period)
     net_worth_model = None
     if net_worth and net_worth.get("net_worth") is not None:
@@ -134,18 +198,8 @@ def build_report(
             financial_structure=financial_structure,
         )
 
-    # Averages are calculation inputs, not posted monetary amounts. Preserve
-    # fractional minor units; only the evidence/UI presentation rounds them.
-    avg_inc = (
-        sum(Decimal(str(c["income"])) for c in cash_flow) / len(cash_flow)
-        if cash_flow
-        else Decimal(0)
-    )
-    avg_exp = (
-        sum(Decimal(str(c["expense"])) for c in cash_flow) / len(cash_flow)
-        if cash_flow
-        else Decimal(0)
-    )
+    avg_inc = flow.average_income
+    avg_exp = flow.average_expense
     avg_net = avg_inc - avg_exp if cash_flow else Decimal(0)
     savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_inc)
 
@@ -201,16 +255,7 @@ def build_report(
         reporting_currency,
     )
 
-    expense_mtd_model: ExpenseMtdMonthComparison | None = None
-    if expense_mtd_month is not None:
-        expense_mtd_model = ExpenseMtdMonthComparison(
-            current_mtd_expense=_money(
-                expense_mtd_month["current_mtd_expense"], reporting_currency
-            ),
-            prior_mtd_expense=_money(
-                expense_mtd_month["prior_mtd_expense"], reporting_currency
-            ),
-        )
+    expense_mtd_model = flow.expense_mtd
 
     income_overview_model: IncomeOverviewOneMonth | None = None
     if income_overview_1m and income_overview_1m.get("days"):
@@ -256,16 +301,7 @@ def build_report(
             ),
         )
 
-    income_mtd_model: IncomeMtdMonthComparison | None = None
-    if income_mtd_month is not None:
-        income_mtd_model = IncomeMtdMonthComparison(
-            current_mtd_income=_money(
-                income_mtd_month["current_mtd_income"], reporting_currency
-            ),
-            prior_mtd_income=_money(
-                income_mtd_month["prior_mtd_income"], reporting_currency
-            ),
-        )
+    income_mtd_model = flow.income_mtd
 
     resilience_floor_model = None
     if resilience_floor is not None:

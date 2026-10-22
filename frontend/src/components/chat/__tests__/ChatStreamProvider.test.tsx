@@ -4,7 +4,7 @@ import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming
 import { ChatWsRequestError } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatStreamProvider, useChatStream } from '../ChatStreamProvider'
 import { ChatWindowCoordinator } from '../chatWindowCoordinator'
@@ -1508,4 +1508,23 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       pendingSteers: 0,
     })
   })
+})
+
+
+it('restores chat connection and submission after StrictMode effect remount', async () => {
+  wsMocks.FakeChatWsClient.latest = null
+  wsMocks.FakeChatWsClient.instances = []
+  const strictWrapper = ({ children }: { children: ReactNode }) => (
+    <StrictMode><QueryClientProvider client={new QueryClient()}>
+      <ChatStreamProvider>{children}</ChatStreamProvider>
+    </QueryClientProvider></StrictMode>
+  )
+  const { result } = renderHook(() => useChatStream(), { wrapper: strictWrapper })
+  act(() => result.current.connect('strict-session'))
+  await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+  await act(async () => { await wsMocks.FakeChatWsClient.latest?.replayComplete(0) })
+  await expect(result.current.submitTurn('strict-session', {
+    clientUserMessageId: 'strict-send', query: 'hello', mentions: [],
+    model: 'grok-4.3-latest', effort: 'high',
+  })).resolves.toBe('start')
 })

@@ -11,7 +11,7 @@ import NumberFlow from '@number-flow/react'
 import { MoneyPrivacy, type MoneyPrivacyMode } from './MoneyPrivacy'
 
 // Shared by the account-detail headline and the animated repayment amount.
-export const ACCOUNT_BALANCE_TYPOGRAPHY = 'font-sans font-normal tracking-tight tabular-nums'
+export const ACCOUNT_BALANCE_TYPOGRAPHY = 'font-sans font-normal tracking-tight'
 
 const MONEY_VALUE_RE = /^([+\-−]?)([\d,]+)(\.\d+)?(?:\s+(\S+))?$/
 
@@ -26,7 +26,7 @@ const MONEY_VALUE_RE = /^([+\-−]?)([\d,]+)(\.\d+)?(?:\s+(\S+))?$/
  * weight/tracking (300 / −0.02em). Digits inherit those from the root; fraction
  * and currency keep `tracking-normal` at 0.78em so the unit does not stretch.
  */
-const MONEY_FLOW_ROOT = 'whitespace-nowrap tabular-nums'
+const MONEY_FLOW_ROOT = 'vestry-money whitespace-nowrap'
 
 const MONEY_FLOW_FRACTION_PARTS =
   // NumberFlow is a custom element — inherit weight/tracking from the money root.
@@ -180,7 +180,7 @@ export function MoneyParts({
             maximumFractionDigits: maxFD,
           }}
           prefix={sign}
-          className={cn('tabular-nums', MONEY_FLOW_FRACTION_PARTS, integerClassName)}
+          className={cn(MONEY_FLOW_FRACTION_PARTS, integerClassName)}
         />{' '}
         <span className={cn(MONEY_PARTS_MINOR, currencyClassName)}>{code}</span>
       </span>

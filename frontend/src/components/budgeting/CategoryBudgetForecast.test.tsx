@@ -1,3 +1,10 @@
+import {
+  DEFAULT_ICON_APPEARANCE,
+  ICON_APPEARANCE_STORAGE_KEY,
+  parseIconAppearanceDocument,
+  saveIconAppearance,
+} from '@/components/icons/iconAppearance'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { BudgetCategoryForecast } from '@/shared/api/generated/model/budgetCategoryForecast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -8,12 +15,18 @@ import { CategoryBudgetForecast } from './CategoryBudgetForecast'
 import { budgetPeriodTransactionsQuery } from './budgetPeriodTransactionsQuery'
 
 vi.mock('./BudgetPeriodTransactions', () => ({ BudgetPeriodTransactions: () => null }))
+vi.mock('./BudgetUtilizationHistory', () => ({
+  BudgetMonthlySpending: ({ categoryId }: { categoryId: string }) => (
+    <section aria-label="Monthly spending" data-category-id={categoryId} />
+  ),
+}))
 vi.mock('@/features/categories/hooks', () => ({
   useCategories: () => ({
     data: {
       items: [
         { id: 'food', color: '#26B5CE', is_leaf: false },
         { id: 'travel', color: '#4CB782', is_leaf: true },
+        { id: 'meals', color: '#EC4899', icon_key: 'vestry:food_apple', is_leaf: true },
       ],
     },
   }),
@@ -92,6 +105,63 @@ const plan = {
 } as BudgetPlanResponse
 
 describe('category forecast selection', () => {
+  it('uses the same saved category colors as Categories for rows, headings and subcategories', () => {
+    const previous = parseIconAppearanceDocument(
+      JSON.parse(localStorage.getItem(ICON_APPEARANCE_STORAGE_KEY) ?? 'null')
+    )
+    saveIconAppearance({
+      defaults: { ...DEFAULT_ICON_APPEARANCE, mode: 'monochrome' },
+      overrides: {},
+    })
+    let view: ReturnType<typeof render> | undefined
+    try {
+      view = render(
+        <>
+          <div data-testid="saved-category-preview">
+            <CategoryIconPreview name="Food" color="#26B5CE" size={16} />
+            <CategoryIconPreview
+              name="Meals"
+              iconKey="vestry:food_apple"
+              color="#EC4899"
+              size={16}
+            />
+          </div>
+          <CategoryBudgetForecast
+            plan={{
+              ...plan,
+              categories: [
+                {
+                  ...plan.categories[0],
+                  subcategories: [
+                    {
+                      category_id: 'meals',
+                      category_name: 'Meals',
+                      spent: 40.25,
+                      share_pct: 40.25,
+                    },
+                  ],
+                },
+              ],
+            }}
+          />
+        </>
+      )
+      const reference = screen.getByTestId('saved-category-preview').querySelectorAll('svg')
+      const row = screen.getByRole('button', { name: /Food/ }).querySelector('svg')
+      const heading = screen.getByRole('heading', { name: 'Food' }).querySelector('svg')
+      const child = screen
+        .getByRole('region', { name: 'Subcategory spending' })
+        .querySelector('svg')
+      expect(row?.style.color).toBe(reference[0].style.color)
+      expect(heading?.style.color).toBe(reference[0].style.color)
+      expect(child).toHaveAttribute('data-vestry-icon', 'food_apple')
+      expect(child?.style.color).toBe(reference[1].style.color)
+    } finally {
+      view?.unmount()
+      saveIconAppearance(previous)
+    }
+  })
+
   it('aligns Today with the timeline marker using the same date position', () => {
     const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
     const label = screen.getByText('Today · Oct 10')
@@ -177,14 +247,12 @@ describe('category forecast selection', () => {
   it('switches chart and daily spending details by category ID and recovers from removed categories', () => {
     const { rerender } = render(<CategoryBudgetForecast plan={plan} />)
     expect(screen.getByRole('region', { name: 'Food forecast details' })).toBeInTheDocument()
-    const foodMarker = screen
-      .getByRole('button', { name: /Food/ })
-      .querySelector('[data-category-marker="group"]')
-    expect(foodMarker?.firstElementChild).toHaveStyle({ backgroundColor: '#26B5CE' })
     expect(
-      screen.getByRole('heading', { name: 'Food' }).querySelector('[data-category-marker="group"]')
-        ?.firstElementChild
-    ).toHaveStyle({ backgroundColor: '#26B5CE' })
+      screen.getByRole('button', { name: /Food/ }).querySelector('[data-vestry-icon="food"]')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Food' }).querySelector('[data-vestry-icon="food"]')
+    ).toBeInTheDocument()
     const graph = screen.getByRole('img')
     const travel = screen.getByRole('button', { name: /Travel/ })
     fireEvent.click(travel)
@@ -192,10 +260,8 @@ describe('category forecast selection', () => {
     expect(screen.getByRole('img')).toBe(graph)
     expect(screen.getByRole('region', { name: 'Travel forecast details' })).toBeInTheDocument()
     expect(
-      screen
-        .getByRole('heading', { name: 'Travel' })
-        .querySelector('[data-category-marker="label"]')
-    ).toHaveStyle({ backgroundColor: '#4CB782' })
+      screen.getByRole('heading', { name: 'Travel' }).querySelector('[data-vestry-icon="travel"]')
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('img', { name: /Travel: 67% used. Runs out Oct 15/ })
     ).toBeInTheDocument()
@@ -552,55 +618,12 @@ describe('daily budget previews', () => {
     fireEvent.pointerLeave(rail)
   })
 
-  it('renders the whole month with future increments from the published cumulative series', async () => {
-    const category = {
-      ...plan.categories[0],
-      forecast: {
-        ...forecast,
-        daily_rate: 999,
-        projected_cumulative_spend: [173.42, 201.67, ...Array(19).fill(201.67)],
-      },
-    }
-    const { container } = render(
-      <CategoryBudgetForecast plan={{ ...plan, categories: [category] }} />
+  it('replaces daily bars with monthly spending scoped to the selected category', () => {
+    const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
+    expect(screen.getByRole('region', { name: 'Monthly spending' })).toHaveAttribute(
+      'data-category-id',
+      'travel'
     )
-    expect(container.querySelectorAll('.budget-daily-hit')).toHaveLength(31)
-    expect(container.querySelectorAll('.budget-daily-bar[data-projected]')).toHaveLength(21)
-    const day11 = screen.getByRole('button', { name: 'Oct 11, projected spending' })
-    const day12 = screen.getByRole('button', { name: 'Oct 12, projected spending' })
-    fireEvent.click(day11)
-    const panel = await screen.findByRole('tooltip')
-    expect(panel).toHaveTextContent('Projected daily73.42 HKD')
-    expect(panel).toHaveTextContent('Projected cumulative173.42 HKD')
-    fireEvent.pointerEnter(day12, { pointerType: 'mouse' })
-    expect(screen.getByRole('tooltip')).toBe(panel)
-    expect(panel).toHaveTextContent('Projected daily28.25 HKD')
-    fireEvent.pointerLeave(container.querySelector('.budget-daily-plot')!)
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-  })
-
-  it('does not turn a missing forecast into zero spending and preserves refunds', async () => {
-    const category = {
-      ...plan.categories[0],
-      forecast: {
-        ...forecast,
-        daily_spend: [0, -5, ...Array(8).fill(0)],
-        cumulative_spend: [0, ...Array(9).fill(-5)],
-        projected_cumulative_spend: [],
-        projected_month_end_amount: null,
-      },
-    }
-    const { container } = render(
-      <CategoryBudgetForecast plan={{ ...plan, categories: [category] }} />
-    )
-    expect(container.querySelectorAll('.budget-daily-bar[data-unavailable]')).toHaveLength(21)
-    fireEvent.click(screen.getByRole('button', { name: 'Oct 2, actual spending' }))
-    let panel = await screen.findByRole('tooltip')
-    expect(panel).toHaveTextContent('Daily spend-5.00 HKD')
-    expect(panel).toHaveTextContent('Cumulative spend-5.00 HKD')
-    fireEvent.click(screen.getByRole('button', { name: 'Oct 11, projected spending' }))
-    panel = screen.getByRole('tooltip')
-    expect(panel).toHaveTextContent('Projected daily—')
-    expect(panel).toHaveTextContent('Projected cumulative—')
+    expect(container.querySelector('.budget-daily-plot')).not.toBeInTheDocument()
   })
 })

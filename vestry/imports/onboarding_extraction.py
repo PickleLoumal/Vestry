@@ -20,12 +20,6 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
-from vestry.runtime.loop.model_loop import (
-    ModelToolLoop,
-    RuntimeCompleted,
-    RuntimeTextDelta,
-    RuntimeToolEnd,
-)
 from vestry.runtime.providers.base import ProviderRegistry
 
 MODEL = "deepseek-flash"
@@ -80,6 +74,12 @@ async def extract_onboarding_entities(
     from vestry.presentation.dependencies.providers import (
         get_analysis_workspace_service,
         get_runtime_store,
+    )
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
     )
 
     service = get_analysis_workspace_service()

@@ -1,3 +1,6 @@
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
+import { useCategories } from '@/features/categories/hooks'
+import { VestrySearchableSelection } from '@/components/ui/vestry-selection-menu'
 import { moneyDisplayString } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
@@ -547,6 +550,7 @@ export function CsvImportWorkspace({
   onSessionChange,
   pageSize = PAGE_SIZE,
 }: CsvImportWorkspaceProps) {
+  const { data: categoryData } = useCategories()
   const [data, setData] = useState<CsvImportRowsResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [requestError, setRequestError] = useState<string | null>(null)
@@ -1042,21 +1046,19 @@ export function CsvImportWorkspace({
                         </FilterSelect>
                       ) : null}
                       {categoryOptions.length > 0 ? (
-                        <FilterSelect
-                          label="Category filter"
+                        <VestrySearchableSelection
+                          ariaLabel="Category filter"
                           value={categoryId}
-                          onChange={(value) => {
-                            setCategoryId(value)
-                            setPage(1)
-                          }}
-                        >
-                          <option value="">All categories</option>
-                          {categoryOptions.map(([id, name]) => (
-                            <option key={id} value={id}>
-                              {name}
-                            </option>
-                          ))}
-                        </FilterSelect>
+                          onValueChange={(value) => { setCategoryId(value); setPage(1) }}
+                          searchPlaceholder="Search categories"
+                          options={[
+                            { value: '', label: 'All categories' },
+                            ...categoryOptions.map(([id, name]) => ({ value: id, label: name,
+                              icon: <CategoryIconPreview iconKey={categoryData?.items.find((item) => item.id === id)?.icon_key} name={name} size={20} />,
+                            })),
+                          ]}
+                          triggerClassName="h-8 w-auto text-xs"
+                        />
                       ) : null}
                     </div>
                   </div>

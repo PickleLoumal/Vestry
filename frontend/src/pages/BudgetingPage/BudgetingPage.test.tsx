@@ -9,6 +9,8 @@ import { SET_MONTHLY_BUDGET_CHAT_PREFILL } from '@/components/budgeting/MonthlyP
 import { budgetPeriodTransactionsQuery } from '@/components/budgeting/budgetPeriodTransactionsQuery'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 
+vi.mock('@/components/budgeting/BudgetInsight', () => ({ BudgetInsight: () => null }))
+
 const budgetPlanMocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
   useBudgetHistory: vi.fn(),
@@ -51,8 +53,8 @@ vi.mock('@/shared/api/budgetPlan', () => ({
 }))
 
 vi.mock('recharts', () => ({
-  Bar: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  BarChart: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Bar: ({ children }: { children?: ReactNode }) => <g>{children}</g>,
+  BarChart: ({ children }: { children: ReactNode }) => <svg aria-hidden="true">{children}</svg>,
   CartesianGrid: () => null,
   Cell: () => null,
   ReferenceLine: () => null,
@@ -263,6 +265,11 @@ describe('BudgetingPage', () => {
   const deleteMutateAsync = vi.fn()
 
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
     savePlanMutateAsync.mockReset()
     upsertMutateAsync.mockReset()
     deleteMutateAsync.mockReset()
@@ -314,9 +321,9 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Global monthly budget')).toBeInTheDocument()
     expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveValue('20,000.00')
     expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveClass('text-left')
-    const spentStat = screen
-      .getAllByText('Spent')
-      .find((element) => element.tagName === 'P')?.parentElement
+    const spentStat = screen.getByText('Spent', {
+      selector: '.budget-pace-legend dt',
+    }).parentElement
     expect(spentStat).not.toBeNull()
     expect(within(spentStat as HTMLElement).queryByText(/^budget$/i)).not.toBeInTheDocument()
     expect(screen.getByLabelText('Monthly allocation for Fixed')).toHaveClass(
@@ -427,7 +434,7 @@ describe('BudgetingPage', () => {
         'Enter a global monthly budget, then save it for this month or as a template.'
       )
     ).not.toBeInTheDocument()
-    expect(screen.getByText('Budget history')).toBeInTheDocument()
+    expect(screen.getByText('Spending trend')).toBeInTheDocument()
   })
 
   it('links Set for you to a new chat with the monthly budget prefill', async () => {
@@ -440,21 +447,22 @@ describe('BudgetingPage', () => {
     )
   })
 
-  it('renders monthly pace with deficit, ETA, and historical risk', async () => {
+  it('renders monthly pace and KPI risk without a duplicate position summary', async () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('Monthly pace')).toBeInTheDocument()
-    expect(screen.getAllByLabelText('2,533.33 HKD')).toHaveLength(2)
-    expect(screen.getByText('deficit')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('2,533.33 HKD')).toHaveLength(1)
+    expect(screen.queryByText('Position')).not.toBeInTheDocument()
+    expect(screen.queryByText('deficit')).not.toBeInTheDocument()
     expect(screen.getByText('12.7% over pace')).toBeInTheDocument()
     expect(
       screen.getByRole('figure', {
         name: /pace marker at 3 percent.*projected over budget marker at end/i,
       })
     ).toBeInTheDocument()
-    expect(screen.getByText('Runs out around Apr 8')).toBeInTheDocument()
+    expect(screen.queryByText('Runs out around Apr 8')).not.toBeInTheDocument()
     expect(screen.getByText('Projected', { selector: 'span' })).toBeInTheDocument()
-    expect(screen.getByLabelText('22,000.00 HKD')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('22,000.00 HKD')).toHaveLength(2)
     expect(screen.queryByText('by month end')).not.toBeInTheDocument()
     expect(screen.getByText('Deficit')).toBeInTheDocument()
     expect(screen.queryByText('Likely range')).not.toBeInTheDocument()
@@ -493,8 +501,8 @@ describe('BudgetingPage', () => {
     await renderBudgetingPage()
 
     expect(screen.getByText('Reserved')).toBeInTheDocument()
-    expect(screen.getAllByLabelText('1,600.00 HKD')).toHaveLength(2)
-    expect(screen.getByText('reserve')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('1,600.00 HKD')).toHaveLength(1)
+    expect(screen.queryByText('reserve')).not.toBeInTheDocument()
     expect(screen.getByText('8.0% under pace')).toBeInTheDocument()
     expect(
       screen.queryByText('Historical risk needs 3 months of spending history.')
@@ -522,7 +530,8 @@ describe('BudgetingPage', () => {
 
     await renderBudgetingPage()
 
-    expect(screen.getByText('Period complete')).toBeInTheDocument()
+    expect(screen.queryByText('Position')).not.toBeInTheDocument()
+    expect(screen.queryByText('AI insight')).not.toBeInTheDocument()
     expect(screen.queryByText(/Runs out around/)).not.toBeInTheDocument()
     expect(screen.queryByText(/run-out risk/)).not.toBeInTheDocument()
   })

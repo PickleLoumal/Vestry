@@ -1,0 +1,34 @@
+---
+title: Explore a category budget
+description: Inspect spending, committed payments, forecasts, daily activity and historical statistics for one category.
+lastUpdated: 2026-10-17
+---
+
+Open **Budgeting**, choose the month and select a category. A category budget alert can open the same scope in [Notifications](/docs/account-and-app/notifications#budget-alert-details). Confirm the category name, month and reporting currency before comparing amounts.
+
+## Read the forecast
+
+- **Spent** describes eligible posted activity in the selected scope.
+- Committed payments account for known pending obligations on their due dates.
+- The variable-spending estimate uses available observations and history.
+- A run-out date marks the expected budget crossing, not a scheduled payment or a block on spending.
+
+The forecast and health use the same result as other budget surfaces. **No allocation**, **Not started**, **Complete**, **Budget reached** and **No estimate** have different meanings. Missing history or required exchange rates are not zero spending or zero risk.
+
+## Trace the amount to transactions
+
+Inspect a day to review its spending, then compare subcategory contributions and period transactions. These views follow the selected category and dates. A parent category includes eligible descendant activity; it is not interchangeable with an unrelated leaf carrying the same name.
+
+Pending commitments are not yet posted expenses. A commitment entering the forecast and later becoming a transaction should not be counted twice. Refunds remain signed credits.
+
+## Read historical statistics
+
+When saved allocation statistics are available, inspect the average, recent average, variation and P75/P90/P95 values, together with active and zero-spend months. A percentile summarizes the available sample; it is not a promised future maximum. Missing statistics do not imply a zero distribution.
+
+Historical information and allocation editing are existing budget capabilities brought into the focused category view. Saving an allocation changes the plan; inspecting a chart or notification does not.
+
+## Handle unavailable detail
+
+Wait for the selected budget to load. A removed category, missing saved budget, mismatched ledger or failed request must not silently become a different category’s details. Read the original alert text when its identity cannot be resolved.
+
+For unexpected amounts, follow [Troubleshoot budget numbers](/docs/ledger/budgeting/troubleshooting) before editing the allocation.

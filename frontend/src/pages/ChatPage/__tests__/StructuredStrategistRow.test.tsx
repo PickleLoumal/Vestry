@@ -932,7 +932,7 @@ describe('StructuredStrategistRow', () => {
     const { container } = renderRow(buildMessage({ ...answer, proposalGroups: [first, second] }))
     const attachment = container.querySelector('[data-reply-csv]')!
     expect(container.querySelectorAll('[data-reply-csv]')).toHaveLength(1)
-    expect(within(attachment as HTMLElement).getByText('Spreadsheet · CSV')).toBeInTheDocument()
+    expect(within(attachment as HTMLElement).getByText('CSV')).toBeInTheDocument()
     const body = container.querySelector('[data-final-answer-body]')!
     expect(body.contains(attachment)).toBe(false)
     expect(body.compareDocumentPosition(attachment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

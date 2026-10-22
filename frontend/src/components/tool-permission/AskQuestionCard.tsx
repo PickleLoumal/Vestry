@@ -3,7 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 import { EvidenceMarkdownInline } from '@/components/widgets/AttributedAnswerRenderer'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
-import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react'
+import { ChevronDown, ChevronUp, MessageCircleQuestion } from '@/components/icons/AppIcons'
 import {
   type KeyboardEvent,
   type ReactNode,

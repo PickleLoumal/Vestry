@@ -361,12 +361,14 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
     if (error) throw new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', error)
   }, [])
 
-  windowCoordinatorRef.current.setIntentHandler((sessionId, intent) =>
-    ownerIntentHandlerRef.current(sessionId, intent as ChatOwnerIntent)
-  )
-  windowCoordinatorRef.current.setSnapshotProvider((sessionId, forceReplay) =>
-    forceReplay ? refreshSnapshotRef.current(sessionId) : store.exportReplica(sessionId)
-  )
+  useEffect(() => {
+    windowCoordinatorRef.current.setIntentHandler((sessionId, intent) =>
+      ownerIntentHandlerRef.current(sessionId, intent as ChatOwnerIntent)
+    )
+    windowCoordinatorRef.current.setSnapshotProvider((sessionId, forceReplay) =>
+      forceReplay ? refreshSnapshotRef.current(sessionId) : store.exportReplica(sessionId)
+    )
+  }, [store])
   const importOrRecoverReplica = useCallback(async (sessionId: string, replica: ChatTranscriptReplica) => {
     if (store.importReplica(sessionId, replica)) return
     await recoverTranscriptRef.current(sessionId)

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DesktopUpdateStatus } from '@/types/vestry-desktop'
@@ -103,5 +103,18 @@ describe('DesktopUpdateProgress', () => {
 
     await act(async () => undefined)
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+  it('only offers restart after native readiness and forwards the action', async () => {
+    const installUpdate = vi.fn().mockResolvedValue(undefined)
+    Object.assign(window.vestryDesktop!, { installUpdate })
+    getUpdateStatus.mockResolvedValue({ phase: 'staging', sequence: 1, version: '1.1.0' })
+    render(<DesktopUpdateProgress />)
+    await act(async () => undefined)
+    expect(screen.queryByRole('button', { name: 'Restart to Update' })).not.toBeInTheDocument()
+    act(() => publish?.({ phase: 'ready', sequence: 2, version: '1.1.0' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Restart to Update' }))
+    expect(installUpdate).toHaveBeenCalledOnce()
+    act(() => publish?.({ phase: 'draining', sequence: 3, version: '1.1.0' }))
+    expect(screen.queryByRole('button', { name: 'Restart to Update' })).not.toBeInTheDocument()
   })
 })

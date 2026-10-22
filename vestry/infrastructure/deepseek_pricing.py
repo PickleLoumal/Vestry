@@ -200,12 +200,14 @@ def historical_cost_join_sql() -> str:
     ) AS rate ON TRUE
     CROSS JOIN LATERAL (
       SELECT CASE WHEN usage.cost_source = 'actual' THEN usage.cost_usd_ticks
-        WHEN lower(usage.provider) = 'deepseek' THEN {cost}
+        WHEN lower(usage.provider) = 'deepseek' AND lower(usage.model) NOT IN
+          ('deepseek-web-search', 'deepseek-web-fetch') THEN {cost}
         WHEN usage.cost_source = 'estimated' THEN usage.cost_usd_ticks
         ELSE NULL END AS ticks,
         CASE WHEN usage.cost_source = 'actual' THEN
           CASE WHEN usage.cost_usd_ticks IS NOT NULL THEN 'actual' END
-        WHEN lower(usage.provider) = 'deepseek' THEN
+        WHEN lower(usage.provider) = 'deepseek' AND lower(usage.model) NOT IN
+          ('deepseek-web-search', 'deepseek-web-fetch') THEN
           CASE WHEN rate.version IS NOT NULL THEN 'estimated' END
         WHEN usage.cost_usd_ticks IS NOT NULL THEN usage.cost_source END AS source,
         rate.version AS pricing_version

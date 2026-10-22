@@ -8,6 +8,7 @@ import uuid
 from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -75,7 +76,7 @@ from vestry.ledger.services.installment_exposure import (
 from vestry.ledger.services.posted_flow import load_posted_flows
 from vestry.ledger.subscription_recurrence import project_occurrences
 from vestry.ledger.subscription_schedule_store import (
-    load_subscription_schedule_state,
+    load_subscription_schedule_states,
 )
 from vestry.ledger.tag_query import (
     TAG_QUERY_UNTAGGED,
@@ -112,6 +113,22 @@ def _tags_match_any_filter(
         else row_matches_business_tag_filter(stored_tags, selected)
         for selected in selected_tags
     )
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerFlowSummaryInputs:
+    scope: FinancialAnalysisScope
+    cash_flow: list[dict[str, Any]]
+    expense_mtd: dict[str, float]
+    income_mtd: dict[str, float]
+
+
+def _mtd_comparison_bounds(today: date) -> tuple[date, date, date, date]:
+    start_current = date(today.year, today.month, 1)
+    py, pm = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+    start_prior = date(py, pm, 1)
+    end_prior = date(py, pm, min(today.day, monthrange(py, pm)[1]))
+    return start_current, today, start_prior, end_prior
 
 
 def _quantized_money_float(
@@ -1068,6 +1085,46 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "flow": flow,
         }
 
+    async def get_flow_summary_inputs(
+        self, *, window: CashFlowWindow
+    ) -> LedgerFlowSummaryInputs:
+        """Read the monthly series and both MTD comparisons from one posted basis."""
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            currency = await self._reporting_currency(session, ledger_id)
+        scope = FinancialAnalysisScope.create(
+            ledger_id=str(ledger_id),
+            window=window,
+            reporting_currency=currency,
+            category_view=CategoryView.ROOT,
+        )
+        _, _, prior_start, _ = _mtd_comparison_bounds(window.as_of)
+        rows = await self.load_posted_flow_rows(
+            ledger_id=ledger_id,
+            base_currency=scope.reporting_currency,
+            start_bound=min(window.start_date, prior_start),
+            end_bound=window.as_of,
+            respect_ei_exclusion=scope.respect_ei_exclusion,
+        )
+        async with session_scope() as session:
+            if (
+                await self._reporting_currency(session, ledger_id)
+                != scope.reporting_currency
+            ):
+                raise RuntimeError("analysis scope reporting currency changed")
+        return LedgerFlowSummaryInputs(
+            scope=scope,
+            cash_flow=self._monthly_cashflow_from_rows(rows, window),
+            expense_mtd=self._flow_mtd_from_rows(
+                rows, tx_type="expense", as_of=window.as_of,
+                reporting_currency=scope.reporting_currency,
+            ),
+            income_mtd=self._flow_mtd_from_rows(
+                rows, tx_type="income", as_of=window.as_of,
+                reporting_currency=scope.reporting_currency,
+            ),
+        )
+
     async def get_monthly_cashflow(
         self,
         months: int = 12,
@@ -1393,12 +1450,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             .all()
         )
 
+        schedules = await load_subscription_schedule_states(
+            session, [row.id for row in rows]
+        )
         projections = []
         for row in rows:
-            revisions, bindings, pauses = await load_subscription_schedule_state(
-                session,
-                row.id,
-            )
+            revisions, bindings, pauses = schedules[row.id]
             posted_keys = {binding.occurrence_key for binding in bindings}
             occurrences = project_occurrences(
                 subscription_id=str(row.id),
@@ -1734,15 +1791,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         as_of: date | None = None,
     ) -> dict[str, float]:
         today = as_of or ledger_business_date()
-        start_current = date(today.year, today.month, 1)
-        if today.month == 1:
-            py, pm = today.year - 1, 12
-        else:
-            py, pm = today.year, today.month - 1
-        dim_prior = monthrange(py, pm)[1]
-        end_day_prior = min(today.day, dim_prior)
-        start_prior = date(py, pm, 1)
-        end_prior = date(py, pm, end_day_prior)
+        start_current, _, start_prior, _ = _mtd_comparison_bounds(today)
         range_start = min(start_current, start_prior)
 
         async with session_scope() as session:
@@ -1759,9 +1808,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             tag=tag,
         )
 
+        return self._flow_mtd_from_rows(
+            flow_rows, tx_type=tx_type, as_of=today, reporting_currency=base_currency
+        )
+
+    @staticmethod
+    def _flow_mtd_from_rows(
+        flow_rows, *, tx_type: str, as_of: date, reporting_currency: str
+    ) -> dict[str, float]:
+        start_current, today, start_prior, end_prior = _mtd_comparison_bounds(as_of)
         cur_total = Decimal("0")
         prior_total = Decimal("0")
         for row in flow_rows:
+            if row["type"] != tx_type:
+                continue
             d: date = row["transaction_date"]
             amt = Decimal(str(row["amount_base"]))
             if start_current <= d <= today:
@@ -1771,12 +1831,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         if tx_type == "expense":
             return {
-                "current_mtd_expense": _quantized_money_float(cur_total, base_currency),
-                "prior_mtd_expense": _quantized_money_float(prior_total, base_currency),
+                "current_mtd_expense": _quantized_money_float(
+                    cur_total, reporting_currency
+                ),
+                "prior_mtd_expense": _quantized_money_float(
+                    prior_total, reporting_currency
+                ),
             }
         return {
-            "current_mtd_income": _quantized_money_float(cur_total, base_currency),
-            "prior_mtd_income": _quantized_money_float(prior_total, base_currency),
+            "current_mtd_income": _quantized_money_float(
+                    cur_total, reporting_currency
+                ),
+            "prior_mtd_income": _quantized_money_float(
+                    prior_total, reporting_currency
+                ),
         }
 
     async def get_expense_mtd_vs_prior_mtd(

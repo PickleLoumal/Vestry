@@ -5,7 +5,7 @@ import {
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { Period } from '@/components/transactions/PeriodSelector'
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
-import { OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
+import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
@@ -68,7 +68,7 @@ function ToolbarMoneyFlow({
       amount={amount}
       currency={currency}
       options={currencyMoneyOptions(currency)}
-      className={cn('tabular-nums', className)}
+      className={className}
     />
   )
 }
@@ -93,7 +93,6 @@ function KpiCurrencyParts({
       options={currencyMoneyOptions(currency)}
       animated
       className={cn(
-        'tabular-nums',
         leadingToneClassName,
         // NumberFlow ignores integer/minor classNames; fade cents via ::part.
         fadeFractional && '[&::part(fraction)]:opacity-50 [&::part(decimal)]:opacity-50'
@@ -110,7 +109,7 @@ function KpiCurrencyParts({
 /** MoM percent: solid color for full value + % (parent flex gap does not split digits). */
 function KpiPctParts({ pct, sign, className }: { pct: string; sign?: string; className?: string }) {
   return (
-    <span className={cn('tabular-nums', className)}>
+    <span className={className}>
       {sign}
       {pct}%
     </span>
@@ -229,7 +228,7 @@ function KpiMomRow({
             value={flatRatio}
             locales={TOOLBAR_NUMBER_LOCALES}
             format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
-            className="tabular-nums text-foreground"
+            className="text-foreground"
           />
         ) : (
           <KpiPctParts pct={mom.pct} className="text-foreground" />
@@ -249,7 +248,7 @@ function KpiMomRow({
           value={trendRatio}
           locales={TOOLBAR_NUMBER_LOCALES}
           format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
-          className={cn('tabular-nums', trendCls)}
+          className={trendCls}
         />
       ) : (
         <KpiPctParts pct={mom.pct} className={trendCls} />
@@ -407,8 +406,12 @@ export type ExpenseKpiBlock = {
   expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
 }
 
+type ExpenseFlowReport = {
+  metrics: Pick<QuantReport['metrics'], 'cash_flow' | 'avg_monthly_expense' | 'expense_mtd_month'>
+}
+
 export function buildExpenseKpiBlock(
-  report: QuantReport | null | undefined,
+  report: ExpenseFlowReport | null | undefined,
   budgetPlan: BudgetPlanResponse | null | undefined,
   reportingCurrency: string
 ): ExpenseKpiBlock {
@@ -756,7 +759,7 @@ export function OverviewKpiRow({
     return (
       <div
         className={cn(
-          'grid grid-cols-2 items-start gap-2 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] xl:grid-cols-4',
+          OVERVIEW_KPI_GRID_CLASS_NAME,
           cardGridClassName,
           className
         )}
@@ -819,7 +822,7 @@ export function OverviewKpiRow({
   return (
     <div
       className={cn(
-        'grid grid-cols-2 items-start gap-2 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] xl:grid-cols-4',
+        OVERVIEW_KPI_GRID_CLASS_NAME,
         cardGridClassName,
         className
       )}

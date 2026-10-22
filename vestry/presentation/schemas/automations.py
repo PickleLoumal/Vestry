@@ -339,6 +339,13 @@ class AutomationRunListResponse(BaseModel):
     total: int
 
 
+class AutomationOverviewResponse(BaseModel):
+    """Overview identities and their latest updated result, without full history."""
+
+    automations: list[AutomationResponse]
+    runs: list[AutomationRunResponse]
+
+
 class AutomationUnreadCountResponse(BaseModel):
     count: int = Field(ge=0)
     by_automation: dict[UUID, int]

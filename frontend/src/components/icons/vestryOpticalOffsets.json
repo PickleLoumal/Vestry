@@ -1,0 +1,94 @@
+{
+  "bank_financial_fees": [
+    0,
+    -1.0
+  ],
+  "electronics": [
+    0,
+    -0.725
+  ],
+  "fin_billfold": [
+    0,
+    -0.9
+  ],
+  "food_burger": [
+    0,
+    -0.6
+  ],
+  "food_grapes": [
+    0,
+    1.05
+  ],
+  "food_mango": [
+    0,
+    0.65
+  ],
+  "food_peach": [
+    0,
+    0.8
+  ],
+  "game_controller": [
+    0,
+    -0.575
+  ],
+  "headphones": [
+    0,
+    0.5
+  ],
+  "lifestyle": [
+    0,
+    1.3925
+  ],
+  "paperclip": [
+    -0.825,
+    0
+  ],
+  "pencil": [
+    -0.45,
+    0.45
+  ],
+  "pet_care": [
+    0,
+    -0.7
+  ],
+  "save": [
+    0.5,
+    0
+  ],
+  "trade_filled_order_finance_b_r2": [
+    0,
+    1.275
+  ],
+  "trade_market_order_finance_b_polished_r5": [
+    -1.1,
+    0
+  ],
+  "trade_options_unified_r13": [
+    0,
+    -0.65
+  ],
+  "ui_budget_gauge": [
+    0,
+    0.55
+  ],
+  "ui_categories": [
+    0,
+    -0.9
+  ],
+  "ui_currency": [
+    0.875,
+    0
+  ],
+  "ui_log_out": [
+    1.8,
+    0
+  ],
+  "video_timeline": [
+    0,
+    0.9
+  ],
+  "wallet_horizontal_unified_stroke": [
+    0,
+    -0.6
+  ]
+}

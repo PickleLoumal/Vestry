@@ -42,6 +42,10 @@ const LINEAR_HEALTH_STATES: Record<
   },
 }
 
+export function getLinearGoalHealthColor(health?: GoalHealth | null): string {
+  return LINEAR_HEALTH_STATES[health ?? 'unknown'].color
+}
+
 export function LinearGoalHealthStatus({
   health,
   showLabel = true,

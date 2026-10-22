@@ -18,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -49,6 +50,21 @@ _PORTABLE_PATHS = ("provider_credential_key", "uploads", "automations", "memory"
 
 class DesktopBackupError(RuntimeError):
     """Raised when a desktop backup cannot be created, verified, or restored."""
+
+
+@dataclass(frozen=True, slots=True)
+class MigrationInspection:
+    current_ledger_heads: frozenset[str]
+    target_ledger_heads: frozenset[str]
+    runtime_data_pending: bool
+
+    @property
+    def ledger_current(self) -> bool:
+        return self.current_ledger_heads == self.target_ledger_heads
+
+    @property
+    def backup_required(self) -> bool:
+        return not self.ledger_current or self.runtime_data_pending
 
 
 def _utc_stamp() -> str:
@@ -647,18 +663,23 @@ def _target_migration_heads(root: Path) -> set[str]:
 def _current_migration_heads(
     postgres: EmbeddedPostgres,
     runtime: PostgresRuntime,
+    *,
+    ledger_schema: str | None = None,
 ) -> set[str]:
+    from vestry.ledger.db import _quote_schema_identifier
+
+    schema = _quote_schema_identifier(ledger_schema or "public")
     version_table = postgres.execute_sql(
         runtime,
         "vestry_ledger",
-        "SELECT to_regclass('public.alembic_version')",
+        f"SELECT to_regclass('{schema}.alembic_version')",
     )
     if not version_table:
         return set()
     raw = postgres.execute_sql(
         runtime,
         "vestry_ledger",
-        "SELECT version_num FROM public.alembic_version ORDER BY version_num",
+        f"SELECT version_num FROM {schema}.alembic_version ORDER BY version_num",
     )
     return {line.strip() for line in raw.splitlines() if line.strip()}
 
@@ -683,6 +704,23 @@ def _pending_runtime_data_migrations(
     return not set(REQUIRED_RAG_DATA_MIGRATIONS).issubset(installed_names)
 
 
+def inspect_migrations(
+    postgres: EmbeddedPostgres,
+    runtime: PostgresRuntime,
+    root: Path,
+    *,
+    ledger_schema: str | None = None,
+) -> MigrationInspection:
+    """Read authoritative database heads once for this launch, never from disk cache."""
+    return MigrationInspection(
+        current_ledger_heads=frozenset(
+            _current_migration_heads(postgres, runtime, ledger_schema=ledger_schema)
+        ),
+        target_ledger_heads=frozenset(_target_migration_heads(root)),
+        runtime_data_pending=_pending_runtime_data_migrations(postgres, runtime),
+    )
+
+
 def prune_local_snapshots(home: Path, *, keep: int = DEFAULT_BACKUP_RETENTION) -> None:
     backup_root = home / "backups"
     if not backup_root.exists():
@@ -704,13 +742,12 @@ def backup_before_pending_migrations(
     *,
     app_version: str,
     existing_installation: bool,
+    inspection: MigrationInspection | None = None,
 ) -> Path | None:
     if not existing_installation:
         return None
-    ledger_current = _current_migration_heads(
-        postgres, runtime
-    ) == _target_migration_heads(root)
-    if ledger_current and not _pending_runtime_data_migrations(postgres, runtime):
+    inspection = inspection or inspect_migrations(postgres, runtime, root)
+    if not inspection.backup_required:
         return None
     snapshot = create_snapshot(
         home,

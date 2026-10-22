@@ -21,7 +21,7 @@ function WelcomePresentation({
 }: Pick<SiriWelcomeDialogProps, 'onOpenChange' | 'onGetStarted' | 'buttonStyle'>) {
   const [view, setView] = useState<'intro' | 'privacy'>('intro')
   const isPrivacy = view === 'privacy'
-  const actionClassName = `siri-welcome__action ${buttonStyle === 'transparent' ? 'vestry-fluid-label relative' : ''}`
+  const actionClassName = `siri-welcome__action focus-visible:border-transparent focus-visible:ring-0 focus-visible:brightness-125 ${buttonStyle === 'transparent' ? 'vestry-fluid-label relative' : ''}`
 
   return (
     <div className="siri-welcome__content" data-view={view}>
@@ -114,7 +114,7 @@ export function SiriWelcomeDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="siri-welcome-overlay" data-backdrop={backdrop} />
         <Dialog.Content
-          className="siri-welcome vestry-type-normal electron-no-drag"
+          className="dark siri-welcome vestry-type-normal electron-no-drag"
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => event.preventDefault()}
         >

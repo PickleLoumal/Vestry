@@ -1,7 +1,7 @@
 ---
 title: Vestry Intelligence
-description: Work with your financial context through conversation, tools, skills, Memory, Dream, Evidence, and automations.
-lastUpdated: 2026-10-15
+description: Work with your financial context through conversation, tools, skills, Memory, Evidence, and automations.
+lastUpdated: 2026-10-17
 ---
 
 Vestry Intelligence turns your financial workspace into analysis and action. It works inside Vestry, understands the records and context available to you, and can use conversation to investigate a question, explain a change, compare scenarios, or prepare structured financial work.
@@ -40,7 +40,7 @@ The ledger is the source of record for financial state. Depending on the request
 - subscriptions and recurring schedules;
 - installment plans, repayments, and remaining obligations.
 
-When a current balance or total matters, Vestry should read it from the relevant ledger tool instead of relying on an older sentence in chat, Memory, or Dream.
+When a current balance or total matters, Vestry should read it from the relevant ledger tool instead of relying on an older sentence in chat or Memory.
 
 ### Conversation context
 
@@ -48,15 +48,15 @@ The current session contains your instructions, follow-up answers, tool activity
 
 Start a new session when you move to a different financial question, want a clean audit trail, or no longer want earlier assumptions to influence the work.
 
-### Memory and Dream
+### Memory
 
-[Memory](/docs/vestry-intelligence/memory) stores curated context such as stable preferences, feedback, constraints, and reusable playbooks. [Dream](/docs/vestry-intelligence/dream)—formally **DREAM**, or Durable, Revisioned, Evidence-backed, Adaptive Memory—is the longer-term profile for goals, circumstances, constraints, and communication guidance.
+[Memory](/docs/vestry-intelligence/memory) stores curated context such as stable preferences, feedback, constraints, and reusable playbooks. Review and edit published topics through Memory.
 
-Both can make an answer more relevant, but neither silently replaces current ledger data. A remembered balance is context about an earlier statement; a current tool result is evidence of the financial state used in the answer.
+Memory can make an answer more relevant, but it does not replace current ledger data. A remembered balance is context about an earlier statement; a current tool result is evidence of the financial state used in the answer.
 
 ### Files and web information
 
-A transaction CSV can provide source material for an import workflow. Vestry may inspect its columns, formats, mappings, and candidate records before anything is posted.
+PDF statements, CSV exports, images, and text files can provide source material in Chat. Ask for a read-only comparison before authorizing any correction. See [Review statements and reconcile records](/docs/vestry-intelligence/statement-review) for a complete attachment-to-ledger workflow.
 
 Web search adds current external information when the capability is available and the task requires it. Web facts remain separate from ledger facts so you can inspect the publisher, date, market, currency, and assumptions behind the comparison.
 
@@ -64,13 +64,13 @@ Web search adds current external information when the capability is available an
 
 The dedicated chat is the main place to work with Vestry Intelligence.
 
-Select **New** in the sidebar to start a conversation. Write the request in the composer, mention a specific account when identity matters, attach an image when the task needs visual context, use CSV imports for transaction files, and select the model and reasoning effort appropriate for the job.
+Select **New** in the sidebar to start a conversation. Write the request in the composer, mention a specific account when identity matters, attach images, PDF statements, CSV exports, or text files when the task needs source material, and select the model and reasoning effort appropriate for the job.
 
 [Suggested prompts](/docs/vestry-intelligence/suggested-prompts) below the composer can help you choose a starting point. Select one to review and edit its question before sending. Personalized suggestions are prepared in the background and have their own controls under **Settings → Suggested prompts**.
 
 ### Choose a model and reasoning effort
 
-Set new-chat defaults and picker visibility in [AI settings](/docs/models-and-usage/ai-settings). The model and effort picker in the composer applies to the next Chat turn. It does not change the supporting AI features configured in Settings or the model saved with an Automation.
+Set the new-chat default model and reasoning effort in [AI settings](/docs/models-and-usage/ai-settings). The model and effort picker in the composer applies to the next Chat turn. It does not change the supporting AI features configured in Settings or the model saved with an Automation.
 
 Use:
 
@@ -126,7 +126,7 @@ Archived conversations can be restored from **Archived chats**. Deleting a conve
 
 Vestry Intelligence uses tools to read structured data, calculate results, search available sources, and prepare supported actions.
 
-Read-only analysis normally continues without an approval step. When a capability would directly change product state—such as updating Memory, Dream, or an automation—the conversation can show a permission card before the tool runs. Review the exact change and allow only the capability you intended to use.
+Read-only analysis normally continues without an approval step. When a capability would directly change product state—such as updating Memory or an automation—the conversation can show a permission card before the tool runs. Review the exact change and allow only the capability you intended to use.
 
 By default, supported financial changes use manual approval:
 
@@ -258,13 +258,12 @@ Your ledger is the source of record. A conversational answer can summarize or pr
 
 - [Understand Evidence and verification](/docs/vestry-intelligence/evidence)
 - [Understand chat history and sessions](/docs/vestry-intelligence/chat-history-and-sessions)
-- [Maintain Dream](/docs/vestry-intelligence/dream)
 - [Manage skills](/docs/vestry-intelligence/skills)
 - [Manage memory](/docs/vestry-intelligence/memory)
 
-## Images, Missions, and capability mentions
+## Images and capability mentions
 
-Use [images](/docs/vestry-intelligence/images) for receipts and screenshots, [Financial Missions](/docs/vestry-intelligence/financial-missions) for a multi-step objective, and [Goal and Budget in Chat](/docs/vestry-intelligence/plugins) to begin focused Goal or Budget work. Each remains part of the same Chat, Evidence, and proposal workflow.
+Use [images](/docs/vestry-intelligence/images) for receipts and screenshots and [Goal and Budget mentions](/docs/vestry-intelligence/plugins) for focused planning. Ordinary Chat can handle multi-step objectives.
 
 ## Refer to records and export proposals
 
@@ -272,7 +271,7 @@ Type **@** in the composer and choose the intended account or supported record f
 
 A transaction proposal can provide a CSV preview, copy, and export. Export first saves pending proposal edits and reads the current proposal version. Exporting creates a file; it does not approve proposals or import that file into the ledger. Review and approve financial changes through their normal controls.
 
-Ordinary document attachments supply Chat context and can provide a preview or download. They do not enter the CSV import review workflow merely because they were attached.
+Ordinary document attachments supply Chat context and can provide a preview or download. Attaching a file does not itself create ledger records.
 
 ## Read a public webpage
 

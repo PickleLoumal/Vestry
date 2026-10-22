@@ -42,6 +42,12 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseWebSearchActivity,
     ResponseWebSearchSource,
 )
+from vestry.infrastructure.clients.responses_types import (
+    response_finish_status as _reasoning_finish_status,
+)
+from vestry.infrastructure.clients.responses_types import (
+    response_terminal_disposition as _response_terminal_disposition,
+)
 from vestry.logging import get_logger
 from vestry.memories.citations import (
     MemoryCitation,
@@ -727,15 +733,6 @@ _GLM_REASONING_EFFORT_ALIASES = {
     "xhigh": "max",
 }
 _PROVIDER_OPTIONS_REASONING_PROVIDERS = frozenset({"glm", "deepseek", "qwen"})
-_ERROR_FINISH_REASONS = frozenset(
-    {
-        "content_filter",
-        "insufficient_system_resource",
-        "sensitive",
-        "network_error",
-        "model_context_window_exceeded",
-    }
-)
 _TERMINAL_CONTROL_PREFIXES = (
     "<|dsml|",
     "<||dsml||",
@@ -773,29 +770,6 @@ def _reasoning_window_efforts(
     if requested in {"none", "minimal"}:
         return None
     return requested, requested
-
-
-def _reasoning_finish_status(
-    finish_reason: str | None,
-) -> Literal["completed", "truncated", "error", "cancelled"]:
-    if finish_reason == "length":
-        return "truncated"
-    if finish_reason in _ERROR_FINISH_REASONS:
-        return "error"
-    return "completed"
-
-
-def _response_terminal_disposition(
-    completed: ResponseCompleted,
-) -> Literal["completed", "incomplete", "error"]:
-    """Decide whether one provider receipt may commit turn effects."""
-
-    finish_status = _reasoning_finish_status(completed.finish_reason)
-    if finish_status == "error":
-        return "error"
-    if finish_status == "truncated":
-        return "incomplete"
-    return completed.terminal_status
 
 
 def _response_reasoning_finish_status(
@@ -1862,6 +1836,9 @@ class ModelToolLoop:
                 next_input=[dict(item) for item in next_input],
                 loop_state=_loop_state_payload(next_turn_index=next_turn_index),
                 tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                automation_resume_contract_id=(
+                    self._execution_snapshot.automation_resume_contract_id
+                ),
                 tool_pool_request=tool_pool_request_payload(
                     self._execution_snapshot.request
                 ),
@@ -1897,6 +1874,9 @@ class ModelToolLoop:
                         next_input=next_input,
                         loop_state=_loop_state_payload(next_turn_index=next_turn_index),
                         tool_snapshot_id=self._execution_snapshot.snapshot_id,
+                        automation_resume_contract_id=(
+                            self._execution_snapshot.automation_resume_contract_id
+                        ),
                         tool_pool_request=tool_pool_request_payload(
                             self._execution_snapshot.request
                         ),

@@ -1,7 +1,7 @@
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { VestryAccountPill as AccountCardPill } from '@/components/accounts/VestryAccountPill'
-import { defaultColorForName } from '@/features/categories/categoryTree'
-import { splitCategoryPath } from './categoryUi'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
+import type { TransactionCategoryPresentation } from './categoryResolve'
 import type { AccountOption } from './types'
 
 export type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'card_last4'> & {
@@ -12,10 +12,12 @@ export function TransactionAccountPill({
   account,
   accountId,
   fallback,
+  muted = false,
 }: {
   account?: TransactionAccountMeta
   accountId?: string | null
   fallback?: string | null
+  muted?: boolean
 }) {
   const accountName = account?.name?.trim() || fallback?.trim()
   if (!accountName) return null
@@ -33,41 +35,31 @@ export function TransactionAccountPill({
             name: accountName,
             card_network: account?.card_network ?? null,
           }}
-          width={20}
+          width={18}
         />
       }
       variant="account"
       size="sm"
       className="max-w-[12rem] overflow-visible border-border/70 bg-transparent"
-      textClassName="max-w-[8rem]"
+      textClassName={muted ? 'max-w-[8rem] text-secondary-text' : 'max-w-[8rem]'}
     />
   )
 }
 
 export function TransactionCategoryPill({
-  display,
-  color,
+  category,
 }: {
-  display?: string | null
-  color?: string | null
+  category: TransactionCategoryPresentation
 }) {
-  const category = splitCategoryPath(display)
-  const label = category ? [category.parent, category.child].filter(Boolean).join(' · ') : display
+  const { label } = category
   if (!label) return null
   return (
     <span
-      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-transparent px-2.5 py-0.5 text-[12px] font-medium leading-4 text-secondary-text"
+      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-transparent pl-2 pr-2.5 py-0.5 text-[12px] font-medium leading-4 text-secondary-text"
       title={label}
       data-transaction-category-pill
     >
-      <span
-        aria-hidden
-        className="size-1.5 shrink-0 rounded-full"
-        style={{
-          backgroundColor:
-            color || defaultColorForName(category?.child ?? category?.parent ?? label),
-        }}
-      />
+      <CategoryIconPreview iconKey={category.iconKey} name={category.name} color={category.color} size={16} />
       <span className="min-w-0 truncate">{label}</span>
     </span>
   )

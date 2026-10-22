@@ -4,7 +4,7 @@ import { customFetch } from '@/shared/api/fetcher'
 import type { SessionTitleLookupResponse } from '@/shared/api/generated/model'
 import { useQuery } from '@tanstack/react-query'
 import { Chatting01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { Link } from 'react-router'
 
 export function ConversationSourceLink({
@@ -29,7 +29,7 @@ export function ConversationSourceLink({
   })
   const title = data?.titles?.[sessionId] || 'Past conversation'
   const icon = (
-    <HugeiconsIcon icon={Chatting01Icon} className="size-4 shrink-0" aria-hidden="true" />
+    <NavigationIcon icon="social" classicIcon={Chatting01Icon} size={16} style={{ scale: 1.25 }} className="size-4 shrink-0" aria-hidden="true" />
   )
   if (onOpen)
     return (

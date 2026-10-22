@@ -46,9 +46,27 @@ describe('budget spending projection', () => {
       '2027-03',
     ])
     expect(rows[5]).toMatchObject({ actual: 200, projected: null })
+    expect(rows[5].comparable).toBeNull()
     expect(rows[6]).toMatchObject({ actual: 120, projected: 180 })
     expect(rows.slice(7).every((row) => row.actual === null && row.projected === 200)).toBe(true)
     expect(shiftBudgetMonth('2026-01', -6)).toBe('2025-07')
+  })
+
+  it('uses category canonical month-end estimates and preserves measured comparable spending', () => {
+    const categoryPlan = {
+      ...plan(9_999),
+      categories: [{ category_id: 'food', forecast: { projected_month_end_amount: 80 } }],
+    } as BudgetPlanResponse
+    const rows = buildBudgetSpendingProjection(
+      '2026-10',
+      [{ ...point('2026-09', 100), comparableSpent: 37 }, point('2026-10', 60)],
+      categoryPlan,
+      75,
+      'food'
+    )
+    expect(rows[5]).toMatchObject({ actual: 100, comparable: 37 })
+    expect(rows[6]).toMatchObject({ actual: 60, projected: 20 })
+    expect(rows.slice(7).every((row) => row.projected === 75)).toBe(true)
   })
 
   it('keeps unavailable spending and forecasts distinct from zero', () => {

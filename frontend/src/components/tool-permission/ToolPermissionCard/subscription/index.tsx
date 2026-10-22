@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Trash2 } from '@/components/icons/AppIcons'
 
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { AccountMaskedLast4 } from '@/components/accounts/AccountLabelWithLast4'

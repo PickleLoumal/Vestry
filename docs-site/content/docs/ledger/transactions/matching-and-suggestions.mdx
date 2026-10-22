@@ -1,7 +1,7 @@
 ---
 title: Matching and Quick suggestions
 description: Review model-generated transaction defaults without confusing classification with duplicate detection.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 Quick suggestions propose a title, account, category, or ledger tag for an Expense or Income draft. Enter a meaningful description, then select **Quick suggestions** to request candidates. An amount can help the request, but the suggestion action can run before a valid amount is entered; a positive amount is still required to save the transaction. Transfers require explicit direction and settlement and do not use this workflow.
@@ -36,4 +36,4 @@ An explicitly chosen field is not automatically replaced by later suggestions. I
 
 ## Keep the three suggestion workflows separate
 
-Quick suggestions assist one manual transaction draft. [Chat suggested prompts](/docs/vestry-intelligence/suggested-prompts) propose questions to ask, and [CSV Intelligence resolve](/docs/ledger/csv-imports/intelligence-resolve) prepares reviewed resolutions for an import workspace. Their schedules, source scopes, and application steps differ. A suggestion generated in one surface does not resolve another surface's pending review.
+Quick suggestions assist one manual transaction draft. [Chat suggested prompts](/docs/vestry-intelligence/suggested-prompts) propose questions to ask. For statement comparison, attach the source in [Chat](/docs/vestry-intelligence/statement-review); a suggestion in one surface does not change records in another.

@@ -1,7 +1,7 @@
 ---
 title: Navigation reference
 description: Find every public, core-ledger, automation, chat, settings, and detail surface in Vestry.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-17
 ---
 
 ## Public pages
@@ -51,21 +51,19 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | Profile | `/settings/profile` | Photo, identity, and bookkeeping activity |
 | Plan & usage | `/settings/plan-usage` | Monthly tokens, models, costs, projections, and beta plan preview |
 | Analytics | `/settings/ai-usage` | Period-scoped requests, tokens, costs, and expandable groups |
-| AI models | `/settings/ai-models` | New-chat defaults, model visibility, and supporting tasks |
+| AI models | `/settings/ai-models` | Default model, reasoning effort, and supporting tasks |
 | API keys | `/settings/ai-providers` | Validated, encrypted TypeSafe/Jev and DeepSeek credentials |
 | Suggested prompts | `/settings/suggested-prompts` | Model, instructions, source choices, schedule, and Update now |
 | Memory | `/settings/memory` | Learning/use preferences, organization, and change history |
 | Skills | `/settings/skills` | Skill catalog and protocol previews |
 | Data controls | `/settings/data-controls` | Privacy switches, backup/restore, installation ID, feedback queue, and account reset |
-| CSV imports | `/settings/imports/csv` | Upload and review transaction files |
 | Archived chats | `/settings/archived-chats` | Restore or permanently delete sessions |
-| Dream (retained route) | `/settings/memory/dream` | Revisioned personal profile; no current sidebar or account-menu entry |
 
 ### Search Settings
 
 Open Settings from the account menu, or use **⌘,** on macOS / **Ctrl+,** on supported platforms. Search by a page, field, or related term; selecting a field result opens its owning page and highlights that setting. Search helps locate configuration; it does not search your financial records.
 
-Older `/settings/desktop` links redirect to General. `/settings/privacy` redirects to Data controls, `/settings/danger-zone` opens its reset section, and `/settings/tools` redirects to Skills.
+Older `/settings/imports/csv` and `/settings/desktop` links redirect to General. The manual CSV workspace is no longer a Settings feature. Attach CSV or PDF statements in [Chat](/docs/vestry-intelligence/statement-review) for review. Dream is not exposed in the current navigation; a retained internal route is not a user workflow. `/settings/privacy` redirects to Data controls, `/settings/danger-zone` opens its reset section, and `/settings/tools` redirects to Skills.
 
 ### Help and release notes
 
@@ -89,7 +87,7 @@ Workspace tabs retain routes so you can move between financial pages and Chat se
 
 Tabs retain the route set while the workspace remains mounted. A full reload or remount starts from the current URL rather than restoring the entire tab group. Queued follow-ups have a separate local persistence mechanism; neither establishes cross-device synchronization. Reopen work through the sidebar and saved Chat history.
 
-See [setup](/docs/getting-started/setup), [Goal and Budget in Chat](/docs/vestry-intelligence/plugins), and the [mobile preview](/docs/account-and-app/mobile) for these entry points and their availability.
+See [setup](/docs/getting-started/setup), [Goal and Budget in Chat](/docs/vestry-intelligence/plugins), and the [Mobile availability](/docs/account-and-app/mobile) for these entry points and their availability.
 
 ## Overview metric details and Memory search
 
@@ -102,3 +100,7 @@ Global search can find current Memory topics and open the selected topic directl
 Use [Your first financial review](/docs/getting-started/first-review) for a complete setup-to-review sequence. [Data and history lifecycles](/docs/reference/data-and-history) explains which source owns a record and what each archive, delete, reset, or restore action changes. [Keyboard shortcuts](/docs/reference/keyboard-shortcuts) lists controls that are actually registered by the current app.
 
 For result groups, archived-record exclusions, transaction opening, and search failures, use [Search Vestry and the documentation](/docs/reference/search).
+
+## Favorites and returning to work
+
+Favorite accounts remain in the sidebar with hover previews for recent activity and card repayment progress. Select an account to open its full detail page. Workspace navigation preserves supported filters, selected ranges, scroll positions and drafts; returning from settings goes back to the originating workspace. A full application reset is a separate boundary from navigating between pages.

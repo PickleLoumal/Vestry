@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/automations/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview Insights */
+        get: operations["overview_insights_automations_insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/account/reset": {
         parameters: {
             query?: never;
@@ -4102,10 +4119,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quant/flow-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Quant Flow Summary
+         * @description Read the canonical flow facts without constructing a full deep scan.
+         */
+        post: operations["quant_flow_summary_quant_flow_summary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/archive-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Account Archive State
+         * @description Read archive identities without loading unrelated account financial facts.
+         */
+        get: operations["read_account_archive_state_accounts_archive_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Account Identities
+         * @description Use the full roster's owner and visibility boundary for label-only reads.
+         */
+        get: operations["read_account_identities_accounts_identities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/automations/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Automation Overview */
+        get: operations["read_automation_overview_automations_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/subscription-charge-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Subscription Charge Counts */
+        get: operations["read_subscription_charge_counts_transactions_subscription_charge_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        InsightItem: {
+            /** Date */
+            date: string;
+            /** Title */
+            title?: string | null;
+            /** Text */
+            text?: string | null;
+            /** Generated At */
+            generated_at?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Status
+             * @default empty
+             * @enum {string}
+             */
+            status: "ready" | "refreshing" | "failed" | "empty";
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+        };
+        InsightFeed: {
+            /**
+             * Automation Id
+             * Format: uuid
+             */
+            automation_id: string;
+            /** Automation Status */
+            automation_status?: string | null;
+            /** Items */
+            items: components["schemas"]["InsightItem"][];
+        };
+        OverviewInsights: {
+            /** Timezone */
+            timezone: string;
+            budget: components["schemas"]["InsightFeed"];
+            daily_transactions: components["schemas"]["InsightFeed"];
+        };
         /** AIImageInput */
         AIImageInput: {
             /**
@@ -5786,6 +5937,18 @@ export interface components {
             message: string;
         };
         /**
+         * BudgetHistoryCategorySpending
+         * @description Posted root-category spending, including descendants, in reporting currency.
+         */
+        BudgetHistoryCategorySpending: {
+            /** Category Id */
+            category_id: string;
+            /** Spent */
+            spent: number;
+            /** Comparable Spent */
+            comparable_spent: number;
+        };
+        /**
          * BudgetHistoryPoint
          * @description Lightweight monthly spend and budget identity.
          */
@@ -5794,6 +5957,21 @@ export interface components {
             month: string;
             /** Spent */
             spent: number;
+            /**
+             * Comparable Spent
+             * @description Posted spending through the as-of day of month, capped at month end, in reporting currency.
+             */
+            comparable_spent?: number | null;
+            /**
+             * Comparable As Of Date
+             * @description Inclusive local-date cutoff for comparable_spent.
+             */
+            comparable_as_of_date?: string | null;
+            /**
+             * Categories
+             * @description Root-category amounts from the same posted-flow snapshot. An empty list confirms zero category spending.
+             */
+            categories?: components["schemas"]["BudgetHistoryCategorySpending"][] | null;
             /** Total Amount */
             total_amount: number;
             /** Utilization Pct */
@@ -8868,7 +9046,7 @@ export interface components {
             category_id?: string | null;
             /**
              * Icon Key
-             * @description Persisted Lucide icon name from Category row; matches transaction list
+             * @description Persisted category icon key; matches transaction list
              */
             icon_key?: string | null;
         };
@@ -15868,6 +16046,8 @@ export interface components {
             next_cursor: number | null;
             /** Unread Count */
             unread_count: number;
+            /** Next Snooze Seconds */
+            next_snooze_seconds?: number | null;
         };
         /** NotificationReadResult */
         NotificationReadResult: {
@@ -16186,6 +16366,113 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** QuantFlowSummary */
+        QuantFlowSummary: {
+            /** Reporting Currency */
+            reporting_currency: string;
+            /** As Of */
+            as_of: string;
+            /**
+             * Cash Flow Months
+             * @enum {integer}
+             */
+            cash_flow_months: 3 | 6 | 12;
+            metrics: components["schemas"]["QuantFlowMetrics"];
+        };
+        /**
+         * QuantFlowMetrics
+         * @description Canonical flow facts without unrelated balance or resilience analysis.
+         */
+        QuantFlowMetrics: {
+            /** Cash Flow */
+            cash_flow: components["schemas"]["CashFlowItem"][];
+            /** Avg Monthly Expense */
+            avg_monthly_expense: number | string;
+            expense_mtd_month: components["schemas"]["ExpenseMtdMonthComparison"] | null;
+            income_mtd_month: components["schemas"]["IncomeMtdMonthComparison"] | null;
+        };
+        /**
+         * QuantFlowSummaryRequest
+         * @description Complete-month flow read at the authenticated actor's business date.
+         */
+        QuantFlowSummaryRequest: {
+            /**
+             * Cash Flow Months
+             * @description Complete cash-flow look-back: 3, 6, or 12 months.
+             * @default 3
+             * @enum {integer}
+             */
+            cash_flow_months: 3 | 6 | 12;
+        };
+        /**
+         * AccountArchiveStateResponse
+         * @description Archive identities for card state; no balance or billing projection.
+         */
+        AccountArchiveStateResponse: {
+            /** Archived Account Ids */
+            archived_account_ids: string[];
+        };
+        /**
+         * AccountIdentity
+         * @description Account labels and classification without balance or billing analytics.
+         */
+        AccountIdentity: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Currency Code */
+            currency_code: string;
+            /**
+             * Card Network
+             * @default generic
+             */
+            card_network: string;
+            /** Card Last4 */
+            card_last4?: string | null;
+            /**
+             * Is System
+             * @default false
+             */
+            is_system: boolean;
+            /** System Purpose */
+            system_purpose?: string | null;
+            /** Managed By Goal Id */
+            managed_by_goal_id?: string | null;
+        };
+        /** AccountIdentitiesResponse */
+        AccountIdentitiesResponse: {
+            /** Data */
+            data: components["schemas"]["AccountIdentity"][];
+            /** Count */
+            count: number;
+        };
+        /**
+         * AutomationOverviewResponse
+         * @description Overview identities and their latest updated result, without full history.
+         */
+        AutomationOverviewResponse: {
+            /** Automations */
+            automations: components["schemas"]["AutomationResponse"][];
+            /** Runs */
+            runs: components["schemas"]["AutomationRunResponse"][];
+        };
+        /** SubscriptionChargeCountsResponse */
+        SubscriptionChargeCountsResponse: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** Transaction Limit */
+            transaction_limit: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+        };
     };
     responses: never;
     parameters: never;
@@ -16195,6 +16482,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    overview_insights_automations_insights_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewInsights"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reset_account_account_reset_post: {
         parameters: {
             query?: never;
@@ -25432,6 +25752,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quant_flow_summary_quant_flow_summary_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["QuantFlowSummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantFlowSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_account_archive_state_accounts_archive_state_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountArchiveStateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_account_identities_accounts_identities_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountIdentitiesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_automation_overview_automations_overview_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_subscription_charge_counts_transactions_subscription_charge_counts_get: {
+        parameters: {
+            query: {
+                start_date: string;
+                transaction_limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionChargeCountsResponse"];
                 };
             };
             /** @description Validation Error */

@@ -31,12 +31,12 @@ test('menu bar uses Electron native Tray/Menu behind the trusted preload bridge'
   assert.match(main, /label: 'More'/)
   assert.match(main, /label: 'Budget'/)
   assert.match(main, /label: 'Transactions'/)
-  assert.match(main, /label: 'Check for Updates…'/)
+  assert.match(main, /'Restart to Update' : 'Check for Updates…'/)
   assert.match(main, /enabled: manualUpdateCheck !== null/)
-  assert.match(main, /click: \(\) => manualUpdateCheck\?\.\(\)/)
+  assert.match(main, /else manualUpdateCheck\?\.\(\)/)
   assert.match(main, /manualUpdateCheck = controller\.checkForUpdates/)
   assert.match(updater, /checkForUpdates: \(\) => check\(true\)/)
-  assert.match(updater, /title: 'Vestry is up to date'/)
+  assert.match(updater, /You’re using the latest version of Vestry/)
   assert.ok(
     updater.indexOf('autoUpdater.channel = policy.feedChannel') <
       updater.indexOf('autoUpdater.allowDowngrade = policy.allowDowngrade')

@@ -18,3 +18,13 @@ export function AppearanceLinearSlider(props: {
   step?: number
   scheme?: 'light' | 'dark'
 }): ReactElement
+
+export function AppearanceStepSlider(props: {
+  value: number
+  onChange: (value: number) => void
+  steps?: number
+  includeEndpoints?: boolean
+  valueText?: string
+  label: string
+  scheme?: 'light' | 'dark'
+}): ReactElement

@@ -1,17 +1,32 @@
 .vestry-sidebar {
   --sidebar-text: var(--strong);
-  --sidebar-muted: var(--muted-foreground);
-  --sidebar-hover: var(--muted);
-  --sidebar-selected: var(--accent);
+  --sidebar-muted: #77777f;
+  --sidebar-hover: #f2f2f4;
+  --sidebar-selected: #e9e9ed;
+  --sidebar-selected-hover: #e3e3e8;
+  --sidebar-active-text: var(--foreground);
+  --sidebar-hover-text: var(--foreground);
   --sidebar-row-height: 30px;
   color: var(--sidebar-text);
 }
 
+/* Sidebar roles are independent of content cards and popovers. */
+.dark .vestry-sidebar {
+  --sidebar-text: #969696;
+  --sidebar-muted: #969696;
+  --sidebar-hover: #191919;
+  --sidebar-selected: #242424;
+  --sidebar-selected-hover: #2a2a2a;
+  --sidebar-active-text: #ffffff;
+  --sidebar-hover-text: #dedede;
+  background-color: #141414;
+}
+
 .vestry-sidebar,
 .sidebar-menu-typography {
-  font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif);
   font-size: 13px;
-  font-weight: 450;
+  font-weight: calc(450 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: 0;
 }
@@ -20,7 +35,7 @@
   height: var(--sidebar-row-height);
   border-radius: 10px;
   font-size: 13px;
-  font-weight: 450;
+  font-weight: calc(450 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: 0;
   color: var(--sidebar-text);
@@ -29,11 +44,15 @@
 .sidebar-row:hover,
 .sidebar-row:has(:focus-visible) {
   background: var(--sidebar-hover);
+  color: var(--sidebar-hover-text);
 }
 .sidebar-row[aria-current="page"],
 .sidebar-row[data-active="true"] {
   background: var(--sidebar-selected);
-  color: var(--foreground);
+  color: var(--sidebar-active-text);
+}
+.sidebar-row:is([aria-current="page"], [data-active="true"]):hover {
+  background: var(--sidebar-selected-hover);
 }
 .sidebar-row:focus-visible,
 .sidebar-row button:focus-visible {
@@ -42,7 +61,7 @@
 }
 .sidebar-section-title {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: calc(500 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: 0;
   color: var(--sidebar-muted);
@@ -168,7 +187,7 @@
 }
 .sidebar-group-more {
   font-size: 12px;
-  font-weight: 400;
+  font-weight: calc(400 + var(--vestry-font-weight-offset, 0));
   letter-spacing: 0;
   color: var(--muted-foreground);
 }
@@ -218,9 +237,9 @@
   background: var(--session-hover-surface);
   color: var(--session-hover-text);
   box-shadow: 0 0 0 .5px var(--session-hover-border), 0 8px 16px -4px #0000001f;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   font-size: 13px;
-  font-weight: 430;
+  font-weight: calc(430 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   letter-spacing: normal;
   white-space: normal;
@@ -252,7 +271,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   font-size: 13px;
-  font-weight: 430;
+  font-weight: calc(430 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
 }
 .codex-session-hover-time {

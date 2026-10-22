@@ -39,6 +39,8 @@ import type {
   TransactionDefaultsSuggestionResponse,
   TransactionDeleteResponse,
   TransactionListResponse,
+  SubscriptionChargeCountsResponse,
+  ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetParams,
   TransactionParseRequest,
   TransactionParseResponse,
   TransactionResponse,
@@ -1979,4 +1981,82 @@ export function useGetAllAccountsTransactionsAccountsAllGet<
   }
 
   return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetUrl = (params: ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/transactions/subscription-charge-counts?${stringifiedParams}` : `/transactions/subscription-charge-counts`
+}
+
+/**
+ * @summary Read Subscription Charge Counts
+ */
+export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet = async (params: ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetParams, options?: RequestInit): Promise<SubscriptionChargeCountsResponse> => {
+
+  return customFetch<SubscriptionChargeCountsResponse>(getReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryKey = (params?: ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetParams,) => {
+    return [
+    `/transactions/subscription-charge-counts`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryOptions = <TData = Awaited<ReturnType<typeof readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet>>, TError = HTTPValidationError>(params: ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet>>, TError, TData>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet>>> = () => readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet(params, );
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryResult = NonNullable<Awaited<ReturnType<typeof readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet>>>
+export type ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryError = HTTPValidationError
+
+
+/**
+ * @summary Read Subscription Charge Counts
+ */
+
+export function useReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet<TData = Awaited<ReturnType<typeof readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet>>, TError = HTTPValidationError>(
+ params: ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet>>, TError, TData>, }
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
 }

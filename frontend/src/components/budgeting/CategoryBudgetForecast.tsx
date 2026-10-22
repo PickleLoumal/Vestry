@@ -1,10 +1,9 @@
-import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
-import { defaultColorForName } from '@/features/categories/categoryTree'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import { useCategories } from '@/features/categories/hooks'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanCategoryItem, BudgetPlanResponse } from '@/shared/api/budgetPlan'
@@ -13,17 +12,13 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
 import { BudgetCategoryStatistics } from './BudgetCategoryStatistics'
-import {
-  BudgetDayPreview,
-  budgetDayAmounts,
-  shortBudgetDate,
-  useBudgetDayPreview,
-} from './BudgetDayPreview'
+import { BudgetDayPreview, shortBudgetDate, useBudgetDayPreview } from './BudgetDayPreview'
 import { BudgetForecastProgressChart } from './BudgetForecastProgressChart'
 import { BudgetPeriodTransactions } from './BudgetPeriodTransactions'
 import { BudgetSubcategories } from './BudgetSubcategories'
+import { BudgetMonthlySpending } from './BudgetUtilizationHistory'
 import { budgetPeriodTransactionsQuery } from './budgetPeriodTransactionsQuery'
-import { type CategoryForecast, budgetDayDate, categoryForecast } from './categoryForecast'
+import { type CategoryForecast, categoryForecast } from './categoryForecast'
 import { useBudgetCategorySelection } from './useBudgetCategorySelection'
 import './category-budget-forecast.css'
 
@@ -109,97 +104,6 @@ function Timeline({
   )
 }
 
-function DailySpending({
-  plan,
-  forecast,
-}: { plan: BudgetPlanResponse; forecast: CategoryForecast }) {
-  const hover = useBudgetDayPreview()
-  if (!forecast.actual.length) return null
-  const points = Array.from({ length: forecast.days }, (_, i) => ({
-    day: i + 1,
-    ...budgetDayAmounts(forecast, i + 1),
-  }))
-  const max = Math.max(
-    forecast.evenDaily ?? 0,
-    ...points.map((point) => Math.abs(point.daily ?? 0)),
-    1
-  )
-  const today = forecast.actual.at(-1)
-  return (
-    <div className="budget-daily-spending mt-5 border-t border-border/50 pt-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
-        <span className="text-foreground">Daily spending</span>
-        {forecast.state === 'current' && today && (
-          <span className="text-xs text-muted-foreground">
-            Today, <MoneyParts amount={today.amount} currency={plan.currency} /> so far
-          </span>
-        )}
-      </div>
-      <div
-        className="budget-daily-plot"
-        onPointerLeave={hover.close}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) hover.close()
-        }}
-        data-hovering={hover.preview != null || undefined}
-      >
-        {forecast.evenDaily != null && (
-          <div
-            className="budget-daily-even"
-            style={{ bottom: `${(forecast.evenDaily / max) * 100}%` }}
-          />
-        )}
-        {points.map((point) => (
-          <button
-            type="button"
-            key={point.day}
-            data-day={point.day}
-            className="budget-daily-hit"
-            data-active={hover.preview?.day === point.day || undefined}
-            aria-label={`${shortBudgetDate(budgetDayDate(plan, point.day))}, ${point.projected ? 'projected' : 'actual'} spending`}
-            aria-describedby={hover.open && hover.preview?.day === point.day ? hover.id : undefined}
-            onPointerEnter={(event) => {
-              if (event.pointerType !== 'touch') hover.hover(point.day, event.currentTarget)
-            }}
-            onFocus={(event) => {
-              if (event.currentTarget.matches(':focus-visible'))
-                hover.focus(point.day, event.currentTarget)
-            }}
-            onClick={(event) => hover.focus(point.day, event.currentTarget)}
-          >
-            <span
-              className="budget-daily-bar"
-              data-projected={point.projected || undefined}
-              data-unavailable={point.daily == null || undefined}
-              data-refund={(point.daily != null && point.daily < 0) || undefined}
-              style={{
-                height:
-                  point.daily == null
-                    ? '2px'
-                    : `${Math.max(0.7, (Math.abs(point.daily) / max) * 100)}%`,
-              }}
-            />
-          </button>
-        ))}
-      </div>
-      <div className="mt-2 flex items-start justify-between gap-2 text-xs text-muted-foreground">
-        <span className="shrink-0">{shortBudgetDate(plan.period_start)}</span>
-        <span className="text-center">
-          <span aria-hidden="true">┄</span> Even pace,{' '}
-          {forecast.evenDaily == null ? (
-            '—'
-          ) : (
-            <MoneyParts amount={forecast.evenDaily} currency={plan.currency} />
-          )}{' '}
-          a day
-        </span>
-        <span className="shrink-0">{shortBudgetDate(plan.period_end)}</span>
-      </div>
-      <BudgetDayPreview hover={hover} plan={plan} forecast={forecast} />
-    </div>
-  )
-}
-
 function ForecastCard({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   return enabled ? (
     <MetricCard className={OVERVIEW_OUTER_CARD_SHADOW_CLASS} contentClassName="p-0">
@@ -227,9 +131,11 @@ export function CategoryBudgetForecast({
   const categoryMarker = (category: BudgetPlanCategoryItem) => {
     const record = categoriesById.get(category.category_id)
     return (
-      <CategoryTreeMarker
-        color={record?.color || defaultColorForName(category.category_name)}
-        group={record ? !record.is_leaf : true}
+      <CategoryIconPreview
+        iconKey={record?.icon_key}
+        name={category.category_name}
+        color={record?.color}
+        size={16}
       />
     )
   }
@@ -294,7 +200,12 @@ export function CategoryBudgetForecast({
                               <span>{shortBudgetDate(plan.period_start)}</span>
                               <span
                                 className="absolute top-0 -translate-x-1/2 whitespace-nowrap"
-                                style={{ left: forecast.state === 'current' ? `${(forecast.observed / forecast.days) * 100}%` : '50%' }}
+                                style={{
+                                  left:
+                                    forecast.state === 'current'
+                                      ? `${(forecast.observed / forecast.days) * 100}%`
+                                      : '50%',
+                                }}
                               >
                                 {forecast.state === 'current'
                                   ? `Today · ${shortBudgetDate(plan.as_of_date)}`
@@ -451,11 +362,7 @@ export function CategoryBudgetForecast({
                         forecast={forecast}
                         summary={outcome(plan, forecast)}
                       />
-                      <DailySpending plan={plan} forecast={forecast} />
-                      <p className="mt-4 text-[10px] leading-relaxed text-muted-foreground">
-                        Based on saved allocations. Forecasts use completed days this month; today’s
-                        spend is included in the total.
-                      </p>
+                      <BudgetMonthlySpending categoryId={selected.category_id} />
                       {!focusedCategoryId && (
                         <BudgetPeriodTransactions plan={plan} categoryId={selected.category_id} />
                       )}

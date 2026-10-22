@@ -17,9 +17,9 @@
   border-radius: var(--mention-radius);
   background: var(--mention-surface);
   color: var(--mention-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   font-size: 13px;
-  font-weight: 430;
+  font-weight: calc(430 + var(--vestry-font-weight-offset, 0));
   line-height: calc(1.25 / .875);
   letter-spacing: normal;
   -webkit-app-region: no-drag;

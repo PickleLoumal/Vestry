@@ -1,0 +1,5675 @@
+{
+  "method": "rsvg alpha coverage at 20 samples per SVG unit; expanded viewBox detects clipping; alpha threshold 0.02; center is bounds midpoint; centroid is alpha-weighted, not perceptual",
+  "variantsMeasured": 2360,
+  "symbolsMeasured": 236,
+  "clippedVariants": 0,
+  "variantGeometryDifferences": [
+    "broadcast_tower"
+  ],
+  "rows": [
+    {
+      "name": "R01-P5",
+      "bounds": [
+        1.9,
+        2.0,
+        22.0,
+        22.1
+      ],
+      "centerOffset": [
+        -0.05,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.231,
+        -0.23
+      ],
+      "paintedArea": 156.23,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "adult_care",
+      "bounds": [
+        1.7,
+        2.35,
+        22.85,
+        21.4
+      ],
+      "centerOffset": [
+        0.275,
+        -0.125
+      ],
+      "alphaCentroidOffset": [
+        -1.026,
+        0.908
+      ],
+      "paintedArea": 156.312,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "archive_box",
+      "bounds": [
+        1.9,
+        2.9,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.5
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.712
+      ],
+      "paintedArea": 181.319,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "asset_btc_art_concept",
+      "bounds": [
+        5.5,
+        2.0,
+        18.75,
+        22.0
+      ],
+      "centerOffset": [
+        0.125,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.095,
+        0.043
+      ],
+      "paintedArea": 126.268,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "asset_eth_art_concept",
+      "bounds": [
+        4.6,
+        2.05,
+        19.4,
+        22.35
+      ],
+      "centerOffset": [
+        0.0,
+        0.2
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.558
+      ],
+      "paintedArea": 137.508,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "asset_income",
+      "bounds": [
+        2.45,
+        2.65,
+        21.45,
+        21.45
+      ],
+      "centerOffset": [
+        -0.05,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.057,
+        0.092
+      ],
+      "paintedArea": 166.564,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "asset_usdc_art_circular_arcs_r4",
+      "bounds": [
+        1.9,
+        2.75,
+        22.1,
+        21.25
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        0.001
+      ],
+      "paintedArea": 162.846,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "asset_usdt_art_concept",
+      "bounds": [
+        2.7,
+        4.0,
+        21.3,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.7
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -1.309
+      ],
+      "paintedArea": 127.661,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "audio_mixer",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.0
+      ],
+      "paintedArea": 236.399,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "audio_waveform",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.505,
+        -0.0
+      ],
+      "paintedArea": 114.884,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "bank_financial_fees",
+      "bounds": [
+        3.4,
+        4.45,
+        20.6,
+        21.55
+      ],
+      "centerOffset": [
+        0.0,
+        1.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.396
+      ],
+      "paintedArea": 141.255,
+      "clipped": false,
+      "translation": [
+        0,
+        -1.0
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "bell",
+      "bounds": [
+        3.65,
+        2.5,
+        20.35,
+        22.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.45
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.856
+      ],
+      "paintedArea": 119.898,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "bookmark",
+      "bounds": [
+        5.2,
+        2.5,
+        18.8,
+        20.7
+      ],
+      "centerOffset": [
+        0.0,
+        -0.4
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.532
+      ],
+      "paintedArea": 117.296,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "broadcast_tower",
+      "bounds": [
+        4.45,
+        2.45,
+        19.55,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.275
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.23
+      ],
+      "paintedArea": 123.13,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "business_costs",
+      "bounds": [
+        3.7,
+        2.4,
+        20.3,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        -0.15
+      ],
+      "alphaCentroidOffset": [
+        -0.124,
+        -0.447
+      ],
+      "paintedArea": 163.03,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "business_revenue",
+      "bounds": [
+        2.45,
+        2.4,
+        21.55,
+        21.45
+      ],
+      "centerOffset": [
+        0.0,
+        -0.075
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.837
+      ],
+      "paintedArea": 153.882,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "calendar",
+      "bounds": [
+        2.7,
+        2.45,
+        21.3,
+        21.5
+      ],
+      "centerOffset": [
+        0.0,
+        -0.025
+      ],
+      "alphaCentroidOffset": [
+        -0.089,
+        0.299
+      ],
+      "paintedArea": 168.198,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "cassette_tape",
+      "bounds": [
+        1.9,
+        3.9,
+        22.1,
+        20.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.113
+      ],
+      "paintedArea": 183.243,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "childcare",
+      "bounds": [
+        0.85,
+        1.45,
+        22.0,
+        21.35
+      ],
+      "centerOffset": [
+        -0.575,
+        -0.6
+      ],
+      "alphaCentroidOffset": [
+        0.155,
+        -1.122
+      ],
+      "paintedArea": 160.329,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "cloud",
+      "bounds": [
+        1.75,
+        5.8,
+        22.25,
+        18.25
+      ],
+      "centerOffset": [
+        0.0,
+        0.025
+      ],
+      "alphaCentroidOffset": [
+        -0.119,
+        1.064
+      ],
+      "paintedArea": 102.906,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "coffee-starbucks-aligned-c02--mist_blue",
+      "bounds": [
+        3.3,
+        2.4,
+        20.7,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        -0.1
+      ],
+      "alphaCentroidOffset": [
+        0.167,
+        -0.398
+      ],
+      "paintedArea": 218.325,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "coffee-starbucks-aligned-c02",
+      "bounds": [
+        3.3,
+        2.4,
+        20.7,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        -0.1
+      ],
+      "alphaCentroidOffset": [
+        0.127,
+        -0.735
+      ],
+      "paintedArea": 186.658,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "color_palette",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        -0.25
+      ],
+      "alphaCentroidOffset": [
+        -0.253,
+        -0.956
+      ],
+      "paintedArea": 159.359,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "console_xbox_series_x",
+      "bounds": [
+        5.0,
+        1.9,
+        19.0,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.11,
+        0.094
+      ],
+      "paintedArea": 136.247,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "contract_gig",
+      "bounds": [
+        3.25,
+        2.55,
+        22.1,
+        21.5
+      ],
+      "centerOffset": [
+        0.675,
+        0.025
+      ],
+      "alphaCentroidOffset": [
+        0.097,
+        0.526
+      ],
+      "paintedArea": 166.714,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "contribution",
+      "bounds": [
+        2.7,
+        2.65,
+        21.3,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.125
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.979
+      ],
+      "paintedArea": 134.182,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "copy",
+      "bounds": [
+        2.9,
+        2.4,
+        21.1,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.354,
+        -0.382
+      ],
+      "paintedArea": 146.946,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "dining_out",
+      "bounds": [
+        3.25,
+        2.75,
+        19.4,
+        21.25
+      ],
+      "centerOffset": [
+        -0.675,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.347,
+        -1.835
+      ],
+      "paintedArea": 126.594,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "drizzle",
+      "bounds": [
+        2.3,
+        2.8,
+        21.7,
+        20.2
+      ],
+      "centerOffset": [
+        0.0,
+        -0.5
+      ],
+      "alphaCentroidOffset": [
+        -0.085,
+        -1.031
+      ],
+      "paintedArea": 113.283,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "education_development",
+      "bounds": [
+        4.6,
+        2.6,
+        19.4,
+        21.9
+      ],
+      "centerOffset": [
+        0.0,
+        0.25
+      ],
+      "alphaCentroidOffset": [
+        0.087,
+        1.011
+      ],
+      "paintedArea": 144.42,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "electronics",
+      "bounds": [
+        1.5,
+        3.8,
+        22.4,
+        21.65
+      ],
+      "centerOffset": [
+        -0.05,
+        0.725
+      ],
+      "alphaCentroidOffset": [
+        0.373,
+        1.02
+      ],
+      "paintedArea": 175.07,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.725
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "entertainment",
+      "bounds": [
+        2.4,
+        4.4,
+        21.6,
+        19.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.007,
+        0.001
+      ],
+      "paintedArea": 165.251,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "family_support",
+      "bounds": [
+        2.25,
+        2.6,
+        21.1,
+        21.4
+      ],
+      "centerOffset": [
+        -0.325,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.387,
+        0.859
+      ],
+      "paintedArea": 124.775,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "file",
+      "bounds": [
+        3.7,
+        2.4,
+        20.0,
+        21.7
+      ],
+      "centerOffset": [
+        -0.15,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        -0.086,
+        0.187
+      ],
+      "paintedArea": 165.419,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "filter",
+      "bounds": [
+        3.0,
+        3.75,
+        20.9,
+        21.4
+      ],
+      "centerOffset": [
+        -0.05,
+        0.575
+      ],
+      "alphaCentroidOffset": [
+        -0.13,
+        -1.58
+      ],
+      "paintedArea": 96.613,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "fin_asset_allocation_study_a1",
+      "bounds": [
+        2.8,
+        2.8,
+        21.2,
+        21.2
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.091,
+        0.0
+      ],
+      "paintedArea": 189.042,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_asset_custody_candidate_c1",
+      "bounds": [
+        2.95,
+        2.85,
+        21.05,
+        21.15
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        -0.0
+      ],
+      "paintedArea": 175.386,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_benchmark_comparison_study_a1",
+      "bounds": [
+        2.8,
+        4.2,
+        21.2,
+        19.8
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.348,
+        -0.275
+      ],
+      "paintedArea": 157.995,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_billfold",
+      "bounds": [
+        3.3,
+        4.7,
+        20.7,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.9
+      ],
+      "alphaCentroidOffset": [
+        0.631,
+        0.9
+      ],
+      "paintedArea": 149.872,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.9
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "fin_bond_study_a1",
+      "bounds": [
+        2.6,
+        4.3,
+        21.4,
+        19.7
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.214,
+        0.001
+      ],
+      "paintedArea": 149.883,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_calculator_polished_r10",
+      "bounds": [
+        3.9,
+        1.9,
+        20.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.094,
+        0.002
+      ],
+      "paintedArea": 173.078,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_candlestick_polished_r10",
+      "bounds": [
+        4.1,
+        1.75,
+        19.9,
+        22.25
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 132.611,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_cash_bundle",
+      "bounds": [
+        2.6,
+        4.2,
+        21.4,
+        20.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.3
+      ],
+      "alphaCentroidOffset": [
+        0.162,
+        0.33
+      ],
+      "paintedArea": 180.645,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_cheque_candidate_c1",
+      "bounds": [
+        2.1,
+        5.2,
+        21.9,
+        18.8
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.187,
+        0.184
+      ],
+      "paintedArea": 145.941,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_clearing_netting_candidate_c1",
+      "bounds": [
+        3.15,
+        4.35,
+        20.3,
+        19.65
+      ],
+      "centerOffset": [
+        -0.275,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -1.132,
+        -0.0
+      ],
+      "paintedArea": 94.588,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_collateral",
+      "bounds": [
+        2.4,
+        3.7,
+        21.8,
+        21.45
+      ],
+      "centerOffset": [
+        0.1,
+        0.575
+      ],
+      "alphaCentroidOffset": [
+        0.032,
+        0.073
+      ],
+      "paintedArea": 188.067,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "fin_credit_facility_candidate_c1",
+      "bounds": [
+        2.95,
+        4.15,
+        20.75,
+        20.85
+      ],
+      "centerOffset": [
+        -0.15,
+        0.5
+      ],
+      "alphaCentroidOffset": [
+        -1.582,
+        0.902
+      ],
+      "paintedArea": 113.148,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "fin_credit_rating_candidate_c1",
+      "bounds": [
+        3.45,
+        2.7,
+        20.55,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.242,
+        0.269
+      ],
+      "paintedArea": 156.379,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_equity_shares_study_a1",
+      "bounds": [
+        3.8,
+        2.9,
+        21.6,
+        21.6
+      ],
+      "centerOffset": [
+        0.7,
+        0.25
+      ],
+      "alphaCentroidOffset": [
+        -0.357,
+        0.903
+      ],
+      "paintedArea": 153.144,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "fin_exchange",
+      "bounds": [
+        3.6,
+        3.5,
+        20.4,
+        20.5
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.001
+      ],
+      "paintedArea": 99.711,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_expense",
+      "bounds": [
+        2.9,
+        2.4,
+        21.1,
+        21.2
+      ],
+      "centerOffset": [
+        0.0,
+        -0.2
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.706
+      ],
+      "paintedArea": 146.623,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_financial_statement_candidate_c1",
+      "bounds": [
+        2.95,
+        2.7,
+        21.05,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.046,
+        -0.0
+      ],
+      "paintedArea": 171.121,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_gold_bullion_study_a1",
+      "bounds": [
+        1.8,
+        3.4,
+        22.2,
+        20.15
+      ],
+      "centerOffset": [
+        0.0,
+        -0.225
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.625
+      ],
+      "paintedArea": 143.526,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_initial_public_offering_candidate_c1",
+      "bounds": [
+        2.75,
+        3.15,
+        22.05,
+        20.85
+      ],
+      "centerOffset": [
+        0.4,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.302,
+        -0.0
+      ],
+      "paintedArea": 151.52,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_installment_steps",
+      "bounds": [
+        2.9,
+        2.0,
+        21.1,
+        21.8
+      ],
+      "centerOffset": [
+        0.0,
+        -0.1
+      ],
+      "alphaCentroidOffset": [
+        -0.006,
+        0.412
+      ],
+      "paintedArea": 196.989,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_invoice",
+      "bounds": [
+        3.3,
+        2.6,
+        20.7,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        -0.05
+      ],
+      "alphaCentroidOffset": [
+        -0.007,
+        -0.066
+      ],
+      "paintedArea": 191.092,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_liquidity_proportion_r4",
+      "bounds": [
+        3.15,
+        2.75,
+        20.85,
+        21.25
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.002,
+        0.007
+      ],
+      "paintedArea": 148.179,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_merger_acquisition_candidate_c1",
+      "bounds": [
+        2.45,
+        2.45,
+        21.55,
+        21.55
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.044,
+        -0.045
+      ],
+      "paintedArea": 143.272,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_payment_approved",
+      "bounds": [
+        3.0,
+        5.8,
+        21.0,
+        18.45
+      ],
+      "centerOffset": [
+        0.0,
+        0.125
+      ],
+      "alphaCentroidOffset": [
+        0.088,
+        1.009
+      ],
+      "paintedArea": 47.745,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_payment_card",
+      "bounds": [
+        1.7,
+        4.1,
+        22.3,
+        19.9
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.249,
+        -0.438
+      ],
+      "paintedArea": 170.139,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_payment_wait",
+      "bounds": [
+        5.1,
+        2.9,
+        18.9,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        0.449
+      ],
+      "paintedArea": 141.598,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_rebalancing_study_a1",
+      "bounds": [
+        3.6,
+        2.0,
+        20.4,
+        22.0
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.0
+      ],
+      "paintedArea": 104.482,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_reconciliation_candidate_c1",
+      "bounds": [
+        3.2,
+        3.2,
+        20.8,
+        20.8
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 133.89,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_recurring_payment",
+      "bounds": [
+        3.5,
+        1.3,
+        20.5,
+        22.7
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        -0.0
+      ],
+      "paintedArea": 111.117,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_savings_goal",
+      "bounds": [
+        1.9,
+        2.1,
+        21.2,
+        21.35
+      ],
+      "centerOffset": [
+        -0.45,
+        -0.275
+      ],
+      "alphaCentroidOffset": [
+        -0.836,
+        0.091
+      ],
+      "paintedArea": 162.541,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fin_settlement_candidate_c1",
+      "bounds": [
+        1.95,
+        3.65,
+        22.55,
+        21.75
+      ],
+      "centerOffset": [
+        0.25,
+        0.7
+      ],
+      "alphaCentroidOffset": [
+        0.804,
+        0.698
+      ],
+      "paintedArea": 155.484,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "fitness",
+      "bounds": [
+        1.55,
+        4.9,
+        22.45,
+        19.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        -0.0
+      ],
+      "paintedArea": 166.559,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fo_trust_family_home_r5",
+      "bounds": [
+        3.7,
+        2.65,
+        20.3,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.125
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.046
+      ],
+      "paintedArea": 154.834,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "fog",
+      "bounds": [
+        2.05,
+        1.9,
+        21.95,
+        20.95
+      ],
+      "centerOffset": [
+        0.0,
+        -0.575
+      ],
+      "alphaCentroidOffset": [
+        -0.065,
+        0.758
+      ],
+      "paintedArea": 162.978,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "folder",
+      "bounds": [
+        2.3,
+        2.6,
+        21.7,
+        21.5
+      ],
+      "centerOffset": [
+        0.0,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        -0.401,
+        0.047
+      ],
+      "paintedArea": 158.094,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "food",
+      "bounds": [
+        3.0,
+        1.95,
+        21.0,
+        20.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.975
+      ],
+      "alphaCentroidOffset": [
+        -0.069,
+        0.155
+      ],
+      "paintedArea": 114.046,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "food_apple",
+      "bounds": [
+        3.1,
+        1.5,
+        20.9,
+        21.2
+      ],
+      "centerOffset": [
+        0.0,
+        -0.65
+      ],
+      "alphaCentroidOffset": [
+        0.136,
+        -0.05
+      ],
+      "paintedArea": 119.58,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "food_bread",
+      "bounds": [
+        2.15,
+        2.7,
+        21.85,
+        20.9
+      ],
+      "centerOffset": [
+        0.0,
+        -0.2
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.044
+      ],
+      "paintedArea": 126.751,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "food_burger",
+      "bounds": [
+        2.8,
+        2.3,
+        21.2,
+        22.9
+      ],
+      "centerOffset": [
+        0.0,
+        0.6
+      ],
+      "alphaCentroidOffset": [
+        0.016,
+        1.177
+      ],
+      "paintedArea": 184.384,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.6
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "food_carrot",
+      "bounds": [
+        2.75,
+        1.7,
+        22.2,
+        21.4
+      ],
+      "centerOffset": [
+        0.475,
+        -0.45
+      ],
+      "alphaCentroidOffset": [
+        -0.001,
+        0.45
+      ],
+      "paintedArea": 101.158,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "food_cherries",
+      "bounds": [
+        2.2,
+        2.3,
+        21.8,
+        20.9
+      ],
+      "centerOffset": [
+        0.0,
+        -0.4
+      ],
+      "alphaCentroidOffset": [
+        0.068,
+        1.407
+      ],
+      "paintedArea": 133.488,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "food_grapes",
+      "bounds": [
+        3.5,
+        1.2,
+        20.5,
+        20.7
+      ],
+      "centerOffset": [
+        0.0,
+        -1.05
+      ],
+      "alphaCentroidOffset": [
+        0.173,
+        -1.431
+      ],
+      "paintedArea": 134.534,
+      "clipped": false,
+      "translation": [
+        0,
+        1.05
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "food_mango",
+      "bounds": [
+        3.25,
+        1.45,
+        20.7,
+        21.25
+      ],
+      "centerOffset": [
+        -0.025,
+        -0.65
+      ],
+      "alphaCentroidOffset": [
+        -0.058,
+        -0.45
+      ],
+      "paintedArea": 117.621,
+      "clipped": false,
+      "translation": [
+        0,
+        0.65
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "food_peach",
+      "bounds": [
+        3.1,
+        0.75,
+        20.8,
+        21.65
+      ],
+      "centerOffset": [
+        -0.05,
+        -0.8
+      ],
+      "alphaCentroidOffset": [
+        0.612,
+        -1.141
+      ],
+      "paintedArea": 136.561,
+      "clipped": false,
+      "translation": [
+        0,
+        0.8
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "food_pear",
+      "bounds": [
+        3.8,
+        1.25,
+        20.2,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        -0.725
+      ],
+      "alphaCentroidOffset": [
+        0.117,
+        1.019
+      ],
+      "paintedArea": 104.699,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "food_pineapple",
+      "bounds": [
+        4.75,
+        0.7,
+        20.0,
+        22.1
+      ],
+      "centerOffset": [
+        0.375,
+        -0.6
+      ],
+      "alphaCentroidOffset": [
+        0.035,
+        -0.141
+      ],
+      "paintedArea": 127.832,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "food_ramen",
+      "bounds": [
+        3.0,
+        2.5,
+        22.7,
+        22.1
+      ],
+      "centerOffset": [
+        0.85,
+        0.3
+      ],
+      "alphaCentroidOffset": [
+        0.494,
+        0.208
+      ],
+      "paintedArea": 161.781,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "food_strawberry",
+      "bounds": [
+        3.25,
+        1.7,
+        20.75,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        -0.45
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.34
+      ],
+      "paintedArea": 117.228,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "food_watermelon",
+      "bounds": [
+        2.0,
+        3.15,
+        22.0,
+        21.55
+      ],
+      "centerOffset": [
+        0.0,
+        0.35
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        2.189
+      ],
+      "paintedArea": 141.842,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "game_controller",
+      "bounds": [
+        1.65,
+        4.9,
+        22.35,
+        20.25
+      ],
+      "centerOffset": [
+        0.0,
+        0.575
+      ],
+      "alphaCentroidOffset": [
+        -0.253,
+        0.543
+      ],
+      "paintedArea": 146.196,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.575
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "gifts",
+      "bounds": [
+        2.65,
+        2.85,
+        21.35,
+        21.5
+      ],
+      "centerOffset": [
+        0.0,
+        0.175
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.068
+      ],
+      "paintedArea": 191.987,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "groceries",
+      "bounds": [
+        2.55,
+        2.75,
+        21.45,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        0.025
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.22
+      ],
+      "paintedArea": 146.348,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ground_frost",
+      "bounds": [
+        1.9,
+        3.6,
+        22.1,
+        21.85
+      ],
+      "centerOffset": [
+        0.0,
+        0.725
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.848
+      ],
+      "paintedArea": 129.615,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "hail",
+      "bounds": [
+        2.3,
+        2.8,
+        21.7,
+        21.7
+      ],
+      "centerOffset": [
+        0.0,
+        0.25
+      ],
+      "alphaCentroidOffset": [
+        -0.092,
+        -0.603
+      ],
+      "paintedArea": 117.894,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "haze",
+      "bounds": [
+        2.2,
+        1.0,
+        21.8,
+        21.2
+      ],
+      "centerOffset": [
+        0.0,
+        -0.9
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        1.406
+      ],
+      "paintedArea": 134.757,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "headphones",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.5
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.436
+      ],
+      "paintedArea": 173.485,
+      "clipped": false,
+      "translation": [
+        0,
+        0.5
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "health_protection",
+      "bounds": [
+        3.3,
+        2.25,
+        20.7,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.175
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.256
+      ],
+      "paintedArea": 143.667,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "health_wellbeing",
+      "bounds": [
+        2.1,
+        4.2,
+        21.9,
+        21.2
+      ],
+      "centerOffset": [
+        0.0,
+        0.7
+      ],
+      "alphaCentroidOffset": [
+        -0.026,
+        -0.363
+      ],
+      "paintedArea": 140.308,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "heavy_rain",
+      "bounds": [
+        2.3,
+        2.8,
+        21.7,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.45
+      ],
+      "alphaCentroidOffset": [
+        -0.138,
+        0.428
+      ],
+      "paintedArea": 138.179,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "home_maintenance",
+      "bounds": [
+        2.4,
+        2.4,
+        21.5,
+        21.6
+      ],
+      "centerOffset": [
+        -0.05,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.203,
+        -1.764
+      ],
+      "paintedArea": 142.192,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "household_care",
+      "bounds": [
+        3.7,
+        1.15,
+        21.35,
+        21.5
+      ],
+      "centerOffset": [
+        0.525,
+        -0.675
+      ],
+      "alphaCentroidOffset": [
+        -0.308,
+        -0.608
+      ],
+      "paintedArea": 155.089,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "housing",
+      "bounds": [
+        3.5,
+        2.65,
+        20.5,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.125
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.104
+      ],
+      "paintedArea": 135.871,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "humidity",
+      "bounds": [
+        1.5,
+        3.25,
+        21.7,
+        20.15
+      ],
+      "centerOffset": [
+        -0.4,
+        -0.3
+      ],
+      "alphaCentroidOffset": [
+        -1.831,
+        0.574
+      ],
+      "paintedArea": 99.536,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "inbox",
+      "bounds": [
+        1.9,
+        2.3,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.2
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        2.828
+      ],
+      "paintedArea": 167.938,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "income_other",
+      "bounds": [
+        2.35,
+        2.3,
+        21.65,
+        21.35
+      ],
+      "centerOffset": [
+        0.0,
+        -0.175
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.935
+      ],
+      "paintedArea": 141.871,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "insurance",
+      "bounds": [
+        3.3,
+        2.25,
+        20.7,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.175
+      ],
+      "alphaCentroidOffset": [
+        0.023,
+        -0.21
+      ],
+      "paintedArea": 137.488,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "internet_mobile",
+      "bounds": [
+        5.0,
+        2.1,
+        19.0,
+        21.9
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.015
+      ],
+      "paintedArea": 133.114,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "investment",
+      "bounds": [
+        3.25,
+        3.55,
+        20.95,
+        20.95
+      ],
+      "centerOffset": [
+        0.1,
+        0.25
+      ],
+      "alphaCentroidOffset": [
+        -0.904,
+        2.139
+      ],
+      "paintedArea": 105.638,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "keyboard",
+      "bounds": [
+        1.4,
+        5.45,
+        22.6,
+        18.55
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.032,
+        0.05
+      ],
+      "paintedArea": 158.951,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "landscape_structured_forest",
+      "bounds": [
+        2.2,
+        2.9,
+        21.75,
+        21.05
+      ],
+      "centerOffset": [
+        -0.025,
+        -0.025
+      ],
+      "alphaCentroidOffset": [
+        -0.172,
+        -0.639
+      ],
+      "paintedArea": 131.148,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "lifestyle",
+      "bounds": [
+        2.3,
+        4.5,
+        21.7,
+        16.7
+      ],
+      "centerOffset": [
+        0.0,
+        -1.4
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.845
+      ],
+      "paintedArea": 118.824,
+      "clipped": false,
+      "translation": [
+        0,
+        1.3925
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "loan_payment",
+      "bounds": [
+        2.1,
+        4.6,
+        21.9,
+        19.8
+      ],
+      "centerOffset": [
+        0.0,
+        0.2
+      ],
+      "alphaCentroidOffset": [
+        -0.054,
+        -0.025
+      ],
+      "paintedArea": 171.999,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "medical_care",
+      "bounds": [
+        2.9,
+        3.1,
+        20.3,
+        21.95
+      ],
+      "centerOffset": [
+        -0.4,
+        0.525
+      ],
+      "alphaCentroidOffset": [
+        -1.478,
+        0.741
+      ],
+      "paintedArea": 143.862,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "microphone",
+      "bounds": [
+        4.5,
+        1.9,
+        19.5,
+        22.9
+      ],
+      "centerOffset": [
+        0.0,
+        0.4
+      ],
+      "alphaCentroidOffset": [
+        -0.055,
+        1.033
+      ],
+      "paintedArea": 134.324,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "moon_crescent",
+      "bounds": [
+        1.95,
+        2.7,
+        22.05,
+        21.85
+      ],
+      "centerOffset": [
+        0.0,
+        0.275
+      ],
+      "alphaCentroidOffset": [
+        -0.933,
+        1.554
+      ],
+      "paintedArea": 127.472,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "moonrise",
+      "bounds": [
+        1.55,
+        2.4,
+        21.85,
+        21.2
+      ],
+      "centerOffset": [
+        -0.3,
+        -0.2
+      ],
+      "alphaCentroidOffset": [
+        -0.889,
+        0.6
+      ],
+      "paintedArea": 138.881,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "moonset",
+      "bounds": [
+        1.55,
+        2.4,
+        21.85,
+        21.2
+      ],
+      "centerOffset": [
+        -0.3,
+        -0.2
+      ],
+      "alphaCentroidOffset": [
+        -0.889,
+        0.995
+      ],
+      "paintedArea": 138.881,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "mortgage_property_charges",
+      "bounds": [
+        2.4,
+        2.55,
+        22.2,
+        21.9
+      ],
+      "centerOffset": [
+        0.3,
+        0.225
+      ],
+      "alphaCentroidOffset": [
+        0.882,
+        1.697
+      ],
+      "paintedArea": 149.968,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "music_note",
+      "bounds": [
+        1.9,
+        2.05,
+        20.1,
+        21.3
+      ],
+      "centerOffset": [
+        -1.0,
+        -0.325
+      ],
+      "alphaCentroidOffset": [
+        0.609,
+        0.035
+      ],
+      "paintedArea": 152.22,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "other",
+      "bounds": [
+        2.6,
+        2.6,
+        21.4,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 121.508,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "outbox",
+      "bounds": [
+        1.9,
+        2.9,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.5
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        3.15
+      ],
+      "paintedArea": 156.139,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "paperclip",
+      "bounds": [
+        2.55,
+        1.6,
+        23.1,
+        21.8
+      ],
+      "centerOffset": [
+        0.825,
+        -0.3
+      ],
+      "alphaCentroidOffset": [
+        1.616,
+        -0.266
+      ],
+      "paintedArea": 165.937,
+      "clipped": false,
+      "translation": [
+        -0.825,
+        0
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "partly_cloudy_day",
+      "bounds": [
+        1.95,
+        2.25,
+        22.15,
+        19.75
+      ],
+      "centerOffset": [
+        0.05,
+        -1.0
+      ],
+      "alphaCentroidOffset": [
+        -0.035,
+        0.892
+      ],
+      "paintedArea": 117.138,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "partly_cloudy_night",
+      "bounds": [
+        1.95,
+        3.2,
+        22.65,
+        19.75
+      ],
+      "centerOffset": [
+        0.3,
+        -0.525
+      ],
+      "alphaCentroidOffset": [
+        0.467,
+        1.068
+      ],
+      "paintedArea": 122.892,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "pencil",
+      "bounds": [
+        4.95,
+        4.05,
+        19.95,
+        19.05
+      ],
+      "centerOffset": [
+        0.45,
+        -0.45
+      ],
+      "alphaCentroidOffset": [
+        0.506,
+        -0.506
+      ],
+      "paintedArea": 84.417,
+      "clipped": false,
+      "translation": [
+        -0.45,
+        0.45
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "pension",
+      "bounds": [
+        3.1,
+        2.4,
+        20.9,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        -0.15
+      ],
+      "alphaCentroidOffset": [
+        -0.232,
+        -1.5
+      ],
+      "paintedArea": 165.913,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "pet_care",
+      "bounds": [
+        3.3,
+        4.0,
+        20.7,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.7
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        1.636
+      ],
+      "paintedArea": 107.1,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.7
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "property_charges",
+      "bounds": [
+        2.9,
+        2.4,
+        21.6,
+        21.6
+      ],
+      "centerOffset": [
+        0.25,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.607,
+        0.701
+      ],
+      "paintedArea": 177.393,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "property_costs",
+      "bounds": [
+        2.4,
+        2.4,
+        21.6,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.936
+      ],
+      "paintedArea": 170.392,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "radio",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.5
+      ],
+      "alphaCentroidOffset": [
+        -0.216,
+        1.152
+      ],
+      "paintedArea": 192.266,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "rain",
+      "bounds": [
+        2.4,
+        2.55,
+        20.85,
+        21.1
+      ],
+      "centerOffset": [
+        -0.375,
+        -0.175
+      ],
+      "alphaCentroidOffset": [
+        -0.306,
+        0.501
+      ],
+      "paintedArea": 108.734,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "rain_snow_mix",
+      "bounds": [
+        2.3,
+        2.8,
+        21.7,
+        22.05
+      ],
+      "centerOffset": [
+        0.0,
+        0.425
+      ],
+      "alphaCentroidOffset": [
+        0.034,
+        0.108
+      ],
+      "paintedArea": 131.991,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "rainbow",
+      "bounds": [
+        2.2,
+        4.05,
+        21.8,
+        19.9
+      ],
+      "centerOffset": [
+        0.0,
+        -0.025
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        0.321
+      ],
+      "paintedArea": 187.705,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "red_envelope",
+      "bounds": [
+        4.5,
+        2.2,
+        19.5,
+        21.8
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.266
+      ],
+      "paintedArea": 154.649,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "rent",
+      "bounds": [
+        2.7,
+        3.6,
+        20.5,
+        20.4
+      ],
+      "centerOffset": [
+        -0.4,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -1.118,
+        -0.668
+      ],
+      "paintedArea": 83.074,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "rental",
+      "bounds": [
+        2.85,
+        2.7,
+        22.2,
+        21.45
+      ],
+      "centerOffset": [
+        0.525,
+        0.075
+      ],
+      "alphaCentroidOffset": [
+        0.194,
+        1.513
+      ],
+      "paintedArea": 132.55,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "salary_wages",
+      "bounds": [
+        4.05,
+        2.75,
+        19.95,
+        21.25
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.004,
+        0.034
+      ],
+      "paintedArea": 154.255,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "save",
+      "bounds": [
+        2.4,
+        2.4,
+        20.6,
+        21.6
+      ],
+      "centerOffset": [
+        -0.5,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.591,
+        0.071
+      ],
+      "paintedArea": 197.638,
+      "clipped": false,
+      "translation": [
+        0.5,
+        0
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "search",
+      "bounds": [
+        2.4,
+        2.4,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.25,
+        0.25
+      ],
+      "alphaCentroidOffset": [
+        -0.4,
+        -0.4
+      ],
+      "paintedArea": 108.483,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "send",
+      "bounds": [
+        3.05,
+        3.55,
+        20.45,
+        20.95
+      ],
+      "centerOffset": [
+        -0.25,
+        0.25
+      ],
+      "alphaCentroidOffset": [
+        0.634,
+        -0.634
+      ],
+      "paintedArea": 99.919,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "settings",
+      "bounds": [
+        2.1,
+        2.1,
+        21.9,
+        21.9
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        -0.0
+      ],
+      "paintedArea": 151.259,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "shopping",
+      "bounds": [
+        3.1,
+        1.9,
+        20.9,
+        21.35
+      ],
+      "centerOffset": [
+        0.0,
+        -0.375
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 144.049,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "shopping_cart",
+      "bounds": [
+        1.55,
+        3.15,
+        22.0,
+        21.0
+      ],
+      "centerOffset": [
+        -0.225,
+        0.075
+      ],
+      "alphaCentroidOffset": [
+        0.485,
+        -0.86
+      ],
+      "paintedArea": 111.528,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "slideshow",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        21.9
+      ],
+      "centerOffset": [
+        0.0,
+        -0.1
+      ],
+      "alphaCentroidOffset": [
+        0.003,
+        -1.027
+      ],
+      "paintedArea": 177.481,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "snowfall",
+      "bounds": [
+        2.3,
+        2.8,
+        21.7,
+        22.5
+      ],
+      "centerOffset": [
+        0.0,
+        0.65
+      ],
+      "alphaCentroidOffset": [
+        -0.089,
+        -0.442
+      ],
+      "paintedArea": 121.201,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "snowflake",
+      "bounds": [
+        3.55,
+        2.4,
+        20.45,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.0
+      ],
+      "paintedArea": 147.687,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "social",
+      "bounds": [
+        1.8,
+        3.0,
+        22.05,
+        21.8
+      ],
+      "centerOffset": [
+        -0.075,
+        0.4
+      ],
+      "alphaCentroidOffset": [
+        0.07,
+        -0.167
+      ],
+      "paintedArea": 146.419,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "sources",
+      "bounds": [
+        2.35,
+        2.25,
+        21.65,
+        21.15
+      ],
+      "centerOffset": [
+        0.0,
+        -0.3
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.945
+      ],
+      "paintedArea": 137.78,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "speaker",
+      "bounds": [
+        4.7,
+        1.7,
+        19.3,
+        22.3
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.325
+      ],
+      "paintedArea": 176.592,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "sport_badminton",
+      "bounds": [
+        4.2,
+        0.95,
+        21.5,
+        21.6
+      ],
+      "centerOffset": [
+        0.85,
+        -0.725
+      ],
+      "alphaCentroidOffset": [
+        0.584,
+        -1.731
+      ],
+      "paintedArea": 103.749,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_basketball",
+      "bounds": [
+        3.6,
+        0.75,
+        23.05,
+        21.9
+      ],
+      "centerOffset": [
+        1.325,
+        -0.675
+      ],
+      "alphaCentroidOffset": [
+        0.259,
+        -1.595
+      ],
+      "paintedArea": 110.404,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_cycling",
+      "bounds": [
+        1.05,
+        3.25,
+        22.95,
+        21.95
+      ],
+      "centerOffset": [
+        0.0,
+        0.6
+      ],
+      "alphaCentroidOffset": [
+        0.149,
+        2.849
+      ],
+      "paintedArea": 175.961,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_football",
+      "bounds": [
+        2.9,
+        3.15,
+        23.45,
+        22.55
+      ],
+      "centerOffset": [
+        1.175,
+        0.85
+      ],
+      "alphaCentroidOffset": [
+        0.694,
+        1.684
+      ],
+      "paintedArea": 104.374,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_golf",
+      "bounds": [
+        4.4,
+        0.9,
+        18.6,
+        21.5
+      ],
+      "centerOffset": [
+        -0.5,
+        -0.8
+      ],
+      "alphaCentroidOffset": [
+        -1.014,
+        -1.328
+      ],
+      "paintedArea": 91.139,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_polo",
+      "bounds": [
+        1.3,
+        0.8,
+        21.1,
+        21.5
+      ],
+      "centerOffset": [
+        -0.8,
+        -0.85
+      ],
+      "alphaCentroidOffset": [
+        0.3,
+        0.064
+      ],
+      "paintedArea": 162.886,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_running",
+      "bounds": [
+        1.3,
+        2.8,
+        19.7,
+        21.6
+      ],
+      "centerOffset": [
+        -1.5,
+        0.2
+      ],
+      "alphaCentroidOffset": [
+        -1.958,
+        -0.639
+      ],
+      "paintedArea": 113.796,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_skiing",
+      "bounds": [
+        1.8,
+        3.75,
+        22.0,
+        22.15
+      ],
+      "centerOffset": [
+        -0.1,
+        0.95
+      ],
+      "alphaCentroidOffset": [
+        0.429,
+        2.884
+      ],
+      "paintedArea": 160.628,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_swimming",
+      "bounds": [
+        1.9,
+        4.4,
+        22.1,
+        19.3
+      ],
+      "centerOffset": [
+        0.0,
+        -0.15
+      ],
+      "alphaCentroidOffset": [
+        -0.324,
+        1.668
+      ],
+      "paintedArea": 112.05,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "sport_tennis",
+      "bounds": [
+        2.4,
+        3.3,
+        22.9,
+        21.3
+      ],
+      "centerOffset": [
+        0.65,
+        0.3
+      ],
+      "alphaCentroidOffset": [
+        0.651,
+        -0.114
+      ],
+      "paintedArea": 117.616,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sport_yoga",
+      "bounds": [
+        2.4,
+        3.15,
+        21.6,
+        23.1
+      ],
+      "centerOffset": [
+        0.0,
+        1.125
+      ],
+      "alphaCentroidOffset": [
+        -0.173,
+        2.938
+      ],
+      "paintedArea": 140.072,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "status_paused",
+      "bounds": [
+        2.6,
+        2.6,
+        21.4,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 145.18,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "status_syncing",
+      "bounds": [
+        3.3,
+        3.1,
+        20.7,
+        20.9
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 115.182,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "status_unknown",
+      "bounds": [
+        2.6,
+        2.6,
+        21.4,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.052,
+        -0.374
+      ],
+      "paintedArea": 141.626,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "subscriptions",
+      "bounds": [
+        3.45,
+        2.75,
+        20.55,
+        21.45
+      ],
+      "centerOffset": [
+        0.0,
+        0.1
+      ],
+      "alphaCentroidOffset": [
+        0.024,
+        -0.212
+      ],
+      "paintedArea": 170.412,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "subtitles",
+      "bounds": [
+        1.9,
+        2.9,
+        22.1,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.033,
+        0.867
+      ],
+      "paintedArea": 179.372,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "sun",
+      "bounds": [
+        1.95,
+        1.95,
+        22.05,
+        22.05
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 103.94,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "sun_showers",
+      "bounds": [
+        1.95,
+        1.45,
+        22.35,
+        22.3
+      ],
+      "centerOffset": [
+        0.15,
+        -0.125
+      ],
+      "alphaCentroidOffset": [
+        -0.15,
+        0.196
+      ],
+      "paintedArea": 128.174,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "sunrise",
+      "bounds": [
+        1.95,
+        2.5,
+        22.05,
+        20.4
+      ],
+      "centerOffset": [
+        0.0,
+        -0.55
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        2.022
+      ],
+      "paintedArea": 121.167,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "sunset",
+      "bounds": [
+        1.95,
+        2.5,
+        22.05,
+        20.4
+      ],
+      "centerOffset": [
+        0.0,
+        -0.55
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        2.112
+      ],
+      "paintedArea": 121.167,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "support_benefits",
+      "bounds": [
+        2.25,
+        2.6,
+        21.3,
+        21.85
+      ],
+      "centerOffset": [
+        -0.225,
+        0.225
+      ],
+      "alphaCentroidOffset": [
+        -0.241,
+        1.339
+      ],
+      "paintedArea": 139.243,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "support_part_time",
+      "bounds": [
+        2.3,
+        2.3,
+        21.75,
+        21.65
+      ],
+      "centerOffset": [
+        0.025,
+        -0.025
+      ],
+      "alphaCentroidOffset": [
+        0.159,
+        0.017
+      ],
+      "paintedArea": 131.05,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "taxes_professional_fees",
+      "bounds": [
+        3.9,
+        2.4,
+        20.1,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.0
+      ],
+      "paintedArea": 151.133,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "telephone_handset",
+      "bounds": [
+        2.5,
+        2.45,
+        21.55,
+        21.5
+      ],
+      "centerOffset": [
+        0.025,
+        -0.025
+      ],
+      "alphaCentroidOffset": [
+        -1.022,
+        1.022
+      ],
+      "paintedArea": 123.412,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "temperature_falling",
+      "bounds": [
+        0.6,
+        2.1,
+        21.9,
+        21.8
+      ],
+      "centerOffset": [
+        -0.75,
+        -0.05
+      ],
+      "alphaCentroidOffset": [
+        -1.329,
+        -0.444
+      ],
+      "paintedArea": 141.894,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "temperature_rising",
+      "bounds": [
+        0.6,
+        2.1,
+        21.9,
+        21.8
+      ],
+      "centerOffset": [
+        -0.75,
+        -0.05
+      ],
+      "alphaCentroidOffset": [
+        -1.329,
+        -0.723
+      ],
+      "paintedArea": 141.895,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "text_cursor",
+      "bounds": [
+        5.9,
+        1.9,
+        18.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.0
+      ],
+      "paintedArea": 90.669,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "thermometer",
+      "bounds": [
+        5.95,
+        2.1,
+        21.9,
+        21.8
+      ],
+      "centerOffset": [
+        1.925,
+        -0.05
+      ],
+      "alphaCentroidOffset": [
+        0.174,
+        -0.58
+      ],
+      "paintedArea": 117.859,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "thunderstorm",
+      "bounds": [
+        1.65,
+        2.8,
+        22.15,
+        21.5
+      ],
+      "centerOffset": [
+        -0.1,
+        0.15
+      ],
+      "alphaCentroidOffset": [
+        -0.204,
+        -0.509
+      ],
+      "paintedArea": 135.144,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "tornado",
+      "bounds": [
+        2.5,
+        2.2,
+        21.65,
+        22.1
+      ],
+      "centerOffset": [
+        0.075,
+        0.15
+      ],
+      "alphaCentroidOffset": [
+        0.206,
+        -2.077
+      ],
+      "paintedArea": 124.868,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_bid_ask_spread_finance_b_r2",
+      "bounds": [
+        2.4,
+        3.0,
+        21.6,
+        21.0
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.0
+      ],
+      "paintedArea": 98.403,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_dated_futures_unified_r13",
+      "bounds": [
+        3.05,
+        3.0,
+        21.3,
+        21.0
+      ],
+      "centerOffset": [
+        0.175,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        1.612,
+        0.132
+      ],
+      "paintedArea": 90.105,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_filled_order_finance_b_r2",
+      "bounds": [
+        2.4,
+        4.2,
+        21.2,
+        17.25
+      ],
+      "centerOffset": [
+        -0.2,
+        -1.275
+      ],
+      "alphaCentroidOffset": [
+        0.316,
+        -1.752
+      ],
+      "paintedArea": 83.235,
+      "clipped": false,
+      "translation": [
+        0,
+        1.275
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "trade_limit_order_unified_r13",
+      "bounds": [
+        2.35,
+        4.75,
+        21.15,
+        19.9
+      ],
+      "centerOffset": [
+        -0.25,
+        0.325
+      ],
+      "alphaCentroidOffset": [
+        0.917,
+        1.116
+      ],
+      "paintedArea": 76.461,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_market_order_finance_b_polished_r5",
+      "bounds": [
+        4.6,
+        3.0,
+        21.6,
+        21.0
+      ],
+      "centerOffset": [
+        1.1,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.593,
+        -0.039
+      ],
+      "paintedArea": 88.893,
+      "clipped": false,
+      "translation": [
+        -1.1,
+        0
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "trade_open_position_finance_b_r2",
+      "bounds": [
+        2.4,
+        5.0,
+        21.4,
+        18.5
+      ],
+      "centerOffset": [
+        -0.1,
+        -0.25
+      ],
+      "alphaCentroidOffset": [
+        -0.914,
+        0.513
+      ],
+      "paintedArea": 80.595,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_options_unified_r13",
+      "bounds": [
+        2.95,
+        5.4,
+        20.7,
+        19.9
+      ],
+      "centerOffset": [
+        -0.175,
+        0.65
+      ],
+      "alphaCentroidOffset": [
+        -0.743,
+        1.313
+      ],
+      "paintedArea": 75.043,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.65
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "trade_order_book_finance_b_r2",
+      "bounds": [
+        2.3,
+        4.6,
+        21.7,
+        19.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        -1.15
+      ],
+      "paintedArea": 84.109,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_perpetual_unified_r13",
+      "bounds": [
+        2.55,
+        6.3,
+        21.45,
+        17.7
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 105.435,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_spot_unified_r13",
+      "bounds": [
+        2.4,
+        2.9,
+        21.6,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 138.207,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_stop_order_finance_b_polished_r5",
+      "bounds": [
+        2.2,
+        2.2,
+        21.8,
+        20.8
+      ],
+      "centerOffset": [
+        0.0,
+        -0.5
+      ],
+      "alphaCentroidOffset": [
+        1.092,
+        -1.592
+      ],
+      "paintedArea": 97.325,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "trade_trade_history_finance_b_polished_r5",
+      "bounds": [
+        2.4,
+        4.1,
+        22.5,
+        19.9
+      ],
+      "centerOffset": [
+        0.45,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.823,
+        -0.034
+      ],
+      "paintedArea": 120.835,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_trading_volume_finance_b_r2",
+      "bounds": [
+        2.4,
+        3.4,
+        21.6,
+        20.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.454,
+        1.632
+      ],
+      "paintedArea": 182.67,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "trade_watchlist_finance_b_r2",
+      "bounds": [
+        2.5,
+        3.2,
+        21.2,
+        20.8
+      ],
+      "centerOffset": [
+        -0.15,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -2.636,
+        -0.278
+      ],
+      "paintedArea": 106.418,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "transport",
+      "bounds": [
+        2.25,
+        3.95,
+        21.75,
+        21.3
+      ],
+      "centerOffset": [
+        0.0,
+        0.625
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.73
+      ],
+      "paintedArea": 145.373,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "trash",
+      "bounds": [
+        3.4,
+        2.4,
+        20.6,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.696
+      ],
+      "paintedArea": 127.682,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "travel",
+      "bounds": [
+        2.1,
+        2.75,
+        21.9,
+        22.0
+      ],
+      "centerOffset": [
+        0.0,
+        0.375
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.843
+      ],
+      "paintedArea": 166.575,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_add",
+      "bounds": [
+        3.9,
+        3.9,
+        20.1,
+        20.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.001
+      ],
+      "paintedArea": 62.83,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_back",
+      "bounds": [
+        4.0,
+        5.6,
+        20.1,
+        18.4
+      ],
+      "centerOffset": [
+        0.05,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -1.804,
+        0.001
+      ],
+      "paintedArea": 63.095,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_book_open",
+      "bounds": [
+        3.15,
+        3.45,
+        20.85,
+        21.35
+      ],
+      "centerOffset": [
+        0.0,
+        0.4
+      ],
+      "alphaCentroidOffset": [
+        0.648,
+        0.585
+      ],
+      "paintedArea": 171.147,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_brain",
+      "bounds": [
+        2.0,
+        2.9,
+        22.0,
+        21.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.0,
+        -0.0
+      ],
+      "paintedArea": 179.313,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_budget_gauge",
+      "bounds": [
+        2.9,
+        3.4,
+        21.1,
+        19.5
+      ],
+      "centerOffset": [
+        0.0,
+        -0.55
+      ],
+      "alphaCentroidOffset": [
+        0.19,
+        -1.233
+      ],
+      "paintedArea": 104.617,
+      "clipped": false,
+      "translation": [
+        0,
+        0.55
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "ui_calendar_cancel",
+      "bounds": [
+        2.7,
+        2.45,
+        21.85,
+        21.65
+      ],
+      "centerOffset": [
+        0.275,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.128,
+        -0.133
+      ],
+      "paintedArea": 153.086,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_calendar_confirm",
+      "bounds": [
+        2.7,
+        2.45,
+        22.95,
+        21.55
+      ],
+      "centerOffset": [
+        0.825,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.245,
+        -0.435
+      ],
+      "paintedArea": 143.739,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_calendar_edit",
+      "bounds": [
+        2.7,
+        2.45,
+        22.5,
+        22.15
+      ],
+      "centerOffset": [
+        0.6,
+        0.3
+      ],
+      "alphaCentroidOffset": [
+        0.428,
+        0.127
+      ],
+      "paintedArea": 163.813,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_calendar_move",
+      "bounds": [
+        2.7,
+        2.45,
+        22.35,
+        22.25
+      ],
+      "centerOffset": [
+        0.525,
+        0.35
+      ],
+      "alphaCentroidOffset": [
+        0.247,
+        -0.115
+      ],
+      "paintedArea": 152.926,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_calendar_move_left",
+      "bounds": [
+        2.7,
+        2.45,
+        22.6,
+        22.25
+      ],
+      "centerOffset": [
+        0.65,
+        0.35
+      ],
+      "alphaCentroidOffset": [
+        -0.157,
+        -0.115
+      ],
+      "paintedArea": 152.923,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_calendar_repeat",
+      "bounds": [
+        2.7,
+        2.45,
+        22.4,
+        22.7
+      ],
+      "centerOffset": [
+        0.55,
+        0.575
+      ],
+      "alphaCentroidOffset": [
+        0.633,
+        0.578
+      ],
+      "paintedArea": 174.171,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_categories",
+      "bounds": [
+        2.4,
+        3.8,
+        21.6,
+        22.0
+      ],
+      "centerOffset": [
+        0.0,
+        0.9
+      ],
+      "alphaCentroidOffset": [
+        0.001,
+        1.152
+      ],
+      "paintedArea": 158.711,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.9
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "ui_chat_send",
+      "bounds": [
+        5.6,
+        4.0,
+        18.4,
+        20.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -1.804
+      ],
+      "paintedArea": 63.097,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_chat_stop",
+      "bounds": [
+        5.2,
+        5.2,
+        18.8,
+        18.8
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.0
+      ],
+      "paintedArea": 89.508,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_chevron_down",
+      "bounds": [
+        5.3,
+        8.0,
+        18.7,
+        15.25
+      ],
+      "centerOffset": [
+        0.0,
+        -0.375
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.485
+      ],
+      "paintedArea": 36.447,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_clock",
+      "bounds": [
+        2.6,
+        2.6,
+        21.4,
+        21.4
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.176,
+        -0.148
+      ],
+      "paintedArea": 133.967,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_close",
+      "bounds": [
+        4.9,
+        4.9,
+        19.1,
+        19.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.0
+      ],
+      "paintedArea": 75.63,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_currency",
+      "bounds": [
+        2.3,
+        3.6,
+        19.95,
+        20.9
+      ],
+      "centerOffset": [
+        -0.875,
+        0.25
+      ],
+      "alphaCentroidOffset": [
+        -0.998,
+        0.36
+      ],
+      "paintedArea": 139.348,
+      "clipped": false,
+      "translation": [
+        0.875,
+        0
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "ui_file_csv",
+      "bounds": [
+        3.7,
+        2.4,
+        22.65,
+        21.7
+      ],
+      "centerOffset": [
+        1.175,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.288,
+        0.248
+      ],
+      "paintedArea": 172.527,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_file_json",
+      "bounds": [
+        3.7,
+        2.4,
+        23.0,
+        21.7
+      ],
+      "centerOffset": [
+        1.35,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.485,
+        0.418
+      ],
+      "paintedArea": 184.633,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_file_pdf",
+      "bounds": [
+        3.7,
+        2.4,
+        22.65,
+        21.7
+      ],
+      "centerOffset": [
+        1.175,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.309,
+        0.199
+      ],
+      "paintedArea": 176.776,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_file_python",
+      "bounds": [
+        3.7,
+        2.4,
+        22.65,
+        21.7
+      ],
+      "centerOffset": [
+        1.175,
+        0.05
+      ],
+      "alphaCentroidOffset": [
+        0.309,
+        -0.067
+      ],
+      "paintedArea": 152.254,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_forward",
+      "bounds": [
+        3.9,
+        5.6,
+        20.0,
+        18.4
+      ],
+      "centerOffset": [
+        -0.05,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        1.804,
+        0.001
+      ],
+      "paintedArea": 63.096,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_loading",
+      "bounds": [
+        2.5,
+        2.4,
+        21.3,
+        21.4
+      ],
+      "centerOffset": [
+        -0.1,
+        -0.1
+      ],
+      "alphaCentroidOffset": [
+        -0.991,
+        0.14
+      ],
+      "paintedArea": 100.892,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_menu",
+      "bounds": [
+        3.9,
+        5.4,
+        20.1,
+        18.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.001
+      ],
+      "paintedArea": 101.175,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_more",
+      "bounds": [
+        3.95,
+        10.45,
+        20.05,
+        13.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.025
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.025
+      ],
+      "paintedArea": 21.774,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_restore",
+      "bounds": [
+        3.4,
+        0.9,
+        20.6,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        -0.75
+      ],
+      "alphaCentroidOffset": [
+        0.123,
+        0.886
+      ],
+      "paintedArea": 139.85,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "ui_sidebar_collapse",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.596,
+        0.0
+      ],
+      "paintedArea": 161.732,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_sidebar_expand",
+      "bounds": [
+        1.9,
+        1.9,
+        22.1,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.597,
+        0.0
+      ],
+      "paintedArea": 161.732,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_tag",
+      "bounds": [
+        3.3,
+        3.7,
+        20.1,
+        20.3
+      ],
+      "centerOffset": [
+        -0.3,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.171,
+        0.001
+      ],
+      "paintedArea": 118.509,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_thumb_down",
+      "bounds": [
+        2.1,
+        2.35,
+        21.25,
+        21.5
+      ],
+      "centerOffset": [
+        -0.325,
+        -0.075
+      ],
+      "alphaCentroidOffset": [
+        -1.171,
+        -1.451
+      ],
+      "paintedArea": 144.541,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_thumb_up",
+      "bounds": [
+        2.1,
+        2.5,
+        21.25,
+        21.65
+      ],
+      "centerOffset": [
+        -0.325,
+        0.075
+      ],
+      "alphaCentroidOffset": [
+        -1.171,
+        1.451
+      ],
+      "paintedArea": 144.541,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "ui_warning",
+      "bounds": [
+        2.35,
+        2.45,
+        21.65,
+        20.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.725
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.999
+      ],
+      "paintedArea": 125.98,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "umbrella",
+      "bounds": [
+        2.15,
+        2.55,
+        21.85,
+        21.85
+      ],
+      "centerOffset": [
+        0.0,
+        0.2
+      ],
+      "alphaCentroidOffset": [
+        0.397,
+        -1.315
+      ],
+      "paintedArea": 126.338,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "upload",
+      "bounds": [
+        3.4,
+        2.85,
+        20.6,
+        21.6
+      ],
+      "centerOffset": [
+        0.0,
+        0.225
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        1.727
+      ],
+      "paintedArea": 98.658,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "utilities",
+      "bounds": [
+        5.9,
+        2.75,
+        18.1,
+        22.05
+      ],
+      "centerOffset": [
+        0.0,
+        0.4
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.387
+      ],
+      "paintedArea": 94.159,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "uv_index",
+      "bounds": [
+        2.5,
+        0.85,
+        21.5,
+        21.85
+      ],
+      "centerOffset": [
+        0.0,
+        -0.65
+      ],
+      "alphaCentroidOffset": [
+        0.228,
+        0.439
+      ],
+      "paintedArea": 124.325,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "review-composition"
+    },
+    {
+      "name": "video_timeline",
+      "bounds": [
+        1.9,
+        2.1,
+        22.1,
+        20.1
+      ],
+      "centerOffset": [
+        0.0,
+        -0.9
+      ],
+      "alphaCentroidOffset": [
+        0.037,
+        -0.414
+      ],
+      "paintedArea": 224.28,
+      "clipped": false,
+      "translation": [
+        0,
+        0.9
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "vinyl_record",
+      "bounds": [
+        1.3,
+        2.5,
+        22.05,
+        21.5
+      ],
+      "centerOffset": [
+        -0.325,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -0.691,
+        -0.803
+      ],
+      "paintedArea": 167.31,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "wallet_horizontal_unified_stroke",
+      "bounds": [
+        2.1,
+        5.0,
+        21.9,
+        20.2
+      ],
+      "centerOffset": [
+        0.0,
+        0.6
+      ],
+      "alphaCentroidOffset": [
+        0.097,
+        0.34
+      ],
+      "paintedArea": 148.43,
+      "clipped": false,
+      "translation": [
+        0,
+        -0.6
+      ],
+      "decision": "translation"
+    },
+    {
+      "name": "wallet_vertical_unified_stroke--mist_blue",
+      "bounds": [
+        4.25,
+        1.9,
+        19.75,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.768
+      ],
+      "paintedArea": 266.599,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "wallet_vertical_unified_stroke",
+      "bounds": [
+        4.25,
+        1.9,
+        19.75,
+        22.1
+      ],
+      "centerOffset": [
+        0.0,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        -0.818
+      ],
+      "paintedArea": 177.185,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "wind",
+      "bounds": [
+        2.25,
+        2.6,
+        22.05,
+        21.6
+      ],
+      "centerOffset": [
+        0.15,
+        0.1
+      ],
+      "alphaCentroidOffset": [
+        -0.11,
+        -0.357
+      ],
+      "paintedArea": 142.709,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "wind_direction",
+      "bounds": [
+        3.0,
+        2.15,
+        21.9,
+        21.85
+      ],
+      "centerOffset": [
+        0.45,
+        0.0
+      ],
+      "alphaCentroidOffset": [
+        -1.507,
+        -1.596
+      ],
+      "paintedArea": 133.683,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    },
+    {
+      "name": "work_taxes",
+      "bounds": [
+        3.5,
+        2.0,
+        20.5,
+        21.7
+      ],
+      "centerOffset": [
+        0.0,
+        -0.15
+      ],
+      "alphaCentroidOffset": [
+        0.0,
+        0.46
+      ],
+      "paintedArea": 189.753,
+      "clipped": false,
+      "translation": [
+        0,
+        0
+      ],
+      "decision": "retain"
+    }
+  ]
+}

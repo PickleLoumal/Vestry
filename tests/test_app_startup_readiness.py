@@ -21,7 +21,7 @@ class _IdleLedgerMissionInvalidationProjector:
         return 0
 
 
-class _ReadyAutomationUpdateBus:
+class _ReadyAppUpdateBus:
     def online_user_ids(self):
         return ()
 
@@ -159,11 +159,21 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("execution_pending", [False, True])
 async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    execution_pending: bool,
 ) -> None:
     session_manager = _BlockingRecoverySessionManager()
+    execution_release = asyncio.Event()
+    if not execution_pending:
+        execution_release.set()
+
+    async def prepare_execution():
+        await execution_release.wait()
+
+    monkeypatch.setattr(providers, "prepare_execution_runtime", prepare_execution)
     native_sandbox = object()
     analysis_service = _ReadyAnalysisWorkspaceService()
 
@@ -193,8 +203,8 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     )
     monkeypatch.setattr(
         providers,
-        "get_automation_update_bus",
-        lambda: _ReadyAutomationUpdateBus(),
+        "get_app_update_bus",
+        lambda: _ReadyAppUpdateBus(),
     )
     monkeypatch.setattr(providers, "get_session_manager", lambda: session_manager)
     monkeypatch.setattr(providers, "get_automation_service", lambda: None)
@@ -219,19 +229,109 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     startup_task = asyncio.create_task(startup())
     try:
         await asyncio.wait_for(asyncio.shield(startup_task), timeout=0.1)
+        if execution_pending:
+            assert not session_manager.recovery_started.is_set()
+            execution_release.set()
         await asyncio.wait_for(session_manager.recovery_started.wait(), timeout=0.1)
 
         assert application.state.startup_complete is True
+        assert application.openapi_schema is None
         assert analysis_service.initialized_with == [native_sandbox]
         assert session_manager.release_recovery.is_set() is False
         startup_output = capsys.readouterr().out
         assert "VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms=2500" in startup_output
-        assert "VESTRY_DESKTOP_READY port=8642" in startup_output
+        assert "VESTRY_DESKTOP_READY" not in startup_output
     finally:
+        execution_release.set()
         session_manager.release_recovery.set()
         if not startup_task.done():
             await startup_task
         recovery_task = getattr(application.state, "durable_recovery_task", None)
         if recovery_task is not None:
             await recovery_task
+        await application.router.on_shutdown[-1]()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schema_failure", [False, True])
+async def test_execution_build_overlaps_store_io_without_publishing_unchecked_reads(
+    monkeypatch, schema_failure
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    schema_started, build_started = asyncio.Event(), asyncio.Event()
+    release_schema, release_build = asyncio.Event(), asyncio.Event()
+    manager = _BlockingRecoverySessionManager()
+    owner = SimpleNamespace(close=AsyncMock())
+
+    async def ready():
+        return None
+
+    async def ledger_ready():
+        return True
+
+    async def prepare():
+        build_started.set()
+        await release_build.wait()
+
+    async def initialize_store():
+        schema_started.set()
+        await release_schema.wait()
+        if schema_failure:
+            raise RuntimeError("required schema failed")
+
+    monkeypatch.setattr(app_module.settings, "runtime_mode", "local_app")
+    monkeypatch.setattr(app_module.settings, "financial_missions_enabled", False)
+    monkeypatch.setattr(app_module, "initialize_ledger_engine", ready)
+    monkeypatch.setattr(app_module, "health_check_ledger_db", ledger_ready)
+    monkeypatch.setattr(app_module, "close_ledger_engine", ready)
+    monkeypatch.setattr(app_module, "_prewarm_provider_transports", ready)
+    monkeypatch.setattr(app_module, "_recurring_auto_post_loop", ready)
+    monkeypatch.setattr(
+        "vestry.analysis_runtime.sandbox.resolve_native_analysis_sandbox", object
+    )
+    monkeypatch.setattr(
+        providers, "get_analysis_workspace_service", _ReadyAnalysisWorkspaceService
+    )
+    monkeypatch.setattr(providers, "get_session_manager", lambda: manager)
+    monkeypatch.setattr(providers, "get_automation_service", lambda: None)
+    monkeypatch.setattr(providers, "get_execution_runtime", lambda: owner)
+    monkeypatch.setattr(providers, "prepare_execution_runtime", prepare)
+    monkeypatch.setattr(providers, "initialize_runtime_store", initialize_store)
+    monkeypatch.setattr(providers, "get_app_update_bus", _ReadyAppUpdateBus)
+    monkeypatch.setattr(
+        providers,
+        "get_chat_suggestion_service",
+        lambda: SimpleNamespace(run_forever=ready),
+    )
+    monkeypatch.setattr(providers, "close_vestry_runtime", ready)
+    application = app_module.create_app()
+    startup = asyncio.create_task(application.router.on_startup[-1]())
+    try:
+        await asyncio.wait_for(schema_started.wait(), 1)
+        await asyncio.wait_for(build_started.wait(), 1)
+        assert not startup.done()
+        assert not application.state.startup_complete
+        assert not application.state.runtime_schema_ok
+        release_schema.set()
+        if schema_failure:
+            # A failed startup must join and close its newly-owned builder.
+            await asyncio.sleep(0)
+            assert not startup.done()
+            release_build.set()
+            with pytest.raises(RuntimeError, match="required schema failed"):
+                await asyncio.wait_for(startup, 1)
+            owner.close.assert_awaited_once()
+            assert not application.state.startup_complete
+        else:
+            await asyncio.wait_for(startup, 1)
+            assert application.state.startup_complete
+            assert application.state.runtime_schema_ok
+            assert not release_build.is_set()
+    finally:
+        release_schema.set()
+        release_build.set()
+        manager.release_recovery.set()
+        await asyncio.gather(startup, return_exceptions=True)
         await application.router.on_shutdown[-1]()

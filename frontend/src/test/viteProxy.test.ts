@@ -8,6 +8,10 @@ import {
 import openApiContract from '../shared/api/openapi.json'
 
 describe('Vite API proxy', () => {
+  it('forwards app updates even when the websocket route is absent from OpenAPI', () => {
+    expect(collectDevProxyPrefixes([])).toContain('/updates/ws')
+    expect(devApiProxyTransportOptions().ws).toBe(true)
+  })
   it('forwards websocket upgrades for CSV import streams', () => {
     expect(devApiProxyTransportOptions()).toMatchObject({ ws: true })
   })

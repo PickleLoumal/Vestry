@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends
@@ -216,7 +217,7 @@ def get_memories():
         ),
         providers=get_provider_registry(),
         config=get_settings().memories,
-        online_user_ids=get_automation_update_bus().online_user_ids,
+        online_user_ids=get_app_update_bus().online_user_ids,
     )
 
 
@@ -236,7 +237,7 @@ def get_chat_suggestion_service():
     return ChatSuggestionService(
         memory,
         memories,
-        online_user_ids=get_automation_update_bus().online_user_ids,
+        online_user_ids=get_app_update_bus().online_user_ids,
         foreground_active=memories.control.has_active_turns,
     )
 
@@ -332,8 +333,11 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
     )
 
 
+_tool_definition_registry_build_lock = Lock()
+
+
 @lru_cache(maxsize=1)
-def _get_tool_definition_registry():
+def _build_tool_definition_registry():
     """Build the immutable tool definition registry once per process."""
     from vestry.orchestrator.tools import create_tool_registry
 
@@ -358,6 +362,13 @@ def _get_tool_definition_registry():
         analysis_workspace_service=get_analysis_workspace_service(),
         web_search_client=get_web_search_client(),
     )
+
+
+def _get_tool_definition_registry():
+    # The background preparer and sync API dependencies can arrive together.
+    # lru_cache keeps entries coherent but does not serialize a cache miss.
+    with _tool_definition_registry_build_lock:
+        return _build_tool_definition_registry()
 
 
 def get_tool_definition_registry():
@@ -436,8 +447,7 @@ def get_bookkeeping_schema_provider():
     return _provider
 
 
-@lru_cache(maxsize=1)
-def get_vestry_loop() -> VestryLoop:
+def _build_vestry_loop() -> VestryLoop:
     """Build the framework-free Vestry Loop from production services."""
     from vestry.attribution.evaluation import ShadowEvaluationRunner
     from vestry.attribution.semantic_checker import LLMSemanticChecker
@@ -496,12 +506,33 @@ def get_vestry_loop() -> VestryLoop:
     )
 
 
+@lru_cache(maxsize=1)
+def get_execution_runtime():
+    from vestry.runtime.execution_runtime import ExecutionRuntime
+
+    return ExecutionRuntime(_build_vestry_loop)
+
+
+async def prepare_execution_runtime():
+    return await get_execution_runtime().prepare()
+
+
+def get_vestry_loop() -> VestryLoop:
+    return get_execution_runtime().get_ready()
+
+
+@lru_cache(maxsize=1)
+def get_runtime_background_tasks() -> set[asyncio.Task]:
+    return set()
+
+
 async def close_vestry_runtime() -> None:
     """Close the process-owned Vestry Loop and every resource it owns."""
 
     try:
         await get_memories().close()
-        await get_vestry_loop().close()
+        await get_execution_runtime().close()
+        get_execution_runtime.cache_clear()
     finally:
         try:
             if get_typesafe_client.cache_info().currsize:
@@ -527,7 +558,9 @@ def get_turn_coordinator() -> TurnCoordinator:
         )
 
     return TurnCoordinator(
-        loop=get_vestry_loop(),
+        loop=get_vestry_loop,
+        execution_ready=prepare_execution_runtime,
+        background_tasks=get_runtime_background_tasks(),
         memory_service=get_runtime_store(),
         tool_permission_store=get_tool_permission_store(),
         tool_result_store=get_tool_result_store(),
@@ -556,12 +589,12 @@ def get_chat_run_event_store():
 
 
 @lru_cache(maxsize=1)
-def get_automation_update_bus():
-    """Return the shared PostgreSQL Automation notification bus."""
-    from vestry.automation.updates import AutomationUpdateBus
+def get_app_update_bus():
+    """Return the shared PostgreSQL application update bus."""
+    from vestry.runtime.app_updates import AppUpdateBus
 
     memory = get_runtime_store()
-    return AutomationUpdateBus(connection_factory=memory.notification_connection)
+    return AppUpdateBus(connection_factory=memory.notification_connection)
 
 
 @lru_cache(maxsize=1)

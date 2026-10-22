@@ -11,9 +11,11 @@ import { cn } from '@/lib/utils'
 import { useGSAP } from '@gsap/react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
-import { type ReactNode, useMemo, useRef, useState } from 'react'
+import { type ReactNode, memo, useCallback, useMemo, useRef, useState } from 'react'
 
 import { CurrencyFlag } from './CurrencyFlag'
+
+const EMPTY_CURRENCY_CODES: string[] = []
 
 const POPULAR_CURRENCIES = ['HKD', 'USD', 'EUR', 'GBP', 'JPY', 'CNY', 'SGD', 'AUD']
 
@@ -27,6 +29,7 @@ gsap.registerPlugin(useGSAP)
 type CurrencyPickerOption = {
   code: string
   name: string
+  searchText: string
 }
 
 export interface CurrencyPickerProps {
@@ -107,7 +110,7 @@ export function CurrencyPicker({
   value,
   previousValue,
   currencyCodes,
-  userCurrencyCodes = [],
+  userCurrencyCodes = EMPTY_CURRENCY_CODES,
   disabled = false,
   readOnly = false,
   ariaInvalid = false,
@@ -130,6 +133,11 @@ export function CurrencyPicker({
       ? { code: normalizedValue }
       : undefined
   useCurrencyPopoverMotion(popoverContentRef, open)
+  const selectCurrency = useCallback((code: string) => {
+    onValueChange(code)
+    setOpen(false)
+    setSearch('')
+  }, [onValueChange])
   const compact = variant === 'pill'
   /** Embedded / settings menus stay denser than the standalone money-field picker. */
   const denseMenu = compact || variant === 'embedded' || variant === 'settings'
@@ -339,11 +347,7 @@ export function CurrencyPicker({
               userCurrencyCodes={userCurrencyCodes}
               normalizedValue={normalizedValue}
               search={search}
-              onSelect={(code) => {
-                onValueChange(code)
-                setOpen(false)
-                setSearch('')
-              }}
+              onSelect={selectCurrency}
             />
           </div>
         </div>
@@ -373,7 +377,8 @@ function CurrencyOptions({
 			const code = normalizeCurrencyCode(rawCode);
 			if (!code || seen.has(code)) return [];
 			seen.add(code);
-			return [{ code, name: getCurrencyName(code) }];
+			const name = getCurrencyName(code);
+			return [{ code, name, searchText: `${code} ${name}`.toLocaleLowerCase() }];
 		});
 	}, [currencyCodes]);
 	const normalizedUserCurrencyCodes = useMemo(
@@ -383,41 +388,34 @@ function CurrencyOptions({
 			),
 		[userCurrencyCodes],
 	);
-	const userCurrencySet = new Set(normalizedUserCurrencyCodes);
-	const userCurrencyOptions = normalizedUserCurrencyCodes
-		.map((code) => options.find((option) => option.code === code))
-		.filter((option): option is CurrencyPickerOption => Boolean(option));
-	const popularOptions = POPULAR_CURRENCIES.filter(
-		(code) => !userCurrencySet.has(code),
-	)
-		.map((code) => options.find((option) => option.code === code))
-		.filter((option): option is CurrencyPickerOption => Boolean(option));
-	const hiddenFromAll = new Set([
-		...normalizedUserCurrencyCodes,
-		...POPULAR_CURRENCIES,
-	]);
-	const allOptions = options.filter(
-		(option) => !hiddenFromAll.has(option.code),
-	);
+  const orderedOptions = useMemo(() => {
+    const byCode = new Map(options.map(option => [option.code, option]))
+    const userSet = new Set(normalizedUserCurrencyCodes)
+    const preferred = [...normalizedUserCurrencyCodes, ...POPULAR_CURRENCIES.filter(code => !userSet.has(code))]
+    const hidden = new Set(preferred)
+    return [...preferred.map(code => byCode.get(code)).filter((option): option is CurrencyPickerOption => Boolean(option)),
+      ...options.filter(option => !hidden.has(option.code))]
+  }, [options, normalizedUserCurrencyCodes])
 	const normalizedSearch = search.trim().toLocaleLowerCase();
-	const filterOptions = (groupOptions: CurrencyPickerOption[]) =>
-		normalizedSearch
-			? groupOptions.filter((option) =>
-					`${option.code} ${option.name}`
-						.toLocaleLowerCase()
-						.includes(normalizedSearch),
-				)
-			: groupOptions;
-	const filteredUserCurrencyOptions = filterOptions(userCurrencyOptions);
-	const filteredPopularOptions = filterOptions(popularOptions);
-	const filteredAllOptions = filterOptions(allOptions);
-	const filteredOptions = [
-		...filteredUserCurrencyOptions,
-		...filteredPopularOptions,
-		...filteredAllOptions,
-	];
+  const filteredOptions = useMemo(() => normalizedSearch
+    ? orderedOptions.filter(option => option.searchText.includes(normalizedSearch))
+    : orderedOptions, [orderedOptions, normalizedSearch]);
 
-	const renderOption = (option: CurrencyPickerOption) => (
+
+	return filteredOptions.length > 0 ? (
+		filteredOptions.map(option => <CurrencyOptionRow key={option.code} option={option} selected={option.code === normalizedValue} onSelectCode={onSelect} />)
+	) : (
+		<p className="px-2 py-4 text-[12px] text-subtle">
+			No matching ISO currency.
+		</p>
+	);
+}
+
+const CurrencyOptionRow = memo(function CurrencyOptionRow({option, selected, onSelectCode}: {
+ option: CurrencyPickerOption; selected: boolean; onSelectCode: (code: string) => void
+}) {
+ const select = useCallback(() => onSelectCode(option.code), [onSelectCode, option.code])
+ return (
 		<VestrySelectionMenuOption
 			key={option.code}
 			aria-label={option.code}
@@ -440,18 +438,8 @@ function CurrencyOptions({
 					</span>
 				</span>
 			}
-			selected={option.code === normalizedValue}
-			onSelect={() => {
-				onSelect(option.code);
-			}}
+			selected={selected}
+			onSelect={select}
 		/>
 	);
-
-	return filteredOptions.length > 0 ? (
-		filteredOptions.map(renderOption)
-	) : (
-		<p className="px-2 py-4 text-[12px] text-subtle">
-			No matching ISO currency.
-		</p>
-	);
-}
+})
