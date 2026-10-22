@@ -6930,4 +6930,73 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.4.2',
+    'October 22, 2026',
+    ['Insights', 'Budgeting', 'Desktop', 'Performance'],
+    'Clearer insights and budget progress',
+    'Daily and budget insights focus on interpretation, while Monthly pace keeps overspending and forecasts in proportion. This release also improves desktop update controls, expandable payment lists, and responsiveness across the workspace.',
+    [
+      group('Highlights', [
+        item(
+          'Insights that explain rather than repeat',
+          'Daily and budget insights use the available financial context to explain what deserves attention, without repeating the visible figures. Their structure follows the evidence instead of a fixed template, and recommendations appear when they are useful.'
+        ),
+        item(
+          'Budget progress beyond the limit',
+          'Monthly pace now expands its scale when spending or its projection exceeds the budget. The 100% marker moves to its true position, Expected and Projected remain visible, and Over budget shows the actual excess. Marker gaps have rounded ends, with separate red tones for light and dark themes.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Managed instruction updates',
+          'Vestry-authored system and insight instructions can receive published updates without installing another application version. The desktop keeps a verified local copy for offline use and supports restoring an earlier published version.'
+        ),
+        item(
+          'Instruction delivery visibility',
+          'An authenticated administration dashboard distinguishes the versions each signed-in device has received from the versions it has actually used. Operators can identify pending updates and unreported accounts, compare versions, and publish or roll back changes. Receipts contain operational metadata rather than financial records or conversation content.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Quieter desktop updates',
+          'Available updates offer Install and Later in a bottom-left notification. Install waits for native preparation before restarting, while Later silences the same version for the current session. Background downloading and preparation stay quiet, and General settings continues to show update status.'
+        ),
+        item(
+          'Expandable upcoming payments',
+          'Overview previews six upcoming subscription and installment payments, then lets you expand the complete list and collapse it again. Date filtering preserves the relevant selection, and hidden rows cannot receive keyboard focus. Expert previews now appear before Weekly summary.'
+        ),
+        item(
+          'Smoother spending charts',
+          'Budget spending charts retain their proportions, colors, average line, date selection, and tooltips while resizing more efficiently during panel expansion. Keyboard focus stays on the selected chart element.'
+        ),
+        item(
+          'Faster account artwork and page loading',
+          'Account cards reuse saved artwork and parsed uploads, and changes refresh only the affected account. General settings loads the account information it needs, navigation avoids unused transaction requests, and Automation updates no longer repeat the same active query refresh.'
+        ),
+        item(
+          'Lighter interface artwork',
+          'Navigation and interface icons use a consistent lighter stroke. Financial category artwork retains its authored weight. Palette and Multicolor category pickers now link directly to Category icons settings for color editing.'
+        ),
+        item(
+          'More efficient scrolling',
+          'Scroll-edge fades update without repeatedly rendering their containing pages. Chat session grouping also avoids repeated copying while preserving the existing order.'
+        ),
+        item(
+          'Guides, privacy, and release history',
+          'Expanded Docs and Learn coverage for summaries, budgets, appearance, transaction editing, web research, and desktop updates. Privacy notices explain instruction distribution, account and device receipts, and their retention. The complete grouped 0.4.0 release record is also restored.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Update service startup',
+          'Fixed an installed-app updater loading failure and a race that could show updates as unsupported while the service was still starting. General settings now distinguishes a development build, disabled updates, and an initialization failure.'
+        ),
+        item(
+          'Invitation request validation',
+          'Invitation requests now check field lengths after Unicode normalization, preventing a valid-looking address or source value from exceeding its storage limit.'
+        ),
+      ]),
+    ]
+  ),
 ]
