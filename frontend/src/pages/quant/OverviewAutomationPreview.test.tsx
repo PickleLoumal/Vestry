@@ -157,7 +157,8 @@ describe('OverviewExpertTeamView', () => {
     const coverImage = card.querySelector('.bg-cover')
 
     expect(coverImage).not.toBeNull()
-    expect(coverImage).toHaveClass('h-36', 'rounded-[18px]', 'bg-cover', 'bg-center')
+    expect(coverImage).toHaveClass('bg-cover', 'bg-center', 'scale-[1.06]')
+    expect(coverImage?.parentElement).toHaveClass('h-36', 'rounded-[18px]', 'overflow-hidden')
   })
 
   it('renders cards newest-updated first', () => {

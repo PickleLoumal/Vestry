@@ -276,10 +276,16 @@ function AutomationExpertCover({ backgroundIndex }: { backgroundIndex: number })
       <div
         className={cn(
           EXPERT_SURFACE_RADIUS_CLASS,
-          'h-36 bg-muted bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,calc(0.18*var(--shadow-strength)))]'
+          'relative h-36 overflow-hidden bg-muted shadow-[0_4px_12px_-8px_rgba(0,0,0,calc(0.18*var(--shadow-strength)))]'
         )}
-        style={{ backgroundImage: `url("${background}")` }}
-      />
+      >
+        {/* The source JPGs contain edge gutters up to 13px wide. A uniform
+            6% overscan removes them while preserving the artwork's proportions. */}
+        <div
+          className="absolute inset-0 origin-center scale-[1.06] bg-cover bg-center bg-no-repeat"
+          style={{ backgroundImage: `url("${background}")` }}
+        />
+      </div>
     </div>
   )
 }
