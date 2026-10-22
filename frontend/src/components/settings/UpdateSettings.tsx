@@ -28,6 +28,17 @@ const actionLabels: Record<DesktopUpdateStatus['phase'], string> = {
   'handing-off': 'Restarting…',
 }
 
+const unavailableLabels: Record<NonNullable<DesktopUpdateSettings['unavailableReason']>, string> = {
+  development: 'Automatic updates are disabled in development builds.',
+  disabled: 'Automatic updates are disabled in this installation.',
+  'initialization-failed':
+    'The update service could not start. Quit and reopen Vestry to try again.',
+}
+
+function unavailableMessage(reason: DesktopUpdateSettings['unavailableReason']) {
+  return unavailableLabels[reason ?? 'initialization-failed']
+}
+
 export function UpdateSettings() {
   const desktop = window.vestryDesktop
   const [preferences, setPreferences] = useState<DesktopUpdateSettings | null>(null)
@@ -148,7 +159,7 @@ export function UpdateSettings() {
       </div>
       {preferences && !preferences.supported && (
         <p className="text-sm text-muted-foreground">
-          Updates are available in the installed desktop app.
+          {unavailableMessage(preferences.unavailableReason)}
         </p>
       )}
       {status?.phase === 'available' && (

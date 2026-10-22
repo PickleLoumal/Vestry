@@ -16,6 +16,13 @@ runtime. Security/permission errors suspend background retries; transient failur
 back off. Manual retry is available. Sleep resume and periodic checks share the
 same owner. The default release-check interval is one hour.
 
+Main-process bootstrap defers updater initialization and shares its promise with
+the settings IPC read. Settings therefore wait for initialization instead of
+storing a transient unsupported snapshot. The native dynamic import of
+`electron-updater` must read `default.autoUpdater`: its CommonJS getter is not a
+named ESM export. Initialization failures are reported separately from development
+builds and installations that explicitly disable updates.
+
 Download and native preparation run automatically. No confirmation dialogs are
 needed. Ready state offers an optional Restart to Update; ordinary quit installs
 without relaunching. Clicking restart performs no network lookup for a newer
@@ -71,6 +78,11 @@ native-vs-wrapper readiness, repeated events, install single flight, no restart
 network requests, asynchronous native failure recovery, busy exit cancellation,
 retaining the current backend PID, orderly launcher/child shutdown, real Uvicorn
 SIGTERM return, channel feed resolution and old-patch inclusion.
+
+The startup regression harness executes the production initializer and settings
+IPC callback with the real `electron-updater` dependency and native dynamic
+imports. Only Electron's host services are mocked, so CommonJS interoperability
+and settings reads during initialization are covered before release.
 
 `e2e-full-update.mjs <isolated-app> <artifacts> <home> <probe> <old-version>
 <new-version> <quit|install>` drives an explicitly isolated signed-package drill.
