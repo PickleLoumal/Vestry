@@ -33,7 +33,7 @@ async def inbox():
     conn = await asyncpg.connect(dsn)
     await conn.execute("CREATE SCHEMA IF NOT EXISTS memory")
     await conn.execute("""CREATE TABLE IF NOT EXISTS memory.automations(
-        id UUID PRIMARY KEY, name TEXT, user_id TEXT);
+        id UUID PRIMARY KEY, name TEXT, user_id TEXT, kind TEXT NOT NULL DEFAULT 'user');
         CREATE TABLE IF NOT EXISTS memory.automation_runs(id UUID PRIMARY KEY,
         user_id TEXT, automation_id UUID, status TEXT, completed_at TIMESTAMPTZ,
         result JSONB, error TEXT);""")
