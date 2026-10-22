@@ -126,8 +126,8 @@ export function QuantPage() {
           <section aria-label="Financial position">
             <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
               <div className="flex min-w-0 flex-col gap-8">
-                <WeeklySummary />
                 <OverviewExpertTeam />
+                <WeeklySummary />
               </div>
 
               <aside className="flex min-w-0 flex-col gap-8">

@@ -212,7 +212,7 @@ describe('overview subscription and installment calendar', () => {
     setAccountCardArt(INSTALLMENT.account_id, null)
   })
 
-  it('restores all payments beyond six when clicking outside the calendar', () => {
+  it('previews six payments, reveals the remainder, and resets when selecting a date', () => {
     const subscriptions = Array.from({ length: 7 }, (_, index) =>
       buildSubscriptionFixture({
         id: `sub_${index}`,
@@ -228,6 +228,18 @@ describe('overview subscription and installment calendar', () => {
     setOccurrences([INSTALLMENT_OCCURRENCE])
     render(<OverviewSidebar baseCurrency="HKD" stacked />)
     const region = screen.getByRole('region', { name: 'Upcoming payments' })
+    expect(within(region).getAllByRole('listitem')).toHaveLength(6)
+    expect(within(region).getAllByRole('listitem', { hidden: true })).toHaveLength(8)
+    expect(
+      screen.queryByRole('button', { name: 'Preview Service 6 subscription' })
+    ).not.toBeInTheDocument()
+    const reveal = screen.getByRole('button', { name: 'Show 2 more' })
+    expect(reveal).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(reveal)
+    expect(within(region).getAllByRole('listitem')).toHaveLength(8)
+    fireEvent.click(screen.getByRole('button', { name: 'See less' }))
+    expect(within(region).getAllByRole('listitem')).toHaveLength(6)
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }))
 
     fireEvent.click(screen.getByRole('button', { name: /6 Oct, 1 charge/ }))
     expect(within(region).getAllByRole('listitem')).toHaveLength(1)
@@ -235,9 +247,58 @@ describe('overview subscription and installment calendar', () => {
     expect(within(region).getAllByRole('listitem')).toHaveLength(1)
 
     fireEvent.pointerDown(document.body)
+    expect(within(region).getAllByRole('listitem')).toHaveLength(6)
+    fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }))
     expect(within(region).getAllByRole('listitem')).toHaveLength(8)
     expect(screen.getByRole('button', { name: 'Preview Laptop installment' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Preview Service 6 subscription' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Preview Service 6 subscription' })
+    ).toBeInTheDocument()
+  })
+
+  it('does not offer expansion for exactly six payments', () => {
+    const subscriptions = Array.from({ length: 6 }, (_, index) =>
+      buildSubscriptionFixture({ id: `sub_${index}`, name: `Service ${index}` })
+    )
+    vi.mocked(useSubscriptions).mockReturnValue({
+      data: { items: subscriptions, total: subscriptions.length },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useSubscriptions>)
+    setInstallments([])
+    render(<OverviewSidebar baseCurrency="HKD" stacked />)
+    const region = screen.getByRole('region', { name: 'Upcoming payments' })
+    expect(within(region).getAllByRole('listitem')).toHaveLength(6)
+    expect(screen.queryByRole('button', { name: /Show .* more|See less/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps the selected date when expanding its payments', () => {
+    const subscriptions = Array.from({ length: 8 }, (_, index) =>
+      buildSubscriptionFixture({ id: `sub_${index}`, name: `Service ${index}` })
+    )
+    vi.mocked(useSubscriptions).mockReturnValue({
+      data: { items: subscriptions, total: subscriptions.length },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useSubscriptions>)
+    setOccurrences(
+      subscriptions.map((subscription) => ({
+        ...SUBSCRIPTION_OCCURRENCE,
+        source_id: subscription.id,
+      }))
+    )
+    render(<OverviewSidebar baseCurrency="HKD" stacked />)
+    fireEvent.click(screen.getByRole('button', { name: /6 Oct, 8 charges/ }))
+    const reveal = screen.getByRole('button', { name: 'Show 2 more' })
+    fireEvent.pointerDown(reveal)
+    fireEvent.click(reveal)
+    const region = screen.getByRole('region', { name: 'Upcoming payments' })
+    expect(within(region).getAllByRole('listitem')).toHaveLength(8)
+    expect(
+      screen.queryByRole('button', { name: 'Preview Laptop installment' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Service 7 subscription' }))
+    expect(screen.getByRole('dialog', { name: /Service 7/ })).toBeInTheDocument()
   })
 
   it('shows both types on a date and opens the existing installment detail', () => {
@@ -247,13 +308,15 @@ describe('overview subscription and installment calendar', () => {
     const day = screen.getByRole('button', { name: /6 Oct, 2 charges/ })
     expect(day.querySelector('[data-calendar-icons="2"]')).not.toBeNull()
     expect(day.querySelector('[data-card-thumbnail]')).toHaveAttribute(
-      'data-card-art', CARD_ARTWORK[0].id
+      'data-card-art',
+      CARD_ARTWORK[0].id
     )
     fireEvent.click(day)
     const installment = screen.getByRole('button', { name: 'Preview Laptop installment' })
     expect(installment).toHaveTextContent('6/6')
     expect(installment.querySelector('[data-card-thumbnail]')).toHaveAttribute(
-      'data-card-art', CARD_ARTWORK[0].id
+      'data-card-art',
+      CARD_ARTWORK[0].id
     )
     expect(within(installment).getByLabelText('Installment progress: 6 of 6')).toBeInTheDocument()
     expect(within(installment).getByLabelText('502.24 HKD')).toBeInTheDocument()
@@ -334,7 +397,8 @@ describe('overview subscription and installment calendar', () => {
     const novemberDay = screen.getByRole('button', { name: /, 6 Nov, 1 charge/ })
     const mark = within(novemberDay).getByTitle('Laptop')
     expect(mark.querySelector('[data-card-thumbnail]')).toHaveAttribute(
-      'data-card-art', CARD_ARTWORK[0].id
+      'data-card-art',
+      CARD_ARTWORK[0].id
     )
     fireEvent.click(novemberDay)
     expect(screen.getByRole('button', { name: 'Preview Laptop installment' })).toHaveTextContent(
