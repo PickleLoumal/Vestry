@@ -28,6 +28,7 @@ export function BudgetSubcategories({
             <span className="flex min-w-0 items-center gap-2.5">
               <CategoryIconPreview
                 iconKey={categoriesById.get(child.category_id)?.icon_key}
+                color={categoriesById.get(child.category_id)?.color}
                 name={child.category_name}
                 size={16}
               />

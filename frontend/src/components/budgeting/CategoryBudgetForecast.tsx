@@ -131,7 +131,12 @@ export function CategoryBudgetForecast({
   const categoryMarker = (category: BudgetPlanCategoryItem) => {
     const record = categoriesById.get(category.category_id)
     return (
-      <CategoryIconPreview iconKey={record?.icon_key} name={category.category_name} size={16} />
+      <CategoryIconPreview
+        iconKey={record?.icon_key}
+        name={category.category_name}
+        color={record?.color}
+        size={16}
+      />
     )
   }
   const queryClient = useQueryClient()

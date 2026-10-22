@@ -1,3 +1,10 @@
+import {
+  DEFAULT_ICON_APPEARANCE,
+  ICON_APPEARANCE_STORAGE_KEY,
+  parseIconAppearanceDocument,
+  saveIconAppearance,
+} from '@/components/icons/iconAppearance'
+import { CategoryIconPreview } from '@/features/categories/categoryIcons'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { BudgetCategoryForecast } from '@/shared/api/generated/model/budgetCategoryForecast'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -19,6 +26,7 @@ vi.mock('@/features/categories/hooks', () => ({
       items: [
         { id: 'food', color: '#26B5CE', is_leaf: false },
         { id: 'travel', color: '#4CB782', is_leaf: true },
+        { id: 'meals', color: '#EC4899', icon_key: 'vestry:food_apple', is_leaf: true },
       ],
     },
   }),
@@ -97,6 +105,63 @@ const plan = {
 } as BudgetPlanResponse
 
 describe('category forecast selection', () => {
+  it('uses the same saved category colors as Categories for rows, headings and subcategories', () => {
+    const previous = parseIconAppearanceDocument(
+      JSON.parse(localStorage.getItem(ICON_APPEARANCE_STORAGE_KEY) ?? 'null')
+    )
+    saveIconAppearance({
+      defaults: { ...DEFAULT_ICON_APPEARANCE, mode: 'monochrome' },
+      overrides: {},
+    })
+    let view: ReturnType<typeof render> | undefined
+    try {
+      view = render(
+        <>
+          <div data-testid="saved-category-preview">
+            <CategoryIconPreview name="Food" color="#26B5CE" size={16} />
+            <CategoryIconPreview
+              name="Meals"
+              iconKey="vestry:food_apple"
+              color="#EC4899"
+              size={16}
+            />
+          </div>
+          <CategoryBudgetForecast
+            plan={{
+              ...plan,
+              categories: [
+                {
+                  ...plan.categories[0],
+                  subcategories: [
+                    {
+                      category_id: 'meals',
+                      category_name: 'Meals',
+                      spent: 40.25,
+                      share_pct: 40.25,
+                    },
+                  ],
+                },
+              ],
+            }}
+          />
+        </>
+      )
+      const reference = screen.getByTestId('saved-category-preview').querySelectorAll('svg')
+      const row = screen.getByRole('button', { name: /Food/ }).querySelector('svg')
+      const heading = screen.getByRole('heading', { name: 'Food' }).querySelector('svg')
+      const child = screen
+        .getByRole('region', { name: 'Subcategory spending' })
+        .querySelector('svg')
+      expect(row?.style.color).toBe(reference[0].style.color)
+      expect(heading?.style.color).toBe(reference[0].style.color)
+      expect(child).toHaveAttribute('data-vestry-icon', 'food_apple')
+      expect(child?.style.color).toBe(reference[1].style.color)
+    } finally {
+      view?.unmount()
+      saveIconAppearance(previous)
+    }
+  })
+
   it('aligns Today with the timeline marker using the same date position', () => {
     const { container } = render(<CategoryBudgetForecast plan={plan} focusedCategoryId="travel" />)
     const label = screen.getByText('Today · Oct 10')
