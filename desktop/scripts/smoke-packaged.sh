@@ -75,6 +75,7 @@ cookie_jar="$work_dir/cookies"
 env \
   PYTHONPATH="$backend_root" \
   PYTHONUNBUFFERED=1 \
+  PYTHONPYCACHEPREFIX="$smoke_home/cache/pycache" \
   VESTRY_PG_BIN="$pg_bin" \
   VESTRY_DESKTOP_BUILD_ID="$build_id" \
   VESTRY_DESKTOP_STARTUP_TOKEN="$startup_token" \

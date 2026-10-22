@@ -669,6 +669,12 @@ jobs:
           tail -n 100 "$update_log" >&2 || echo "(no updater log written)" >&2
           exit 1
 
+      - name: Verify installed application signature after runtime probes
+        run: |
+          set -euo pipefail
+          codesign --verify --deep --strict \
+            "${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
+
       - name: Verify retired business patches are included in this full release
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
