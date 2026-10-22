@@ -71,9 +71,12 @@ export class RuntimeLifecycle {
   }
 
   async forceStop(): Promise<void> {
-    this.intent = 'quit'
     // Only offered after the normal shutdown attempt has settled.
     if (this.pending || this.recovery) throw new Error('Runtime operation is still completing')
+    // A restore helper owns database replacement outside the sidecar process.
+    // Recheck at the action boundary, even if the dialog opened before it began.
+    this.driver.check()
+    this.intent = 'quit'
     this.currentPhase = 'stopping'
     try {
       await this.driver.forceStop()

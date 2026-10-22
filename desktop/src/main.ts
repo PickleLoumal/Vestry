@@ -1306,6 +1306,13 @@ async function boot(): Promise<void> {
   })
   if (app.isPackaged) unbindQuitLifecycle = bindQuitLifecycle(app, runtimeLifecycle, async error => {
     Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown' } })
+    if (desktopDataOperation || sidecar!.isRestarting()) {
+      const { response } = await dialog.showMessageBox({ type: 'info', message: 'A data operation is still running.',
+        detail: 'Wait for backup or restore to finish before quitting Vestry.',
+        buttons: ['Retry', 'Cancel'], defaultId: 1, cancelId: 1 })
+      if (response === 0) setImmediate(() => app.quit())
+      return
+    }
     const { response } = await dialog.showMessageBox({ type: 'error', message: 'Vestry could not finish quitting safely.',
       detail: `${String(error)}\n\nRetry waits for an orderly shutdown. Quit Anyway interrupts unfinished work.`,
       buttons: ['Retry', 'Quit Anyway', 'Cancel'], defaultId: 0, cancelId: 2 })
@@ -1319,7 +1326,7 @@ async function boot(): Promise<void> {
       } catch (forceError) {
         Sentry?.captureException(forceError, { tags: { stage: 'desktop_shutdown_forced' } })
         await dialog.showMessageBox({ type: 'error', message: 'Vestry could not stop its local services.',
-          detail: `${String(forceError)}\n\nYou can retry Quit or use macOS Force Quit.`, buttons: ['OK'] })
+          detail: `${String(forceError)}\n\nWait for any data operation to finish, then retry Quit.`, buttons: ['OK'] })
       }
     }
   })
