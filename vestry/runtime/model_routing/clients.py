@@ -86,6 +86,7 @@ def open_llm(
     provider_options = provider_options_for_binding(binding)
     client_kwargs: dict[str, Any] = {
         "provider": binding.provider,
+        "model": binding.model,
         "timeout": timeout,
     }
     if provider_options is not None:

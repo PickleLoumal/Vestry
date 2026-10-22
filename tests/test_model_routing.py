@@ -209,6 +209,73 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("selected_model", "deployment_model"),
+    [
+        ("deepseek-v4-pro", "deepseek-flash"),
+        ("deepseek-flash", "deepseek-v4-pro"),
+    ],
+)
+async def test_open_llm_csv_requests_use_resolved_model(
+    monkeypatch: pytest.MonkeyPatch,
+    selected_model: str,
+    deployment_model: str,
+) -> None:
+    from vestry.imports.ai_mapping import AsyncLLMJsonAdapter
+    from vestry.infrastructure.clients import llm as llm_module
+    from vestry.runtime.model_routing import open_llm
+
+    requests: list[dict[str, Any]] = []
+
+    class RecordingResponsesClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def create(self, **kwargs: Any) -> dict[str, str]:
+            requests.append(kwargs)
+            return {"output_text": '{"ok": true}'}
+
+        async def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(llm_module.settings, "deepseek_model", deployment_model)
+    monkeypatch.setattr(
+        llm_module, "resolve_provider_api_key", lambda *_args, **_kwargs: "test"
+    )
+    monkeypatch.setattr(llm_module, "DeepSeekResponsesClient", RecordingResponsesClient)
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.CSV_IMPORT: SlotOverride(
+                provider="deepseek",
+                model=selected_model,
+                mode=f"{selected_model}-effort-high",
+            )
+        }
+    )
+    with preferences_scope(prefs):
+        client, binding = open_llm(ModelSlot.CSV_IMPORT)
+    try:
+        result = await AsyncLLMJsonAdapter(client).complete_json(
+            system_prompt="Return JSON", user_prompt="{}", response_schema={}
+        )
+        assert result == {"ok": True}
+        assert requests[0]["model"] == binding.model == selected_model
+        assert requests[0]["extra_body"]["provider_options"] == {
+            "thinking": True,
+            "reasoning_effort": "high",
+        }
+        await client.chat(messages=[], model=deployment_model)
+        await client.chat(messages=[])
+        assert [request["model"] for request in requests] == [
+            selected_model,
+            deployment_model,
+            selected_model,
+        ]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_mode_bound_provider_allows_call_specific_option_override() -> None:
     from vestry.runtime.model_routing.clients import _ModeBoundProviderClient
     from vestry.runtime.providers.contracts import ProviderGenerationPolicy
