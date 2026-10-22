@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { findCardArtwork } from './card-art/catalogue'
 
 const PREFIX = 'vestry:account-card-art:'
 const CHANGE_EVENT = 'vestry:account-card-art-change'
+const stores = new Map<string, { value: string | null; listeners: Set<() => void> }>()
 
 export function readAccountCardArt(accountId: string): string | null {
   try {
@@ -13,15 +14,39 @@ export function readAccountCardArt(accountId: string): string | null {
   }
 }
 
-function subscribe(listener: () => void) {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key.startsWith(PREFIX)) listener()
+function refresh(accountId: string) {
+  const store = stores.get(accountId)
+  if (!store) return
+  const value = readAccountCardArt(accountId)
+  if (value !== store.value) {
+    store.value = value
+    for (const notify of store.listeners) notify()
   }
-  window.addEventListener(CHANGE_EVENT, listener)
-  window.addEventListener('storage', onStorage)
+}
+
+function onStorage(event: StorageEvent) {
+  if (event.storageArea && event.storageArea !== window.localStorage) return
+  if (event.key === null || event.key.startsWith('vestry:uploaded-card-art:')) {
+    stores.forEach((_store, id) => refresh(id))
+  } else if (event.key.startsWith(PREFIX)) {
+    refresh(event.key.slice(PREFIX.length))
+  }
+}
+
+function subscribe(accountId: string, listener: () => void) {
+  if (stores.size === 0) window.addEventListener('storage', onStorage)
+  let store = stores.get(accountId)
+  if (!store) {
+    // Re-read on first subscription to close the render/subscribe gap. Entries
+    // live only while displayed; later mounts read current device preferences.
+    store = { value: readAccountCardArt(accountId), listeners: new Set() }
+    stores.set(accountId, store)
+  }
+  store.listeners.add(listener)
   return () => {
-    window.removeEventListener(CHANGE_EVENT, listener)
-    window.removeEventListener('storage', onStorage)
+    store.listeners.delete(listener)
+    if (store.listeners.size === 0) stores.delete(accountId)
+    if (stores.size === 0) window.removeEventListener('storage', onStorage)
   }
 }
 
@@ -36,13 +61,15 @@ export function setAccountCardArt(accountId: string, id: string | null) {
   } catch {
     throw new Error('Unable to save your card design on this device. Please try again.')
   }
+  refresh(accountId)
   window.dispatchEvent(new Event(CHANGE_EVENT))
 }
 
 export function useAccountCardArt(accountId: string) {
-  return useSyncExternalStore(
-    subscribe,
-    () => readAccountCardArt(accountId),
-    () => null
-  )
+  const listen = useCallback((notify: () => void) => subscribe(accountId, notify), [accountId])
+  const snapshot = useCallback(() => {
+    const store = stores.get(accountId)
+    return store ? store.value : readAccountCardArt(accountId)
+  }, [accountId])
+  return useSyncExternalStore(listen, snapshot, () => null)
 }

@@ -4,11 +4,21 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024
 const MAX_IMAGE_LENGTH = 1024 * 1024
 
 type UploadedCardArtwork = { id: string; name: string; image: string }
+// At most eight image strings plus their parsed values. Compare the stored
+// string on access so removals/edits in another window never leave stale art.
+const parsedUploads = new Map<string, { raw: string; art: UploadedCardArtwork }>()
 
 export function readUploadedCardArtwork(id: string): UploadedCardArtwork | undefined {
   if (!id.startsWith(ID_PREFIX)) return undefined
   try {
-    const art = JSON.parse(localStorage.getItem(`${PREFIX}${id}`) ?? 'null')
+    const raw = localStorage.getItem(`${PREFIX}${id}`) ?? 'null'
+    const cached = parsedUploads.get(id)
+    parsedUploads.delete(id)
+    if (cached?.raw === raw) {
+      parsedUploads.set(id, cached)
+      return cached.art
+    }
+    const art = JSON.parse(raw)
     if (
       art?.id === id &&
       typeof art.name === 'string' &&
@@ -16,6 +26,11 @@ export function readUploadedCardArtwork(id: string): UploadedCardArtwork | undef
       art.image.startsWith('data:image/webp;base64,') &&
       art.image.length <= MAX_IMAGE_LENGTH
     ) {
+      parsedUploads.set(id, { raw, art })
+      if (parsedUploads.size > 8) {
+        const oldest = parsedUploads.keys().next().value
+        if (oldest !== undefined) parsedUploads.delete(oldest)
+      }
       return art
     }
   } catch {
@@ -26,6 +41,7 @@ export function readUploadedCardArtwork(id: string): UploadedCardArtwork | undef
 
 export function removeUploadedCardArtwork(id: string) {
   localStorage.removeItem(`${PREFIX}${id}`)
+  parsedUploads.delete(id)
 }
 
 export async function uploadCardArtwork(file: File): Promise<string> {
