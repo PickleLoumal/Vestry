@@ -1,10 +1,18 @@
 import { DEFAULT_ICON_APPEARANCE, saveIconAppearance } from '@/components/icons/iconAppearance'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render as renderComponent, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { MemoryRouter, useLocation } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { CategoryCreateDialog } from './CategoryCreateDialog'
 import { CategoryIconPicker } from './CategoryIconPicker'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
 import { VESTRY_ICON_CATALOG } from '@/components/icons/vestryIconCatalog'
+
+const render = (ui: ReactNode) => renderComponent(ui, { wrapper: MemoryRouter })
+
+function CurrentLocation() {
+  return <output aria-label="Current location">{useLocation().pathname}</output>
+}
 
 describe('category icons', () => {
   it('searches the complete library and selects a variant without a reset button', () => {
@@ -124,17 +132,21 @@ it('keeps recent and library previews in sync with saved rendering preferences',
 it.each(['automatic', 'monochrome', 'hierarchical', 'palette', 'multicolor'] as const)('gates category tint for %s', (mode) => {
   saveIconAppearance({ defaults: { ...DEFAULT_ICON_APPEARANCE, mode }, overrides: {} })
   const onColorChange = vi.fn()
-  const view = render(<CategoryIconPicker name="Tint" value="vestry:social" color="#123456" onChange={vi.fn()} onColorChange={onColorChange} />)
+  const view = render(<><CategoryIconPicker name="Tint" value="vestry:social" color="#123456" onChange={vi.fn()} onColorChange={onColorChange} /><CurrentLocation /></>)
   fireEvent.click(screen.getByRole('button', { name: 'Change icon for Tint' }))
-  const colorButton = screen.getByRole('button', { name: 'Change color' })
   const icon = screen.getByRole('button', { name: 'Social', exact: true }).querySelector('svg')!
   if (mode === 'palette' || mode === 'multicolor') {
-    expect(colorButton).toBeDisabled()
-    fireEvent.click(colorButton)
-    expect(onColorChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Change color' })).not.toBeInTheDocument()
     expect(icon.style.color).toBe('')
+    const settingsButton = screen.getByRole('button', { name: 'Customize icons in settings' })
+    expect(settingsButton.querySelector('svg')).toHaveAttribute('data-vestry-icon', 'settings')
+    fireEvent.click(settingsButton)
+    expect(screen.getByLabelText('Current location')).toHaveTextContent('/settings/icons')
+    expect(screen.queryByRole('searchbox', { name: 'Search icons' })).not.toBeInTheDocument()
+    expect(onColorChange).not.toHaveBeenCalled()
   } else {
-    expect(colorButton).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Change color' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Customize icons in settings' })).not.toBeInTheDocument()
     expect(icon.style.color).toBe('var(--category-icon-color)')
     expect(document.querySelector<HTMLElement>('[data-icon-picker-scroll]')!.style.getPropertyValue('--category-icon-color')).toBe('#123456')
     expect(icon.querySelector('path[stroke="currentColor"]')).not.toBeNull()

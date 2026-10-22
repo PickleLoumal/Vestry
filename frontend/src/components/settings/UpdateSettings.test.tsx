@@ -135,9 +135,25 @@ describe('UpdateSettings', () => {
     preferences.supported = false
     render(<UpdateSettings />)
     expect(
-      await screen.findByText('Updates are available in the installed desktop app.')
+      await screen.findByText(
+        'The update service could not start. Quit and reopen Vestry to try again.'
+      )
     ).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Automatically check for updates' })).toBeDisabled()
+  })
+
+  it.each([
+    ['development', 'Automatic updates are disabled in development builds.'],
+    ['disabled', 'Automatic updates are disabled in this installation.'],
+    [
+      'initialization-failed',
+      'The update service could not start. Quit and reopen Vestry to try again.',
+    ],
+  ] as const)('explains %s without misidentifying an installed app', async (reason, message) => {
+    preferences = { ...preferences, supported: false, unavailableReason: reason }
+    render(<UpdateSettings />)
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled()
   })
 
   it('hides desktop updates on the web', () => {

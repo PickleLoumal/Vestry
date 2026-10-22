@@ -204,7 +204,9 @@ function groupSessionsByTag(sessions: SessionInfo[]): SessionDateGroup[] {
   for (const session of sessions) {
     const labels = sessionTagLabels(session)
     for (const label of labels.length > 0 ? labels : ['Untagged']) {
-      groups.set(label, [...(groups.get(label) ?? []), session])
+      const group = groups.get(label)
+      if (group) group.push(session)
+      else groups.set(label, [session])
     }
   }
 
@@ -232,7 +234,9 @@ function groupSessionsByDate(
   const groups = new Map<string, SessionInfo[]>()
   for (const session of sessions) {
     const key = sessionDateGroupKey(calendarAges.get(session.id))
-    groups.set(key, [...(groups.get(key) ?? []), session])
+    const group = groups.get(key)
+    if (group) group.push(session)
+    else groups.set(key, [session])
   }
   return Object.entries(SESSION_DATE_GROUP_LABELS)
     .map(([key, label]): SessionDateGroup => ({ key, label, sessions: groups.get(key) ?? [] }))

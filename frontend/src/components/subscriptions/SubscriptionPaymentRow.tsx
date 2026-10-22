@@ -32,6 +32,7 @@ export function SubscriptionPaymentRow({
   baseCurrency,
   fxRates,
   onSelect,
+  inert = false,
   separators = true,
   actionLabel = 'Preview',
   amountPresentation = 'inline',
@@ -41,13 +42,18 @@ export function SubscriptionPaymentRow({
   occurrence?: Pick<SubscriptionOccurrenceResponse, 'amount' | 'currency'>
   baseCurrency: string
   fxRates?: MarketQuote[]
+  inert?: boolean
   onSelect: (subscription: SubscriptionResponse) => void
   separators?: boolean
   actionLabel?: string
   amountPresentation?: 'inline' | 'tag'
 }) {
   return (
-    <li className={separators ? 'border-t border-border-soft first:border-t-0' : undefined}>
+    <li
+      inert={inert}
+      aria-hidden={inert || undefined}
+      className={separators ? 'border-t border-border-soft first:border-t-0' : undefined}
+    >
       <button
         type="button"
         aria-label={`${actionLabel} ${s.name} subscription`}

@@ -52,7 +52,8 @@ vi.mock('@/shared/api/budgetPlan', () => ({
   useSaveBudgetPlan: budgetPlanMocks.useSaveBudgetPlan,
 }))
 
-vi.mock('recharts', () => ({
+vi.mock('recharts', async () => ({
+  getNiceTickValues: (await vi.importActual<typeof import('recharts')>('recharts')).getNiceTickValues,
   Bar: ({ children }: { children?: ReactNode }) => <g>{children}</g>,
   BarChart: ({ children }: { children: ReactNode }) => <svg aria-hidden="true">{children}</svg>,
   CartesianGrid: () => null,
@@ -265,11 +266,14 @@ describe('BudgetingPage', () => {
   const deleteMutateAsync = vi.fn()
 
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({
-      matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })))
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    )
     savePlanMutateAsync.mockReset()
     upsertMutateAsync.mockReset()
     deleteMutateAsync.mockReset()
@@ -457,7 +461,7 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('12.7% over pace')).toBeInTheDocument()
     expect(
       screen.getByRole('figure', {
-        name: /pace marker at 3 percent.*projected over budget marker at end/i,
+        name: /pace marker at 3 percent.*projected marker at 110 percent/i,
       })
     ).toBeInTheDocument()
     expect(screen.queryByText('Runs out around Apr 8')).not.toBeInTheDocument()
@@ -476,6 +480,37 @@ describe('BudgetingPage', () => {
     const healthStatus = screen.getByText('Off track').closest('[data-health-state]')
     expect(healthStatus).toHaveAttribute('data-health-state', 'offTrack')
     expect(healthStatus?.querySelector('svg')).toHaveAttribute('viewBox', '0 0 16 16')
+  })
+
+  it('shows actual overspend separately from the expected-pace deficit', async () => {
+    budgetPlanMocks.useBudgetPlan.mockReturnValue({
+      data: {
+        ...PLAN_PAYLOAD,
+        total_amount: 15000,
+        spent: 16517.09,
+        pace: {
+          ...PLAN_PAYLOAD.pace,
+          actual_pct: 110.1139333333,
+          expected_pct: 89.6802666667,
+          expected_amount: 13452.04,
+          projected_month_end_amount: 19015.97,
+          health: 'exhausted',
+        },
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    await renderBudgetingPage()
+
+    expect(screen.getByText('110.1%')).toBeInTheDocument()
+    const overspend = screen.getByText('Over budget', { selector: 'dt' }).parentElement!
+    expect(within(overspend).getByLabelText('1,517.09 HKD')).toBeInTheDocument()
+    expect(
+      screen.getByRole('figure', {
+        name: /About 110 percent.*pace marker at 90 percent.*projected marker at 127 percent/i,
+      })
+    ).toBeInTheDocument()
   })
 
   it('hides historical probability when spending history is insufficient', async () => {

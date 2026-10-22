@@ -1,0 +1,5 @@
+{
+  "insights/budget-v1": {"name": "budget-v1", "variables": []},
+  "insights/daily-v1": {"name": "daily-v1", "variables": []},
+  "strategist/unified-system-v1": {"name": "unified-system-v1", "variables": []}
+}

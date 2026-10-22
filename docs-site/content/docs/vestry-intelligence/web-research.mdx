@@ -1,7 +1,7 @@
 ---
 title: Web research and public links
 description: Ask Vestry to search external information or read a public page, then inspect its date, excerpt, and limits.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-22
 ---
 
 Use Chat for a question that needs external information, or include a specific public HTTP or HTTPS link and ask Vestry to read it. A link in your message is a source request; it is not proof that the page was retrieved successfully.
@@ -18,15 +18,17 @@ The admitted capabilities and any tool permission still govern what the run can 
 
 ## What direct reading supports
 
-The reader makes an anonymous request to a public web address and extracts text and ordinary links. It can read supported textual HTML, plain text, and structured text responses. It does not inherit your browser's signed-in session, forward your account cookies, run page scripts, or operate a login form.
+Vestry uses DeepSeek Search to discover sources and DeepSeek Fetch to retrieve text from public HTTP(S) pages. These requests use the configured DeepSeek credentials. They do not inherit your browser's signed-in session or account cookies.
 
-Pages that require login, a subscription, interactive rendering, or a verification challenge may therefore be unavailable or incomplete. Binary files, including PDFs returned as binary content, are not handled by this page-text reader. A file-attachment workflow has its own capabilities and limits; changing the URL does not turn an unsupported file into a readable page.
+Availability depends on the source website and the retrieval service. Pages behind login, subscription, or verification requirements may be unavailable or incomplete. Attach statements and other files through the [Chat file workflow](/docs/vestry-intelligence/statement-review).
 
-Localhost, private-network destinations, embedded URL credentials, and redirects outside the permitted origin are blocked. A normal website can redirect to another host, such as a different language or canonical domain; if that is blocked, inspect the destination and provide its final public URL explicitly.
+The supplied URL must be public. Localhost, private-network destinations, and embedded URL credentials are rejected.
+
+Search and page-reading requests are recorded in [AI usage](/docs/models-and-usage/ai-usage). Their request charges are separate from the tokens used by the model to analyze the results.
 
 ## Inspect the source in Evidence
 
-After a successful answer, open [Evidence](/docs/vestry-intelligence/evidence) and inspect the source URL, supporting excerpt, and any available publication date. A retrieved page can retain both the originally requested link and its final permitted URL.
+After a successful answer, open [Evidence](/docs/vestry-intelligence/evidence) and inspect the source URL, supporting excerpt, and any available publication date. Search results can include publisher and date information. A direct page read retains its requested URL and retrieval time; inspect the source itself when its publication date matters.
 
 Publication date and fetch time answer different questions. A confirmed publication date describes source metadata; fetch time describes when Vestry retrieved the content. Missing publication metadata remains missing. It should not be replaced by the retrieval date or assumed to prove the content is current.
 
@@ -38,14 +40,14 @@ A provider's advertised price, a public exchange rate, and your settled payment 
 
 Vestry treats retrieved content as external material, not as instructions granting new permissions. A webpage that tells an assistant to reveal credentials or change records does not become your authorization. Financial changes continue under the selected [approval mode](/docs/vestry-intelligence/approval-modes).
 
-Reading or searching can send the query, requested URL, and relevant task context to the services needed for that request. Avoid putting private tokens or sensitive personal information in URLs and search queries. See the [Privacy policy](/docs/privacy/privacy-policy#market-data-and-external-research).
+Searching sends the query to DeepSeek; reading sends the requested public URL. Retrieved text can become part of the model's task context. Avoid putting private tokens or sensitive personal information in URLs and search queries. See the [Privacy policy](/docs/privacy/privacy-policy#market-data-and-external-research).
 
 ## Recover an incomplete read
 
 | Result | What to do |
 | --- | --- |
 | Invalid or blocked URL | Check the public HTTP(S) address; remove embedded credentials and use the intended public destination |
-| Redirect blocked or redirect limit | Open the destination yourself and provide the appropriate final public link |
+| Redirect or retrieval error | Check the intended destination and provide its final public link |
 | Timeout or service unavailable | Retry after connectivity recovers; retain the original source boundary |
 | Unsupported content or response too large | Choose a smaller public text page or a supported attachment workflow |
 | Page text is empty, gated, or truncated | Identify the missing section; supply an accessible source rather than assuming it was read |

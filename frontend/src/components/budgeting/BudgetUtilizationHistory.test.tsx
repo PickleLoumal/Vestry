@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { type ReactElement, cloneElement, useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BudgetUtilizationHistory } from './BudgetUtilizationHistory'
@@ -20,19 +19,6 @@ vi.mock('@/hooks/useLocalDateKey', async () => {
   }
 })
 
-vi.mock('recharts', async () => {
-  const actual = await vi.importActual<typeof import('recharts')>('recharts')
-  return {
-    ...actual,
-    ResponsiveContainer: ({
-      children,
-      onResize,
-    }: { children: ReactElement; onResize?: (width: number, height: number) => void }) => {
-      useEffect(() => onResize?.(800, 208), [onResize])
-      return cloneElement(children, { width: 800, height: 208 } as object)
-    },
-  }
-})
 
 function availablePlan(
   month: string,
@@ -58,6 +44,9 @@ function availablePlan(
 describe('BudgetUtilizationHistory', () => {
   beforeEach(() => {
     fetchMocks.customFetch.mockReset()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 800, height: 208, x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 208, toJSON() {},
+    })
     const history = {
       start_month: '2026-02',
       end_month: '2026-08',
@@ -128,10 +117,10 @@ describe('BudgetUtilizationHistory', () => {
     fireEvent.keyDown(julyBar, { key: 'Enter' })
     expect(onSelectMonth).toHaveBeenCalledWith('2026-07')
 
-    const julyShape = julyBar.querySelector('path')
+    const julyShape = julyBar.querySelector('rect')
     expect(julyShape).toHaveAttribute('fill', 'var(--pace-activity-total)')
-    const comparableShape = julyBars[1].querySelector('path')
-    expect(comparableShape?.getAttribute('fill')).toMatch(/^url\(#daily-pace-comparison-/)
+    const comparableShape = julyBars[1].querySelector('rect')
+    expect(comparableShape?.getAttribute('fill')).toMatch(/^url\(#budget-comparison-/)
     expect(comparableShape).toHaveAttribute('x', julyShape?.getAttribute('x'))
     const fullHeight = Number(julyShape?.getAttribute('height'))
     const comparableHeight = Number(comparableShape?.getAttribute('height'))
@@ -141,7 +130,7 @@ describe('BudgetUtilizationHistory', () => {
       3
     )
     const figure = screen.getByRole('figure')
-    const averageLine = figure.querySelector('.recharts-reference-line-line')
+    const averageLine = figure.querySelector('[data-spending-average]')
     expect(
       Math.abs(Number(averageLine?.getAttribute('x2')) - Number(averageLine?.getAttribute('x1')))
     ).toBe(800)
@@ -153,18 +142,18 @@ describe('BudgetUtilizationHistory', () => {
     )
     const januaryShape = screen
       .getByRole('button', { name: 'Select Jan 2027' })
-      .querySelector('path')
+      .querySelector('rect')
     expect(
       Number(januaryShape?.getAttribute('x')) + Number(januaryShape?.getAttribute('width'))
     ).toBeLessThan(700)
     const currentBars = screen.getAllByRole('button', { name: 'Select Aug 2026' })
     expect(
       currentBars.some((bar) =>
-        bar.querySelector('path')?.getAttribute('fill')?.startsWith('url(#daily-pace-today-')
+        bar.querySelector('rect')?.getAttribute('fill')?.startsWith('url(#budget-today-')
       )
     ).toBe(true)
     const januaryBar = screen.getByRole('button', { name: 'Select Jan 2027' })
-    expect(januaryBar.querySelector('path')).toHaveAttribute('fill-opacity', '0.12')
+    expect(januaryBar.querySelector('rect')).toHaveAttribute('fill-opacity', '0.12')
     fireEvent.click(januaryBar)
     expect(onSelectMonth).toHaveBeenLastCalledWith('2027-01')
   })

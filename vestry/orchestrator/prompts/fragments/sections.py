@@ -4,8 +4,6 @@ from vestry.orchestrator.prompts.fragments.base import SystemPromptInputs
 from vestry.prompts.date_header import get_date_header
 from vestry.prompts.registry import get_prompt
 
-_UNIFIED = get_prompt("strategist/unified-system-v1")
-
 
 def date_fragment(i: SystemPromptInputs) -> str | None:
     return get_date_header(
@@ -14,7 +12,7 @@ def date_fragment(i: SystemPromptInputs) -> str | None:
 
 
 def identity_fragment(_i: SystemPromptInputs) -> str | None:
-    return _UNIFIED
+    return get_prompt("strategist/unified-system-v1")
 
 
 def genui_fragment(_i: SystemPromptInputs) -> str | None:

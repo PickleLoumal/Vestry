@@ -103,3 +103,27 @@ test('telemetry failure cannot prevent an owned backend from stopping', async ()
     warning: () => { throw Error('telemetry failed') } })
   await life.shutdown('quit'); assert.equal(life.phase, 'stopped'); assert.deepEqual(calls, ['stop'])
 })
+
+test('force quit cannot bypass an active restore and does not poison update recovery', async () => {
+  let busy = true
+  const { life, calls } = fixture({ check: () => { if (busy) throw Error('restore in progress') } })
+  await assert.rejects(life.shutdown('quit'), /restore in progress/)
+  await assert.rejects(life.forceStop(), /restore in progress/)
+  assert.equal(life.phase, 'running'); assert.equal(life.blocksWork, false)
+  assert.deepEqual(calls, [])
+  busy = false
+  await life.shutdown('update'); await life.recover()
+  assert.equal(life.phase, 'running'); assert.equal(calls.at(-1), 'recover')
+})
+
+test('force quit rechecks data ownership after a failed stop and before the action', async () => {
+  let busy = false
+  const { life, calls } = fixture({ check: () => { if (busy) throw Error('restore in progress') },
+    stop: async () => { throw Error('stop failed') } })
+  await assert.rejects(life.shutdown('quit'), /stop failed/)
+  busy = true // Restore started while the error dialog was open.
+  await assert.rejects(life.forceStop(), /restore in progress/)
+  assert.equal(life.phase, 'failed'); assert.equal(calls.includes('force'), false)
+  busy = false; await life.forceStop()
+  assert.equal(life.phase, 'stopped'); assert.equal(calls.at(-1), 'force')
+})

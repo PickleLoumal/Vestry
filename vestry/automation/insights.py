@@ -26,7 +26,28 @@ _NAMESPACE = UUID("2dcc33fc-416f-4489-91f7-fc508e573659")
 class InsightDefinition:
     key: InsightKind
     name: str
-    instruction: str
+    prompt_id: str
+
+    @property
+    def instruction(self) -> str:
+        from vestry.prompts.registry import get_prompt
+
+        return get_prompt(self.prompt_id)
+
+    def snapshot(self) -> tuple[str, dict[str, Any]]:
+        """Capture body and revision without yielding during a remote update."""
+        import hashlib
+
+        from vestry.prompts.remote import active_prompt
+
+        instruction = self.instruction
+        revision = active_prompt(self.prompt_id)
+        digest = hashlib.sha256(instruction.encode()).hexdigest()
+        config = self.execution_config()
+        config["prompt_revision"] = (
+            f"{self.prompt_id}:{revision.version if revision else 'bundled'}:{digest}"
+        )
+        return instruction, config
 
     def automation_id(self, user_id: str) -> UUID:
         return uuid5(_NAMESPACE, f"{user_id}:{self.key}")
@@ -78,34 +99,10 @@ class InsightDefinition:
         }
 
 
-_LENGTH = (
-    "Title: a short conclusion, at most 32 characters. Text: 2-3 concise sentences."
-)
-_LANGUAGE = (
-    " Write both title and text in the user's preferred language "
-    "from language_context.memory. "
-    "Use recent transaction descriptions as supporting language context; "
-    "when Memory has no explicit preference, use their predominant natural language."
-)
 INSIGHT_DEFINITIONS = (
+    InsightDefinition("budget", "Monthly budget insight", "insights/budget-v1"),
     InsightDefinition(
-        "budget",
-        "Monthly budget insight",
-        "Explain the most important implication of this month's budget for the user. "
-        "Connect the spending forecast and category pressure with their cash buffer, "
-        "savings rate and upcoming payments. "
-        "Anchor the conclusion in the decisive figures "
-        "and give one useful next step. " + _LENGTH + _LANGUAGE,
-    ),
-    InsightDefinition(
-        "daily_transactions",
-        "Daily transaction summary",
-        "Explain what stands out about this day's financial activity. "
-        "For an incomplete day, describe activity so far. "
-        "Use the recent spending baseline and financial context to identify "
-        "the main driver and its practical significance for the user. "
-        "Lead with that insight, supported by the decisive figures. "
-        + _LENGTH + _LANGUAGE,
+        "daily_transactions", "Daily transaction summary", "insights/daily-v1"
     ),
 )
 

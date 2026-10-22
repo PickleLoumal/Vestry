@@ -2,6 +2,7 @@
   "title": "Account and app",
   "pages": [
     "general",
+    "appearance",
     "profile",
     "notifications",
     "feedback-and-support",

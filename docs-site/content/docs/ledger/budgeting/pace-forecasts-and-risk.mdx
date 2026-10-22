@@ -1,30 +1,41 @@
 ---
 title: Pace, forecasts, and risk
 description: Read budget utilization, expected pace, month-end projections, daily allowance, and historical run-out risk.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-10-22
 ---
 
 The Budgeting workspace compares an effective monthly plan with eligible posted expense activity through an explicit as-of date. It separates the amount already spent from the model used to estimate what may happen next.
 
 ## Read the headline
 
-The monthly pace panel shows:
+**Monthly pace** shows:
 
-- **Actual percentage** — eligible spending divided by the global budget;
-- **Expected percentage** — the amount Vestry expects to have been used by the as-of date;
-- **Reserve** — how far actual spending is below expected pace;
-- **Deficit** — how far actual spending is above expected pace;
-- **Spent / budget** — the posted amount compared with the authored limit.
+- **Spent** — eligible posted spending so far;
+- **Expected** — the spending pace for the as-of date;
+- **Projected** — estimated spending by month end.
+- **Over budget**, when applicable — the amount already spent beyond your budget.
+
+The progress display compares spending with the global budget and shows whether you are ahead of, behind, or on the expected pace. Hover over its markers for the corresponding amounts. [Budget insight](/docs/ledger/budgeting/budget-insight) adds a current-month assessment alongside the figures.
 
 Actual utilization and expected pace answer different questions. A month can be below 100% utilization and still be in deficit if spending is advancing faster than the time and historical pattern support.
 
 Vestry treats a small difference around expected pace as **On pace** rather than presenting insignificant movement as a warning.
 
-## Read budget history
+<span id="read-budget-history" />
+
+## Spending trend
 
 The spending chart is anchored to **today’s month**: six completed previous months, the current month and five following months. Choosing an older budget plan does not re-anchor this overview chart.
 
-Historical bars show recorded spending. The current month combines spending to date with its available month-end projection. Later months use the completed-month average, not future posted transactions or a full forecast of every later obligation. Hover for the amount, currency and budget context; unavailable estimates remain explicit.
+Read the chart using its legend:
+
+- **Full month** shows recorded spending in a completed month.
+- **By day** shows spending through the equivalent day in that month, for comparison with the current month to date.
+- **Projection** shows estimated spending. The current month uses its available budget forecast; the next five months use the median of available completed-month spending in the preceding six months.
+
+**Average** is the mean of the available completed months; **MTD** is the current month's actual spending. The average reference and future-month median can differ. Hover over a month for the amounts, comparison date, currency, and budget context.
+
+The future bars are historical estimates rather than a schedule of future transactions. Unavailable months are omitted from the estimate; recorded zero-spend months remain in the sample. A category's **Monthly spending** chart uses the same comparison for that category.
 
 A historical month without a saved plan can retain an **Assumed budget** reference. This is read-only comparison context, not a saved allocation. Create a real plan before editing allocations.
 
@@ -47,7 +58,7 @@ Recent months receive more weight than older months.
 
 ## Read the pace strip
 
-The filled portion represents actual budget utilization. The marker represents expected utilization at the as-of date.
+The filled portion represents actual budget utilization. The Expected marker shows the pacing reference at the as-of date; the Projected marker shows the available month-end estimate. When spending or its projection exceeds the budget, the scale expands and the 100% marker moves left to preserve the true proportions. A separate fill after that marker identifies actual overspending.
 
 - Filled progress close to the marker indicates an on-pace month.
 - Filled progress behind the marker indicates reserve.

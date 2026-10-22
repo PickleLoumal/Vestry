@@ -1,3 +1,16 @@
+/* The content column owns spare width so native and custom actions share the
+ * same trailing alignment. Action callers should not need spacing overrides. */
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"] > [data-content] {
+  flex: 1;
+  min-width: 0;
+}
+
+.toaster[data-sonner-toaster]
+  [data-sonner-toast][data-styled="true"]
+  > :is([data-button], .vestry-button) {
+  margin-inline: 0;
+}
+
 .toaster[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-description] {
   color: var(--muted-foreground);
 }

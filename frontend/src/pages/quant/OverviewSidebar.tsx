@@ -1,8 +1,7 @@
-import type { AccountOption } from '@/components/transactions/types'
-import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { InstallmentDetailDialog } from '@/components/installments/InstallmentDetailDialog'
 import { InstallmentPaymentRow } from '@/components/installments/InstallmentPaymentRow'
 import { useInstallments } from '@/components/installments/api'
+import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
   SubscriptionPreviewDialog,
   toCalendarDateKey,
@@ -15,17 +14,19 @@ import {
 import { SubscriptionPaymentRow } from '@/components/subscriptions/SubscriptionPaymentRow'
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { useTransactionAccounts } from '@/components/transactions/api'
+import type { AccountOption } from '@/components/transactions/types'
+import { HeightReveal } from '@/components/ui/HeightReveal'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { useCategories } from '@/features/categories/hooks'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
+import { useReadPaymentOccurrencesLedgersPaymentOccurrencesGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import type {
   SubscriptionOccurrenceResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
-import { useReadPaymentOccurrencesLedgersPaymentOccurrencesGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
@@ -177,6 +178,8 @@ function UpcomingPaymentsLoading({ stacked = false }: { stacked?: boolean }) {
   )
 }
 
+const PAYMENT_PREVIEW_COUNT = 6
+
 export interface OverviewSidebarProps {
   className?: string
   baseCurrency: string
@@ -225,7 +228,11 @@ export function OverviewSidebar({
   const installmentItems = installmentData?.items ?? []
   const accounts = accountsData?.source_accounts ?? []
   const calendarRootRef = useRef<HTMLDivElement | null>(null)
-  const paymentListRef = useRef<HTMLUListElement | null>(null)
+  const paymentListRef = useRef<HTMLDivElement | null>(null)
+  const paymentRowsRef = useRef<HTMLUListElement | null>(null)
+  const paymentListId = useId()
+  const [showAllPayments, setShowAllPayments] = useState(false)
+  const [previewHeight, setPreviewHeight] = useState(PAYMENT_PREVIEW_COUNT * 49)
   const [selectedPaymentDateKey, setSelectedPaymentDateKey] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState<SubscriptionResponse | null>(null)
   const [previewInstallmentId, setPreviewInstallmentId] = useState<string | null>(null)
@@ -250,6 +257,8 @@ export function OverviewSidebar({
     [calendarPayments, selectedPaymentDateKey]
   )
   const visiblePayments = selectedPaymentDateKey ? selectedPayments : upcoming
+  const hasMorePayments = visiblePayments.length > PAYMENT_PREVIEW_COUNT
+  const paymentsCollapsed = hasMorePayments && !showAllPayments
   const { stats: previewStats } = useSubscriptionChargeStats(previewing)
 
   useEffect(() => {
@@ -262,6 +271,7 @@ export function OverviewSidebar({
       if (paymentListRef.current?.contains(target)) return
 
       setSelectedPaymentDateKey(null)
+      setShowAllPayments(false)
     }
 
     document.addEventListener('pointerdown', handlePointerDown)
@@ -273,6 +283,24 @@ export function OverviewSidebar({
   const isEmpty =
     !loading && !paymentsFailed && subscriptionItems.length === 0 && installmentItems.length === 0
   const layoutClasses = upcomingPaymentsLayoutClasses(stacked)
+
+  useLayoutEffect(() => {
+    const list = paymentRowsRef.current
+    if (!list || loading || !hasMorePayments) return
+    const previewRows = visiblePayments
+      .slice(0, PAYMENT_PREVIEW_COUNT)
+      .map((_, index) => list.children[index])
+      .filter((row): row is HTMLElement => row instanceof HTMLElement)
+    const measure = () => {
+      const height = previewRows.reduce((total, row) => total + row.offsetHeight, 0)
+      if (height > 0) setPreviewHeight(height)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    for (const row of previewRows) observer.observe(row)
+    return () => observer.disconnect()
+  }, [hasMorePayments, visiblePayments, loading])
 
   return (
     <div className={cn('flex min-w-0 flex-col', className)}>
@@ -305,51 +333,89 @@ export function OverviewSidebar({
                   payments={calendarPayments}
                   accounts={accounts}
                   selectedDateKey={selectedPaymentDateKey}
-                  onSelectDate={setSelectedPaymentDateKey}
+                  onSelectDate={(date) => {
+                    setSelectedPaymentDateKey(date)
+                    setShowAllPayments(false)
+                  }}
                   visibleMonth={visibleMonth}
                   onVisibleMonthChange={(month) => {
                     setVisibleMonth(month)
                     setSelectedPaymentDateKey(null)
+                    setShowAllPayments(false)
                   }}
                 />
               </div>
-              <ul ref={paymentListRef} className="flex min-w-0 flex-1 flex-col">
-                {isEmpty || (selectedPaymentDateKey && occurrencesLoading) ? (
-                  <EmptyPaymentPlaceholders />
-                ) : visiblePayments.length === 0 ? (
-                  paymentsFailed || (selectedPaymentDateKey && occurrencesFailed) ? (
-                    <li className="py-3 text-[13px] text-muted-foreground">
-                      Payment details are unavailable.
-                    </li>
-                  ) : null
-                ) : (
-                  visiblePayments.map((payment) =>
-                    payment.kind === 'subscription' ? (
-                      <SubscriptionPaymentRow
-                        key={`subscription:${payment.paymentDate}:${payment.subscription.id}`}
-                        subscription={payment.subscription}
-                        paymentDate={payment.paymentDate}
-                        occurrence={payment}
-                        baseCurrency={baseCurrency}
-                        fxRates={fxRates}
-                        onSelect={setPreviewing}
-                      />
+              <div
+                ref={paymentListRef}
+                className={cn('relative min-w-0 flex-1', hasMorePayments && 'pb-4')}
+              >
+                <HeightReveal
+                  open={!paymentsCollapsed}
+                  keepMounted
+                  collapsedHeight={previewHeight}
+                  collapsedOpacity={1}
+                  className={cn(
+                    '-mx-3 px-3',
+                    paymentsCollapsed &&
+                      '[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_36px),transparent_100%)]'
+                  )}
+                >
+                  <ul ref={paymentRowsRef} id={paymentListId} className="flex min-w-0 flex-col">
+                    {isEmpty || (selectedPaymentDateKey && occurrencesLoading) ? (
+                      <EmptyPaymentPlaceholders />
+                    ) : visiblePayments.length === 0 ? (
+                      paymentsFailed || (selectedPaymentDateKey && occurrencesFailed) ? (
+                        <li className="py-3 text-[13px] text-muted-foreground">
+                          Payment details are unavailable.
+                        </li>
+                      ) : null
                     ) : (
-                      <InstallmentPaymentRow
-                        key={`installment:${payment.paymentDate}:${payment.installment.id}:${payment.paymentNumber}`}
-                        {...payment}
-                        account={accountById(accounts, payment.installment.account_id) ?? {
-                          id: payment.installment.account_id,
-                          name: '',
-                        }}
-                        baseCurrency={baseCurrency}
-                        fxRates={fxRates}
-                        onSelect={(plan) => setPreviewInstallmentId(plan.id)}
-                      />
-                    )
-                  )
-                )}
-              </ul>
+                      visiblePayments.map((payment, index) =>
+                        payment.kind === 'subscription' ? (
+                          <SubscriptionPaymentRow
+                            key={`subscription:${payment.paymentDate}:${payment.subscription.id}`}
+                            inert={paymentsCollapsed && index >= PAYMENT_PREVIEW_COUNT}
+                            subscription={payment.subscription}
+                            paymentDate={payment.paymentDate}
+                            occurrence={payment}
+                            baseCurrency={baseCurrency}
+                            fxRates={fxRates}
+                            onSelect={setPreviewing}
+                          />
+                        ) : (
+                          <InstallmentPaymentRow
+                            key={`installment:${payment.paymentDate}:${payment.installment.id}:${payment.paymentNumber}`}
+                            {...payment}
+                            inert={paymentsCollapsed && index >= PAYMENT_PREVIEW_COUNT}
+                            account={
+                              accountById(accounts, payment.installment.account_id) ?? {
+                                id: payment.installment.account_id,
+                                name: '',
+                              }
+                            }
+                            baseCurrency={baseCurrency}
+                            fxRates={fxRates}
+                            onSelect={(plan) => setPreviewInstallmentId(plan.id)}
+                          />
+                        )
+                      )
+                    )}
+                  </ul>
+                </HeightReveal>
+                {hasMorePayments ? (
+                  <button
+                    type="button"
+                    aria-expanded={showAllPayments}
+                    aria-controls={paymentListId}
+                    className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded-sm text-[12px] leading-4 text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-strong"
+                    onClick={() => setShowAllPayments((value) => !value)}
+                  >
+                    {showAllPayments
+                      ? 'See less'
+                      : `Show ${visiblePayments.length - PAYMENT_PREVIEW_COUNT} more`}
+                  </button>
+                ) : null}
+              </div>
             </div>
           )}
         </div>

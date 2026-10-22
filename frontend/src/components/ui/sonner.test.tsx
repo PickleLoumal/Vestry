@@ -75,7 +75,7 @@ describe('Toaster', () => {
         </Button>
       ),
       cancel: (
-        <Button size="xs" variant="outline" className="ml-auto" onClick={undo}>
+        <Button size="xs" variant="outline" onClick={undo}>
           Undo
         </Button>
       ),

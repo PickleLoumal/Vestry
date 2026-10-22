@@ -8,4 +8,5 @@ export interface DesktopUpdatePreferences {
 
 export interface DesktopUpdateSettings extends DesktopUpdatePreferences {
   supported: boolean
+  unavailableReason?: 'development' | 'disabled' | 'initialization-failed'
 }

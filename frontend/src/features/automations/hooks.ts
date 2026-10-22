@@ -43,7 +43,6 @@ async function invalidateAutomationData(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: automationKeys.list() }),
     queryClient.invalidateQueries({ queryKey: automationKeys.runLists() }),
-    queryClient.invalidateQueries({ queryKey: automationKeys.unreadRunCount() }),
   ])
 }
 
@@ -54,7 +53,6 @@ export async function invalidateAutomationProjection(
   await Promise.all([
     invalidateAutomationData(queryClient),
     queryClient.invalidateQueries({ queryKey: automationKeys.detail(automationId) }),
-    queryClient.invalidateQueries({ queryKey: automationKeys.runs(automationId) }),
     queryClient.invalidateQueries({ queryKey: automationKeys.memory(automationId) }),
   ])
 }

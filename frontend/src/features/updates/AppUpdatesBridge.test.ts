@@ -182,12 +182,9 @@ describe('Automation update cache projection', () => {
     )
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: automationKeys.list() })
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: automationKeys.unreadRunCount() })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: automationKeys.runLists() })
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: automationKeys.detail('11111111-1111-4111-8111-111111111111'),
-    })
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: automationKeys.runs('11111111-1111-4111-8111-111111111111'),
     })
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: automationKeys.memory('11111111-1111-4111-8111-111111111111'),
@@ -411,4 +408,33 @@ it('does not couple inbox synchronization to a failing immutable detail lookup',
   unsubscribeCount()
   unsubscribeDetail()
   client.clear()
+})
+
+it('refreshes each active automation projection once per event, including prefix children', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  const id = '11111111-1111-4111-8111-111111111111'
+  const keys = [automationKeys.list(), automationKeys.overview(), automationKeys.unreadRunCount(),
+    automationKeys.runs(id), automationKeys.runs('another'), automationKeys.detail(id), automationKeys.memory(id),
+    [...automationKeys.runLists(), 'insights', 'user-1']]
+  const pending: (() => void)[] = []
+  const reads = keys.map(() => vi.fn(() => new Promise<string>((resolve) => pending.push(() => resolve('fresh')))))
+  const unsubscribe = keys.map((key, index) => {
+    client.setQueryData(key, 'cached')
+    return new QueryObserver(client, { queryKey: key, queryFn: reads[index], staleTime: Infinity }).subscribe(() => {})
+  })
+  try {
+    for (let event = 1; event <= 2; event++) {
+      const refresh = applyAppUpdatesMessage(client, {
+        schema_version: 1, event: 'automation_projection_changed', automation_id: id,
+        updated_at: '2026-10-22T05:50:24.520849+08:00',
+      }, 'user-1')
+      reads.forEach((read) => expect(read).toHaveBeenCalledTimes(event))
+      pending.splice(0).forEach((resolve) => resolve())
+      await refresh
+      keys.forEach((key) => expect(client.getQueryData(key)).toBe('fresh'))
+    }
+  } finally {
+    unsubscribe.forEach((stop) => stop())
+    client.clear()
+  }
 })

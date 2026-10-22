@@ -298,7 +298,7 @@ let workspaceState: WorkspaceState = {}
 let workspaceSaveTimer: ReturnType<typeof setTimeout> | undefined
 const rendererBootstraps = new Map<number, (successful?: boolean) => void>()
 const launchStartedAt = performance.now()
-let updaterStarted = false
+let updaterStartup: Promise<void> | null = null
 
 function saveWorkspace(): void {
   if (workspaceSaveTimer) clearTimeout(workspaceSaveTimer)
@@ -313,46 +313,54 @@ function scheduleWorkspaceSave(): void {
 }
 
 async function startUpdaterAfterBootstrap(): Promise<void> {
+  if (updaterStartup) return updaterStartup
   const win = getLiveMainWindow()
-  if (updaterStarted || runtimeIsStopping() || !win) return
-  updaterStarted = true
-  if (!app.isPackaged || !appConfig.updates?.enabled) return
-  try {
-    const [{ autoUpdater }, { setupAutoUpdater }] = await Promise.all([
-      import('electron-updater'), import('./updater'),
-    ])
-    if (runtimeIsStopping() || win.isDestroyed()) return
-    if (probeUpdateConfig && updateE2E?.appRepositoryUrl) {
-      autoUpdater.updateConfigPath = probeUpdateConfig
-      autoUpdater.setFeedURL({ provider: 'generic', url: updateE2E.appRepositoryUrl })
-    }
-    const controller = await setupAutoUpdater(
-      appConfig.updates,
-      win,
-      path.join(app.getPath('logs'), 'vestry-updates.log'),
-      (error) => Sentry?.captureException(error, { tags: { stage: 'desktop_update' } }),
-      publishDesktopUpdateStatus,
-      () => runtimeLifecycle!.shutdown('update'),
-      () => runtimeLifecycle!.recover(),
-      {
-        preferences: currentUpdatePreferences(),
-        configureChannel: (channel) => {
-          if (updateE2E?.appRepositoryUrl) return
-          autoUpdater.setFeedURL({
-            provider: 'generic',
-            url: `https://github.com/PickleLoumal/Vestry-Releases/releases/download/channel-${channel}/`,
-            channel: channel === 'stable' ? 'latest' : 'beta',
-          })
+  if (runtimeIsStopping() || !win) return
+  const updateConfig = appConfig.updates
+  if (!app.isPackaged || !updateConfig?.enabled) return
+  updaterStartup = (async () => {
+    try {
+      const [{ default: updaterModule }, { setupAutoUpdater }] = await Promise.all([
+        import('electron-updater'), import('./updater'),
+      ])
+      // electron-updater exposes autoUpdater via a CommonJS getter. Native
+      // import() only guarantees that getter on the default export.
+      const { autoUpdater } = updaterModule
+      if (runtimeIsStopping() || win.isDestroyed()) return
+      if (probeUpdateConfig && updateE2E?.appRepositoryUrl) {
+        autoUpdater.updateConfigPath = probeUpdateConfig
+        autoUpdater.setFeedURL({ provider: 'generic', url: updateE2E.appRepositoryUrl })
+      }
+      const controller = await setupAutoUpdater(
+        updateConfig,
+        win,
+        path.join(app.getPath('logs'), 'vestry-updates.log'),
+        (error) => Sentry?.captureException(error, { tags: { stage: 'desktop_update' } }),
+        publishDesktopUpdateStatus,
+        () => runtimeLifecycle!.shutdown('update'),
+        () => runtimeLifecycle!.recover(),
+        {
+          preferences: currentUpdatePreferences(),
+          configureChannel: (channel) => {
+            if (updateE2E?.appRepositoryUrl) return
+            autoUpdater.setFeedURL({
+              provider: 'generic',
+              url: `https://github.com/PickleLoumal/Vestry-Releases/releases/download/channel-${channel}/`,
+              channel: channel === 'stable' ? 'latest' : 'beta',
+            })
+          },
         },
-      },
-    )
-    if (runtimeIsStopping() || win.isDestroyed()) { controller.dispose(); return }
-    updaterController = controller
-    manualUpdateCheck = controller.checkForUpdates
-    installApplicationMenu()
-  } catch (error) {
-    Sentry?.captureException(error, { tags: { stage: 'desktop_update_setup' } })
-  }
+      )
+      if (runtimeIsStopping() || win.isDestroyed()) { controller.dispose(); return }
+      updaterController = controller
+      manualUpdateCheck = controller.checkForUpdates
+      installApplicationMenu()
+    } catch (error) {
+      console.error('[vestry] desktop updater initialization failed', error)
+      Sentry?.captureException(error, { tags: { stage: 'desktop_update_setup' } })
+    }
+  })()
+  return updaterStartup
 }
 
 function updatePreferencesFile(): string {
@@ -886,9 +894,18 @@ function registerIpc(): void {
     menuBarSnapshot = normalizeMenuBarSnapshot(value)
   })
   registerTrustedIpcHandler('update:status:get', () => desktopUpdateStatus)
-  registerTrustedIpcHandler('update:preferences:get', () => ({
-    ...currentUpdatePreferences(), supported: updaterController !== null,
-  }))
+  registerTrustedIpcHandler('update:preferences:get', async () => {
+    // A settings snapshot must not freeze a transient startup state as
+    // unsupported. Share the deferred initialization with bootstrap.
+    await startUpdaterAfterBootstrap()
+    return {
+      ...currentUpdatePreferences(), supported: updaterController !== null,
+      ...(!updaterController ? {
+        unavailableReason: !app.isPackaged ? 'development' as const
+          : !appConfig.updates?.enabled ? 'disabled' as const : 'initialization-failed' as const,
+      } : {}),
+    }
+  })
   registerTrustedIpcHandler('update:preferences:set', (_event, value: unknown) => {
     const next = parseUpdatePreferences(value)
     if (!updaterController) throw new Error('Updates are not available in this installation.')
@@ -957,6 +974,9 @@ function sidecarEnvironment(): Record<string, string | undefined> {
     VESTRY_DESKTOP_LIFECYCLE: app.isPackaged ? '1' : undefined,
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : process.env.VESTRY_DESKTOP_DEV ?? '1',
     VESTRY_RUNTIME_MODE: 'local_app',
+    VESTRY_PROMPT_SOURCE: appConfig.prompts?.bundleUrl ? 'proxy' : process.env.VESTRY_PROMPT_SOURCE,
+    VESTRY_PROMPT_BUNDLE_URL: appConfig.prompts?.bundleUrl ?? process.env.VESTRY_PROMPT_BUNDLE_URL,
+    VESTRY_PROMPT_LABEL: appConfig.prompts?.label ?? 'production',
     // The packaged backend has no .env files; without this the sidecar cannot
     // verify Supabase access tokens and /auth/session returns 503.
     SUPABASE_URL: appConfig.supabaseUrl,
@@ -1286,6 +1306,13 @@ async function boot(): Promise<void> {
   })
   if (app.isPackaged) unbindQuitLifecycle = bindQuitLifecycle(app, runtimeLifecycle, async error => {
     Sentry?.captureException(error, { tags: { stage: 'desktop_shutdown' } })
+    if (desktopDataOperation || sidecar!.isRestarting()) {
+      const { response } = await dialog.showMessageBox({ type: 'info', message: 'A data operation is still running.',
+        detail: 'Wait for backup or restore to finish before quitting Vestry.',
+        buttons: ['Retry', 'Cancel'], defaultId: 1, cancelId: 1 })
+      if (response === 0) setImmediate(() => app.quit())
+      return
+    }
     const { response } = await dialog.showMessageBox({ type: 'error', message: 'Vestry could not finish quitting safely.',
       detail: `${String(error)}\n\nRetry waits for an orderly shutdown. Quit Anyway interrupts unfinished work.`,
       buttons: ['Retry', 'Quit Anyway', 'Cancel'], defaultId: 0, cancelId: 2 })
@@ -1299,7 +1326,7 @@ async function boot(): Promise<void> {
       } catch (forceError) {
         Sentry?.captureException(forceError, { tags: { stage: 'desktop_shutdown_forced' } })
         await dialog.showMessageBox({ type: 'error', message: 'Vestry could not stop its local services.',
-          detail: `${String(forceError)}\n\nYou can retry Quit or use macOS Force Quit.`, buttons: ['OK'] })
+          detail: `${String(forceError)}\n\nWait for any data operation to finish, then retry Quit.`, buttons: ['OK'] })
       }
     }
   })

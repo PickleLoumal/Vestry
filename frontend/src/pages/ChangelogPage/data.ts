@@ -6772,26 +6772,132 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.4.0',
     'October 22, 2026',
     ['Overview', 'Budgeting', 'Transactions', 'Appearance', 'Desktop'],
-    'A clearer view of everyday spending',
-    'Daily summaries bring recent transactions into Overview, while Spending trend and Monthly pace show how this month compares with your history. This release also unifies Vestry icons and category appearance, improves transaction editing, and makes notifications and desktop updates more consistent.',
+    'Weekly summary and Budget insight',
+    'Understand recent spending and the month ahead. Weekly summary reviews daily financial activity, while Budget insight connects spending forecasts with cash reserves and upcoming payments. This release also introduces the Vestry icon library, updates spending comparisons and desktop updates, and improves performance across the workspace.',
     [
       group('Highlights', [
-        item('Daily financial summaries', 'Overview groups the last seven days of transactions with short daily summaries and visible transaction counts. Today opens by default. Budgeting adds a concise monthly insight; previous results stay visible during refresh or failure, with an explicit retry when needed.'),
-        item('Spending trend and monthly pace', 'Compare complete months with spending through the same day, inspect category history, and distinguish expected from projected spending. Large summary values and matching tooltip legends make the chart easier to read in both themes.'),
-        item('A unified Vestry icon library', 'Navigation, files, actions, and financial categories share the native icon library. Settings provides rendering modes, theme previews, colors, gradients, saved local preferences, and a way to restore the original artwork.'),
+        item(
+          'Weekly summary',
+          'Review the last seven days in Overview with an automatic summary for each day. Vestry identifies the main spending drivers, compares them with recent activity, and explains their significance for your cash flow. Expand a day to inspect its transactions.'
+        ),
+        item(
+          'Budget insight',
+          'Get a current-month assessment that connects your spending forecast and category budget pressure with cash reserves, savings rate, and upcoming payments. Each insight includes a practical next step and appears alongside Monthly pace in Overview and Budgeting.'
+        ),
+        item(
+          'A new Vestry icon library',
+          'Navigation, Chat, notifications, files, and financial categories now share native Vestry artwork. Category icons settings lets you preview rendering modes, customize colors and gradients, and save changes for the library or individual icons. Classic remains available.'
+        ),
       ]),
       group('Changed', [
-        item('Transaction editing and disclosure', 'Account, category, and tag pills share a controlled editor with reversible opening and closing. Compact account artwork and shorter account options reduce repetition. Daily lists keep their counts while collapsed, animate added rows, and replace the duplicate recent-transactions section.'),
-        item('Category appearance everywhere', 'Transactions and budget details use the current category name, icon, and color. Resetting or editing a category now stays consistent across the ledger views.'),
-        item('Appearance and workspace controls', 'Appearance settings bring Inter and SF Pro typography preferences together with shared controls. Welcome artwork keeps its intended dark presentation, and expert cards crop out source-image edge gutters.'),
-        item('Faster reads and live notifications', 'Account identities, subscription counts, schedules, and automation previews use lighter or batched reads. Notification badges follow authoritative unread counts, and committed updates refresh open views without fixed polling.'),
-        item('Full desktop updates', 'Desktop updates use the signed full application, download and stage in the background, and offer restart only when native staging is ready. Startup separates read readiness from execution setup, and migration checks follow the actual database version.'),
-        item('Product guides', 'Public guides now follow the available navigation and current workflows, with redirects for retired documentation routes and more complete release history.'),
+        item(
+          'Spending trend',
+          'Budget history is now Spending trend. Compare full-month spending with spending through the equivalent day in earlier months, and inspect the same history for a category. Future-month estimates use the median of available completed months in the preceding six months; the current month follows its budget forecast.'
+        ),
+        item(
+          'Monthly pace',
+          'A redesigned budget panel brings Spent, Expected, and Projected amounts together. The progress ruler shows current pace and the month-end outlook, alongside the monthly insight. Overview and Budgeting share the same panels.'
+        ),
+        item(
+          'Appearance settings',
+          'Theme, icon style, font, and font weight now live together in Appearance. Choose Inter or SF Pro Rounded, adjust the weight, and switch between Vestry and Classic icons.'
+        ),
+        item(
+          'Transaction editing',
+          'Edit accounts, categories, and tags directly from transaction lists. Switching between fields or quickly selecting another transaction keeps the editor on the latest selection. Account artwork is more compact, and account options focus on the account name.'
+        ),
+        item(
+          'Daily transaction lists',
+          'Weekly summary brings daily analysis and its transactions into one place, replacing the separate Recent transactions section. List expansion, collapse, and new-row transitions are coordinated, with improved responsiveness when opening a day for the first time.'
+        ),
+        item(
+          'Category appearance across the ledger',
+          'Saved category names, icons, and colors now follow the current category across transaction lists, account details, budgets, installments, and review views. Library appearance and category assignments can be customized separately.'
+        ),
+        item(
+          'Live notifications and Automation results',
+          'The inbox and Automation previews update as new activity arrives. Reconnecting or switching accounts refreshes the corresponding activity and unread state.'
+        ),
+        item(
+          'Desktop update preferences',
+          'General settings now provides automatic update checks, background downloads, and Production or Beta release channels. The desktop prepares a complete application update and offers Restart to Update when it is ready.'
+        ),
+        item(
+          'Startup and returning to the workspace',
+          'Saved local sessions can be restored without waiting for a separate cloud-token refresh when the session remains valid. Startup avoids unnecessary database-upgrade work and makes financial reads available before background execution preparation finishes.'
+        ),
+        item(
+          'Financial page loading',
+          'Overview summaries, account pickers, and subscription charge counts load only the information they need. Subscription schedules and Automation previews use consolidated reads, while account and currency searches reuse their existing results.'
+        ),
+        item(
+          'Foreground responsiveness',
+          'Visible page data takes priority over background preloading. Market quote work runs separately, and waiting for exchange rates no longer holds up unrelated database reads. Repeated AI requests reuse validated tool definitions.'
+        ),
+        item(
+          'Web search and page reading',
+          'Web research now uses DeepSeek Search and Fetch for source discovery and direct public-page reads. Results retain source links and supporting text, with search and fetch usage recorded separately from model tokens.'
+        ),
+        item(
+          'Weather integrations',
+          'Configured deployments can use WeatherKit for weather context. Open-Meteo remains the default provider, and unavailable optional weather data does not interrupt the main task.'
+        ),
+        item(
+          'Product guides and release history',
+          'Updated Docs and Learn instructions for current workflows and settings. Retired CSV and Dream guide links lead to the current statement-review and Memory guides. Expanded the existing 0.3.3, 0.3.31, and 0.3.32 release descriptions.'
+        ),
       ]),
       group('Fixed', [
-        item('Reliable state and dates', 'Account archive controls retain the saved server state. Chat reconnects after development remounts, notification acknowledgements avoid stale list counts, and new Goals start on the profile timezone date.'),
-        item('Research and model routing', 'DeepSeek can use direct search and fetch evidence with recorded usage. Dedicated model bindings reach the actual provider client, transaction parsing accepts injected market providers, and optional weather data no longer blocks normal operation.'),
-        item('Stable financial interactions', 'Repeated disclosure clicks preserve animation continuity. Transaction actions use native icons, row hover stays inside its intended bounds, chart typography resists Overview overrides, and light-theme separators and expected-spending colors are easier to read.'),
+        item(
+          'Account archive controls',
+          'An archived account now retains its saved archive state in account settings after it leaves the active-account list. Restoring it updates the same state.'
+        ),
+        item(
+          'Goal creation dates',
+          'New Goals use the current date in the profile timezone, including when it differs from the device or server calendar date.'
+        ),
+        item(
+          'Unread counts and acknowledgements',
+          'Filtering notifications no longer replaces the overall unread badge with a filtered-list count. Read acknowledgements, reconnects, and timestamp offsets keep the badge aligned with saved state.'
+        ),
+        item(
+          'Chat reconnection',
+          'Chat can reconnect and send again after its workspace connection is recreated. Startup also avoids rescanning history whose read position has already been initialized.'
+        ),
+        item(
+          'Interrupted Automations',
+          'Compatible interrupted runs can resume after unrelated tool-catalog updates while retaining their original model, instructions, and permissions.'
+        ),
+        item(
+          'Supporting models and transaction assistance',
+          'Supporting tasks now use their explicitly configured model. Fixed transaction-assistance failures when loading financial context.'
+        ),
+        item(
+          'Transaction editors and expandable content',
+          'Fixed crashes when opening transaction field editors or expanding daily summaries. Repeated expansion and collapse stays continuous, including References and transaction lists.'
+        ),
+        item(
+          'Notification action buttons',
+          'View, Undo, and links inside desktop notification toasts respond correctly when clicking their nested text or icons.'
+        ),
+        item(
+          'Financial chart readability',
+          'Overview no longer overrides budget-chart typography. Chart details include matching legend colors, and expected-spending markers, separators, transaction actions, and hover backgrounds are more consistent across light and dark themes.'
+        ),
+        item(
+          'Welcome and expert artwork',
+          'Welcome and privacy artwork retains its intended dark appearance in both themes. Expert cover images fill their frames without the source-image edge gutters.'
+        ),
+        item(
+          'Desktop restart and recovery',
+          'Improved update preparation and recovery, window and route restoration, and shutdown of local services. Database upgrade and backup decisions now follow the installed database state.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Component preview tooling',
+          'Updated Storybook to fix preview-origin validation in development tooling.'
+        ),
       ]),
     ]
   ),
@@ -6820,6 +6926,87 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         item(
           'Installing when an older version cannot quit',
           'If the old version is already stuck and macOS Force Quit is necessary, unfinished work may be interrupted. After it has closed, install version 0.4.1 and reopen Vestry. The fix takes effect when the new version starts.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.4.2',
+    'October 22, 2026',
+    ['Insights', 'Budgeting', 'Desktop', 'Performance'],
+    'Clearer insights and budget progress',
+    'Daily and budget insights focus on interpretation, while Monthly pace keeps overspending and forecasts in proportion. This release also improves desktop update controls, expandable payment lists, and responsiveness across the workspace.',
+    [
+      group('Highlights', [
+        item(
+          'Insights that explain rather than repeat',
+          'Daily and budget insights use the available financial context to explain what deserves attention, without repeating the visible figures. Their structure follows the evidence instead of a fixed template, and recommendations appear when they are useful.'
+        ),
+        item(
+          'Budget progress beyond the limit',
+          'Monthly pace now expands its scale when spending or its projection exceeds the budget. The 100% marker moves to its true position, Expected and Projected remain visible, and Over budget shows the actual excess. Marker gaps have rounded ends, with separate red tones for light and dark themes.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Managed instruction updates',
+          'Vestry-authored system and insight instructions can receive published updates without installing another application version. The desktop keeps a verified local copy for offline use and supports restoring an earlier published version.'
+        ),
+        item(
+          'Instruction delivery visibility',
+          'An authenticated administration dashboard distinguishes the versions each signed-in device has received from the versions it has actually used. Operators can identify pending updates and unreported accounts, compare versions, and publish or roll back changes. Receipts contain operational metadata rather than financial records or conversation content.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Quieter desktop updates',
+          'Available updates offer Install and Later in a bottom-left notification. Install waits for native preparation before restarting, while Later silences the same version for the current session. Background downloading and preparation stay quiet, and General settings continues to show update status.'
+        ),
+        item(
+          'Expandable upcoming payments',
+          'Overview previews six upcoming subscription and installment payments, then lets you expand the complete list and collapse it again. Date filtering preserves the relevant selection, and hidden rows cannot receive keyboard focus. Expert previews now appear before Weekly summary.'
+        ),
+        item(
+          'Smoother spending charts',
+          'Budget spending charts retain their proportions, colors, average line, date selection, and tooltips while resizing more efficiently during panel expansion. Keyboard focus stays on the selected chart element.'
+        ),
+        item(
+          'Faster account artwork and page loading',
+          'Account cards reuse saved artwork and parsed uploads, and changes refresh only the affected account. General settings loads the account information it needs, navigation avoids unused transaction requests, and Automation updates no longer repeat the same active query refresh.'
+        ),
+        item(
+          'Lighter interface artwork',
+          'Navigation and interface icons use a consistent lighter stroke. Financial category artwork retains its authored weight. Palette and Multicolor category pickers now link directly to Category icons settings for color editing.'
+        ),
+        item(
+          'More efficient scrolling',
+          'Scroll-edge fades update without repeatedly rendering their containing pages. Chat session grouping also avoids repeated copying while preserving the existing order.'
+        ),
+        item(
+          'Guides, privacy, and release history',
+          'Expanded Docs and Learn coverage for summaries, budgets, appearance, transaction editing, web research, and desktop updates. Privacy notices explain instruction distribution, account and device receipts, and their retention. The complete grouped 0.4.0 release record is also restored.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Safe quitting during backup and restore',
+          'Vestry now keeps backup and restore protected when an ordinary quit attempt fails. Quit Anyway is unavailable during a data operation, and the application checks again before stopping its local services.'
+        ),
+        item(
+          'Reliable insight scheduling under load',
+          'Daily and budget insights wait for an execution slot before their generation timeout starts. Closing the application or cancelling a waiting task releases capacity correctly so later insights can still run.'
+        ),
+        item(
+          'No hidden notifications from insights',
+          'Daily and budget insight completion no longer creates hidden inbox entries or redundant inbox refreshes. Your own Automations continue to send their normal completion and failure notifications.'
+        ),
+        item(
+          'Update service startup',
+          'Fixed an installed-app updater loading failure and a race that could show updates as unsupported while the service was still starting. General settings now distinguishes a development build, disabled updates, and an initialization failure.'
+        ),
+        item(
+          'Invitation request validation',
+          'Invitation requests now check field lengths after Unicode normalization, preventing a valid-looking address or source value from exceeding its storage limit.'
         ),
       ]),
     ]

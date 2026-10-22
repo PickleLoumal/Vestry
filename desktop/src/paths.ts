@@ -68,6 +68,7 @@ export interface AppConfig {
     privacyNoticeUrl?: string
     privacyRequestUrl?: string
   }
+  prompts?: { bundleUrl: string; label?: string }
   license?: { enforce?: boolean; graceDays?: number }
   updates?: {
     enabled?: boolean

@@ -1063,8 +1063,10 @@ class ModelToolLoop:
         memory_usage_recorder: Callable[[MemoryCitation], Awaitable[None]]
         | None = None,
         memory_external_context_recorder: Callable[[], Awaitable[None]] | None = None,
+        prompt_usage_recorder: Callable[[], None] | None = None,
     ) -> None:
         self._client = client
+        self._prompt_usage_recorder = prompt_usage_recorder
         self._memory_usage_recorder = memory_usage_recorder
         self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
@@ -2628,6 +2630,8 @@ class ModelToolLoop:
                                         if isinstance(provider_item, ResponseCompleted):
                                             completed_receipt = provider_item
                                         if not provider_event_observed:
+                                            if self._prompt_usage_recorder is not None:
+                                                self._prompt_usage_recorder()
                                             provider_event_observed = True
                                             active_model = candidate_model
                                             if latency_run_id_for_turn is not None:

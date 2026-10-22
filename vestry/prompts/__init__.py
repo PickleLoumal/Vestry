@@ -1,6 +1,7 @@
-"""Local prompt governance for Vestry.
+"""Registered prompt governance for Vestry.
 
-Markdown prompt files under this package are the source of truth. Runtime code
+Markdown files provide bundled defaults; compatible managed revisions are
+installed by the application lifecycle. Runtime code
 loads prompts through ids registered in ``prompts.yaml``; legacy Python
 constants exposed by runtime modules are rendered from the registry.
 """

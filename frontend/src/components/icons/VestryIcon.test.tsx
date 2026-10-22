@@ -72,7 +72,7 @@ describe('VestryIcon', () => {
   })
   it('retains the navigation pencil stroke correction inline', () => {
     const { container } = render(<NavigationIcon icon="pencil" size={16} />)
-    expect(container.querySelector('path')).toHaveAttribute('stroke-width', '1.72')
+    expect(container.querySelector('path')).toHaveAttribute('stroke-width', '1.462')
     expect(container.querySelector('svg')!.style.backgroundImage).toBe('')
   })
   it('centers the lifestyle silhouette without changing its size', () => {

@@ -3,6 +3,7 @@ import { memo, type ComponentProps } from 'react'
 import { NAVIGATION_ICON_MIGRATION } from './navigationIconMigration'
 import { VestryIcon } from './VestryIcon'
 import type { VestryIconName } from './vestryIconCatalog'
+import { systemIconArtwork, systemIconStrokeWidth } from './systemIconWeight'
 
 export type NavigationIconSource = IconSvgElement | VestryIconName
 
@@ -13,15 +14,16 @@ type Props = Omit<ComponentProps<typeof HugeiconsIcon>, 'icon' | 'ref'> & {
 }
 
 /** Temporary boundary for gradual navigation migration; unmapped symbols retain Hugeicons. */
-export const NavigationIcon = memo(function NavigationIcon({ icon, classicIcon, inheritColor = false, size = 24, className, style, ...props }: Props) {
+export const NavigationIcon = memo(function NavigationIcon({ icon, classicIcon, inheritColor = false, size = 24, className, style, strokeWidth, ...props }: Props) {
   const name = typeof icon === 'string' ? icon : NAVIGATION_ICON_MIGRATION.get(icon)
   if (!name)
     return (
       <HugeiconsIcon
-        icon={icon as IconSvgElement}
+        icon={systemIconArtwork(icon as IconSvgElement)}
         size={size}
         className={className}
         style={style}
+        strokeWidth={strokeWidth === undefined ? undefined : systemIconStrokeWidth(strokeWidth)}
         {...props}
       />
     )

@@ -1,5 +1,6 @@
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from '@hugeicons/react'
 import { forwardRef, type ForwardRefExoticComponent, type RefAttributes } from 'react'
+import { systemIconStrokeWidth } from './systemIconWeight'
 import {
   Lock as LockData,
   LayoutGrid as LayoutGridData,
@@ -86,7 +87,7 @@ function controlIcon(name: string, icon: IconSvgElement): AppIconComponent {
         ref={ref}
         icon={icon}
         size={size}
-        strokeWidth={strokeWidth}
+        strokeWidth={systemIconStrokeWidth(strokeWidth)}
         aria-hidden="true"
         {...props}
       />

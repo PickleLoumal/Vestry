@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/auth/prompt-reporting-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Prompt Reporting Session */
+        post: operations["sync_prompt_reporting_session_auth_prompt_reporting_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/automations/insights": {
         parameters: {
             query?: never;
@@ -16482,6 +16499,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    sync_prompt_reporting_session_auth_prompt_reporting_session_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     overview_insights_automations_insights_get: {
         parameters: {
             query?: never;

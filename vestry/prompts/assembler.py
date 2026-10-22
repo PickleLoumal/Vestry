@@ -1,8 +1,8 @@
-"""Compatibility wrapper around the local prompt registry.
+"""Compatibility wrapper around the registered prompt resolver.
 
 ``PromptAssembler`` is retained for older call sites, but the implementation is
-now local-file only. There is no LangFuse client, remote override, or fallback
-fetch path: runtime prompt ids must exist in ``vestry/prompts/prompts.yaml``.
+a synchronous memory read. Background synchronization owns remote updates;
+runtime prompt ids must exist in ``vestry/prompts/prompts.yaml``.
 """
 
 from __future__ import annotations

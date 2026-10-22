@@ -1941,6 +1941,7 @@ class _AdmittedTurn:
     reporting_context: LedgerReportingContext | None
     admitted_tool_names: tuple[str, ...]
     developer_context: tuple[dict[str, Any], ...] = ()
+    managed_prompt_revision: str | None = None
 
 
 def _request_tool_pool_for_turn(
@@ -2947,6 +2948,11 @@ class AgentTurnExecutor:
                 request_metadata=turn_context.to_metadata(),
                 request_ctx=request_tool_pool,
             )
+        from vestry.prompts.receipts import current_reference
+        from vestry.prompts.registry import get_prompt
+
+        managed_body = get_prompt("strategist/unified-system-v1")
+        managed_revision = current_reference("strategist/unified-system-v1")
         system_prompt = await self._build_system_prompt(
             context,
             account_schema=dependencies.bookkeeping_schema,
@@ -2959,6 +2965,9 @@ class AgentTurnExecutor:
             is_direct=False,
             tool_registry=tool_registry,
             system_prompt=system_prompt,
+            managed_prompt_revision=(
+                managed_revision if managed_body in system_prompt else None
+            ),
             recommended_skill_ids=recommended_skill_ids,
             transcript_store=dependencies.transcript_store,
             reporting_context=dependencies.reporting_context,
@@ -3040,6 +3049,7 @@ class AgentTurnExecutor:
         visible_evidence_ids = projection.evidence_ids
         contract_snapshot = contract_snapshot or IntentContractSnapshot.create(
             system_prompt=system_prompt,
+            managed_prompt_revision=admitted.managed_prompt_revision,
             active_user_request=context.request.query,
             tool_snapshot_id=tool_snapshot_id,
             provider=context.provider.name.value,
@@ -3402,8 +3412,14 @@ class AgentTurnExecutor:
             and mission_planning_gate.binding is not None
         ):
             tool_runtime_state.bind_financial_mission(mission_planning_gate.binding)
+        from vestry.prompts.receipts import record_usage
+
         loop = ModelToolLoop(
             client=context.provider.client,
+            prompt_usage_recorder=lambda: record_usage(
+                turn_context.user_id,
+                attribution.contract_snapshot.managed_prompt_revision,
+            ),
             progress_policy=(
                 LoopProgressPolicy(max_provider_turns=12)
                 if turn_context.surface == "chat_suggestions"

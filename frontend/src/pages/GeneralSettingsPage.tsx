@@ -14,7 +14,8 @@ import {
 } from '@/components/ui/grouped-form-surface'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
-import { useListAccountsAccountsGet, useUpdateLedgerLedgersLedgerIdPatch } from '@/shared/api'
+import { useUpdateLedgerLedgersLedgerIdPatch } from '@/shared/api'
+import { useAccountIdentities } from '@/shared/api/accountIdentities'
 import currencyCodes from '@/shared/currency-codes.json'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -31,7 +32,12 @@ const groupClass = `${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`
 export function GeneralSettingsPage() {
   const { me, updateProfile } = useUserAuth()
   const { currency, ledger } = useReportingCurrency()
-  const accounts = useListAccountsAccountsGet().data?.data ?? []
+  const identities = useAccountIdentities().data?.data ?? []
+  // Preserve the full roster endpoint's asset-then-liability order and scope.
+  const accounts = [
+    ...identities.filter((account) => account.type === 'asset'),
+    ...identities.filter((account) => account.type === 'liability' || account.type === 'credit_card'),
+  ]
   const updateLedger = useUpdateLedgerLedgersLedgerIdPatch()
   const client = useQueryClient()
   const [timezoneOpen, setTimezoneOpen] = useState(false)

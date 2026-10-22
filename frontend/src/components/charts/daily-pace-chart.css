@@ -9,6 +9,7 @@
 }
 
 .pace-activity-palette:focus:not(:focus-visible),
+.pace-activity-palette [data-spending-surface]:focus:not(:focus-visible),
 .pace-activity-palette .recharts-surface:focus:not(:focus-visible) {
   outline: none;
 }

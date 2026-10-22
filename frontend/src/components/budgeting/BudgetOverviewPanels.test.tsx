@@ -3,12 +3,12 @@ import { useLayoutEffect, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { BudgetOverviewPanels, useBudgetPanelLayout } from './BudgetOverviewPanels'
 
-const spring = vi.hoisted(() => ({ targets: [] as number[] }))
+const spring = vi.hoisted(() => ({ targets: [] as number[], reduced: false }))
 vi.mock('motion/react', async () => {
   const actual = await vi.importActual<typeof import('motion/react')>('motion/react')
   return {
     ...actual,
-    useReducedMotion: () => false,
+    useReducedMotion: () => spring.reduced,
     // Resolve spring endpoints immediately; jsdom cannot render intermediate layout.
     useSpring: () => {
       const value = actual.useMotionValue(0)
@@ -55,6 +55,7 @@ function Content() {
 
 beforeEach(() => {
   spring.targets.length = 0
+  spring.reduced = false
   observers.length = 0
   baseline = 400
   width = 1000
@@ -153,4 +154,16 @@ it('ignores animation height notifications but remeasures real width/wrapping ch
   expect(reads).toHaveBeenCalled()
   expect(spring.targets.at(-1)).toBe(440)
   expect(screen.getByRole('status').textContent).toBe('160')
+})
+
+it('keeps reduced-motion expansion immediate with the same endpoints', async () => {
+  spring.reduced = true
+  const { container } = render(<BudgetOverviewPanels><Content /></BudgetOverviewPanels>)
+  const row = container.firstElementChild as HTMLElement
+  await waitFor(() => expect(row.style.height).toBe('400px'))
+  fireEvent.click(screen.getByRole('button', { name: 'Toggle' }))
+  await waitFor(() => expect(row.style.height).toBe('580px'))
+  fireEvent.click(screen.getByRole('button', { name: 'Toggle' }))
+  await waitFor(() => expect(row.style.height).toBe('400px'))
+  expect(spring.targets).toEqual([])
 })

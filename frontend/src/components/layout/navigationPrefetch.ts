@@ -33,7 +33,7 @@ export async function prefetchNavigationData(
       '@/shared/api/generated/endpoints/ledgers/ledgers'
     )
     reads.push(warm(getListLedgersLedgersGetQueryOptions()))
-    if (pathname === '/quant') {
+    if (pathname === '/quant' || pathname === '/settings/general') {
       const { accountIdentitiesQueryOptions } = await import('@/shared/api/accountIdentities')
       reads.push(warm(accountIdentitiesQueryOptions()))
     } else {
@@ -56,16 +56,6 @@ export async function prefetchNavigationData(
           : getPeriodDates(period, timezone)
       if (range?.start && range.end) {
         reads.push(warm(api.overviewPeriodQueryOptions(range.start, range.end)))
-        reads.push(
-          warm(
-            api.transactionsListQueryOptions({
-              page: 1,
-              limit: 10,
-              startDate: range.start,
-              endDate: range.end,
-            })
-          )
-        )
       }
     } else if (pathname === '/accounts') {
       const range = rollingMonthDates(timezone)

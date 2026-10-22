@@ -706,8 +706,8 @@ export const learnChapters: LearnChapter[] = [
           {
             title: "Review plans under their actual definitions",
             paragraphs: [
-              "Select the applicable budget month and keep category and tag allocations as parallel views. Review Goal health separately from funding and distinguish current partial observations from complete months.",
-              "If two displays differ, align their period, currency, record coverage, and method before proposing a correction.",
+              "Select the applicable budget month and keep category and tag allocations as parallel views. Spending trend compares full months with spending through the equivalent day; its Average is a mean, while future-month estimates use the median of recent completed months. Review Goal health separately from funding.",
+              "Weekly summary reviews the last seven days, and Budget insight assesses the current month using category pressure, cash reserves, and upcoming payments. They keep those scopes when you review an older month. If two displays differ, align their period, currency, record coverage, and method before proposing a correction.",
             ],
           },
           {

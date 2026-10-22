@@ -1,7 +1,7 @@
 ---
 title: AI usage and Analytics
 description: Inspect recorded requests, tokens, provider costs, and expandable request groups in one date range.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-10-22
 ---
 
 Open **Settings → Analytics**. The route remains `/settings/ai-usage`. For a monthly overview and model distribution, use [Plan & usage](/docs/models-and-usage/plan-usage).
@@ -18,13 +18,15 @@ A date filter selects records in that period; it does not delete older usage. Wa
 
 ## Summary and token activity
 
-The summary shows **Requests**, **Total tokens**, and **Provider cost**. Requests counts individual recorded model calls, even when several calls appear as one expandable row below.
+The summary shows **Requests**, **Total tokens**, and **Provider cost**. Requests counts individual recorded calls, even when several calls appear as one expandable row below.
 
 The token chart distinguishes input, cached input, output, and reasoning where the provider records them. Its **Input** segment subtracts cached input from the recorded input total; **Cached input** shows that portion separately. Cached tokens can be a subset of input and reasoning can be included in output; do not add every displayed category to recompute the total. Missing token detail is not proof that the model performed no reasoning.
 
 <span id="understand-tokens-and-costs" />
 
 ## Provider cost
+
+DeepSeek web search and page reads have their own request-based usage and costs. They are recorded separately from the model tokens used to interpret the retrieved content; a web request with no model tokens can still have a charge.
 
 Vestry uses provider-reported costs when available and can estimate supported requests using the rate applicable when the request occurred. Earlier activity is not simply repriced with today's catalog. Some records still have no usable cost.
 

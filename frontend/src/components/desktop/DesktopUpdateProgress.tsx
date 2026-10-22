@@ -1,5 +1,8 @@
+import { VestryIcon } from '@/components/icons/VestryIcon'
+import { Button } from '@/components/ui/Button'
 import type { DesktopUpdateStatus } from '@/types/vestry-desktop'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 function newerStatus(
   current: DesktopUpdateStatus | null,
@@ -34,73 +37,143 @@ export function DesktopUpdateProgress() {
   return <DesktopUpdateProgressView status={status} />
 }
 
+const UPDATE_TOAST_ID = 'desktop-update'
+
+const UPDATE_TOAST_OPTIONS = {
+  id: UPDATE_TOAST_ID,
+  position: 'bottom-left' as const,
+  duration: Number.POSITIVE_INFINITY,
+  action: undefined,
+  cancel: undefined,
+  onDismiss: undefined,
+  icon: undefined,
+}
+
+function showUpdatePrompt(onInstall: () => void, onLater: () => void) {
+  toast('New Version is available', {
+    ...UPDATE_TOAST_OPTIONS,
+    onDismiss: onLater,
+    icon: (
+      <VestryIcon
+        name="gifts"
+        usage="category"
+        mode="multicolor"
+        respectPreference={false}
+        size={18}
+      />
+    ),
+    description: undefined,
+    action: (
+      <Button size="xs" onClick={onInstall}>
+        Install
+      </Button>
+    ),
+    cancel: (
+      <Button size="xs" variant="outline" onClick={onLater}>
+        Later
+      </Button>
+    ),
+  })
+}
+
 export function DesktopUpdateProgressView({
   status,
 }: {
   status: DesktopUpdateStatus | null
 }) {
-  if (status?.phase === 'draining' || status?.phase === 'handing-off')
-    return (
-      <aside
-        aria-live="polite"
-        className="fixed bottom-5 right-5 z-[500] rounded-2xl border border-border bg-background px-4 py-3 shadow-lg"
-      >
-        <p className="text-sm">
-          {status.phase === 'draining'
-            ? 'Finishing current work before restarting…'
-            : 'Restarting Vestry…'}
-        </p>
-      </aside>
-    )
-  if (status?.phase === 'ready')
-    return (
-      <aside
-        aria-live="polite"
-        className="fixed bottom-5 right-5 z-[500] rounded-2xl border border-border bg-background px-4 py-3 shadow-lg"
-      >
-        <p className="text-sm">Vestry {status.version} will update when you quit.</p>
-        <button
-          type="button"
-          className="mt-2 text-sm font-medium underline"
-          onClick={() => {
-            void window.vestryDesktop?.installUpdate().catch(() => undefined)
-          }}
-        >
-          Restart to Update
-        </button>
-      </aside>
-    )
-  if (status?.phase !== 'downloading') return null
-  const percent = Math.round(status.percent)
+  const deferredVersions = useRef(new Set<string>())
+  const requestedVersion = useRef<string | null>(null)
+  const installing = useRef(false)
 
-  return (
-    <aside
-      aria-live="polite"
-      className="pointer-events-none fixed bottom-5 right-5 z-[500] w-[min(22rem,calc(100vw-2rem))] rounded-2xl border border-border bg-background/95 px-4 py-3.5 shadow-[0_12px_36px_rgba(0,0,0,calc(0.12*var(--shadow-strength)))] backdrop-blur-xl"
-    >
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="text-sm font-medium tracking-[-0.01em] text-foreground">
-          Downloading Vestry {status.version}
-        </p>
-        <span className="text-xs font-medium tabular-nums text-muted-foreground">{percent}%</span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label={`Downloading Vestry ${status.version}`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        tabIndex={0}
-        className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"
-      >
-        <div
-          className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      <p className="mt-2 text-xs leading-5 text-muted-foreground">
-        You can keep using Vestry while the signed update downloads.
-      </p>
-    </aside>
+  const showFailure = useCallback(() => {
+    requestedVersion.current = null
+    installing.current = false
+    toast.error('Could not update Vestry', {
+      ...UPDATE_TOAST_OPTIONS,
+      description: 'Please try again from Settings → General → Updates.',
+    })
+  }, [])
+  const install = useCallback(() => {
+    const desktop = window.vestryDesktop
+    if (!desktop || installing.current) return
+    installing.current = true
+    requestedVersion.current = null
+    toast('Preparing to restart Vestry…', { ...UPDATE_TOAST_OPTIONS, description: undefined })
+    void desktop
+      .installUpdate()
+      .catch(showFailure)
+      .finally(() => {
+        installing.current = false
+      })
+  }, [showFailure])
+  const requestInstall = useCallback(() => {
+    if (!status || !('version' in status)) return
+    if (status.phase === 'ready') return install()
+    if (requestedVersion.current === status.version) return
+    requestedVersion.current = status.version
+    void window.vestryDesktop?.checkForUpdates().catch(showFailure)
+  }, [status, install, showFailure])
+
+  useEffect(
+    () => () => {
+      toast.dismiss(UPDATE_TOAST_ID)
+    },
+    []
   )
+
+  useEffect(
+    function syncUpdateNotification() {
+      if (!status) return
+      switch (status.phase) {
+        case 'idle':
+        case 'checking':
+          requestedVersion.current = null
+          toast.dismiss(UPDATE_TOAST_ID)
+          return
+        case 'downloading':
+        case 'staging':
+          toast.dismiss(UPDATE_TOAST_ID)
+          return
+        case 'failed':
+          showFailure()
+          return
+      }
+      const { version, phase } = status
+      if (phase === 'ready' && requestedVersion.current === version) {
+        install()
+        return
+      }
+      if (phase === 'draining' || phase === 'handing-off') {
+        toast(
+          phase === 'draining' ? 'Finishing current work before restarting…' : 'Restarting Vestry…',
+          {
+            ...UPDATE_TOAST_OPTIONS,
+            description: undefined,
+          }
+        )
+        return
+      }
+      if (deferredVersions.current.has(version)) {
+        toast.dismiss(UPDATE_TOAST_ID)
+        return
+      }
+      // Sonner also calls onDismiss for programmatic dismissal. Invalidate
+      // this prompt on a phase transition so hiding it never means "Later".
+      let promptActive = true
+      const later = () => {
+        if (!promptActive) return
+        promptActive = false
+        deferredVersions.current.add(version)
+        requestedVersion.current = null
+        toast.dismiss(UPDATE_TOAST_ID)
+      }
+      showUpdatePrompt(requestInstall, later)
+      return () => {
+        promptActive = false
+      }
+    },
+    [status, install, requestInstall, showFailure]
+  )
+
+  return null
 }

@@ -139,6 +139,49 @@ def test_create_access_request_rejects_control_characters_in_source(
     create_mock.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"email": _email("\u0130" * 155)},
+        {"email": _email("founder"), "source": "\u0130" * 33},
+    ],
+)
+def test_create_access_request_rejects_normalized_storage_overflow(
+    monkeypatch, fields
+) -> None:
+    create_mock = AsyncMock(
+        return_value=AccessRequestResult(record=_record(), created=True)
+    )
+    monkeypatch.setattr(landing.LandingAccessRequestRepository, "create", create_mock)
+
+    response = TestClient(_app()).post("/landing/access-requests", json=fields)
+
+    assert response.status_code == 422, response.text
+    create_mock.assert_not_awaited()
+
+
+def test_create_access_request_accepts_normalized_storage_boundaries(
+    monkeypatch,
+) -> None:
+    create_mock = AsyncMock(
+        return_value=AccessRequestResult(record=_record(), created=True)
+    )
+    monkeypatch.setattr(landing.LandingAccessRequestRepository, "create", create_mock)
+    # U+0130 lowercases to two code points; the normalized values exactly fit
+    # PostgreSQL's 320-character email key and 64-character source columns.
+    email = _email("\u0130" * 154)
+    source = "\u0130" * 32
+
+    response = TestClient(_app()).post(
+        "/landing/access-requests", json={"email": email, "source": source}
+    )
+
+    assert response.status_code == 200, response.text
+    kwargs = create_mock.await_args.kwargs
+    assert kwargs["email"] == email
+    assert kwargs["source"] == source.lower()
+
+
 def test_admin_list_requires_auth(monkeypatch) -> None:
     list_mock = AsyncMock(return_value=([], 0))
     monkeypatch.setattr(

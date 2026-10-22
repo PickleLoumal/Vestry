@@ -40256,3 +40256,9 @@ export const OverviewInsightsAutomationsInsightsGetResponse = zod.object({
     ),
   }),
 })
+
+export const SyncPromptReportingSessionAuthPromptReportingSessionPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const SyncPromptReportingSessionAuthPromptReportingSessionPostResponse = zod.void()

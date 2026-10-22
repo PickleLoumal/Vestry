@@ -3,8 +3,12 @@ export function budgetPaceRulerGeometry(
   width: number,
   dpr: number,
   left: number,
-  actualRatio: number
+  actualRatio: number,
+  projectedRatio?: number | null
 ) {
+  const finiteRatio = (value: number | null | undefined) =>
+    value != null && Number.isFinite(value) ? Math.max(0, value) : 0
+  const maxRatio = Math.max(1, finiteRatio(actualRatio), finiteRatio(projectedRatio))
   const scale = dpr > 0 ? dpr : 1
   const origin = (Math.round(left * scale) - left * scale) / scale
   const tickWidth = Math.max(1, Math.round(2 * scale)) / scale
@@ -12,7 +16,7 @@ export function budgetPaceRulerGeometry(
   const position = (ratio: number) =>
     origin +
     tickWidth / 2 +
-    Math.round(Math.min(1, Math.max(0, ratio)) * (endX - origin) * scale) / scale
+    Math.round(Math.min(1, finiteRatio(ratio) / maxRatio) * (endX - origin) * scale) / scale
   const actualLeft = position(Number.isFinite(actualRatio) ? actualRatio : 0) - tickWidth / 2
   const segment = (start: number, end: number, includeStart: boolean) => {
     const span = Math.round((end - start) * scale)
@@ -40,7 +44,7 @@ export function budgetPaceRulerGeometry(
     const index = markerIndex(ratio)
     return index == null ? undefined : positions[index] + tickWidth / 2
   }
-  return { tickWidth, ticks, remainingTicks, endX, position, markerIndex, markerCenter }
+  return { tickWidth, ticks, remainingTicks, endX, maxRatio, position, markerIndex, markerCenter }
 }
 
 export type BudgetPaceRulerGeometry = ReturnType<typeof budgetPaceRulerGeometry>
