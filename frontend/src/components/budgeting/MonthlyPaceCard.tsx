@@ -440,9 +440,11 @@ function getProjectedMarkerRatio(pace: BudgetPlanPace, totalAmount: number): num
 export function MonthlyPaceCard({
   plan,
   className,
+  insight,
 }: {
   plan: BudgetPlanResponse
   className?: string
+  insight?: ReactNode
 }) {
   const pace = plan.pace
   const actualPct = clampPercent(pace.actual_pct)
@@ -453,13 +455,24 @@ export function MonthlyPaceCard({
 
   return (
     <section
-      className={cn('flex min-w-0 flex-col', className)}
+      data-slot="budget-monthly-pace"
+      className={cn('flex min-w-0 flex-col [font-family:var(--font-family-sans)]', className)}
       aria-labelledby="budgeting-monthly-pace-heading"
     >
-      <OverviewSectionTitle id="budgeting-monthly-pace-heading">Monthly pace</OverviewSectionTitle>
+      <OverviewSectionTitle
+        id="budgeting-monthly-pace-heading"
+        className="font-[family-name:inherit]"
+      >
+        Monthly pace
+      </OverviewSectionTitle>
       <MetricCard
         padding="md"
-        className={cn('relative w-full flex-1', OVERVIEW_OUTER_CARD_SHADOW_CLASS)}
+        data-budget-panel-static
+        className={cn(
+          'relative w-full',
+          insight ? 'z-10 shrink-0' : 'flex-1',
+          OVERVIEW_OUTER_CARD_SHADOW_CLASS
+        )}
         contentClassName="p-5"
       >
         <div className="flex min-w-0 flex-col">
@@ -540,19 +553,9 @@ export function MonthlyPaceCard({
               ))}
             </dl>
           </div>
-          <section
-            className="mt-5 min-h-28 border-t border-border/50 pt-4"
-            aria-labelledby="budgeting-insight-heading"
-          >
-            <h3
-              id="budgeting-insight-heading"
-              className="text-xs font-medium text-muted-foreground"
-            >
-              AI insight
-            </h3>
-          </section>
         </div>
       </MetricCard>
+      {insight}
     </section>
   )
 }

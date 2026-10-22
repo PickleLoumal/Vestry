@@ -1,0 +1,47 @@
+.budget-insight-body[data-fade="true"] {
+  /* Codex's horizontal-scroll-fade-mask-eased profile, rotated to the bottom.
+     Fade only the text viewport so the card surface and Updated stay intact. */
+  --budget-insight-edge-fade: 1.5rem;
+  --budget-insight-edge-mask: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--budget-insight-edge-fade)),
+    #000000f4 calc(100% - var(--budget-insight-edge-fade) * 0.875),
+    #000000d7 calc(100% - var(--budget-insight-edge-fade) * 0.75),
+    #000000ae calc(100% - var(--budget-insight-edge-fade) * 0.625),
+    #00000080 calc(100% - var(--budget-insight-edge-fade) * 0.5),
+    #00000051 calc(100% - var(--budget-insight-edge-fade) * 0.375),
+    #00000028 calc(100% - var(--budget-insight-edge-fade) * 0.25),
+    #0000000b calc(100% - var(--budget-insight-edge-fade) * 0.125),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--budget-insight-edge-mask);
+  mask-image: var(--budget-insight-edge-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.budget-insight-card {
+  /* The outline fades in below the overlapping pace card, instead of starting
+     as two vertical strokes at its rounded bottom corners. */
+  box-shadow: 0 1px 2px -1px rgba(0, 0, 0, calc(0.035 * var(--shadow-strength))), 0 6px 16px -12px
+    rgba(0, 0, 0, calc(0.16 * var(--shadow-strength)));
+}
+
+.budget-insight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    to bottom,
+    transparent 12px,
+    rgb(var(--surface-edge-rgb) / 0.035) 64px
+  );
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}

@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useState } from 'react'
+import { type ReactElement, type SVGProps, useId, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -12,6 +12,13 @@ import {
 import './daily-pace-chart.css'
 
 type PaceRow = { date: string; [key: string]: unknown }
+
+// Recharts forwards these SVG attributes, although its chart typings omit them.
+// A height resize must not uniformly shrink and recenter the x axis while the
+// CSS viewport leads the asynchronously updated viewBox.
+const CHART_SURFACE_PROPS = {
+  preserveAspectRatio: 'none',
+} satisfies Pick<SVGProps<SVGSVGElement>, 'preserveAspectRatio'>
 
 function activityRows(
   data: PaceRow[],
@@ -202,6 +209,7 @@ export function DailyPaceChart({
       onResize={activity ? setContainerWidth : undefined}
     >
       <BarChart
+        {...CHART_SURFACE_PROPS}
         data={activity ? activityRows(data, actualKey, projectedKey, comparisonKey, today) : data}
         accessibilityLayer
         className={

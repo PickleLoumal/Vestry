@@ -1,9 +1,10 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { BudgetOverview } from '@/components/budgeting/BudgetOverview'
 import { BudgetPaceKpiRow } from '@/components/budgeting/BudgetPaceKpiRow'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
 import { BudgetUtilizationHistory } from '@/components/budgeting/BudgetUtilizationHistory'
 import { CategoryBudgetForecast } from '@/components/budgeting/CategoryBudgetForecast'
-import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
+import { setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
@@ -26,7 +27,7 @@ import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSu
 import { Skeleton } from '@/components/ui/skeleton'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { VestrySelection } from '@/components/ui/vestry-selection-menu'
-import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
+import { getLocalMonthKey, useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
@@ -154,7 +155,7 @@ export function BudgetingPage() {
     useReportingCurrency()
   const currentMonth = getLocalMonthKey(new Date(), timezone)
   const [selectedMonth, setSelectedMonth] = useState(currentMonth)
-  const budgetAsOfDate = getLocalDateKey(new Date(), timezone)
+  const budgetAsOfDate = useLocalDateKey(timezone)
   const planQuery = useBudgetPlan(selectedMonth, { asOfDate: budgetAsOfDate })
   const savePlan = useSaveBudgetPlan()
   const planResult = planQuery.data ?? null
@@ -428,14 +429,7 @@ export function BudgetingPage() {
                   </Alert>
                 ) : null}
 
-                <div className="grid min-w-0 items-stretch gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
-                  <BudgetUtilizationHistory
-                    timezone={timezone}
-                    selectedMonth={selectedMonth}
-                    onSelectMonth={setSelectedMonth}
-                  />
-                  <MonthlyPaceCard plan={plan} />
-                </div>
+                <BudgetOverview plan={plan} onSelectMonth={setSelectedMonth} />
 
                 <section aria-labelledby="budgeting-tag-allocations-heading">
                   <OverviewSectionTitle id="budgeting-tag-allocations-heading">

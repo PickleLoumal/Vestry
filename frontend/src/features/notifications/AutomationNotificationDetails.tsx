@@ -5,6 +5,10 @@ import { lazy, Suspense } from 'react'
 import { Button } from '@/components/ui/Button'
 import { VestryCard } from '@/components/ui/VestryCard'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
+import {
+  SUMMARY_CARD_SURFACE_CLASS,
+  SUMMARY_CARD_SURFACE_STYLE,
+} from '@/components/ui/summaryCardSurface'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { listAutomationRuns } from '@/features/automations/api'
@@ -80,15 +84,11 @@ export function AutomationNotificationDetails({ item }: { item: Notification }) 
       {run?.result?.summary?.trim() && (
         <VestryCard
           className={cn(
-            'mt-6 bg-[#f1f1f1] [--summary-glow:rgba(255,255,255,0.85)] dark:bg-[#111111] dark:[--summary-glow:rgba(255,255,255,0.05)] px-6 py-10 sm:-mx-6 sm:px-8 sm:py-12 lg:-mx-8',
+            'mt-6 px-6 py-10 sm:-mx-6 sm:px-8 sm:py-12 lg:-mx-8',
+            SUMMARY_CARD_SURFACE_CLASS,
             OVERVIEW_OUTER_CARD_SHADOW_CLASS
           )}
-          style={{
-            backgroundImage:
-              'radial-gradient(ellipse 45% 65% at 50% 100%, var(--summary-glow), transparent 100%)',
-            backgroundOrigin: 'border-box',
-            backgroundClip: 'border-box',
-          }}
+          style={SUMMARY_CARD_SURFACE_STYLE}
         >
           <p className="whitespace-pre-wrap text-sm font-medium leading-relaxed text-black dark:text-white">
             {run.result.summary}

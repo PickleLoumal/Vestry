@@ -11,6 +11,11 @@
   --budget-pace-over-budget: #dc2626;
 }
 
+:root:not(.dark) .budget-pace-ruler-visual,
+:root:not(.dark) .budget-pace-legend {
+  --budget-pace-expected: #10b981;
+}
+
 .budget-progress-legend.budget-pace-legend {
   display: flex;
   flex-wrap: wrap;

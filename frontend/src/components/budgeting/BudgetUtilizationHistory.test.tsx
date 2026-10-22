@@ -102,9 +102,9 @@ describe('BudgetUtilizationHistory', () => {
       </QueryClientProvider>
     )
 
-    expect(screen.getByText('Budget history')).toBeInTheDocument()
+    expect(screen.getByText('Spending trend')).toBeInTheDocument()
     expect(
-      screen.queryByRole('group', { name: 'Budget history date range' })
+      screen.queryByRole('group', { name: 'Spending trend date range' })
     ).not.toBeInTheDocument()
     expect(screen.getByText('Feb 2026 – Jan 2027')).toBeInTheDocument()
     await waitFor(() => {

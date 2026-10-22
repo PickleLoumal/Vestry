@@ -9,6 +9,8 @@ import { SET_MONTHLY_BUDGET_CHAT_PREFILL } from '@/components/budgeting/MonthlyP
 import { budgetPeriodTransactionsQuery } from '@/components/budgeting/budgetPeriodTransactionsQuery'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 
+vi.mock('@/components/budgeting/BudgetInsight', () => ({ BudgetInsight: () => null }))
+
 const budgetPlanMocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
   useBudgetHistory: vi.fn(),
@@ -263,6 +265,11 @@ describe('BudgetingPage', () => {
   const deleteMutateAsync = vi.fn()
 
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
     savePlanMutateAsync.mockReset()
     upsertMutateAsync.mockReset()
     deleteMutateAsync.mockReset()
@@ -427,7 +434,7 @@ describe('BudgetingPage', () => {
         'Enter a global monthly budget, then save it for this month or as a template.'
       )
     ).not.toBeInTheDocument()
-    expect(screen.getByText('Budget history')).toBeInTheDocument()
+    expect(screen.getByText('Spending trend')).toBeInTheDocument()
   })
 
   it('links Set for you to a new chat with the monthly budget prefill', async () => {
@@ -524,7 +531,7 @@ describe('BudgetingPage', () => {
     await renderBudgetingPage()
 
     expect(screen.queryByText('Position')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'AI insight' })).toBeInTheDocument()
+    expect(screen.queryByText('AI insight')).not.toBeInTheDocument()
     expect(screen.queryByText(/Runs out around/)).not.toBeInTheDocument()
     expect(screen.queryByText(/run-out risk/)).not.toBeInTheDocument()
   })
