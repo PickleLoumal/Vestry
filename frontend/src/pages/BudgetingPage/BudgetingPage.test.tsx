@@ -52,7 +52,8 @@ vi.mock('@/shared/api/budgetPlan', () => ({
   useSaveBudgetPlan: budgetPlanMocks.useSaveBudgetPlan,
 }))
 
-vi.mock('recharts', () => ({
+vi.mock('recharts', async () => ({
+  getNiceTickValues: (await vi.importActual<typeof import('recharts')>('recharts')).getNiceTickValues,
   Bar: ({ children }: { children?: ReactNode }) => <g>{children}</g>,
   BarChart: ({ children }: { children: ReactNode }) => <svg aria-hidden="true">{children}</svg>,
   CartesianGrid: () => null,

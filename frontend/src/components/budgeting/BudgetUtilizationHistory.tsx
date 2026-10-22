@@ -1,5 +1,5 @@
 import { useBudgetUtilizationHistory } from '@/components/budgeting/useBudgetUtilizationHistory'
-import { DailyPaceChart } from '@/components/charts/daily-pace-chart'
+import { BudgetSpendingChart } from './BudgetSpendingChart'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
@@ -283,17 +283,10 @@ export function BudgetUtilizationHistory({
             className={cn('mt-4 w-full', embedded ? 'h-52' : 'min-h-52 flex-1')}
             aria-label="Monthly spending: previous 6 months, current month and next 5 months"
           >
-            <DailyPaceChart
+            <BudgetSpendingChart
               data={rows}
-              actualKey="actual"
-              projectedKey="projected"
-              comparisonKey="comparable"
-              appearance="activity"
               today={currentMonth}
               pace={averageSpent}
-              blueToday
-              showDateAxis
-              allDateTicks
               dateFormatter={shortMonth}
               onSelectDate={onSelectMonth}
               dateLabel={longMonth}
