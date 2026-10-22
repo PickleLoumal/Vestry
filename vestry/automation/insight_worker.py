@@ -266,21 +266,44 @@ class AutomationInsightWorker:
         # A cold Overview has one budget and seven independent daily summaries.
         self.slots = asyncio.Semaphore(8)
         self.on_finished = on_finished
+        self._closed = False
 
     async def dispatch(self, request: AutomationDispatchRequest) -> bool:
-        task = asyncio.create_task(
-            self._execute(request),
-            name=f"automation-insight:{request.automation_run_id}",
-        )
+        if self._closed:
+            return False
+        # Backpressure the scheduler before accepting another leased run. Its
+        # serial dispatcher can wait for at most one execution (90s), below the
+        # five-minute lease, without accumulating tasks or spending their timer.
+        await self.slots.acquire()
+        if self._closed:
+            self.slots.release()
+            return False
+        execution = self._execute(request)
+        try:
+            task = asyncio.create_task(
+                execution, name=f"automation-insight:{request.automation_run_id}"
+            )
+        except BaseException:
+            execution.close()
+            self.slots.release()
+            raise
         self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
+        task.add_done_callback(self._finished)
         return True
+
+    def _finished(self, task: asyncio.Task) -> None:
+        # A done callback also runs if cancellation precedes the coroutine's
+        # first instruction; a coroutine finally block cannot cover that case.
+        self.tasks.discard(task)
+        self.slots.release()
+        if self.on_finished is not None:
+            self.on_finished()
 
     async def _execute(self, request: AutomationDispatchRequest) -> None:
         with ledger_owner_scope(request.user_id):
             try:
                 # Reads, provider and publication stay below the scheduler lease.
-                async with asyncio.timeout(90), self.slots:
+                async with asyncio.timeout(90):
                     credentials = await load_actor_provider_credentials(request.user_id)
                     scope = request.input_scope or {}
                     with (
@@ -318,13 +341,9 @@ class AutomationInsightWorker:
                 await self.service.fail_attempt(
                     chat_run_id=request.chat_run_id, error=str(exc)
                 )
-            finally:
-                # Same-day refreshes may be waiting on this lease. Do not leave
-                # them asleep until the scheduler's next polling interval.
-                if self.on_finished is not None:
-                    self.on_finished()
 
     async def close(self) -> None:
+        self._closed = True
         pending = tuple(self.tasks)
         for task in pending:
             task.cancel()
