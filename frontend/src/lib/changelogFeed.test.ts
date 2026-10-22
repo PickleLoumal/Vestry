@@ -44,11 +44,16 @@ describe('changelog feed contract', () => {
 
   it('selects the newest three even from unordered input, preserving publisher order for same-day entries', async () => {
     const feed = getChangelogFeed()
-    const expected = feed.items.slice(0, 3).map((item) => item.title)
-    // Older entries arrive first; two latest entries share a publication date.
+    const dates = ['2026-01-04', '2026-01-03', '2026-01-03', '2026-01-01']
+    const items = feed.items.slice(0, 4).map((item, index) => ({
+      ...item,
+      date_published: `${dates[index]}T00:00:00.000Z`,
+    }))
+    const expected = items.slice(0, 3).map((item) => item.title)
+    // Keep the same-day publisher order while moving the older entry first.
     respond({
       ...feed,
-      items: [...feed.items.slice(3), ...feed.items.slice(0, 3)],
+      items: [items[3], ...items.slice(0, 3)],
     })
     const snapshot = await fetchRecentChangelog()
     expect(snapshot.releases.map((item) => item.title)).toEqual(expected)
