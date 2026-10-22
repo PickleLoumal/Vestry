@@ -19,7 +19,7 @@ const toastMocks = vi.hoisted(() => ({
 
 const apiMocks = vi.hoisted(() => ({
   useListLedgersLedgersGet: vi.fn(),
-  useListAccountsAccountsGet: vi.fn(),
+  useAccountIdentities: vi.fn(),
   mutateAsync: vi.fn(),
 }))
 
@@ -41,9 +41,9 @@ vi.mock('sonner', () => ({
 }))
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }))
+vi.mock('@/shared/api/accountIdentities', () => ({ useAccountIdentities: apiMocks.useAccountIdentities }))
 vi.mock('@/shared/api', () => ({
   useListLedgersLedgersGet: apiMocks.useListLedgersLedgersGet,
-  useListAccountsAccountsGet: apiMocks.useListAccountsAccountsGet,
   useUpdateLedgerLedgersLedgerIdPatch: () => ({
     mutateAsync: apiMocks.mutateAsync,
   }),
@@ -71,9 +71,9 @@ describe('GeneralSettingsPage', () => {
     authMocks.uploadAvatar.mockReset()
     toastMocks.success.mockReset()
     apiMocks.useListLedgersLedgersGet.mockReset()
-    apiMocks.useListAccountsAccountsGet.mockReset()
+    apiMocks.useAccountIdentities.mockReset()
     apiMocks.mutateAsync.mockReset()
-    apiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
+    apiMocks.useAccountIdentities.mockReturnValue({ data: { data: [] } })
   })
 
   it('persists the icon style selected from Appearance settings', async () => {
@@ -101,9 +101,15 @@ describe('GeneralSettingsPage', () => {
         ],
       },
     })
-    apiMocks.useListAccountsAccountsGet.mockReturnValue({
+    apiMocks.useAccountIdentities.mockReturnValue({
       data: {
-        data: [{ currency_code: 'HKD' }, { currency_code: 'CNY' }],
+        data: [
+          { type: 'credit_card', currency_code: 'EUR' },
+          { type: 'asset', currency_code: 'HKD' },
+          { type: 'asset', currency_code: 'CNY' },
+          { type: 'liability', currency_code: 'GBP' },
+          { type: 'income', currency_code: 'CHF' },
+        ],
       },
     })
 
@@ -123,6 +129,7 @@ describe('GeneralSettingsPage', () => {
     expect(screen.getByRole('button', { name: 'CNY' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'USD' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'EUR' })).toBeInTheDocument()
+    expect([...document.querySelectorAll('[data-currency-option]')].slice(0, 4).map((option) => option.getAttribute('aria-label'))).toEqual(['HKD', 'CNY', 'EUR', 'GBP'])
   })
 
   it('finishes saving before reports refresh and invalidates each family once', async () => {
@@ -211,7 +218,7 @@ describe('GeneralSettingsPage', () => {
 
 it('switches global typography and retains weight when switching back to Inter', async () => {
   apiMocks.useListLedgersLedgersGet.mockReturnValue({ data: { items: [] } })
-  apiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
+  apiMocks.useAccountIdentities.mockReturnValue({ data: { data: [] } })
   render(<AppearanceSettingsPage />)
   const user = userEvent.setup()
   await user.click(screen.getByRole('combobox', { name: 'Font', exact: true }))
@@ -229,7 +236,7 @@ it('switches global typography and retains weight when switching back to Inter',
 
 it('keeps appearance controls out of General', () => {
   apiMocks.useListLedgersLedgersGet.mockReturnValue({ data: { items: [] } })
-  apiMocks.useListAccountsAccountsGet.mockReturnValue({ data: { data: [] } })
+  apiMocks.useAccountIdentities.mockReturnValue({ data: { data: [] } })
   renderGeneralPage()
   for (const name of ['Appearance', 'Icon style', 'Font', 'Font weight']) {
     expect(screen.queryByRole('combobox', { name, exact: true })).not.toBeInTheDocument()

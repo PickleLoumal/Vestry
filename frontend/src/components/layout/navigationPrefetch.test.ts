@@ -36,6 +36,18 @@ describe('navigation first-screen queries', () => {
     await prefetchNavigationData(value, '/quant', 'Asia/Hong_Kong', 'user')
     expect(fetcher.mock.calls.some(([url]) => url === '/accounts/identities')).toBe(true)
     expect(fetcher.mock.calls.some(([url]) => url === '/accounts/')).toBe(false)
+    expect(fetcher.mock.calls.some(([url]) => url.startsWith('/transactions/list'))).toBe(false)
+  })
+
+  it('warms the same lightweight currency roster used by General settings', async () => {
+    const value = client()
+    await prefetchNavigationData(value, '/settings/general', 'Asia/Hong_Kong', 'user')
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining(['/accounts/identities']))
+    expect(fetcher.mock.calls.some(([url]) => url === '/accounts/')).toBe(false)
+    const { accountIdentitiesQueryOptions } = await import('@/shared/api/accountIdentities')
+    const count = fetcher.mock.calls.length
+    await value.fetchQuery(accountIdentitiesQueryOptions())
+    expect(fetcher).toHaveBeenCalledTimes(count)
   })
 
   it('warms the saved custom range, filters and page using the same cache entry as the page', async () => {
