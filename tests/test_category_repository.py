@@ -475,7 +475,7 @@ def test_category_icon_catalog_matches_shipped_library() -> None:
     from vestry.ledger.repositories.category import _coerce_category_icon_key
 
     shipped_ids = set()
-    for edition in ("edition59", "edition62"):
+    for edition in ("edition59", "edition62", "interface-controls"):
         manifest = json.loads(
             (
                 Path(__file__).parents[1]

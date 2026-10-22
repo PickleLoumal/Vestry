@@ -1,4 +1,4 @@
-"""Stable category artwork IDs from the approved Edition59 and Edition62 manifests."""
+"""Stable artwork IDs from the approved icon library manifests."""
 
 VESTRY_CATEGORY_ICON_IDS = frozenset(
     [
@@ -242,6 +242,8 @@ VESTRY_CATEGORY_ICON_IDS = frozenset(
         "ui_loading",
         "ui_log_out",
         "ui_menu",
+        "ui_expand_diagonal",
+        "ui_collapse_diagonal",
         "ui_more",
         "ui_pinned",
         "ui_profile",

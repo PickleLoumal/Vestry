@@ -1,12 +1,12 @@
 # Vestry icon library
 
-The active catalog is Edition59 plus Edition62 additions (267 symbols); see EDITION62.md and EDITION59.md. Edition52 sources and the original import record below are retained.
+The active catalog is Edition59 plus Edition62 additions and the supplied interface controls (269 symbols); see EDITION62.md and EDITION59.md. Edition52 sources and the original import record below are retained.
 
 The complete supplied archive is preserved in `public/icons/vestry/edition52`, including its manifest, source, export script, HTML catalog and PDF. All 2,360 SVGs were SHA256-checked against the manifest on import. Original stable IDs and the historical `transport` entry are retained.
 
 Use `<VestryIcon name="housing" />`. Modes: automatic, monochrome, hierarchical, palette and multicolor. `appearance` optionally overrides the app theme. Default: multicolor, 24px. `label` gives a standalone icon an accessible name; otherwise icons are decorative. Original fixed 600 weight is preserved. All icons render as inline React SVG nodes; gradients, masks and clip paths get instance-local IDs via useId. Monochrome inherits currentColor while preserving mask luminance. No background images or SVG image references are used.
 
-`vestryIconCatalog.ts` provides all 267 typed IDs and metadata. Settings → Category icons searches and previews the complete active catalog. The original interactive catalog is available at `/icons/vestry/edition52/html/Vestry-Icons-Edition52.html`.
+`vestryIconCatalog.ts` provides all 269 typed IDs and metadata. Settings → Category icons searches and previews the complete active catalog. The original interactive catalog is available at `/icons/vestry/edition52/html/Vestry-Icons-Edition52.html`.
 
 `NavigationIcon` is a temporary migration boundary accepting either a Vestry ID or existing Hugeicons data. Navigation uses the supplied multicolor gradient SVGs (the approved source configuration selects Tertiary; authored layer colors are retained), follows the app theme and preserves original layout slots, colors and interaction styling. Edition52 navigation artwork is scaled 1.2x around its center to compensate for internal whitespace (a 15px slot renders an 18px canvas). New mappings should use Vestry IDs; remove the fallback after remaining consumers migrate.
 
@@ -40,7 +40,7 @@ Navigation pencil artwork uses a 1.5x optical scale (other navigation icons rema
 
 Titlebar sidebar expand/collapse and back/forward icons use native 1x scale; their button hit areas and layout are unchanged.
 
-Regenerate the deduplicated inline node registry after artwork changes with `python3 frontend/scripts/generate-vestry-inline-icons.py` from the repo root. The trusted source compiler validates SVG element types and rejects duplicate variant keys. Edition59, the Edition62 additions and two corrected navigation pencils compile into 2,672 inline variants.
+Regenerate the deduplicated inline node registry after artwork changes with `python3 frontend/scripts/generate-vestry-inline-icons.py` from the repo root. The trusted source compiler validates SVG element types and rejects duplicate variant keys. Edition59, the Edition62 additions, the interface controls and two corrected navigation pencils compile into 2,692 inline variants.
 
 The lifestyle silhouette has stroked vertical bounds 4.54–16.675 within its 24px canvas. Its inline artwork is translated down 1.3925 SVG units to center the visible geometry; size and original library files remain unchanged.
 
@@ -58,3 +58,5 @@ their Vestry rendering.
 
 Geometry corrections are centralized in vestryOpticalOffsets.json. See
 geometry-audit/README.md for the 236-symbol audit and retained compositions.
+
+The supplied expand/collapse controls use `ui_expand_diagonal` and `ui_collapse_diagonal`. `public/icons/vestry/interface-controls/source` preserves both original SVGs; the adjacent manifest records archive/source hashes and the derived mode/theme variants. Geometry and stroke weight remain unchanged. Budget insights use these through `VestryIcon` with the shared interface color contract.

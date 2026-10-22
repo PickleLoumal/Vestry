@@ -1,11 +1,11 @@
-"""Compile Edition59 plus Edition62 additions into deduplicated React node data."""
+"""Compile approved icon sources into deduplicated React node data."""
 import json
 import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
-sources = [root / f"public/icons/vestry/{edition}" for edition in ("edition59", "edition62")]
+sources = [root / f"public/icons/vestry/{edition}" for edition in ("edition59", "edition62", "interface-controls")]
 dark_palette = json.loads((root / "src/components/icons/vestryDarkPalette.json").read_text())
 
 def themed_root(path):

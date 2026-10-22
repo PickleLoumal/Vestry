@@ -1,4 +1,4 @@
-// Edition59 catalog plus Edition62 additions, derived from the supplied manifests. Keep original IDs stable.
+// Approved catalogs plus supplied interface controls. Keep original IDs stable.
 export const VESTRY_ICON_CATALOG = [
   {
     id: 'housing',
@@ -1865,6 +1865,20 @@ export const VESTRY_ICON_CATALOG = [
   {
     id: 'ui_regenerate',
     label: 'Regenerate',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_expand_diagonal',
+    label: 'Expand diagonally',
+    displayGroup: 'interface',
+    historical: false,
+    parentId: null,
+  },
+  {
+    id: 'ui_collapse_diagonal',
+    label: 'Collapse diagonally',
     displayGroup: 'interface',
     historical: false,
     parentId: null,
