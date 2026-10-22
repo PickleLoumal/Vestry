@@ -1,7 +1,7 @@
 ---
 title: Overview
-description: Read financial KPIs, current-month budget pace, recent transactions, and upcoming payments.
-lastUpdated: 2026-10-15
+description: Review financial KPIs, Weekly summary, Budget insight, spending trends, and upcoming payments.
+lastUpdated: 2026-10-22
 ---
 
 Open **Overview** from the **Core ledger** section of the sidebar.
@@ -9,16 +9,16 @@ Open **Overview** from the **Core ledger** section of the sidebar.
 ## What the Overview shows
 
 - **Net wealth**, **Cash**, **Income**, and **Expenses** cards, with comparisons and small trend charts. Select a card to open its detail page.
-- Current-month budget usage and pace.
+- **Monthly pace**, **Budget insight**, and **Spending trend** for your current budget.
 - Expert and Automation previews.
-- Recent transactions within the selected date range.
+- **Weekly summary**, with a daily financial summary and transactions for the last seven days.
 - An **Upcoming payments** calendar and list for subscriptions and installments.
 
 Consolidated values use your reporting currency. Check **Settings → General** for reporting currency and timezone; the timezone affects date boundaries. Read [Currency](/docs/ledger/currency) before changing your reporting convention after financial history exists.
 
 ## Choose a period
 
-Use the page's period selector, including custom dates, to change the four KPI cards and recent transactions. Opening a KPI detail carries that period, including custom start and end dates.
+Use the page's period selector, including custom dates, to change the four KPI cards. Opening a KPI detail carries that period, including custom start and end dates.
 
 Net wealth and Cash describe financial positions; Income and Expenses describe activity within the period. Position values are not reconstructed by subtracting expenses from income. Comparisons use the preceding equal-length range.
 
@@ -27,8 +27,9 @@ Other blocks have their own scope:
 | Block | Date scope |
 | --- | --- |
 | KPI totals, comparisons, and small trends | Selected Overview period |
-| Recent activity | Selected Overview period |
-| Budget usage and pace | Current month in your profile timezone |
+| Weekly summary | Today and the previous six days in your profile timezone |
+| Monthly pace and Budget insight | Current month in your profile timezone |
+| Spending trend | Six completed months, the current month, and five future months |
 | Upcoming payments | Calendar month and date chosen in that panel |
 | Expert and Automation previews | Available run results and their recency |
 
@@ -42,13 +43,23 @@ Select **Net wealth**, **Cash**, **Income**, or **Expenses** for a larger trend 
 
 ## Understand budget pace
 
-Compare the current month's spending with its saved budget and the time elapsed in the month. High utilization early in the month deserves investigation even if spending is still below the total budget.
+**Monthly pace** compares **Spent**, **Expected**, and **Projected** amounts. Expected is the spending pace for the current date; Projected is the estimated month-end total. Read [Pace, forecasts, and risk](/docs/ledger/budgeting/pace-forecasts-and-risk) for their calculation and the **Spending trend** comparison.
+
+**Budget insight** interprets the current month's forecast and category pressure alongside cash reserves, savings rate, and upcoming payments, then suggests a next step. It uses the same current-month assessment as Budgeting. See [Budget insight](/docs/ledger/budgeting/budget-insight) for its inputs and update behavior.
 
 If no plan appears, open [Budgeting](/docs/ledger/budgeting), select the current month, and review or create its plan. A plan for another month will not populate the current-month Overview budget block.
 
-## Inspect recent activity and upcoming payments
+## Weekly summary
 
-Select a recent transaction to inspect its details before making a correction. An empty list can mean that no transactions fall within the selected range. Check dates and timezone, and distinguish an empty result from a loading or error state.
+Weekly summary reviews each of the last seven days. Each summary identifies the day's main financial activity, compares spending with the preceding seven-day daily average, and relates it to your financial position. Today's summary describes activity so far.
+
+Select a date row to read its summary and transactions. Select **Show more** when additional transactions are available. Account, category, and tag controls let you correct supported fields directly; see [Edit transaction fields in a list](/docs/ledger/transactions/correct-and-protect#edit-fields-in-a-list).
+
+The transaction count includes the day's account activity. A transfer, card repayment, or activity excluded from income and expense reporting can appear in the list without contributing to the summary's spending total.
+
+Summaries update automatically as ledger activity changes. Use the displayed update time to judge recency. A new or corrected transaction can appear before the next summary finishes. For older activity, use [Transactions](/docs/ledger/transactions) and choose its date range.
+
+## Upcoming payments
 
 Use **Upcoming payments** to inspect subscription and installment dates. Its calendar has separate month and date controls. Select a payment to inspect the related subscription or installment. Scheduled payments are not proof that a transaction has already been posted.
 
@@ -70,7 +81,8 @@ For example:
 | Income or Expenses is inflated | Transfers recorded as income/expense, duplicate imports |
 | Budget usage is missing | Current month's saved budget and allocation scope |
 | A trend jumps | Opening balances, reconciliation, large movements, currency |
-| Recent activity is empty | Transaction dates, selected period, timezone |
+| A Weekly summary day has no transactions | That day's transaction dates and your profile timezone |
+| A summary differs from its transaction list | Update time, transfers, repayments, and reporting exclusions |
 | Upcoming payments is empty | Saved subscriptions/installments and the calendar selection |
 
 A missing or unavailable value is not necessarily zero. Check the relevant account, transaction, budget, or schedule before changing it. Chat text alone does not establish that a ledger record has been saved; inspect the resulting record and complete any required proposal approval.

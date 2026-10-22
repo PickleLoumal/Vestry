@@ -1,7 +1,7 @@
 ---
 title: Desktop settings
 description: Manage the macOS menu bar, check desktop updates, and read recent release notes.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-10-22
 ---
 
 Open **Settings → General** in the Vestry desktop app. The former Desktop app settings link redirects to General.
@@ -27,9 +27,18 @@ The menu-bar integration requires the supported desktop runtime. The General pag
 
 ## Check for updates
 
-**Check for Updates…** appears in the packaged macOS app when updates are enabled and the updater is ready. Development mode does not necessarily provide that menu item.
+Open **Settings → General → Updates**:
 
-Enabled update checks also occur after startup and periodically. Checking, downloading, installing, and restarting are separate states; download and installation require confirmation. During download, the global indicator shows version and percentage. Its disappearance can mean ready or failed, not that installation finished. Confirm the running version after restart.
+| Control | Behavior |
+| --- | --- |
+| Automatically check for updates | Checks after startup and periodically while enabled |
+| Automatically download updates | Downloads an available update in the background; otherwise choose Download update |
+| Release channel | Select Production or Beta for update checks |
+| Check for updates | Starts a manual check |
+
+These preferences are saved on this device. Update controls require the installed desktop app. **Check for Updates…** is also available from the macOS app menu when the updater is ready.
+
+An available update can show a notification with **Install** and **Later**. Install starts the download if needed and waits for the application to be ready before restarting. Later dismisses reminders for that version during the current app session. Background download and preparation do not keep a progress notification on screen; you can inspect the state in General settings. Choose **Restart to Update** there when available, then confirm the running version after restart. Changing the release channel does not itself install a version.
 
 Development state is separate from the packaged app. The [Mobile page](/docs/account-and-app/mobile) remains covered by Coming soon; engineering prototype behavior is not an available pairing workflow.
 

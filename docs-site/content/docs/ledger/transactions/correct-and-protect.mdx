@@ -1,7 +1,7 @@
 ---
 title: Correct and protect transaction history
 description: Edit ordinary entries safely and use the owning feature for managed financial activity.
-lastUpdated: 2026-10-15
+lastUpdated: 2026-10-22
 ---
 
 Correct a transaction when the real event exists but one or more recorded fields are wrong. Delete it only when the event should not exist in the ledger.
@@ -26,6 +26,12 @@ The detail sidebar uses one editor for type, currency, date, amount, account dir
 Do not preserve an old FX value merely because it makes the edited numbers balance. The saved transaction must describe one coherent event in its new type, date, currencies, and account direction.
 
 After saving, recheck every affected account, period totals, budget usage, category and tag reporting, and any foreign-currency settlement values.
+
+## Edit fields in a list
+
+In transaction lists that show editable account, category, or tag controls, select the field to open its picker. This includes the transactions under **Overview → Weekly summary**. Choosing a replacement saves the change; the picker closes after it succeeds.
+
+These controls update the existing transaction. Managed transactions retain their field restrictions; use the owning feature when an accounting field is protected. For amount, date, type, or settlement changes, open the full transaction editor.
 
 ## Delete an ordinary transaction
 

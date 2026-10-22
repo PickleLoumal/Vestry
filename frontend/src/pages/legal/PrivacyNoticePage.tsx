@@ -6,7 +6,7 @@ export function PrivacyNoticePage() {
     <LegalPageShell
       title="Privacy notice"
       description="How Vestry handles information in the invited beta of its macOS application."
-      updatedAt="12 October 2026"
+      updatedAt="22 October 2026"
     >
       <LegalSection title="A local-first application">
         <p>
@@ -71,7 +71,7 @@ export function PrivacyNoticePage() {
 
       <LegalSection title="Service providers">
         <p>
-          Vestry uses service providers only to deliver features you invoke: Supabase for account
+          Vestry uses service providers to deliver its features and operational updates: Supabase for account
           access, Sentry for submitted feedback and optional diagnostics, configured AI providers
           for AI requests, data providers for search or market-data requests, and GitHub Releases
           for signed application updates. These providers receive standard network metadata in
@@ -87,6 +87,17 @@ export function PrivacyNoticePage() {
         <p>
           The documentation website uses Vercel Analytics independently of Desktop privacy
           preferences. It removes URL query strings and fragments before recording page paths.
+        </p>
+        <p>
+          Cloudflare distributes Vestry-authored instructions managed in Langfuse. Signed-in
+          desktop installations report account and generated device IDs, platform, app version,
+          installed and last-used instruction versions and hashes, timestamps, and synchronization
+          error codes. Administrators can associate these receipts with the account email and
+          display name from Supabase to diagnose missed updates. This operational channel is
+          separate from optional analytics; receipts contain no financial records, conversation
+          content, model responses, or user-authored prompts. Change history is retained for
+          ninety days. Latest device state remains until account deletion is reconciled by the
+          next successful account-directory synchronization.
         </p>
         <p>Vestry does not sell personal data or use beta data for targeted advertising.</p>
       </LegalSection>
@@ -124,10 +135,18 @@ export function PrivacyNoticePage() {
           choices does not erase requests already received by a provider.
         </p>
         <p>
-          Public webpage reads contact the page host without your signed-in browser session. The
-          host receives standard request information, and retrieved text can become part of AI
-          context. Help also retrieves public release notes from the official changelog and caches
-          them locally; this request does not include ledger records or Chat content.
+          Weekly summary and Budget insight automatically send relevant transaction and budget
+          information, financial position, recent cash flow, upcoming payments, and language
+          preferences to the AI service used for the assessment. They appear in Overview and
+          Budgeting without creating a Chat conversation.
+        </p>
+        <p>
+          Web searches send the query to DeepSeek Search; public-page reads send the requested URL
+          to DeepSeek Fetch using configured credentials. Retrieval does not use your signed-in
+          browser session or its cookies. Retrieved text can become part of AI context, and search
+          and fetch usage is recorded separately from model tokens. Help also retrieves public
+          release notes from the official changelog and caches them locally; this request does not
+          include ledger records or Chat content.
         </p>
       </LegalSection>
 
