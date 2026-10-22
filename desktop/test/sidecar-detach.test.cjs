@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const { fork } = require('node:child_process')
 const { once } = require('node:events')
+const fixturePython = require('./fixture-python.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -14,10 +15,9 @@ if (process.argv[2] === 'host') {
   void (async () => {
     const { SidecarManager } = await loadManager()
     const directory = process.argv[3]
-    const localPython = path.resolve(__dirname, '../../venv/bin/python')
     const manager = new SidecarManager(
       {
-        python: process.env.VESTRY_TEST_PYTHON || (fs.existsSync(localPython) ? localPython : 'python3'),
+        python: fixturePython(),
         backendRoot: directory,
         staticDir: directory,
         pgBinDir: null,

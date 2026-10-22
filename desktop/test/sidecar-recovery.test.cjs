@@ -1,28 +1,11 @@
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
+const fixturePython = require('./fixture-python.cjs')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const http = require('node:http')
 const { setTimeout: delay } = require('node:timers/promises')
 const test = require('node:test')
-
-function fixturePython() {
-  const candidates = [
-    process.env.VESTRY_TEST_PYTHON,
-    path.resolve(__dirname, '../../venv/bin/python'),
-    'python3',
-  ].filter(Boolean)
-  for (const candidate of candidates) {
-    const result = spawnSync(candidate, ['-c', 'import sys; print(sys.executable)'], {
-      encoding: 'utf8', timeout: 5_000,
-    })
-    if (result.status === 0 && fs.existsSync(result.stdout.trim())) {
-      return result.stdout.trim()
-    }
-  }
-  throw new Error('Recovery fixtures require a working Python 3 interpreter')
-}
 
 async function fixture() {
   const { SidecarManager, findAvailableLoopbackPort } = require('./source-module.cjs')('sidecar')
