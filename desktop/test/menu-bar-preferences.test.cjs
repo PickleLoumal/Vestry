@@ -31,10 +31,8 @@ test('menu bar uses Electron native Tray/Menu behind the trusted preload bridge'
   assert.match(main, /label: 'More'/)
   assert.match(main, /label: 'Budget'/)
   assert.match(main, /label: 'Transactions'/)
-  assert.match(main, /'Restart to Update' : 'Check for Updates…'/)
-  assert.match(main, /enabled: manualUpdateCheck !== null/)
-  assert.match(main, /else manualUpdateCheck\?\.\(\)/)
-  assert.match(main, /manualUpdateCheck = controller\.checkForUpdates/)
+  // Update menu actions are exercised through the actual menu callback in
+  // updater-startup.test.cjs, including recovery after initialization failure.
   assert.match(updater, /checkForUpdates: \(\) => check\(true\)/)
   assert.match(updater, /You’re using the latest version of Vestry/)
   assert.ok(
