@@ -201,7 +201,8 @@ test('macOS signing runs independent leaf binaries concurrently before bundles',
   assert.equal(completed.at(-1), bundle)
 })
 
-test('macOS signing retries only transient timestamp service failures', async () => {
+for (const message of ['The timestamp service is not available.', 'A timestamp was expected but was not found.']) {
+test(`macOS signing retries timestamp failure: ${message}`, async () => {
   const {
     createConcurrentCodesignExecutor,
     isTimestampServiceUnavailable,
@@ -219,7 +220,7 @@ test('macOS signing retries only transient timestamp service failures', async ()
     attempts.set(target, attempt)
     assert.equal(args.includes('--timestamp'), true)
     if (target === leaf && attempt < 3) {
-      throw new Error(`${leaf}: The timestamp service is not available.`)
+      throw Object.assign(new Error('codesign failed'), { stderr: `${leaf}: ${message}` })
     }
     return ''
   }
@@ -254,6 +255,26 @@ test('macOS signing retries only transient timestamp service failures', async ()
     true
   )
   assert.equal(isTimestampServiceUnavailable(new Error('bad entitlement')), false)
+})
+}
+
+test('macOS signing bounds missing-timestamp retries for an explicit timestamp URL', async (t) => {
+  const { createConcurrentCodesignExecutor } = require('../scripts/sign-macos.cjs')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-retry-bound-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const leaf = path.join(directory, 'native.dylib')
+  fs.writeFileSync(leaf, 'native')
+  let attempts = 0
+  const waits = []
+  const execute = createConcurrentCodesignExecutor(async (_command, args) => {
+    attempts++
+    assert.ok(args.includes('--timestamp=http://timestamp.apple.com/ts01'))
+    throw new Error('A timestamp was expected but was not found.')
+  }, { concurrency: 1, sleep: async ms => waits.push(ms), timestampRetryDelaysMs: [10, 20] })
+  await execute('codesign', ['--sign', 'identity', '--timestamp=http://timestamp.apple.com/ts01', leaf])
+  await assert.rejects(execute('codesign', ['--verify', directory]), /timestamp was expected/)
+  assert.equal(attempts, 3)
+  assert.deepEqual(waits, [10, 20])
 })
 
 test('macOS signing does not retry non-transient signature failures', async () => {
@@ -296,9 +317,10 @@ test('macOS signing does not retry non-transient signature failures', async () =
   assert.equal(attempts, 1)
 })
 
-test('macOS signing never seals a bundle after a leaf signature fails', async () => {
+test('macOS signing drains active leaves but stops scheduling after a failure', async (t) => {
   const { createConcurrentCodesignExecutor } = require('../scripts/sign-macos.cjs')
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-failure-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
   const bundle = path.join(directory, 'Runtime.framework')
   fs.mkdirSync(bundle)
   const leaves = Array.from({ length: 4 }, (_, index) => {
@@ -307,10 +329,16 @@ test('macOS signing never seals a bundle after a leaf signature fails', async ()
     return file
   })
   const attempted = []
+  let finishActive
+  const active = new Promise(resolve => { finishActive = resolve })
+  let failed
+  const failureObserved = new Promise(resolve => { failed = resolve })
+  let activeFinished = false
   const fakeExec = async (_command, args) => {
     const target = args.at(-1)
     attempted.push(target)
-    if (target === leaves[1]) throw new Error('leaf signature failed')
+    if (target === leaves[0]) { await active; activeFinished = true }
+    if (target === leaves[1]) { failed(); throw new Error('leaf signature failed') }
     return ''
   }
   const execute = createConcurrentCodesignExecutor(fakeExec, {
@@ -321,11 +349,17 @@ test('macOS signing never seals a bundle after a leaf signature fails', async ()
     await execute('codesign', ['--sign', 'identity', '--force', leaf])
   }
 
-  await assert.rejects(
-    execute('codesign', ['--sign', 'identity', '--force', bundle]),
-    /leaf signature failed/
-  )
-  assert.deepEqual(new Set(attempted), new Set(leaves))
+  let settled = false
+  const signing = execute('codesign', ['--sign', 'identity', '--force', bundle])
+  const rejected = assert.rejects(signing, /leaf signature failed/).then(() => { settled = true })
+  await failureObserved
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settled, false)
+  assert.deepEqual(attempted, leaves.slice(0, 2))
+  finishActive()
+  await rejected
+  assert.equal(activeFinished, true)
+  assert.deepEqual(attempted, leaves.slice(0, 2))
   assert.equal(attempted.includes(bundle), false)
 })
 
