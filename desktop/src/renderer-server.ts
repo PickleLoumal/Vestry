@@ -23,10 +23,16 @@ export async function startRendererServer(options: {
   const agent = new Agent({ keepAlive: true })
   const proxy = createProxyServer({ target: { socketPath: options.socketPath, protocol: 'http:', host: '127.0.0.1', port: options.port }, agent, ws: true })
   const unavailable = (res: ServerResponse) => {
+    if (res.destroyed) return
     if (res.headersSent) { res.destroy(); return }
     res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' })
     res.end(JSON.stringify({ detail: 'Backend is unavailable' }))
   }
+  // http-proxy handles connection/request errors, but a response that breaks
+  // after headers otherwise leaves its downstream response open indefinitely.
+  proxy.on('proxyRes', (upstream, _req, res) => {
+    upstream.once('error', () => unavailable(res))
+  })
   const forward = (req: IncomingMessage, res: ServerResponse) => proxy.web(req, res, {}, () => unavailable(res))
   const serve = async (req: IncomingMessage, res: ServerResponse) => {
     let pathname: string
