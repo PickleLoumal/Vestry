@@ -67,6 +67,7 @@ from vestry.attribution.formula_semantics import (
     infer_formula_quantity_signature,
     quantity_signature,
 )
+from vestry.attribution.markdown import cjk_emphasis_plugin
 from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
     normalize_visible_unit,
@@ -339,6 +340,7 @@ class _MarkdownAttributionCompiler:
         self.state = _CompilationState(snapshot=snapshot)
         self._markdown = (
             MarkdownIt("commonmark")
+            .use(cjk_emphasis_plugin)
             .enable("table")
             .enable("strikethrough")
             .use(

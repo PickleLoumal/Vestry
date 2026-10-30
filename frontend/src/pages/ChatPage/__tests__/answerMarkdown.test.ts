@@ -1,18 +1,42 @@
+import {
+  answerMarkdownParser,
+  answerMarkdownPlugins,
+  splitStreamingMarkdown,
+} from '@/components/widgets/answerMarkdown'
 import type { Root } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { describe, expect, it } from 'vitest'
-import {
-  answerMarkdownParser,
-  answerMarkdownPlugins,
-  splitStreamingMarkdown,
-} from '@/components/widgets/answerMarkdown'
+import cjkCases from '../../../../../tests/attribution/fixtures/cjk_emphasis.json'
 
 const original = unified().use(remarkParse).use(remarkGfm).use(remarkMath)
 
 describe('shared answer Markdown parser', () => {
+  it.each(cjkCases.slice(0, 2))(
+    'keeps bold when streaming continues: $name',
+    ({ markdown, strong }) => {
+      const closingEnd = markdown.indexOf('**', 2) + 2
+      for (let end = closingEnd; end <= markdown.length; end++) {
+        const prefix = markdown.slice(0, end)
+        // Exercise the cached pending-block tree as well as ordinary parsing.
+        expect(splitStreamingMarkdown(prefix).pending).toBe(prefix)
+        const tree = answerMarkdownParser.parse(prefix)
+        expect(tree.children[0]).toMatchObject({
+          type: 'paragraph',
+          children: [
+            { type: 'strong', children: [{ type: 'text', value: strong }] },
+            ...(end > closingEnd
+              ? [{ type: 'text', value: prefix.slice(closingEnd).trimEnd() }]
+              : []),
+          ],
+        })
+        expect(tree.children[0].position?.end.offset).toBe(prefix.length)
+      }
+    }
+  )
+
   it.each([
     'Plain 中文 e\u0301 👨',
     '- Parent\n\n  continuation\n\n  - Child',
