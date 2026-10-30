@@ -19,8 +19,15 @@ _REDACTIONS = (
     (re.compile(r"(?i:\bBearer)[ \t]+[A-Za-z0-9._~+/-]{16,}=*"), "Bearer [REDACTED_SECRET]"),
     (re.compile(r"sk-[A-Za-z0-9]{20,}"), "[REDACTED_SECRET]"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_SECRET]"),
-    (re.compile(r'''(?i)\b(api[_-]?key|token|secret|password)\b(\s*[:=]\s*)(["']?)[^\s"']{8,}'''),
-     r"\1\2\3[REDACTED_SECRET]"),
+    # Extraction serializes records first, so quoted keys/values may carry
+    # multiple JSON escape layers. Preserve those delimiters when redacting.
+    (
+        re.compile(
+            r'''(?i)\b(api[_-]?key|token|secret|password)\b'''
+            r'''((?:\\*["'])?\s*[:=]\s*)(\\*["']?)[^\s"']{8,}?(?=\\*["']|\s|$)'''
+        ),
+        r"\1\2\3[REDACTED_SECRET]",
+    ),
 )
 
 
