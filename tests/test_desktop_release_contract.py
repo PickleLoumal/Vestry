@@ -376,7 +376,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
         for dependency in dev_dependencies
     )
     assert "openbb>=4.0.0" in project_dependencies
-    assert "openai>=2.13.0" in project_dependencies
+    assert "openai>=3.41.0" in project_dependencies
     assert "pydantic-core>=2.0.0" in project_dependencies
     assert "python-multipart>=0.0.20" in project_dependencies
     assert "websockets>=15.0.0" in project_dependencies
@@ -407,7 +407,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "fastmcp==" not in runtime_lock
     assert "--hash=sha256:" in runtime_lock
     assert (
-        "uv export --locked --no-dev --extra desktop --no-emit-project" in runtime_lock
+        "export --locked --no-dev --extra desktop --no-emit-project" in runtime_lock
     )
     assert "pytest==" in release_test_lock
     assert "pytest-asyncio==" in release_test_lock

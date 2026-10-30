@@ -879,6 +879,32 @@ def test_retired_deepseek_preferences_keep_effort_and_feature_flag(model, effort
     assert binding.enabled is False
 
 
+@pytest.mark.parametrize("provider", ["openai", "chatgpt"])
+@pytest.mark.parametrize("model", ["gpt-6.1-terra", "gpt-6-sol"])
+@pytest.mark.parametrize("effort", ["none", "max"])
+def test_gpt6_preferences_preserve_model_effort_and_credential_identity(
+    provider, model, effort
+):
+    mode = f"{provider}:{model}:effort:{effort}"
+    prefs = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "skill_discovery": {
+                    "provider": provider,
+                    "model": model,
+                    "mode": mode,
+                    "enabled": True,
+                }
+            }
+        }
+    )
+    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    assert binding.provider == provider
+    assert binding.model == model
+    assert binding.mode == mode
+    assert binding.enabled is True
+
+
 def test_supported_pro_preference_is_not_migrated():
     prefs = UserModelPreferences.from_payload(
         {
