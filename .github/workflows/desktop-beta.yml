@@ -16,6 +16,10 @@ on:
         required: true
         default: 10
         type: number
+      timestamp_network_interface:
+        description: Optional runner network interface for Apple timestamp requests (empty uses system routing)
+        required: false
+        type: string
       accepted_recovery_source_sha:
         description: Previously Accepted source SHA to recover without rebuilding or resubmitting
         required: false
@@ -481,6 +485,7 @@ jobs:
         if: steps.notarization-resume.outputs.restored != 'true'
         env:
           VESTRY_CODESIGN_CONCURRENCY: "4"
+          VESTRY_TIMESTAMP_NETWORK_INTERFACE: ${{ inputs.timestamp_network_interface || '' }}
           CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}
         run: |
           set -euo pipefail

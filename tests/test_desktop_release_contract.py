@@ -208,7 +208,8 @@ def test_all_desktop_packaging_uses_precise_bounded_macho_discovery() -> None:
     assert "sign: ./scripts/sign-macos.cjs" in builder
     assert "MACH_O_MAGICS" in signer
     assert "isMachOMagic(magic)" in signer
-    assert "osxSign.signAsync(configuration)" in signer
+    assert "withTimestampInterface(configuration" in signer
+    assert "osxSign.signAsync(options)" in signer
     assert "macOS sign scan:" in signer
     assert "macOS signing complete:" in signer
     assert "timestamp service is not available" in signer
