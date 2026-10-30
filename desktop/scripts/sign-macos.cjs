@@ -2,6 +2,7 @@
 
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const { withTimestampInterface } = require('./timestamp-interface.cjs')
 
 const DEFAULT_INSPECTION_CONCURRENCY = 64
 const DEFAULT_SIGNING_CONCURRENCY = 4
@@ -268,7 +269,7 @@ async function sign(configuration) {
   )
 
   try {
-    await osxSign.signAsync(configuration)
+    await withTimestampInterface(configuration, (options) => osxSign.signAsync(options))
     const completedAt = Date.now()
     console.log(
       [

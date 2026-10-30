@@ -154,6 +154,17 @@ release. Do not relabel a beta artifact as stable.
 
 ## Rollback and hotfix
 
+If Apple timestamp requests fail on the runner's VPN path but succeed on a
+specific physical interface, dispatch with the optional
+`timestamp_network_interface` input (for example `en1`, after verifying the
+runner's interface). This selects a path only for Apple RFC3161 timestamp
+requests during signing. An ephemeral loopback relay forwards the original
+request and response to `http://timestamp.apple.com/ts01` using that interface;
+`codesign` still verifies Apple's signed timestamp. The relay closes on success
+or failure. VPN, DNS, system routes, signing identity and notarization are
+unchanged. An empty input preserves normal system routing. Never disable
+timestamps or reuse a failed/unsigned build to work around network failures.
+
 All fixes ship in the signed full application. The separate Python business
 loader and publisher are retired; see [desktop update architecture](../docs/architecture/desktop-updates.md).
 Before publishing, the release guard checks that every published business
