@@ -68,7 +68,7 @@ vendor or depend on the DevKit's noncommercial-licensed implementation.
 | Stateless history and reasoning replay | Versioned durable continuation retains full input/output, opaque `reasoning.encrypted_content`, instructions and tool results; actor/account/model binding checked after restart |
 | Request deadlines, no hidden SDK retries or redirected bodies | Full stream deadline plus HTTP timeouts, redirects disabled, SDK `max_retries=0`; shared loop retry honors nonretryable quota errors |
 | No secrets in logs or renderer state | Safe error-code projection; Python SDK minimum 3.41.0; debug-logging regression checks fake prompt/key/output; UI only receives connection metadata and ephemeral authorization link |
-| Explicit subscription UX; official UI/UX guidelines | First-use confirmation per Vestry user, subscription/API labels, `Using ChatGPT plan` beside model selection, official usage link in settings and usage page |
+| Explicit subscription UX; official UI/UX guidelines | First-use confirmation per Vestry user, separate connection settings, `Using ChatGPT plan` beside model selection, official usage link in settings and usage page |
 
 ### Deliberate differences
 
@@ -87,11 +87,23 @@ vendor or depend on the DevKit's noncommercial-licensed implementation.
 * Reauthorization uses the verified email as `login_hint`, without an ID token
   in the renderer-visible browser URL. The documented account selector remains
   available. This intentionally omits the optional account-selector shortcut.
-* Supported product models are GPT-6.1 Sol, GPT-6 Astra, and GPT-6 Luna. OAuth
+* Supported product models are GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Astra,
+  GPT-6 Sol, and GPT-6 Luna, checked against each official model page on
+  2026-10-30. All support low/medium/high/xhigh/max; Terra, GPT-6 Sol, and
+  Luna additionally support `none` (Off). All publish a 1,050,000-token
+  context window and 128,000-token maximum output. See the added
+  [Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) and
+  [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) entries. OAuth
   choices are the intersection of that tested capability catalog and the
   selected account's discovery response, in the server's order. Unknown or
   hidden models are not presented as supported. Published model metadata does
   not establish entitlement.
+* Model pickers show one row per GPT model with its model name only. New
+  choices prefer an available ChatGPT subscription over an API key; the active
+  model retains its existing provider identity. Credential failures do not
+  switch providers. Chat preferences persist only the default mode; the retired
+  `enabledModelKeys` whitelist no longer filters the shared catalog, including
+  when restoring preferences written before OpenAI support.
 * Closed tool schemas use `strict:true` when compatible. Schemas with genuine
   optional/default/freeform semantics explicitly use `strict:false`, retaining
   Vestry's runtime validation instead of changing parameter meaning.

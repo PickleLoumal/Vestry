@@ -19,7 +19,6 @@ import {
 import { cn } from '@/lib/utils'
 import { useGetProviderCredentialStatusProviderCredentialsGet } from '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
 import {
   CHAT_MODEL_PROVIDERS,
   type ChatModelProvider,
@@ -36,7 +35,7 @@ type ChatModelEffortPickerProps = {
   onModelChange: (model: string) => void
   /** Match ChatInput: open upward when the composer is docked at the bottom. */
   dropUp?: boolean
-  /** Model catalog (defaults to ChatInput’s DeepSeek list). */
+  /** Model catalog (defaults to the complete shared catalog). */
   providers?: ChatModelProvider[]
   className?: string
   /** Accessible name for the trigger when using the default pill. */
@@ -102,10 +101,25 @@ export function ChatModelEffortPicker({
       ? configured?.chatgpt === true &&
         chatGPTModels.data?.models.some((model) => model.id === provider.providerModel) === true
       : configured?.[provider.provider] === true
-  const someProviderMissingKey = providers.some((provider) => !providerHasKey(provider))
-
-  // Hiding a model changes future choices, not the identity of an active chat.
   const currentProvider = providerForChatModel(model)
+  // One visible option per GPT model. New choices prefer an available
+  // subscription; the active model keeps its existing credential identity.
+  const groups = new Map<string, ChatModelProvider[]>()
+  for (const provider of providers) {
+    const key = ['openai', 'chatgpt'].includes(provider.provider)
+      ? `gpt:${provider.providerModel}`
+      : provider.key
+    const group = groups.get(key) ?? []
+    group.push(provider)
+    groups.set(key, group)
+  }
+  const modelChoices = [...groups.values()].map(
+    (group) =>
+      group.find((provider) => provider.key === currentProvider.key) ??
+      group.find((provider) => provider.provider === 'chatgpt' && providerHasKey(provider)) ??
+      group.find(providerHasKey) ??
+      group[0]
+  )
   const effort = chatModelReasoningEffort(model)
   const effortOptions = effortOptionsForProvider(currentProvider)
   const showEffortRow = effortOptions.length > 0
@@ -177,7 +191,7 @@ export function ChatModelEffortPicker({
             {cascade === 'model' ? (
               <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>
                 <VestrySelectionMenuLabel>Model</VestrySelectionMenuLabel>
-                {providers.map((provider) => {
+                {modelChoices.map((provider) => {
                   const hasKey = providerHasKey(provider)
                   return (
                     <VestrySelectionMenuOption
@@ -193,15 +207,6 @@ export function ChatModelEffortPicker({
                     />
                   )
                 })}
-                {someProviderMissingKey ? (
-                  <Link
-                    to="/settings/ai-providers"
-                    className="-mx-2 mt-1 flex h-7 w-[calc(100%+1rem)] items-center rounded-[10px] px-2 text-[12px] font-normal tracking-[-0.01em] text-muted-foreground transition-colors hover:bg-muted/90 hover:text-foreground"
-                    onClick={() => handleOpenChange(false)}
-                  >
-                    Manage AI connections in Settings
-                  </Link>
-                ) : null}
                 {chatGPTModels.isError && (
                   <div role="alert" className="max-w-64 px-2 py-1 text-xs text-muted-foreground">
                     {chatGPTErrorMessage(chatGPTModels.error)}{' '}

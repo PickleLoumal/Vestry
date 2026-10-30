@@ -166,6 +166,8 @@ def test_quote_with_typed_literal_still_uses_a_source_citation():
         "Phone *18* **Pro** _model_ `edition`",
         "Phone &amp; &#49; &copy;",
         "Phone [18]\nCharger | spare\\unit",
+        "Phone [18]\rCharger | spare\\unit",
+        "Phone [18]\r\nCharger | spare\\unit",
     ],
     ids=[
         "brackets",
@@ -175,6 +177,8 @@ def test_quote_with_typed_literal_still_uses_a_source_citation():
         "markdown-label",
         "html-entities",
         "multiline",
+        "carriage-return",
+        "crlf",
     ],
 )
 def test_literal_value_roundtrip_preserves_text_and_exact_binding(value, layout):
@@ -185,10 +189,10 @@ def test_literal_value_roundtrip_preserves_text_and_exact_binding(value, layout)
     marker = cell["value_marker"]
     assert (
         marker == value_anchor("v1", value)
-        if "\n" not in value
+        if "\n" not in value and "\r" not in value
         else marker == value_anchor("v1")
     )
-    if "\n" in value:
+    if "\n" in value or "\r" in value:
         assert cell["value"] == value
     else:
         assert cell["citation_marker"] == "[cite:v1]"
@@ -299,7 +303,15 @@ def test_literal_value_binding_does_not_fabricate_missing_generation_source_proo
 
 
 @pytest.mark.parametrize("record", [False, True], ids=["standalone", "record"])
-@pytest.mark.parametrize("value", ["Device 18 plan", "Device 18\nService plan"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Device 18 plan",
+        "Device 18\nService plan",
+        "Device 18\rService plan",
+        "Device 18\r\nService plan",
+    ],
+)
 def test_catalog_keeps_literal_display_and_reference_together(value, record):
     snapshot = _snapshot(value, record=record)
     item = snapshot.evidence[0]
@@ -309,7 +321,9 @@ def test_catalog_keeps_literal_display_and_reference_together(value, record):
     assert catalog.text.count(cell["value_marker"]) == 1
     assert (
         catalog.text.count(
-            json.dumps(value, ensure_ascii=False) if "\n" in value else value
+            json.dumps(value, ensure_ascii=False)
+            if "\n" in value or "\r" in value
+            else value
         )
         == 1
     )

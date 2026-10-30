@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import importlib.util
+from io import StringIO
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 from vestry.ledger.maintenance import (
     _PRESERVED_LEDGER_TABLE_NAMES,
@@ -55,12 +58,27 @@ def test_frontier_and_outbox_keep_revision_and_lease_fence_distinct() -> None:
     )
 
 
-def test_no_frozen_ledger_copy_survives_the_frontier_migration() -> None:
-    migration_text = MIGRATION.read_text()
+@pytest.mark.parametrize("direction", ["upgrade", "downgrade"])
+def test_no_frozen_ledger_copy_survives_the_frontier_migration(direction: str) -> None:
+    migration = _load_migration()
+    output = StringIO()
+    migration.op = Operations(
+        MigrationContext.configure(
+            dialect_name="postgresql",
+            opts={"as_sql": True, "output_buffer": output},
+        )
+    )
 
-    assert "ledger_snapshot_manifests" not in migration_text
-    assert "snapshot_payload" not in migration_text
-    assert "snapshot_digest" not in migration_text
+    getattr(migration, direction)()
+
+    sql = output.getvalue()
+    # Cleanup must mention the retired table; no other emitted statement may
+    # recreate it or retain a trigger-function reference to frozen copies.
+    cleanup = "DROP TABLE IF EXISTS ledger_snapshot_manifests CASCADE;"
+    assert cleanup in sql
+    assert "ledger_snapshot_manifests" not in sql.replace(cleanup, "")
+    assert "snapshot_payload" not in sql
+    assert "snapshot_digest" not in sql
 
 
 def test_migration_records_every_financial_mutation_family() -> None:

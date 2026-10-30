@@ -5399,7 +5399,7 @@ wheels = [
 
 [[package]]
 name = "vestry"
-version = "0.4.2"
+version = "0.4.21"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -5438,6 +5438,7 @@ dependencies = [
     { name = "qrcode", extra = ["pil"] },
     { name = "rapidfuzz" },
     { name = "redis" },
+    { name = "regex" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "seaborn" },
@@ -5533,6 +5534,7 @@ requires-dist = [
     { name = "qrcode", extras = ["pil"], specifier = ">=8.2,<9" },
     { name = "rapidfuzz", specifier = ">=3.9.0" },
     { name = "redis", specifier = ">=5.0.8" },
+    { name = "regex", specifier = ">=2025.11.3" },
     { name = "scikit-learn", specifier = ">=1.5.0" },
     { name = "scipy", specifier = ">=1.11.0" },
     { name = "seaborn", specifier = ">=0.13.2" },

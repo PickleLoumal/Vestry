@@ -20,7 +20,6 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
     isEditingMessage,
     composerFocusKey,
     modelPreference,
-    chatModelProviders,
     sessionId,
     setModelPreference,
     abortActiveStream,
@@ -84,7 +83,6 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
           onCancelEdit={handleCancelMessageEdit}
           focusKey={composerFocusKey}
           model={modelPreference}
-          modelProviders={chatModelProviders}
           onModelChange={setModelPreference}
           dropUp
           containerClassName="max-w-none"

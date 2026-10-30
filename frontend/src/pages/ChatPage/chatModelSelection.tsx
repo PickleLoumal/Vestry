@@ -75,12 +75,14 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
   ...(['openai', 'chatgpt'] as const).flatMap((provider) =>
     [
       { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', allowsOff: false },
+      { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', allowsOff: true },
       { id: 'gpt-6-astra', label: 'GPT-6 Astra', allowsOff: false },
+      { id: 'gpt-6-sol', label: 'GPT-6 Sol', allowsOff: true },
       { id: 'gpt-6-luna', label: 'GPT-6 Luna', allowsOff: true },
     ].map((model): ChatModelProvider => ({
       key: `${provider}:${model.id}`,
       provider,
-      label: `${model.label} · ${provider === 'chatgpt' ? 'ChatGPT' : 'API'}`,
+      label: model.label,
       icon: (size) => <BrandIcon src={openaiIconUrl} size={size} />,
       providerModel: model.id,
       contextWindow: 1_050_000,

@@ -681,6 +681,28 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: node desktop/scripts/check-retired-business-releases.mjs "$RELEASE_REPOSITORY" "$RELEASE_SOURCE_SHA"
 
+      - name: Verify previous published app upgrades to this candidate
+        id: published-upgrade
+        timeout-minutes: 25
+        env:
+          SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
+          SMOKE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          node desktop/scripts/verify-published-upgrade.mjs \
+            desktop/release "$RELEASE_VERSION" \
+            "${VESTRY_RELEASE_PROBE_ROOT}/u"
+
+      - name: Record signed upgrade evidence
+        if: ${{ always() && steps.published-upgrade.outcome != 'skipped' }}
+        run: |
+          for report in upgrade-provenance.json full-update-report.json; do
+            if [[ -f "${VESTRY_RELEASE_PROBE_ROOT}/u/$report" ]]; then
+              cat "${VESTRY_RELEASE_PROBE_ROOT}/u/$report"
+            fi
+          done
+
       - name: Publish GitHub release and updater feed
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}

@@ -309,6 +309,7 @@ def install_desktop_startup_guard(app: Any) -> None:
                 status_code=403,
                 content={"detail": "Desktop startup authorization required"},
             )
+        request.state.desktop_startup_authenticated = True
         return await call_next(request)
 
 

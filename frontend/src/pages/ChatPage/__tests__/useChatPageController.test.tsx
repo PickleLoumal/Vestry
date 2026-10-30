@@ -40,7 +40,7 @@ const authMocks = vi.hoisted(() => ({
 
 const chatPreferenceMocks = vi.hoisted(() => ({ defaultModeId: 'glm-5.2-effort-high' }))
 vi.mock('../useChatModelPreferences', () => ({
-  useChatModelPreferences: () => ({ preferences: chatPreferenceMocks, providers: [] }),
+  useChatModelPreferences: () => ({ preferences: chatPreferenceMocks }),
 }))
 
 class TestBroadcastChannel {

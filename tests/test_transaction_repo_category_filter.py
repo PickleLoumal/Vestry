@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import (
@@ -161,6 +162,72 @@ class _TransactionQuerySession:
             if _stmt.column_descriptions[0].get("entity") is LedgerModel
             else None
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("matching_ledger", [True, False])
+async def test_get_page_explicit_user_preserves_provider_and_ledger_scope(
+    monkeypatch, matching_ledger
+):
+    ledger_id, account_id = uuid4(), uuid4()
+    requested_ledger_id = ledger_id if matching_ledger else uuid4()
+    statements = []
+    ledger = LedgerModel(id=ledger_id, owner_user_id="page-owner")
+
+    class Session:
+        async def execute(self, statement):
+            if statement.column_descriptions[0]["entity"] is LedgerModel:
+                assert "page-owner" in statement.compile().params.values()
+                return _Result([ledger])
+            statements.append(statement)
+            return _Result([])
+
+        async def scalar(self, statement):
+            statements.append(statement)
+            return 0
+
+    @asynccontextmanager
+    async def scope():
+        yield Session()
+
+    async def map_many(scoped_repo, _session, rows):
+        assert (
+            scoped_repo._market_data_provider is CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )
+        assert scoped_repo._owner_user_id == "page-owner"
+        return rows
+
+    monkeypatch.setattr("vestry.ledger.repositories.transaction.session_scope", scope)
+    monkeypatch.setattr(LedgerTransactionRepository, "_map_many", map_many)
+    repo = LedgerTransactionRepository(
+        ledger_id=str(requested_ledger_id),
+        owner_user_id="original-owner",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    request = {
+        "page": 2,
+        "limit": 10,
+        "user_id": "page-owner",
+        "account_id": str(account_id),
+    }
+    if matching_ledger:
+        assert await repo.get_page(**request) == ([], 0)
+        assert len(statements) == 2
+        for statement in statements:
+            params = statement.compile().params
+            assert ledger_id in params.values()
+            assert account_id in params.values()
+        page_sql = str(
+            statements[1].compile(
+                dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+            )
+        )
+        assert "LIMIT 10 OFFSET 10" in page_sql
+    else:
+        with pytest.raises(ValueError, match="Ledger not found"):
+            await repo.get_page(**request)
+        assert not statements
+    assert repo._owner_user_id == "original-owner"
 
 
 @pytest.mark.asyncio

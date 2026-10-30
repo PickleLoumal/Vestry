@@ -23,12 +23,53 @@ storing a transient unsupported snapshot. The native dynamic import of
 named ESM export. Initialization failures are reported separately from development
 builds and installations that explicitly disable updates.
 
-Download and native preparation run automatically. No confirmation dialogs are
-needed. Ready state offers an optional Restart to Update; ordinary quit installs
-without relaunching. Clicking restart performs no network lookup for a newer
-candidate. Manual checks still report results. A small journal records prepared
+Only an in-flight initialization is cached. Failure releases it and schedules
+the same initializer after 30 seconds, with exponential backoff capped at five
+minutes. A manual check cancels that delay and joins any active initialization;
+there is still only one updater controller. Failure publishes a retryable status,
+the native menu remains actionable, and Settings exposes Retry update check.
+Successful recovery unlocks an already-mounted settings page. Shutdown prevents
+initialization retries from creating a controller and clears pending retry timers.
+
+Background download and native preparation follow the automatic-download preference.
+On macOS, manual checks open the AppKit update window and present the version and
+release notes before downloading. The same window shows download bytes/progress,
+native preparation, and Install and Relaunch. Ordinary quit still installs a
+prepared update without relaunching. Clicking install performs no network lookup
+for a newer candidate. A small journal records prepared
 versions; only a matching bundle whose backend reaches readiness confirms success.
 The journal is diagnostic, never authority to bypass native readiness on relaunch.
+
+## Native macOS presentation
+
+`native/update-ui/main.swift` uses AppKit controls in a small accessory application.
+`native-update-ui.ts` exchanges JSON lines over its private stdin/stdout pipes.
+The helper owns presentation only; `updater.ts` remains the single owner of
+checking, downloads, cancellation, native readiness and installation. There is no
+Sparkle feed or second installer. The helper starts only when a window is needed,
+uses the host app's icon, follows the system appearance, and exits when the parent
+pipe closes. A helper failure does not reset a download or installation.
+
+Both the application menu and Settings can reopen the active native window.
+macOS suppresses the renderer update Toast. The native automatic-download checkbox
+writes the existing preferences file and notifies an open Settings page.
+Skip This Version persists independently per channel in `skipped-updates.json`;
+manual checks can still show that version. Remind Me Later suppresses prompts for
+that candidate for the current app session. Cancel while checking dismisses that
+check's result and prevents it from starting a download; Cancel while downloading
+uses electron-updater's CancellationToken and returns to an undownloaded candidate.
+Native staging cannot be cancelled and offers Close instead.
+
+`prepare-resources.sh` compiles the helper for the build architecture with macOS 12
+as its deployment target. electron-builder includes the helper app under
+`Resources/native`; the existing recursive Mach-O/bundle signing pass signs it
+before the enclosing application. `prepare-update-manifest.mjs` embeds the complete
+version's canonical changelog in `releaseNotes`, without build provenance text.
+Older manifests without notes show an explicit unavailable message.
+
+Source tests and Swift type checking do not establish rendered layout, signing,
+or installed-upgrade acceptance. Validate all native phases in a built app, then
+run the existing signed upgrade drill before release.
 
 ## Runtime lifecycle
 
@@ -98,6 +139,22 @@ probes use both `-I` and `-B`: isolated mode ignores cache environment variables
 so bytecode must be disabled explicitly to keep the signed bundle immutable. It requires prepared signed packages; running
 unit tests does not establish installed upgrade success. Published migration and
 real signed-package acceptance remain release gates.
+
+`verify-published-upgrade.mjs <candidate-artifacts> <candidate-version> <probe>
+[baseline-version]` is the pre-publication gate. It verifies the prior public ZIP
+against its public manifest, extracts it without editing or re-signing, verifies
+its signature and notarization receipt, and runs `e2e-full-update.mjs` in published
+baseline mode against the exact signed candidate ZIP. Authentication uses the
+release smoke account; no development authentication bypass is enabled. The
+ordinary-quit path reopens the new bundle with the same isolated data home and
+verifies versions, native staging, ledger/upload preservation, SHA-512 and signing.
+The report records baseline/candidate provenance. A broken previous updater fails
+this gate; a rebuilt old-version fixture is not an acceptable substitute.
+
+Published-baseline mode deliberately uses ordinary quit plus isolated reopen.
+Automatic native relaunch does not guarantee preservation of the test environment;
+explicit Restart to Update remains a separate isolated-signing drill. Neither
+fixture evidence nor clean-install success proves an unmodified public upgrade.
 
 Research: [Linear](https://linear.app/docs/get-the-app),
 [Electron autoUpdater](https://www.electronjs.org/docs/latest/api/auto-updater).

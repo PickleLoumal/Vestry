@@ -8,9 +8,15 @@ import crypto from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const [appPath, artifacts, home, probe, oldVersion, newVersion, action = 'quit'] = process.argv.slice(2)
+const [appPath, artifacts, home, probe, oldVersion, newVersion, action = 'quit', baseline = 'fixture'] = process.argv.slice(2)
 if (!probe || ![appPath, artifacts, home].every(value => value && path.resolve(value).startsWith(path.resolve(probe) + path.sep))) throw new Error('Expected isolated app/artifacts/home/probe paths')
 if (![oldVersion, newVersion].every(v => /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(v ?? '')) || !['quit', 'install'].includes(action)) throw new Error('Supply old/new versions and quit or install action')
+if (!['fixture', 'published'].includes(baseline)) throw new Error('Baseline must be fixture or published')
+// Native relaunch does not promise to preserve an isolated test environment.
+// Published apps are tested through ordinary quit + an explicitly isolated reopen.
+if (baseline === 'published' && action !== 'quit') throw new Error('Published baseline requires isolated quit/reopen')
+const apiToken = process.env.SMOKE_ACCESS_TOKEN || process.env.UPDATE_E2E_API_TOKEN
+if (!apiToken) throw new Error('Provide SMOKE_ACCESS_TOKEN or an explicit isolated fixture API token')
 const zip = `Vestry-${newVersion}-arm64.zip`
 const oldZip = `Vestry-${oldVersion}-arm64.zip`
 fs.mkdirSync(home, { recursive: true, mode: 0o700 })
@@ -19,11 +25,13 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyo
 const length = fs.statSync(path.join(artifacts, zip)).size
 const sha512 = crypto.createHash('sha512').update(fs.readFileSync(path.join(artifacts, zip))).digest('base64')
 const requests = []
+const manifestRequests = []
 let allowManifest
 const manifestReady = new Promise(resolve => { allowManifest = resolve })
 const server = http.createServer(async (req, res) => {
   const name = path.basename(new URL(req.url, 'http://localhost').pathname)
-  if (name === 'beta-mac.yml') {
+  if (name === 'beta-mac.yml' || name === 'latest-mac.yml') {
+    manifestRequests.push({ name, at: Date.now() })
     await manifestReady
     res.end(`version: ${newVersion}\nfiles:\n  - url: ${zip}\n    sha512: ${sha512}\n    size: ${length}\npath: ${zip}\nsha512: ${sha512}\nstagingPercentage: 100\nreleaseDate: '${new Date().toISOString()}'\n`)
     return
@@ -65,13 +73,19 @@ fs.mkdirSync(cache, { recursive: true })
 fs.copyFileSync(path.join(artifacts, oldZip), path.join(cache, 'update.zip'))
 fs.copyFileSync(path.join(artifacts, `${oldZip}.blockmap`), path.join(cache, 'current.blockmap'))
 const bundleId = execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
-if (!bundleId.startsWith('com.vestry.upgradeprobe.')) throw new Error('Use an isolated upgrade-probe bundle identifier')
+if (baseline === 'fixture' && !bundleId.startsWith('com.vestry.upgradeprobe.')) throw new Error('Use an isolated upgrade-probe bundle identifier')
+if (baseline === 'published' && bundleId !== 'com.vestry.desktop') throw new Error('Published baseline must retain the production bundle identifier')
+execFileSync('codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'pipe' })
+const oldAsarDigest = crypto.createHash('sha256').update(fs.readFileSync(path.join(appPath, 'Contents/Resources/app.asar'))).digest('hex')
 const updateLog = path.join(home, 'logs/vestry-updates.log')
 const logOffset = fs.existsSync(updateLog) ? fs.statSync(updateLog).size : 0
 const readUpdateLog = () => fs.existsSync(updateLog) ? fs.readFileSync(updateLog).subarray(logOffset).toString('utf8') : ''
 const executable = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
 const fd = fs.openSync(path.join(probe, 'full-electron.log'), 'a')
-const env = { ...process.env, VESTRY_API_TOKEN: 'fc062aa1-2cc9-46e1-b2a2-0e420df25d9c', CI: 'true', VESTRY_DESKTOP_HEADLESS: '1', VESTRY_DESKTOP_DATA_HOME: home, VESTRY_DESKTOP_UPDATE_E2E: '1' }
+const env = { ...process.env, ...(process.env.UPDATE_E2E_API_TOKEN ? { VESTRY_API_TOKEN: apiToken } : {}), CI: 'true', VESTRY_DESKTOP_HEADLESS: '1', VESTRY_DESKTOP_DATA_HOME: home, VESTRY_DESKTOP_UPDATE_E2E: '1' }
+// Credentials authorize only the test client, not the application or its children.
+delete env.SMOKE_ACCESS_TOKEN
+delete env.SMOKE_PASSWORD
 let child = spawn(path.join(appPath, 'Contents/MacOS', executable), [], { env, stdio: ['ignore', fd, fd] })
 fs.closeSync(fd)
 let url
@@ -83,18 +97,24 @@ async function ready() {
 }
 async function until(predicate, label, ms = 120_000) {
   const deadline = Date.now() + ms
-  while (Date.now() < deadline) { if (await predicate()) return; await delay(300) }
+  while (Date.now() < deadline) {
+    if (await predicate()) return
+    if (label === 'old installed app' && (child.exitCode !== null || child.signalCode !== null)) throw new Error('Baseline exited before readiness; inspect full-electron.log and home/logs/vestry-backend.log')
+    await delay(300)
+  }
   throw new Error(`Timed out: ${label}`)
 }
 async function api(route, body) {
   const token = fs.readFileSync(path.join(home, 'desktop_startup_token'), 'utf8').trim()
   const r = await fetch(`${url}${route}`, { method: body ? 'POST' : 'GET', headers: { Cookie: `vestry_desktop_startup=${token}`,
-    Authorization: 'Bearer fc062aa1-2cc9-46e1-b2a2-0e420df25d9c',
+    Authorization: `Bearer ${apiToken}`,
     'X-Vestry-User': '1', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
   if (!r.ok) throw new Error(`API ${route}: ${r.status} ${await r.text()}`)
   return r.json()
 }
-const report = { action, kind: 'real native Electron updater with isolated test signing', appPath, home, checks: [] }
+const report = { action, baseline, oldVersion, newVersion, oldAsarDigest,
+  kind: baseline === 'published' ? 'unmodified signed published baseline to signed candidate' : 'real native Electron updater with isolated test signing',
+  appPath, home, checks: [] }
 const startedAt = Date.now()
 try {
   await until(async () => (await ready())?.desktop_build_id === oldVersion, 'old installed app')
@@ -144,12 +164,18 @@ finally {
   allowManifest()
   // A successful native restart is launched by Squirrel rather than this child.
   // The caller stops that exact isolated application after examining the result.
-  if (child.exitCode === null) child.kill('SIGTERM')
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill('SIGTERM')
+    const deadline = Date.now() + 15_000
+    while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) await delay(100)
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  }
   if (report.status === 'failed') {
     try { execFileSync('launchctl', ['remove', `${bundleId}.ShipIt`], { stdio: 'ignore' }) } catch {}
   }
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
   report.requests = requests
+  report.manifestRequests = manifestRequests
   fs.writeFileSync(path.join(probe, 'full-update-report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify({ status: report.status, report: path.join(probe, 'full-update-report.json'), checks: report.checks, download: report.download, error: report.error }))
 }

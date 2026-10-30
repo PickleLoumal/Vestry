@@ -116,7 +116,7 @@ async def pairing_qr(
     request: Request,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> Response:
-    """Issue a binding only from the authenticated desktop loopback interface."""
+    """Issue a binding only from the authenticated local desktop interface."""
     import json
     import socket
 
@@ -127,10 +127,15 @@ async def pairing_qr(
         pairing_qr_png,
     )
 
+    desktop_transport = (
+        request.client is not None and request.client.host in {"127.0.0.1", "::1"}
+    ) or (
+        request.client is None
+        and getattr(request.state, "desktop_startup_authenticated", False)
+    )
     if (
         not settings.is_local_app_runtime
-        or request.client is None
-        or request.client.host not in {"127.0.0.1", "::1"}
+        or not desktop_transport
         or request.headers.get("X-Vestry-User") != "1"
     ):
         raise HTTPException(

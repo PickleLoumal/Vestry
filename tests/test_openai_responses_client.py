@@ -16,6 +16,10 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.orchestrator.chat_model_modes import (
+    provider_options_for_chat_model_mode,
+    resolve_chat_model_mode,
+)
 from vestry.runtime.json_types import freeze_json_value
 from vestry.runtime.provider_credentials import provider_credentials_scope
 from vestry.runtime.provider_tool_projection import project_provider_tools
@@ -193,9 +197,23 @@ async def test_subscription_quota_strings_and_objects_never_retry_or_change_bill
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["openai", "chatgpt"])
+@pytest.mark.parametrize(
+    ("model", "effort"),
+    [
+        (MODEL, "medium"),
+        ("gpt-6.1-terra", "none"),
+        ("gpt-6.1-terra", "max"),
+        ("gpt-6-sol", "none"),
+        ("gpt-6-sol", "max"),
+    ],
+)
 async def test_native_wire_streaming_and_collecting_share_terminal_validation(
-    provider, monkeypatch, usage
+    provider, model, effort, monkeypatch, usage
 ):
+    mode_id = f"{provider}:{model}:effort:{effort}"
+    mode = resolve_chat_model_mode(mode_id)
+    assert mode.provider.value == provider
+    assert mode.provider_model == model
     monkeypatch.setattr(
         native.chatgpt_auth, "scoped_profile", lambda: ("owner", "profile")
     )
@@ -210,9 +228,11 @@ async def test_native_wire_streaming_and_collecting_share_terminal_validation(
             "Bearer oauth-test" if provider == "chatgpt" else "Bearer key-one"
         )
         body = json.loads(request.content)
+        assert body["model"] == model
+        assert body["reasoning"]["effort"] == effort
         bodies.append(body)
         if not body["stream"]:
-            return httpx.Response(200, json=response())
+            return httpx.Response(200, json=response(model=model))
         fragment = Fragments(
             [
                 {
@@ -227,7 +247,7 @@ async def test_native_wire_streaming_and_collecting_share_terminal_validation(
                     "content_index": 0,
                     "delta": "完成",
                 },
-                terminal(),
+                terminal(model=model),
             ]
         )
         fragments.append(fragment)
@@ -239,9 +259,12 @@ async def test_native_wire_streaming_and_collecting_share_terminal_validation(
     try:
         for streaming in (True, False):
             result = await transport_client.create(
-                model=MODEL,
+                model=mode.provider_model,
                 input="你好",
                 stream=streaming,
+                extra_body={
+                    "provider_options": provider_options_for_chat_model_mode(mode_id)
+                },
                 tools=TOOLS,
                 instructions="Be precise",
                 max_output_tokens=1024,

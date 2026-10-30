@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+import jwt
 
 from vestry.logging import get_logger
 from vestry.prompts.registry import _read_prompt_source
@@ -73,6 +74,7 @@ class PromptReporter:
         self.state = {"device_id": str(uuid4()), "users": {}}
         self.user_id: str | None = None
         self.token: str | None = None
+        self.token_expires_at: float | None = None
         self.wake = asyncio.Event()
         self.client = httpx.AsyncClient(
             timeout=httpx.Timeout(15, connect=5),
@@ -133,6 +135,17 @@ class PromptReporter:
         if not bearer or len(bearer) > 12000:
             return
         self.user_id, self.token = user_id, bearer
+        # Authentication already happened at the binding endpoint. Read expiry
+        # only to avoid sending an old credential after the renderer sleeps;
+        # this does not establish identity or accept an unverified credential.
+        self.token_expires_at = None
+        try:
+            claims = jwt.decode(bearer, options={"verify_signature": False})
+            expiry = claims.get("exp")
+            if isinstance(expiry, (int, float)):
+                self.token_expires_at = expiry
+        except jwt.PyJWTError:
+            pass
         self.wake.set()
 
     def record_usage(self, user_id: str, reference: str):
@@ -182,6 +195,12 @@ class PromptReporter:
 
     async def send(self):
         if not self.token or not self.user_id:
+            return
+        if self.token_expires_at is not None and self.token_expires_at <= time.time():
+            # Keep the pending receipt. TOKEN_REFRESHED rebinds a fresh token
+            # through /auth/prompt-reporting-session and wakes this reporter.
+            self.token = None
+            self.last_error = "authentication_expired"
             return
         user_id, token = self.user_id, self.token
         try:

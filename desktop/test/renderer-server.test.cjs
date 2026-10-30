@@ -3,6 +3,23 @@ const {startRendererServer}=require('./source-module.cjs')('renderer-server');
 const {SidecarManager,findAvailableLoopbackPort}=require('./source-module.cjs')('sidecar');
 const WebSocket=require(require.resolve('ws',{paths:[path.resolve(__dirname,'../../frontend/node_modules')]}));
 const token='a'.repeat(43),cookie='vestry_desktop_startup='+token;
+test('an interrupted upstream response closes the client request and leaves the host available',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vestry-response-reset-')),socketPath=path.join(dir,'api.sock'),port=await findAvailableLoopbackPort();
+ fs.writeFileSync(path.join(dir,'index.html'),'<html>host still available</html>');
+ const backend=http.createServer((_req,res)=>{
+  res.writeHead(200,{'content-type':'text/plain','content-length':'100'});
+  res.write('partial');
+  setTimeout(()=>res.destroy(),20);
+ });
+ await new Promise(r=>backend.listen(socketPath,r));
+ const host=await startRendererServer({port,socketPath,staticRoot:dir,startupToken:token});
+ t.after(async()=>{await host.close();await new Promise(r=>backend.close(r));fs.rmSync(dir,{recursive:true,force:true})});
+ const base=`http://127.0.0.1:${port}`;
+ const response=await fetch(base+'/api/interrupted',{headers:{cookie},signal:AbortSignal.timeout(1000)});
+ assert.equal(response.status,200);
+ await assert.rejects(response.text(),error=>error.name!=='AbortError'&&error.name!=='TimeoutError');
+ assert.match(await(await fetch(base+'/',{headers:{cookie}})).text(),/host still available/);
+});
 test('static resources are available before Python; native proxy preserves API and streaming contracts',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vestry-host-')),socketPath=path.join(dir,'api.sock'),port=await findAvailableLoopbackPort();
  fs.writeFileSync(path.join(dir,'index.html'),'<html>unchanged SPA</html>');fs.writeFileSync(path.join(dir,'asset.txt'),'0123456789');

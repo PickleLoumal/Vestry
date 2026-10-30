@@ -1,11 +1,16 @@
 import type { Root } from 'mdast'
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import remarkParse from 'remark-parse'
 import { type Plugin, unified } from 'unified'
 
 /** The fixed answer dialect is owned here, before any display transforms run. */
-const answerDialectParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath)
+const answerDialectParser = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkMath)
+  .use(remarkCjkFriendly)
 const MAX_CACHED_MARKDOWN_LENGTH = 1_000_000
 let lastParsed: { markdown: string; tree: Root } | undefined
 

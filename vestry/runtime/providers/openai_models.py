@@ -1,6 +1,7 @@
 """Published OpenAI model metadata; account availability is checked separately.
 
-Sources: https://developers.openai.com/api/docs/models (2026-10-29).
+Sources: https://developers.openai.com/api/docs/models (2026-10-30).
+Each GPT-6 / 6.1 model page confirms its exact effort levels and token limits.
 OAuth catalogs are account-specific and never inferred from API-key availability.
 """
 
@@ -19,7 +20,9 @@ class OpenAIModel:
 _REASONING = ("low", "medium", "high", "xhigh", "max")
 OPENAI_MODELS = (
     OpenAIModel("gpt-6.1-sol", "GPT-6.1 Sol", _REASONING),
+    OpenAIModel("gpt-6.1-terra", "GPT-6.1 Terra", ("none", *_REASONING)),
     OpenAIModel("gpt-6-astra", "GPT-6 Astra", _REASONING),
+    OpenAIModel("gpt-6-sol", "GPT-6 Sol", ("none", *_REASONING)),
     OpenAIModel("gpt-6-luna", "GPT-6 Luna", ("none", *_REASONING)),
 )
 OPENAI_DEFAULT_MODEL = "gpt-6.1-sol"

@@ -21,6 +21,8 @@ files:
   - package.json
 
 extraResources:
+  - from: resources/native
+    to: native
   - from: assets
     to: menubar
   - from: resources/backend

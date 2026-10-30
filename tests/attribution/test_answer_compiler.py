@@ -235,6 +235,45 @@ def test_visible_annotation_preserves_each_typed_mention() -> None:
     assert len(compiled.attribution.edges) == 2
 
 
+def test_cjk_bold_keeps_value_and_citation_bindings() -> None:
+    run = AttributionRun.open(run_id="cjk-value", session_id="cjk-value")
+    (handle,) = run.ingest_tool_result(
+        call_id="balance",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Balance",
+                display_value="100 HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("100"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger",
+                locator="balance",
+            )
+        ],
+    )
+    annotated_value = value_anchor(handle.alias, handle.display_value)
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"**余额为{annotated_value}。**请核查。",
+        evidence=run.freeze(),
+    )
+    value = next(
+        inline
+        for inline in answer.document.blocks[0].inlines
+        if inline.type == "evidence_value"
+    )
+    assert value.marks == ("strong",)
+    assert value.evidence_id == handle.evidence_id
+    assert "**" not in answer.document.plain_text
+    assert len(answer.attribution.edges) == 1
+    assert GuardianAgent().validate(answer).checked_mention_count == 1
+
+
 def test_repeated_exact_quantity_stays_unbound_without_its_own_annotation() -> None:
     run = AttributionRun.open(run_id="run-a", session_id="session-a")
     handle = run.ingest_tool_result(

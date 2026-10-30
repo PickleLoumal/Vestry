@@ -22,6 +22,30 @@ from vestry.attribution.contracts import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_published_upgrade_is_a_blocking_gate_before_feed_publication() -> None:
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/desktop-beta.yml").read_text())
+    steps = next(
+        job["steps"]
+        for job in workflow["jobs"].values()
+        if any(
+            "Publish GitHub release" in step.get("name", "")
+            for step in job.get("steps", [])
+        )
+    )
+    names = [step.get("name", "") for step in steps]
+    index = names.index("Verify previous published app upgrades to this candidate")
+    gate = steps[index]
+    assert names.index("Package notarized DMG and ZIP") < index
+    assert index < names.index("Publish GitHub release and updater feed")
+    assert not gate.get("continue-on-error")
+    assert "if" not in gate
+    assert "verify-published-upgrade.mjs" in gate["run"]
+    assert '"$RELEASE_VERSION"' in gate["run"]
+    assert "SMOKE_PASSWORD" in gate["env"]
+
+
 def test_attribution_evidence_openapi_matches_backend_wire_contract() -> None:
     openapi = json.loads(
         (ROOT / "frontend/src/shared/api/openapi.json").read_text(encoding="utf-8")
@@ -79,9 +103,10 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
         "audit-product-resources.mjs",
     ):
         shutil.copy2(ROOT / "desktop/scripts" / name, scripts / name)
-    # This regression exercises Python cache pruning, not Node downloads/bundling.
-    # The production assembler invokes the separate composer resource builder.
+    # This regression exercises Python cache pruning, not resource compilation.
+    # The production assembler invokes separate composer and native UI builders.
     (scripts / "prepare-genui-resources.sh").write_text("#!/bin/bash\nexit 0\n")
+    (scripts / "prepare-native-update-ui.sh").write_text("#!/bin/bash\nexit 0\n")
     for directory in ("vestry", "alembic", "supabase/migrations"):
         (repo / directory).mkdir(parents=True)
     (repo / "alembic.ini").write_text("[alembic]\n")
@@ -376,7 +401,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
         for dependency in dev_dependencies
     )
     assert "openbb>=4.0.0" in project_dependencies
-    assert "openai>=2.13.0" in project_dependencies
+    assert "openai>=3.41.0" in project_dependencies
     assert "pydantic-core>=2.0.0" in project_dependencies
     assert "python-multipart>=0.0.20" in project_dependencies
     assert "websockets>=15.0.0" in project_dependencies
@@ -407,7 +432,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "fastmcp==" not in runtime_lock
     assert "--hash=sha256:" in runtime_lock
     assert (
-        "uv export --locked --no-dev --extra desktop --no-emit-project" in runtime_lock
+        "export --locked --no-dev --extra desktop --no-emit-project" in runtime_lock
     )
     assert "pytest==" in release_test_lock
     assert "pytest-asyncio==" in release_test_lock

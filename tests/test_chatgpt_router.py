@@ -52,6 +52,11 @@ async def test_model_discovery_uses_actor_and_active_profile_only(api, monkeypat
     discover = AsyncMock(
         return_value=[
             {
+                "slug": "gpt-6.1-terra",
+                "display_name": "Account Terra",
+                "visibility": "list",
+            },
+            {
                 "slug": "gpt-6.1-sol",
                 "display_name": "Account Sol",
                 "visibility": "list",
@@ -61,6 +66,11 @@ async def test_model_discovery_uses_actor_and_active_profile_only(api, monkeypat
                 "display_name": "Unlisted",
                 "visibility": "list",
             },
+            {
+                "slug": "gpt-6-sol",
+                "display_name": "Account Sol 6",
+                "visibility": "list",
+            },
         ]
     )
     monkeypatch.setattr(auth, "list_models", discover)
@@ -68,8 +78,17 @@ async def test_model_discovery_uses_actor_and_active_profile_only(api, monkeypat
     assert result.status_code == 200
     discover.assert_awaited_once_with(owner, "account-a")
     assert result.json()["profile_id"] == "account-a"
-    assert [item["id"] for item in result.json()["models"]] == ["gpt-6.1-sol"]
-    assert result.json()["models"][0]["label"] == "Account Sol"
+    rows = result.json()["models"]
+    assert [item["id"] for item in rows] == [
+        "gpt-6.1-terra",
+        "gpt-6.1-sol",
+        "gpt-6-sol",
+    ]
+    assert rows[0]["label"] == "Account Terra"
+    assert rows[0]["efforts"] == ["none", "low", "medium", "high", "xhigh", "max"]
+    assert "none" not in rows[1]["efforts"]
+    assert rows[2]["efforts"] == rows[0]["efforts"]
+    assert rows[1]["label"] == "Account Sol"
 
 
 @pytest.mark.asyncio

@@ -44,7 +44,7 @@ it('saves default model and supported effort', () => {
   fireEvent.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
   fireEvent.click(screen.getByRole('button', { name: 'DeepSeek V4 Pro' }))
   expect(saved().defaultModeId).toBe('deepseek-v4-pro-effort-max')
-  expect(saved().enabledModelKeys).toContain('deepseek-v4-pro')
+  expect(saved()).not.toHaveProperty('enabledModelKeys')
   fireEvent.click(screen.getByRole('button', { name: 'EffortMax' }))
   fireEvent.click(screen.getByRole('button', { name: 'Low' }))
   expect(saved().defaultModeId).toBe('deepseek-v4-pro-effort-low')

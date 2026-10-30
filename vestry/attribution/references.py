@@ -263,7 +263,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
         # A multiline literal cannot be a Markdown link label.
         cell["value_marker"] = (
             value_anchor(reference)
-            if "\n" in cell["value"]
+            if "\n" in cell["value"] or "\r" in cell["value"]
             else value_anchor(reference, cell.pop("value"))
         )
     if isinstance(quantity, Mapping):

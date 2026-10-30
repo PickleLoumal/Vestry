@@ -28,11 +28,20 @@ const actionLabels: Record<DesktopUpdateStatus['phase'], string> = {
   'handing-off': 'Restarting…',
 }
 
+const nativeActionLabels: typeof actionLabels = {
+  ...actionLabels,
+  available: 'Show Update…',
+  ready: 'Show Update…',
+  checking: 'Show Update…',
+  downloading: 'Show Update…',
+  staging: 'Show Update…',
+}
+
 const unavailableLabels: Record<NonNullable<DesktopUpdateSettings['unavailableReason']>, string> = {
   development: 'Automatic updates are disabled in development builds.',
   disabled: 'Automatic updates are disabled in this installation.',
   'initialization-failed':
-    'The update service could not start. Quit and reopen Vestry to try again.',
+    'The update service could not start. Retry now, or Vestry will try again automatically.',
 }
 
 function unavailableMessage(reason: DesktopUpdateSettings['unavailableReason']) {
@@ -45,6 +54,7 @@ export function UpdateSettings() {
   const [status, setStatus] = useState<DesktopUpdateStatus | null>(null)
   const [saving, setSaving] = useState(false)
   const [acting, setActing] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -55,6 +65,9 @@ export function UpdateSettings() {
         setStatus((current) => (current && current.sequence > next.sequence ? current : next))
     }
     const unsubscribe = desktop.onUpdateStatus(applyStatus)
+    const unsubscribePreferences = desktop.onUpdatePreferences?.((value) => {
+      if (active) setPreferences(value)
+    })
     void Promise.all([desktop.getUpdatePreferences(), desktop.getUpdateStatus()])
       .then(([next, current]) => {
         if (active) {
@@ -63,13 +76,42 @@ export function UpdateSettings() {
         }
       })
       .catch(() => {
-        if (active) setError('Could not load update settings. Reopen General to try again.')
+        if (active) setError('Could not load update settings. Try again.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
       })
     return () => {
       active = false
       unsubscribe()
+      unsubscribePreferences?.()
     }
   }, [desktop])
+
+  // Background initialization recovery must also unlock an already-open page.
+  useEffect(() => {
+    if (
+      !desktop ||
+      preferences?.unavailableReason !== 'initialization-failed' ||
+      status?.phase !== 'idle'
+    )
+      return
+    let active = true
+    void desktop
+      .getUpdatePreferences()
+      .then((next) => {
+        if (active) {
+          setPreferences(next)
+          if (next.supported) setError(null)
+        }
+      })
+      .catch(() => {
+        /* The explicit Retry action remains available. */
+      })
+    return () => {
+      active = false
+    }
+  }, [desktop, preferences?.unavailableReason, status?.phase])
 
   async function save(change: Partial<DesktopUpdatePreferences>) {
     if (!desktop || !preferences?.supported || saving) return
@@ -92,8 +134,11 @@ export function UpdateSettings() {
     setActing(true)
     setError(null)
     try {
-      if (status?.phase === 'ready') await desktop.installUpdate()
-      else await desktop.checkForUpdates()
+      if (status?.phase === 'ready' && !desktop.nativeUpdateUI) await desktop.installUpdate()
+      else {
+        await desktop.checkForUpdates()
+        setPreferences(await desktop.getUpdatePreferences())
+      }
     } catch {
       setError('Could not check for updates. Please try again.')
     } finally {
@@ -103,9 +148,13 @@ export function UpdateSettings() {
 
   if (!desktop) return null
   const disabled = !preferences?.supported || saving
+  const retryable = !preferences || preferences.unavailableReason === 'initialization-failed'
   const busy = status && !['idle', 'failed', 'available', 'ready'].includes(status.phase)
   const channelBusy = busy || status?.phase === 'ready'
-  const action = actionLabels[status?.phase ?? 'idle']
+  const nativeWindow = Boolean(desktop.nativeUpdateUI)
+  const installing = status?.phase === 'draining' || status?.phase === 'handing-off'
+  const labels = nativeWindow ? nativeActionLabels : actionLabels
+  const action = !loading && retryable ? 'Retry update check' : labels[status?.phase ?? 'idle']
 
   return (
     <section className="space-y-3" aria-labelledby="settings-updates-title">
@@ -149,7 +198,13 @@ export function UpdateSettings() {
               id={fields.checkUpdates.id}
               variant="outline"
               size="sm"
-              disabled={disabled || acting || Boolean(busy)}
+              disabled={
+                loading ||
+                saving ||
+                (!preferences?.supported && !retryable) ||
+                acting ||
+                (nativeWindow ? installing : Boolean(busy))
+              }
               onClick={() => void check()}
             >
               {action}

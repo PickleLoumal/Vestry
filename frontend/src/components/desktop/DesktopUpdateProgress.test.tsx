@@ -38,6 +38,20 @@ describe('DesktopUpdateProgress', () => {
     vi.unstubAllGlobals()
   })
 
+  it('leaves macOS update presentation to the native window without a duplicate toast', async () => {
+    if (window.vestryDesktop) window.vestryDesktop.nativeUpdateUI = true
+    getUpdateStatus.mockResolvedValue({ phase: 'ready', sequence: 1, version: '1.2.0' })
+    render(
+      <>
+        <Toaster />
+        <DesktopUpdateProgress />
+      </>
+    )
+    await act(async () => undefined)
+    expect(getUpdateStatus).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-sonner-toast]')).toBeNull()
+  })
+
   it('keeps downloads and preparation silent until the update is ready', async () => {
     getUpdateStatus.mockResolvedValue({
       phase: 'downloading',

@@ -52,14 +52,28 @@ describe('current DeepSeek model catalog', () => {
 
 it('round-trips every OpenAI and ChatGPT model and effort without crossing credential identities', () => {
   const providers = CHAT_MODEL_PROVIDERS.filter((item) => ['openai', 'chatgpt'].includes(item.provider))
-  expect(providers).toHaveLength(6)
+  expect(providers).toHaveLength(10)
   for (const provider of providers) {
     for (const effort of effortOptionsForProvider(provider)) {
       const mode = chatModelIdForEffort(provider, effort)
       expect(isAllowedChatModelId(mode)).toBe(true)
       expect(providerForChatModel(mode).key).toBe(provider.key)
       expect(getModelById(mode).provider).toBe(provider.provider)
+      expect(getModelById(mode).providerModel).toBe(provider.providerModel)
       expect(chatModelReasoningEffort(mode)).toBe(effort)
+    }
+  }
+})
+
+it('offers Off only for the GPT-6 models that support disabling reasoning', () => {
+  for (const provider of ['openai', 'chatgpt']) {
+    for (const model of ['gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna']) {
+      const mode = `${provider}:${model}:effort:none`
+      expect(isAllowedChatModelId(mode)).toBe(true)
+      expect(chatModelReasoningEffort(mode)).toBe('off')
+    }
+    for (const model of ['gpt-6.1-sol', 'gpt-6-astra']) {
+      expect(isAllowedChatModelId(`${provider}:${model}:effort:none`)).toBe(false)
     }
   }
 })

@@ -4,6 +4,7 @@ import json
 from uuid import uuid4
 
 import httpx
+import jwt
 import pytest
 from fastapi import FastAPI
 
@@ -84,6 +85,39 @@ async def test_superseded_backup_recovers_sequence_and_expired_auth_stops(tmp_pa
     receipts.clear_reporting_session()
     assert reporter.user_id is None and reporter.token is None
     receipts.reset_reporter()
+    await reporter.client.aclose()
+    await sync.close()
+
+
+@pytest.mark.asyncio
+async def test_expired_reporting_token_waits_for_refresh_without_losing_receipt(
+    tmp_path, monkeypatch
+):
+    now = 1_800_000_000
+    monkeypatch.setattr(receipts.time, "time", lambda: now)
+    sync = proxy(tmp_path, lambda _: httpx.Response(503))
+    calls = []
+
+    def handler(request):
+        payload = json.loads(request.content)
+        calls.append(payload)
+        return httpx.Response(200, json={"accepted": True, "sequence": payload["seq"]})
+
+    reporter = receipts.PromptReporter(sync, transport=httpx.MockTransport(handler))
+    user = str(uuid4())
+    reporter.bind(user, jwt.encode({"sub": user, "exp": now + 60}, "test-key"))
+    pending = reporter.payload(user)
+    now += 61
+    await reporter.send()
+    assert not calls
+    assert reporter.token is None
+    assert reporter.last_error == "authentication_expired"
+    assert reporter.state["users"][user]["pending"] == pending
+
+    reporter.bind(user, jwt.encode({"sub": user, "exp": now + 3600}, "test-key"))
+    await reporter.send()
+    assert calls == [pending]
+    assert reporter.last_error is None
     await reporter.client.aclose()
     await sync.close()
 

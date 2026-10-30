@@ -115,10 +115,10 @@ def _normalize_asyncpg_query_params(dsn: str) -> str:
         if key != "sslmode":
             normalized.append((key, value))
             continue
-        sslmode = value.lower()
-        if sslmode == "disable" or has_ssl:
+        if has_ssl:
             continue
-        normalized.append(("ssl", "require"))
+        # asyncpg accepts libpq SSL modes through its ``ssl`` argument.
+        normalized.append(("ssl", value.lower()))
         has_ssl = True
 
     return urlunsplit(parsed._replace(query=urlencode(normalized)))
