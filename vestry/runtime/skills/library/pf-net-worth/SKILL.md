@@ -7,9 +7,6 @@ priority: 80
 description: "Produce an evidence-backed point-in-time net-worth statement and comparable change analysis from canonical balances and explicit external assets or liabilities."
 when_to_use: "Use for net worth, assets and liabilities, balance-sheet composition, account coverage gaps, or change between comparable balance snapshots."
 allowed_tools:
-  - quant_get_balance
-  - quant_account_snapshot
-  - ledger_accounts_read
   - market_fx_rates
   - web_search
   - analysis_exec
@@ -20,9 +17,9 @@ allowed_tools:
 
 Confirm the as-of date, reporting currency, included household/entity scope,
 and whether jointly owned or off-ledger items belong in the statement. Use
-`quant_get_balance` with account breakdown as the canonical ledger source for
-net worth, assets, liabilities, and liquid assets. Use `ledger_accounts_read`
-to identify ledger coverage and `quant_account_snapshot` only for a specific
+`vql` relation `financial.balance` with account breakdown as the canonical ledger source for
+net worth, assets, liabilities, and liquid assets. Use `vql` relation `account.default`
+to identify ledger coverage and `vql` relation `account.snapshot` only for a specific
 account the user asks to inspect. Never reconstruct current balances from
 transaction activity.
 
@@ -46,8 +43,7 @@ CSV, chart, or spreadsheet is generated as a sourced analysis artifact.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

@@ -116,7 +116,6 @@ const registerEvidence = (graph: MutableGraph, evidence: AttributedDemoEvidence)
     source_revision: DEMO_SOURCE_REVISION,
     locator: evidence.locator,
     record_key: evidence.evidenceId,
-    value_hash: DEMO_HASH,
   })
   graph.evidence.set(evidence.evidenceId, {
     evidence_id: evidence.evidenceId,
@@ -135,7 +134,6 @@ const registerEvidence = (graph: MutableGraph, evidence: AttributedDemoEvidence)
     locator: evidence.locator,
     captured_at: DEMO_CAPTURED_AT,
     confidence: 1,
-    fingerprint: DEMO_HASH,
     source_span_ids: [sourceSpanId],
     metadata: {
       illustrative: true,
@@ -322,7 +320,7 @@ export const createAttributedDemoAnswer = ({
       digest: DEMO_HASH,
     },
     attribution: {
-      schema_version: 3,
+      schema_version: 4,
       graph_id: `landing_graph_${id}`,
       run_id: 'run_landing_demo',
       session_id: 'session_landing_demo',

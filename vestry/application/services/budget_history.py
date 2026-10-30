@@ -1,129 +1,122 @@
-"""Canonical complete-month budget-category history read."""
+"""Native category/month budget history, with recorded cash-flow semantics."""
 
-from __future__ import annotations
+from datetime import date, timedelta
 
-import dataclasses
-from datetime import date
-from typing import Any, Literal, Protocol
+from sqlalchemy import String, cast, select
 
-from pydantic import Field, model_validator
-
-from vestry.application.services.financial_tool_contract import (
-    FinancialToolResultEnvelope,
-    FiniteNumber,
-    StrictFinancialModel,
-)
-from vestry.domain.financial_metrics import assert_finite_numbers
-from vestry.domain.health import DataHealthReport
+from vestry.application.services.ledger_evidence import extract_budget_history_evidence
+from vestry.ledger.business_date import get_actor_timezone
+from vestry.ledger.models import CategoryModel
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.services.reported_flow import category_month_statement
+from vestry.vql import parameters as p
+from vestry.vql.catalog import Relation
+from vestry.vql.native_plan import NativeSource
 
 
-class BudgetCategoryHistoryCategory(StrictFinancialModel):
-    category_id: str | None = None
-    category: str
-    monthly_amounts: dict[str, FiniteNumber]
-
-
-class BudgetCategoryHistorySnapshot(StrictFinancialModel):
-    as_of: str
-    start_date: str
-    end_date: str
-    months: list[str]
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
-    categories: list[BudgetCategoryHistoryCategory]
-    source_transaction_count: int = Field(ge=0)
-
-
-class BudgetCategoryHistoryResult(FinancialToolResultEnvelope):
-    budget_history: BudgetCategoryHistorySnapshot
-
-    @model_validator(mode="after")
-    def validate_history_currency(self) -> BudgetCategoryHistoryResult:
-        if self.budget_history.currency != self.reporting_currency:
-            raise ValueError("budget history currency mismatch")
-        return self
-
-
-class BudgetCategoryHistoryMaterializedResult(BudgetCategoryHistoryResult):
-    evidence: list[dict[str, Any]]
-    summary: str = Field(min_length=1)
-    tool_name: Literal["budget_history_read"]
-
-
-class BudgetCategoryHistoryRepository(Protocol):
-    async def get_budget_category_history(
-        self,
-        *,
-        months: int,
-        as_of: date,
-    ) -> dict[str, Any]: ...
-
-
-class BudgetCategoryHistoryService:
-    """Read the ledger-owned raw history without deriving scenario statistics."""
-
-    def __init__(self, repository: BudgetCategoryHistoryRepository) -> None:
-        self._repository = repository
-
-    async def read(
-        self,
-        *,
-        months: int = 12,
-        as_of: date,
-    ) -> dict[str, Any]:
-        history = await self._repository.get_budget_category_history(
-            months=months,
-            as_of=as_of,
+def budget_history_relation(provider):
+    async def execute(args):
+        repository = LedgerAnalyticsRepository(market_data_provider=provider)
+        ledger_id = await repository.resolved_ledger_id()
+        currency = await repository.get_reporting_currency()
+        year, month = divmod(
+            args.as_of.year * 12 + args.as_of.month - 1 - args.months, 12
         )
-        reporting_currency = str(history.get("currency") or "").strip().upper()
-        if len(reporting_currency) != 3 or not reporting_currency.isalpha():
-            raise RuntimeError("budget history currency must be a three-letter code")
-        source_transaction_count = int(history.get("source_transaction_count") or 0)
-        health = (
-            DataHealthReport.healthy(sources=["ledger_sql"])
-            if source_transaction_count > 0
-            else DataHealthReport.empty()
+        start = date(year, month + 1, 1)
+        end = args.as_of.replace(day=1) - timedelta(days=1)
+        flows = await repository.reporting_flow_relation(
+            ledger_id=ledger_id,
+            base_currency=currency,
+            start_bound=start,
+            end_bound=end,
+            tx_type="expense",
+            respect_ei_exclusion=True,
         )
-        return {
-            "budget_history": history,
-            "health": dataclasses.asdict(health),
-            "reporting_currency": reporting_currency,
-            "summary_text": "Budget history retrieved from canonical ledger activity.",
+        categories = select(
+            cast(CategoryModel.id, String).label("category_id"),
+            CategoryModel.name.label("category"),
+        ).where(
+            CategoryModel.ledger_id == ledger_id,
+            CategoryModel.parent_id.is_(None),
+            CategoryModel.type == "expense",
+            CategoryModel.is_budgetable.is_(True),
+        )
+        scope = {
+            "ledger_id": str(ledger_id),
+            "as_of": args.as_of.isoformat(),
+            "timezone": get_actor_timezone(),
+            "reporting_currency": currency,
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "transaction_types": ["expense"],
+            "respect_ei_exclusion": True,
         }
 
+        def capture(records):
+            if any(row["missing_category_history"] for row in records):
+                raise ValueError(
+                    "Posted category history is missing; "
+                    "run the category history migration"
+                )
+            return {
+                "items": [
+                    {
+                        key: value
+                        for key, value in row.items()
+                        if key != "missing_category_history"
+                    }
+                    for row in records
+                ],
+                "query_scope": scope,
+            }
 
-def budget_history_output_schema() -> dict[str, Any]:
-    return BudgetCategoryHistoryResult.model_json_schema()
+        return NativeSource(
+            category_month_statement(
+                flows, categories, start=start, end=end, currency=currency
+            ),
+            ("category_key", "month"),
+            capture,
+            scope=scope,
+            unique_keys=(("category_key", "month"),),
+            constants={"currency": currency},
+        )
 
-
-def budget_history_materialized_output_schema() -> dict[str, Any]:
-    return BudgetCategoryHistoryMaterializedResult.model_json_schema()
-
-
-def validate_budget_history_result(payload: Any) -> dict[str, Any]:
-    assert_finite_numbers(payload, path="result")
-    validated = BudgetCategoryHistoryResult.model_validate(payload)
-    if validated.query_scope.tool_name != "budget_history_read":
-        raise ValueError("budget history result tool identity mismatch")
-    return validated.model_dump(mode="json", exclude_unset=True)
-
-
-def validate_budget_history_materialized_result(payload: Any) -> dict[str, Any]:
-    assert_finite_numbers(payload, path="result")
-    validated = BudgetCategoryHistoryMaterializedResult.model_validate(payload)
-    if (
-        validated.query_scope.tool_name != "budget_history_read"
-        or validated.tool_name != "budget_history_read"
-    ):
-        raise ValueError("budget history materialized result tool identity mismatch")
-    return validated.model_dump(mode="json", exclude_unset=True)
-
-
-__all__ = [
-    "BudgetCategoryHistoryMaterializedResult",
-    "BudgetCategoryHistoryResult",
-    "BudgetCategoryHistoryService",
-    "budget_history_materialized_output_schema",
-    "budget_history_output_schema",
-    "validate_budget_history_materialized_result",
-    "validate_budget_history_result",
-]
+    return Relation(
+        domain="budget",
+        view="history",
+        producer="budget.history",
+        parameters=p.BudgetHistory,
+        execute=execute,
+        execution="relation",
+        temporal_basis=p.BudgetHistory.temporal_basis,
+        extractors=(extract_budget_history_evidence,),
+        rows="items",
+        keys=("category_key", "month"),
+        columns={
+            "category_key": {"type": "string"},
+            "category_id": {"type": "string", "nullable": True},
+            "category": {"type": "string", "temporal_basis": "current_entity_registry"},
+            "month": {"type": "string"},
+            "amount": {
+                "type": "number",
+                "unit": "currency",
+                "currency_field": "currency",
+            },
+            "currency": {"type": "string"},
+            "source_posting_count": {"type": "integer", "unit": "count"},
+        },
+        default_columns=(
+            "category_id",
+            "category",
+            "month",
+            "amount",
+            "currency",
+            "source_posting_count",
+        ),
+        meaning="Recorded expense cash flow by historical root category and complete "
+        "calendar month, excluding the current partial month and income/expense "
+        "exclusions. Dated FX converts each posting to reporting currency. Zero is "
+        "recorded activity, not confirmed bookkeeping completeness. Posting month "
+        "does not establish consumption period. Labels use the current registry, "
+        "or recorded labels for roots absent from it.",
+    )

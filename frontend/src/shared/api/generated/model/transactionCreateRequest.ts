@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { TransactionCreateRequestType } from './transactionCreateRequestType'
-import type { TransactionImportSource } from './transactionImportSource'
 
 /**
  * Request schema for creating a transaction.
@@ -16,14 +15,14 @@ export interface TransactionCreateRequest {
   type: TransactionCreateRequestType
   /** Transaction amount (positive) */
   amount: number | string
-  /** Account currency for a same-currency write */
+  /** Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement. */
   currency?: string | null
-  /** Journal entry kind for journal-backed writes */
+  /** Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies. */
   entry_kind?: string | null
   /** Original foreign/billing amount before settlement */
   original_amount?: number | string | null
   original_currency?: string | null
-  /** Settled account-currency amount recorded on postings */
+  /** Actual account-currency settlement. Required for transfers between different account currencies; it is the received destination amount. For an expense/income, omission uses the dated reference FX rate. */
   settled_amount?: number | string | null
   settled_currency?: string | null
   /** Executed settlement FX rate */
@@ -52,10 +51,8 @@ export interface TransactionCreateRequest {
   exclude_from_budget?: boolean
   /** Exclude this transaction from expense/income analytics */
   exclude_from_ei?: boolean
-  /** Optional notes */
+  /** Full source/user notes, preserved with the journal revision */
   notes?: string | null
   /** Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected. */
   idempotency_key?: string | null
-  /** Original source occurrence; merged transfers retain both sides */
-  import_source?: TransactionImportSource | null
 }

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-from vestry.attribution.identity import source_record_id, evidence_content_fingerprint, formula_record_id
 from decimal import Decimal
 
 import pytest
@@ -15,7 +14,7 @@ from vestry.attribution.contracts import (
     DocPoint,
     EvidenceBinding,
     EvidenceItem,
-    FormulaRecord,
+    DecimalExpressionFormulaRecord,
     SourceRecord,
     StructuredEvidenceSpan,
 )
@@ -31,6 +30,7 @@ from vestry.attribution.evaluation import (
     ShadowEvaluationRunner,
     aggregate_shadow_evaluation,
 )
+from vestry.attribution.identity import formula_record_id, source_record_id
 
 
 def _sha(value: str) -> str:
@@ -58,7 +58,6 @@ def _graph() -> AttributionGraphSnapshot:
                 source_id=source.source_id,
                 source_revision=source.source_revision,
                 locator=f"$.facts[{ordinal}]",
-                value_hash=_sha(f"value-{ordinal}"),
             )
         )
         evidence.append(
@@ -73,7 +72,6 @@ def _graph() -> AttributionGraphSnapshot:
                 display_value=str(ordinal),
                 source_revision="rev-1",
                 locator=f"$.facts[{ordinal}]",
-                fingerprint=_sha(evidence_id),
                 source_span_ids=(span_id,),
             )
         )
@@ -195,16 +193,20 @@ def _graph() -> AttributionGraphSnapshot:
         )
         for claim in claims
     )
-    formula = FormulaRecord(
+    formula = DecimalExpressionFormulaRecord(
         formula_id="formula-1",
         output_evidence_id="e5",
         input_evidence_ids=("e1", "e2"),
         expression="e1 + e2",
         evaluator_version="decimal-expression-v1",
     )
-    evidence = [item.model_copy(update={"fingerprint": evidence_content_fingerprint(item)}) for item in evidence]
     formula = formula.model_copy(update={"formula_id": formula_record_id(formula)})
-    edges = tuple(edge.model_copy(update={"formula_id": formula.formula_id}) if edge.formula_id else edge for edge in edges)
+    edges = tuple(
+        edge.model_copy(update={"formula_id": formula.formula_id})
+        if edge.formula_id
+        else edge
+        for edge in edges
+    )
     return AttributionGraphSnapshot.create(
         graph_id="graph-1",
         run_id="run-1",

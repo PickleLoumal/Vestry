@@ -83,7 +83,10 @@ async def test_requested_pair_is_not_blocked_by_unrelated_currency():
 
 
 @pytest.mark.asyncio
-async def test_timeout_is_dated_and_later_query_can_recover(monkeypatch):
+@pytest.mark.parametrize("historical", [False, True])
+async def test_provider_lifetime_owns_shared_request(monkeypatch, historical):
+    from datetime import date
+
     started = threading.Event()
     release = threading.Event()
     calls = 0
@@ -95,25 +98,38 @@ async def test_timeout_is_dated_and_later_query_can_recover(monkeypatch):
         def history(self, **_kwargs):
             nonlocal calls
             calls += 1
-            if calls == 1:
-                started.set()
-                release.wait(timeout=1)
+            started.set()
+            release.wait(timeout=2)
             return pd.DataFrame({"Close": [1.1]}, index=pd.to_datetime(["2026-09-18"]))
 
     monkeypatch.setattr(engine_module, "_FX_PROVIDER_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(yfinance, "Ticker", Ticker)
     engine = MarketDataEngine()
+
+    async def query():
+        if historical:
+            return await engine.get_historical_fx_pair_rates(
+                "CNY", "HKD", as_of_dates=(date(2026, 9, 18),)
+            )
+        return await engine.get_fx_pair_rate("CNY", "HKD")
+
+    first = asyncio.create_task(query())
+    second = None
     try:
-        failed = await engine.get_fx_pair_rate("CNY", "HKD")
-        assert started.is_set()
-        assert failed.rate is None
-        assert failed.source_issues == ["fx_provider_timeout"]
-        assert failed.retrieved_at
+        assert await asyncio.to_thread(started.wait, 1)
+        await asyncio.sleep(0.03)
+        assert not first.done(), "Provider still running must not become missing data"
+        second = asyncio.create_task(query())
+        await asyncio.sleep(0)
+        assert calls == 1
     finally:
         release.set()
-    recovered = await engine.get_fx_pair_rate("CNY", "HKD")
-    assert recovered.rate == 1.1
-    assert recovered.source_issues == []
+    values = await asyncio.gather(first, second)
+    assert calls == 1
+    if historical:
+        assert values == [{date(2026, 9, 18): 1.1}] * 2
+    else:
+        assert all(value.rate == 1.1 and not value.source_issues for value in values)
 
 
 @pytest.mark.asyncio
@@ -253,7 +269,7 @@ async def test_invalid_provider_values_never_become_rates(monkeypatch, invalid_r
 
 
 def test_unavailable_evidence_retains_original_attempt_timestamp():
-    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from tests.support.tool_evidence import materialize_configured_evidence
 
     output = {
         "base_currency": "CNY",
@@ -265,7 +281,7 @@ def test_unavailable_evidence_retains_original_attempt_timestamp():
         "source_issues": ["fx_provider_timeout"],
         "health": {"status": "unavailable"},
     }
-    materialized = _attach_evidence("market_fx_rates", output)
+    materialized = materialize_configured_evidence("market_fx_rates", output)
     fact = materialized["evidence"][0]
     assert str(fact["captured_at"]).startswith("2026-09-20")
     assert fact["metadata"]["source_issues"] == ["fx_provider_timeout"]

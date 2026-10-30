@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
@@ -47,6 +49,21 @@ from vestry.ledger.services.credit_card_statements import (
     resolve_payment_amount,
     statement_cycles,
 )
+from vestry.ledger.set_operations import insert_records, update_records
+from vestry.query_session import read_source
+
+
+@dataclass
+class StatementProjectionPlan:
+    rows: list[CreditCardStatementModel]
+    row_cycles: dict[Any, CardCycle]
+    flows: list[dict[str, Any]]
+    cycles: list[CardCycle]
+    first_cycle_start: date
+
+    @property
+    def opening_date(self):
+        return self.first_cycle_start - timedelta(days=1)
 
 
 def statement_control_snapshot(row: dict[str, Any], control: str) -> dict[str, Any]:
@@ -105,7 +122,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         if due_date <= closing_date:
             raise ValueError("Payment due date must follow the statement date")
         today = ledger_business_date()
-        drafts = await self.project_statements(session, account, today)
+        drafts = (await self.project_statements(session, [account], today))[account.id]
         current = current_statement(drafts, today)
         if expected is not None:
             current = next(
@@ -168,9 +185,24 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 # collide with this edit. Other identities survive projection.
                 await session.delete(later)
         await session.flush()
-        for draft in previous:
-            await self._ensure_statement_record(session, account, draft)
-        row = await self._ensure_statement_record(session, account, current)
+        stored = list(
+            await session.scalars(
+                select(CreditCardStatementModel).where(
+                    CreditCardStatementModel.account_id == account.id
+                )
+            )
+        )
+        by_id = {str(row.id): row for row in stored}
+        by_closing = {row.closing_date: row for row in stored}
+        for draft in [*previous, current]:
+            existing = (
+                by_id.get(draft.statement_id)
+                if draft.statement_id
+                else by_closing.get(draft.cycle.closing_date)
+            )
+            row = self._statement_record(existing, account, draft)
+            if existing is None:
+                session.add(row)
         row.closing_date = closing_date
         row.due_date = due_date
         profile = account.credit_card_profile
@@ -201,80 +233,174 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         as_of: date | None = None,
     ) -> list[dict[str, Any]]:
         today = as_of or ledger_business_date()
-        async with session_scope() as session:
-            account = await self._load_credit_card_account(session, account_id)
-            if account is None:
-                raise ValueError("Credit card account not found")
-            return await self._list_in_session(session, account, today)
+
+        async def load():
+            async with session_scope() as session:
+                account = await self._load_credit_card_account(session, account_id)
+                if account is None:
+                    raise ValueError("Credit card account not found")
+                return await self._list_in_session(session, account, today)
+
+        records, _ = await read_source(
+            ("card_statements", self._owner_user_id, account_id, today), load
+        )
+        return deepcopy(records)
 
     async def _list_in_session(self, session, account, today) -> list[dict[str, Any]]:
-        drafts = await self.project_statements(session, account, today)
-        # Keep stable identities for every cycle, including the open one.
-        # Amounts stay in drafts and are never copied back into database rows.
-        current_closings = {draft.cycle.closing_date for draft in drafts}
-        for draft in drafts:
-            await self._ensure_statement_record(session, account, draft)
-        await session.flush()
+        return (await self._list_accounts_in_session(session, [account], today))[
+            account.id
+        ]
 
-        rows = (
-            (
-                await session.execute(
-                    select(CreditCardStatementModel)
-                    .where(CreditCardStatementModel.account_id == account.id)
-                    .order_by(CreditCardStatementModel.closing_date.desc())
-                )
-            )
-            .scalars()
-            .all()
+    async def list_statements_many(self, account_ids, *, as_of=None):
+        today = as_of or ledger_business_date()
+        identifiers = tuple(
+            sorted(self._coerce_uuid(identifier) for identifier in account_ids)
         )
-        payment_statement_ids = set(
-            (
-                await session.scalars(
-                    select(CreditCardStatementPaymentModel.statement_id).where(
-                        CreditCardStatementPaymentModel.statement_id.in_(
-                            [row.id for row in rows]
+        if not identifiers:
+            return {}
+        async with session_scope() as session:
+            statement = (
+                select(AccountModel)
+                .options(selectinload(AccountModel.credit_card_profile))
+                .join(LedgerModel, LedgerModel.id == AccountModel.ledger_id)
+                .where(
+                    AccountModel.id.in_(identifiers),
+                    AccountModel.type == "credit_card",
+                    AccountModel.is_system.is_(False),
+                )
+                .order_by(AccountModel.id)
+                .with_for_update(of=AccountModel)
+            )
+            if self._owner_user_id:
+                statement = statement.where(
+                    LedgerModel.owner_user_id == self._owner_user_id
+                )
+            accounts = list(await session.scalars(statement))
+            if len(accounts) != len(identifiers):
+                raise ValueError("Credit card account not found")
+            records = await self._list_accounts_in_session(session, accounts, today)
+        return {str(identifier): rows for identifier, rows in records.items()}
+
+    async def _list_accounts_in_session(self, session, accounts, today):
+        """Project and maintain statement identities for a set of accounts once."""
+        drafts_by_account = await self.project_statements(session, accounts, today)
+        ids = [account.id for account in accounts]
+        existing = [
+            CreditCardStatementModel(**row)
+            for row in (
+                await session.execute(
+                    select(CreditCardStatementModel.__table__).where(
+                        CreditCardStatementModel.account_id.in_(ids)
+                    )
+                )
+            ).mappings()
+        ]
+        rows_by_account = {identifier: [] for identifier in ids}
+        for row in existing:
+            rows_by_account[row.account_id].append(row)
+        new, updates = [], []
+        for account in accounts:
+            rows = rows_by_account[account.id]
+            by_id = {str(row.id): row for row in rows}
+            by_closing = {row.closing_date: row for row in rows}
+            for draft in drafts_by_account[account.id]:
+                previous = (
+                    by_id.get(draft.statement_id)
+                    if draft.statement_id is not None
+                    else by_closing.get(draft.cycle.closing_date)
+                )
+                old = (
+                    (
+                        previous.cycle_start_date,
+                        previous.closing_date,
+                        previous.due_date,
+                    )
+                    if previous is not None
+                    else None
+                )
+                row = self._statement_record(previous, account, draft)
+                if previous is None:
+                    row.id = uuid4()
+                    new.append(
+                        {
+                            "id": row.id,
+                            "account_id": row.account_id,
+                            "ledger_id": row.ledger_id,
+                            "cycle_start_date": row.cycle_start_date,
+                            "closing_date": row.closing_date,
+                            "due_date": row.due_date,
+                        }
+                    )
+                    rows.append(row)
+                elif old != (row.cycle_start_date, row.closing_date, row.due_date):
+                    updates.append(
+                        {
+                            "id": row.id,
+                            "cycle_start_date": row.cycle_start_date,
+                            "closing_date": row.closing_date,
+                            "due_date": row.due_date,
+                            "updated_at": row.updated_at,
+                        }
+                    )
+        inserted = await insert_records(session, CreditCardStatementModel, new)
+        returned = {row["id"]: CreditCardStatementModel(**row) for row in inserted}
+        await update_records(session, CreditCardStatementModel, updates)
+        payment_ids = set(
+            await session.scalars(
+                select(CreditCardStatementPaymentModel.statement_id).where(
+                    CreditCardStatementPaymentModel.statement_id.in_(
+                        select(CreditCardStatementModel.id).where(
+                            CreditCardStatementModel.account_id.in_(ids)
                         )
                     )
                 )
-            ).all()
-        )
-        drafts_by_closing = {draft.cycle.closing_date: draft for draft in drafts}
-        # Prune generated identities left behind by a changed statement day /
-        # cycle window so the list never shows two parallel cycle sets.
-        # Recorded inputs and their history are retained; all projections refresh.
-        kept: list[CreditCardStatementModel] = []
-        for row in rows:
-            if self._is_stale_derived(
-                row,
-                current_closings,
-                has_payments=row.id in payment_statement_ids,
-            ):
-                await session.delete(row)
-            else:
-                kept.append(row)
-        await session.flush()
-
-        timeline_segment_states = self._timeline_segment_states(
-            [drafts_by_closing[row.closing_date] for row in kept], today
-        )
-        timeline_node_states = self._timeline_node_states(timeline_segment_states)
-        return [
-            self._statement_to_dict(
-                row,
-                is_open=self._row_is_open(row, today),
-                activity=drafts_by_closing[row.closing_date],
-                timeline_node_state=timeline_node_states[index],
-                timeline_segment_state=timeline_segment_states[index],
-                as_of=today,
-                currency=account.currency,
-                credit_limit=(
-                    account.credit_card_profile.credit_limit
-                    if account.credit_card_profile
-                    else None
-                ),
             )
-            for index, row in enumerate(kept)
-        ]
+        )
+        output, stale_ids = {}, []
+        for account in accounts:
+            drafts = {
+                draft.cycle.closing_date: draft
+                for draft in drafts_by_account[account.id]
+            }
+            rows = sorted(
+                (returned.get(row.id, row) for row in rows_by_account[account.id]),
+                key=lambda row: row.closing_date,
+                reverse=True,
+            )
+            kept = []
+            for row in rows:
+                if self._is_stale_derived(
+                    row, set(drafts), has_payments=row.id in payment_ids
+                ):
+                    stale_ids.append(row.id)
+                else:
+                    kept.append(row)
+            segments = self._timeline_segment_states(
+                [drafts[row.closing_date] for row in kept], today
+            )
+            nodes = self._timeline_node_states(segments)
+            output[account.id] = [
+                self._statement_to_dict(
+                    row,
+                    is_open=self._row_is_open(row, today),
+                    activity=drafts[row.closing_date],
+                    timeline_node_state=nodes[index],
+                    timeline_segment_state=segments[index],
+                    as_of=today,
+                    currency=account.currency,
+                    credit_limit=account.credit_card_profile.credit_limit
+                    if account.credit_card_profile
+                    else None,
+                )
+                for index, row in enumerate(kept)
+            ]
+        if stale_ids:
+            await session.execute(
+                delete(CreditCardStatementModel).where(
+                    CreditCardStatementModel.id.in_(stale_ids)
+                )
+            )
+        return output
 
     async def create_confirmed_statement(
         self,
@@ -516,7 +642,9 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 # used by the response, never the previously stored boundary.
                 projected = next(
                     draft
-                    for draft in await self.project_statements(session, account, today)
+                    for draft in (
+                        await self.project_statements(session, [account], today)
+                    )[account.id]
                     if draft.statement_id == str(row.id)
                 )
                 self._validate_manual_close_date(
@@ -588,30 +716,104 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
     async def project_statements(
         self,
         session,
-        account: AccountModel,
+        accounts: list[AccountModel],
         as_of: date,
-    ) -> list[DraftStatement]:
-        """Read the canonical statement projection without changing stored rows.
+    ) -> dict[Any, list[DraftStatement]]:
+        """Project all selected cards from one shared statement and posting basis."""
+        if not accounts:
+            return {}
 
-        Account summaries, debt forecasts, and the locked refresh all use this
-        entry point. Stored records supply identities, bank inputs, and controls;
-        ledger balances and flows determine every derived monetary field.
-        """
+        async def load():
+            projected = await self._project_statements(session, accounts, as_of)
+            return tuple(
+                (identifier, tuple(rows)) for identifier, rows in projected.items()
+            )
+
+        captured, _ = await read_source(
+            (
+                "card_statement_projection",
+                accounts[0].ledger_id,
+                tuple(sorted(account.id for account in accounts)),
+                as_of,
+            ),
+            load,
+        )
+        return {
+            identifier: [
+                replace(draft, activity_amounts=dict(draft.activity_amounts))
+                for draft in drafts
+            ]
+            for identifier, drafts in captured
+        }
+
+    async def _project_statements(self, session, accounts, as_of):
+        account_ids = [account.id for account in accounts]
+        rows_by_account = {identifier: [] for identifier in account_ids}
+        for row in await session.scalars(
+            select(CreditCardStatementModel)
+            .where(CreditCardStatementModel.account_id.in_(account_ids))
+            .order_by(CreditCardStatementModel.closing_date.desc())
+        ):
+            rows_by_account[row.account_id].append(row)
+        payment_ids = set(
+            (
+                await session.scalars(
+                    select(CreditCardStatementPaymentModel.statement_id)
+                    .join(
+                        CreditCardStatementModel,
+                        CreditCardStatementModel.id
+                        == CreditCardStatementPaymentModel.statement_id,
+                    )
+                    .where(CreditCardStatementModel.account_id.in_(account_ids))
+                )
+            ).all()
+        )
+        flows = await self._flows_for_accounts(
+            session, accounts=accounts, start_date=date.min, end_date=as_of
+        )
+        plans = {
+            account.id: self._statement_projection_plan(
+                account,
+                rows_by_account[account.id],
+                payment_ids,
+                flows[account.id],
+                as_of,
+            )
+            for account in accounts
+        }
+        dates = {
+            day
+            for plan in plans.values()
+            if plan is not None
+            for day in (
+                plan.opening_date,
+                *(min(c.closing_date, as_of) for c in plan.cycles),
+            )
+        }
+        balances = await compute_account_balance_series(
+            session=session,
+            ledger_id=accounts[0].ledger_id,
+            accounts=accounts,
+            as_of_dates=sorted(dates),
+        )
+        return {
+            account.id: self._project_statement_plan(
+                account,
+                plan,
+                as_of,
+                {day: values.get(account.id) for day, values in balances.items()},
+            )
+            if (plan := plans[account.id]) is not None
+            else []
+            for account in accounts
+        }
+
+    def _statement_projection_plan(self, account, rows, payment_ids, flows, as_of):
         profile = account.credit_card_profile
         schedule_anchor = (
             CardCycle(profile.cycle_start_date, profile.closing_date, profile.due_date)
-            if profile is not None
-            and getattr(profile, "cycle_start_date", None) is not None
+            if profile is not None and profile.cycle_start_date is not None
             else None
-        )
-        rows = list(
-            (
-                await session.scalars(
-                    select(CreditCardStatementModel)
-                    .where(CreditCardStatementModel.account_id == account.id)
-                    .order_by(CreditCardStatementModel.closing_date.desc())
-                )
-            ).all()
         )
         scheduled = (
             profile is not None
@@ -645,17 +847,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 )
             row_cycles[row.id] = cycle
         rows.sort(key=lambda row: row_cycles[row.id].closing_date, reverse=True)
-        payment_ids = set(
-            (
-                await session.scalars(
-                    select(CreditCardStatementPaymentModel.statement_id).where(
-                        CreditCardStatementPaymentModel.statement_id.in_(
-                            [row.id for row in rows]
-                        )
-                    )
-                )
-            ).all()
-        )
         retained = [
             row
             for row in rows
@@ -674,19 +865,13 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         if not scheduled and not preserved:
             # No calendar means no derived cycles, not an unreadable account.
             # Recorded cycles above remain readable without inventing dates.
-            return []
+            return None
         starts = [
             row_cycles[row.id].cycle_start
             for row in rows
             if not scheduled
             or self._has_recorded_history(row, has_payments=row.id in payment_ids)
         ]
-        flows = await self._flows_for_account(
-            session,
-            account=account,
-            start_date=date.min,
-            end_date=as_of,
-        )
         if schedule_anchor is not None:
             starts = [
                 schedule_anchor.cycle_start,
@@ -745,61 +930,42 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             preserved_cycles=preserved,
             schedule_anchor=schedule_anchor,
         )
-        opening_date = first_cycle_start - timedelta(days=1)
-        issued_cycles = [cycle for cycle in cycles if cycle.closing_date <= as_of]
-        latest_issued = issued_cycles[-1] if issued_cycles else None
-        # The timeline can advance from a settled issued statement to the open
-        # cycle. Fetch both candidates in the same canonical posting-basis read.
-        chart_dates = [
-            cycle.cycle_start + timedelta(days=i)
-            for cycle in cycles
-            if latest_issued is None or cycle.closing_date >= latest_issued.closing_date
-            for i in range(
-                max(0, (min(cycle.closing_date, as_of) - cycle.cycle_start).days + 1)
-            )
-        ]
-        balances = await compute_account_balance_series(
-            session=session,
-            ledger_id=account.ledger_id,
-            accounts=[account],
-            as_of_dates=[
-                opening_date,
-                *(min(c.closing_date, as_of) for c in cycles),
-                *chart_dates,
-            ],
+        return StatementProjectionPlan(
+            rows=rows,
+            row_cycles=row_cycles,
+            flows=flows,
+            cycles=cycles,
+            first_cycle_start=first_cycle_start,
         )
-        ledger_balances = {
-            day: values.get(account.id) for day, values in balances.items()
-        }
+
+    def _project_statement_plan(self, account, plan, as_of, ledger_balances):
         drafts = build_statement_drafts(
-            statement_day=profile.statement_day if scheduled else None,
-            payment_due_day=profile.payment_due_day if scheduled else None,
-            opening_owed=-(ledger_balances[opening_date] or Decimal(0)),
+            cycles=plan.cycles,
+            opening_owed=-(ledger_balances[plan.opening_date] or Decimal(0)),
             ledger_balances_by_date=ledger_balances,
             as_of=as_of,
-            flows=flows,
-            first_cycle_start=first_cycle_start,
+            flows=plan.flows,
             carry_forward_disabled_closing_dates={
-                row_cycles[row.id].closing_date
-                for row in rows
+                plan.row_cycles[row.id].closing_date
+                for row in plan.rows
                 if row.carry_forward_disabled
             },
             confirmed_balances_by_closing_date={
                 row.closing_date: row.confirmed_balance
-                for row in rows
+                for row in plan.rows
                 if row.confirmed_balance is not None
             },
             confirmed_minimums_by_closing_date={
                 row.closing_date: row.confirmed_minimum_payment_due
-                for row in rows
+                for row in plan.rows
                 if row.confirmed_minimum_payment_due is not None
             },
-            preserved_cycles=preserved,
-            schedule_anchor=schedule_anchor,
             currency=account.currency,
         )
 
-        rows_by_closing = {row_cycles[row.id].closing_date: row for row in rows}
+        rows_by_closing = {
+            plan.row_cycles[row.id].closing_date: row for row in plan.rows
+        }
         return [
             replace(
                 draft, statement_id=str(rows_by_closing[draft.cycle.closing_date].id)
@@ -809,17 +975,20 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             for draft in drafts
         ]
 
-    async def _flows_for_account(
+    async def _flows_for_accounts(
         self,
         session,
         *,
-        account: AccountModel,
+        accounts: list[AccountModel],
         start_date: date,
         end_date: date,
-    ) -> list[dict[str, Any]]:
+    ) -> dict[Any, list[dict[str, Any]]]:
+        account_ids = [account.id for account in accounts]
+        ledger_id = accounts[0].ledger_id
         payment_statement = aliased(CreditCardStatementModel)
         stmt = (
             select(
+                PostingModel.account_id,
                 CurrentTransactionModel.id.label("transaction_id"),
                 CurrentTransactionModel.date,
                 CurrentTransactionModel.entry_kind,
@@ -830,6 +999,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 PostingModel.amount_signed,
                 PostingModel.currency,
             )
+            .select_from(CurrentTransactionModel)
             .join(
                 PostingModel,
                 (PostingModel.ledger_id == CurrentTransactionModel.ledger_id)
@@ -865,8 +1035,8 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             .outerjoin(
                 CreditCardStatementModel,
                 (CreditCardStatementModel.id == AccountReconciliationModel.statement_id)
-                & (CreditCardStatementModel.account_id == account.id)
-                & (CreditCardStatementModel.ledger_id == account.ledger_id),
+                & (CreditCardStatementModel.account_id == PostingModel.account_id)
+                & (CreditCardStatementModel.ledger_id == ledger_id),
             )
             .outerjoin(
                 CreditCardStatementPaymentModel,
@@ -876,58 +1046,40 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             .outerjoin(
                 payment_statement,
                 (payment_statement.id == CreditCardStatementPaymentModel.statement_id)
-                & (payment_statement.account_id == account.id)
-                & (payment_statement.ledger_id == account.ledger_id),
+                & (payment_statement.account_id == PostingModel.account_id)
+                & (payment_statement.ledger_id == ledger_id),
             )
             .where(
-                CurrentTransactionModel.ledger_id == account.ledger_id,
+                CurrentTransactionModel.ledger_id == ledger_id,
                 CurrentTransactionModel.date >= start_date,
                 CurrentTransactionModel.date <= end_date,
-                PostingModel.account_id == account.id,
+                PostingModel.account_id.in_(account_ids),
             )
         )
         rows = (await session.execute(stmt)).all()
-        return [
-            {
-                "transaction_id": str(row.transaction_id),
-                "date": row.date,
-                "card_amount_signed": row.amount_signed,
-                "card_currency": row.currency,
-                "entry_kind": row.entry_kind,
-                "source_type": row.source_type,
-                "record_kind": row.record_kind,
-                "settlement_closing_date": row.settlement_closing_date,
-                "payment_statement_id": self._uuid_str(row.payment_statement_id),
-            }
-            for row in rows
-        ]
+        result = {identifier: [] for identifier in account_ids}
+        for row in rows:
+            result[row.account_id].append(
+                {
+                    "transaction_id": str(row.transaction_id),
+                    "date": row.date,
+                    "card_amount_signed": row.amount_signed,
+                    "card_currency": row.currency,
+                    "entry_kind": row.entry_kind,
+                    "source_type": row.source_type,
+                    "record_kind": row.record_kind,
+                    "settlement_closing_date": row.settlement_closing_date,
+                    "payment_statement_id": self._uuid_str(row.payment_statement_id),
+                }
+            )
+        return result
 
-    async def _ensure_statement_record(
-        self,
-        session,
+    @staticmethod
+    def _statement_record(
+        row: CreditCardStatementModel | None,
         account: AccountModel,
         draft: DraftStatement,
     ) -> CreditCardStatementModel:
-        row = (
-            (
-                await session.execute(
-                    select(CreditCardStatementModel).where(
-                        CreditCardStatementModel.account_id == account.id,
-                        (
-                            CreditCardStatementModel.id
-                            == self._coerce_uuid(draft.statement_id)
-                        )
-                        if draft.statement_id is not None
-                        else (
-                            CreditCardStatementModel.closing_date
-                            == draft.cycle.closing_date
-                        ),
-                    )
-                )
-            )
-            .scalars()
-            .first()
-        )
         if row is None:
             row = CreditCardStatementModel(
                 account_id=account.id,
@@ -936,7 +1088,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 closing_date=draft.cycle.closing_date,
                 due_date=draft.cycle.due_date,
             )
-            session.add(row)
             return row
         projection = {
             "closing_date": draft.cycle.closing_date,

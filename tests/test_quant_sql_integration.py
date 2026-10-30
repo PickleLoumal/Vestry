@@ -5,8 +5,9 @@ import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.agents.quant.agent import QuantAgent
-from vestry.agents.quant.tools import quant_deep_scan_impl
-from vestry.ledger.repositories.fx import MissingFxRatesError
+from vestry.application.services.financial_analysis import health
+from vestry.domain.fx import MissingFxRatesError
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 
 
 def _quant_agent() -> QuantAgent:
@@ -103,11 +104,15 @@ def mock_sql_repo():
     }
     repo.get_expense_daily_windows_1m.return_value = empty_exp_1m
     repo.get_expense_mtd_vs_prior_mtd.return_value = {
+        "current_period": {"start_date": "2024-02-01", "end_date": "2024-02-17"},
+        "prior_period": {"start_date": "2024-01-01", "end_date": "2024-01-17"},
         "current_mtd_expense": 0.0,
         "prior_mtd_expense": 0.0,
     }
     repo.get_income_daily_windows_1m.return_value = empty_inc_1m
     repo.get_income_mtd_vs_prior_mtd.return_value = {
+        "current_period": {"start_date": "2024-02-01", "end_date": "2024-02-17"},
+        "prior_period": {"start_date": "2024-01-01", "end_date": "2024-01-17"},
         "current_mtd_income": 0.0,
         "prior_mtd_income": 0.0,
     }
@@ -133,6 +138,47 @@ async def test_deep_scan_reads_the_canonical_ledger_repository(mock_sql_repo):
     assert report.metrics.net_worth.net_worth == 1000000.0
     assert len(report.metrics.cash_flow) == 1
     assert report.metrics.cash_flow[0].net == 30000.0
+
+
+@pytest.mark.asyncio
+async def test_health_window_reuses_dashboard_financials_without_dashboard_reads(
+    mock_sql_repo,
+):
+    agent = _quant_agent()
+    agent.sql_repo = mock_sql_repo
+    window = CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.COMPLETE_MONTHS,
+        months=3,
+        as_of=date(2026, 10, 29),
+    )
+
+    selected = await agent.perform_health(window=window)
+    mock_sql_repo.get_cashflow_breakdowns.assert_awaited_once()
+    mock_sql_repo.get_expense_daily_windows_1m.assert_not_awaited()
+    mock_sql_repo.get_income_daily_windows_1m.assert_not_awaited()
+    mock_sql_repo.get_expense_mtd_vs_prior_mtd.assert_not_awaited()
+    mock_sql_repo.get_income_mtd_vs_prior_mtd.assert_not_awaited()
+    assert selected.metrics.expense_chart_averages is None
+    assert selected.metrics.account_activity is None
+
+    dashboard = await agent.perform_deep_scan(window=window)
+    for field in (
+        "cash_flow",
+        "burn_rate",
+        "survival_runway",
+        "net_worth",
+        "avg_monthly_income",
+        "avg_monthly_expense",
+        "avg_monthly_net_flow",
+        "savings_rate_ratio",
+        "savings_rate_percent",
+        "resilience_floor",
+    ):
+        assert getattr(selected.metrics, field) == getattr(dashboard.metrics, field)
+    assert selected.meta == dashboard.meta
+    assert dashboard.metrics.expense_mtd_month is not None
+    assert dashboard.metrics.income_mtd_month is not None
+    assert dashboard.metrics.expense_chart_averages is not None
 
 
 @pytest.mark.asyncio
@@ -281,7 +327,14 @@ async def test_deep_scan_tool_propagates_canonical_ledger_failure(mock_sql_repo)
     )
 
     with pytest.raises(RuntimeError, match="DB Connection Refused"):
-        await quant_deep_scan_impl(agent)
+        await health(
+            agent,
+            CashFlowWindow.resolve(
+                mode=CashFlowWindowMode.COMPLETE_MONTHS,
+                months=3,
+                as_of=date(2026, 10, 29),
+            ),
+        )
 
 
 @pytest.mark.asyncio

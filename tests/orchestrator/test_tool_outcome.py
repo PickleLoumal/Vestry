@@ -70,6 +70,26 @@ def test_successful_write_always_publishes_canonical_evidence() -> None:
     }
 
 
+def test_output_snapshot_is_lossless_and_independent_of_all_consumers() -> None:
+    original = {
+        "rows": [{"amount": "1200.50000000000001", "id": 2**64, "name": "餐饮"}],
+        "evidence": [{"locator": "rows.0.amount", "inputs": ["source.0"]}],
+    }
+    expected = json.loads(json.dumps(original))
+    outcome = ToolOutcome.succeeded_result(tool_name="read", output=original)
+    original["rows"][0]["amount"] = "0"
+    projected = outcome.public_payload()
+    projected["rows"][0]["name"] = "changed"
+    outcome.evidence()[0]["inputs"].clear()
+    durable = outcome.to_durable_payload()
+    restored = ToolOutcome.from_durable_payload(durable)
+    durable["canonical_output"]["rows"].clear()
+
+    assert restored == outcome
+    assert outcome.canonical_payload() == expected
+    assert restored.public_payload() == expected
+
+
 def test_permission_payloads_remain_one_typed_pipeline_projection() -> None:
     ask = PermissionDecision.ask(reason="Needs approval.", rule_id="rule-ask")
     deny = PermissionDecision.deny(reason="Denied.", rule_id="rule-deny")

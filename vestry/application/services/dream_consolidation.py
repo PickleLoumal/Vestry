@@ -30,12 +30,13 @@ from vestry.infrastructure.runtime_store.dream_profile import (
     DreamProfileConflictError,
     DreamProfileService,
 )
+from vestry.ledger.analysis_scope import FinancialAnalysisScope
 from vestry.ledger.business_date import (
     get_actor_timezone,
     ledger_business_date,
     normalize_timezone_name,
 )
-from vestry.ledger.cashflow_windows import CashFlowWindowMode
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.db import ledger_read_snapshot_scope
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -407,11 +408,16 @@ class DreamContextReader:
             market_data_provider=self._market_data_provider,
             owner_user_id=user_id,
         )
-        cash_flow = await repository.get_monthly_cashflow(
-            months=3,
-            window_mode=CashFlowWindowMode.COMPLETE_MONTHS,
-            as_of=as_of_date,
+        scope = FinancialAnalysisScope.create(
+            ledger_id=await repository.resolved_ledger_id(),
+            reporting_currency=await repository.get_reporting_currency(),
+            window=CashFlowWindow.resolve(
+                months=3,
+                mode=CashFlowWindowMode.COMPLETE_MONTHS,
+                as_of=as_of_date,
+            ),
         )
+        cash_flow = await repository.get_monthly_cashflow(scope=scope)
         count = len(cash_flow)
         average_income = (
             sum(

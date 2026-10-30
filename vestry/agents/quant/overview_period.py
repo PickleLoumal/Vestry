@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -189,23 +188,18 @@ class QuantOverviewPeriodReader:
         position_dates, position_granularity = _position_dates(start_date, end_date)
         flow_ranges = _flow_ranges(start_date, end_date, position_granularity)
 
-        position_task = self._repository.get_position_series(
+        position_basis = await self._repository.get_position_series(
             position_dates=position_dates
         )
-        current_flow_task = self._repository.get_cashflow_period(
+        current_flow = await self._repository.get_cashflow_period(
             start_date=start_date,
             end_date=end_date,
             buckets=flow_ranges,
         )
-        previous_flow_task = self._repository.get_cashflow_period(
+        previous_flow = await self._repository.get_cashflow_period(
             start_date=previous_start,
             end_date=previous_end,
             buckets=((previous_start, previous_end),),
-        )
-        position_basis, current_flow, previous_flow = await asyncio.gather(
-            position_task,
-            current_flow_task,
-            previous_flow_task,
         )
 
         raw_positions = [position_basis["positions"][as_of] for as_of in position_dates]

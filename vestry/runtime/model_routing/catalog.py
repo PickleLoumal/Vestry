@@ -224,6 +224,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             default_provider="deepseek",
             default_model=_DEEPSEEK_FLASH_MODEL,
             allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode=DEFAULT_VISION_MODE,
             user_configurable=False,
         ),
         SlotDefinition(

@@ -2,29 +2,62 @@
 
 from __future__ import annotations
 
+import _pydecimal
 import ast
 import decimal
 import io
 import re
+import statistics
 import tokenize
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any
 
 from vestry.attribution.contracts import CanonicalQuantity
 from vestry.attribution.quantity_parser import normalize_visible_unit
+from vestry.financial_formulas import PERIODIC_FORMULAS, nper_has_finite_solution
+from vestry.vql.sdk.ledger_client.presentation import DECIMAL_RATIO_UNITS
+
+
+@dataclass(frozen=True)
+class QuantityParameter:
+    """An unevaluated currency/period coordinate in a compiled expression.
+
+    The quantity algebra treats it as the same unit variable wherever the same
+    source coordinate occurs. Concrete source quantities still use ISO/period
+    strings; no placeholder currency is invented or stored.
+    """
+
+    kind: str
+    coordinate: object
+
+
+def _currency_coordinate(value):
+    return (
+        value.kind == "currency"
+        if isinstance(value, QuantityParameter)
+        else bool(_CURRENCY_CODE_RE.fullmatch(value))
+    )
+
 
 type QuantitySignature = tuple[
     str,
-    str,
-    str | None,
-    str | None,
+    str | QuantityParameter,
+    str | QuantityParameter | None,
+    str | QuantityParameter | None,
     str | None,
 ]
 
 SCALAR_QUANTITY_SIGNATURE: QuantitySignature = ("scalar", "1", None, None, None)
 DIMENSIONLESS_QUANTITY_DIMENSIONS = frozenset({"scalar", "percentage", "ratio", "rate"})
+# Explicit changes of representation, shared by SQL execution and proof evaluation.
+# Arithmetic constants do not declare whether a caller intended a scale conversion.
+QUANTITY_SCALE_CONVERSIONS = {
+    "percent_to_ratio": ("percentage", "ratio", "ratio", Decimal("0.01")),
+    "ratio_to_percent": ("ratio", "percentage", "percent", Decimal("100")),
+}
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
 _CURRENCY_CODE_RE = re.compile(r"^[A-Z]{3}$")
 _PERIODS = {
@@ -34,6 +67,62 @@ _PERIODS = {
     "day": ("day", 1),
     "week": ("day", 7),
 }
+_DECLARED_UNIT_DIMENSIONS = {
+    "percent": "percentage",
+    "percentage_point": "percentage",
+    **dict.fromkeys(_PERIODS, "duration"),
+    "count": "count",
+    "ratio": "ratio",
+    "multiple": "ratio",
+    "x": "ratio",
+    "rate": "rate",
+    "bps": "rate",
+    "basis_points": "rate",
+    "scalar": "scalar",
+    "1": "scalar",
+}
+
+
+def quantity_unit_syntax() -> str:
+    """Describe the unit parser's vocabulary without a second validator."""
+    return (
+        "Quantity unit: a three-uppercase-letter currency code, or "
+        + ", ".join(_DECLARED_UNIT_DIMENSIONS)
+        + ". An optional /period denominator uses "
+        + ", ".join(_PERIODS)
+        + "; for example HKD/month."
+    )
+
+
+def period_conversion_expression(source: str | None, target: str) -> str:
+    """Exact rate equivalence, without assuming days in a calendar month/year."""
+    if source not in _PERIODS or target not in _PERIODS:
+        raise ValueError("Period equivalence requires a typed recurring rate")
+    source_family, source_length = _PERIODS[source]
+    target_family, target_length = _PERIODS[target]
+    if source_family != target_family:
+        raise ValueError(
+            "Calendar and fixed-day rates require a dated occurrence query, "
+            "not an implicit conversion"
+        )
+    factor = Fraction(target_length, source_length)
+    return "x0" if factor == 1 else f"x0*{factor.numerator}/{factor.denominator}"
+
+
+def verify_period_equivalent(formula, output, source):
+    """Replay an explicit rate operation, including its complete quantity identity."""
+    original, actual = source.quantity, output.quantity
+    if original is None or actual is None:
+        return False
+    expression = period_conversion_expression(original.per_unit, formula.per_unit)
+    value, _, _ = evaluate_decimal_expression(expression, (original.decimal_value,))
+    return value == actual.decimal_value and quantity_signature(actual) == (
+        original.dimension,
+        original.canonical_unit,
+        original.currency,
+        formula.per_unit,
+        original.measure,
+    )
 
 
 def expression_variables(expression: str) -> tuple[tokenize.TokenInfo, ...]:
@@ -52,6 +141,8 @@ def expression_variables(expression: str) -> tuple[tokenize.TokenInfo, ...]:
         for index, token in enumerate(tokens)
         if token.type == tokenize.NAME
         and (index + 1 == len(tokens) or tokens[index + 1].string != "(")
+        and (index == 0 or tokens[index - 1].string != ".")
+        and (index + 1 == len(tokens) or tokens[index + 1].string != ".")
     )
 
 
@@ -78,138 +169,19 @@ def quantity_signature(quantity: CanonicalQuantity | None) -> QuantitySignature 
     )
 
 
-def contextual_quantity_signatures(
-    expression: str,
-    quantities: tuple[CanonicalQuantity, ...],
-    text_sources: tuple[bool, ...],
-    *,
-    output_unit: str | None = None,
-    output_currency: str | None = None,
-    output_per_unit: str | None = None,
-) -> tuple[QuantitySignature | None, ...]:
-    """Fill unspecified text units from authored arithmetic, not language rules.
-
-    Try the literal units first so explicit conversions retain their meaning.
-    Only raw text's absent dimension/currency/frequency can be contextualized;
-    structured producer identities (including period totals) remain complete.
-    This is dimensional inference, not verification of the author's meaning.
-    """
-    signatures = tuple(quantity_signature(item) for item in quantities)
-    try:
-        inferred = infer_formula_quantity_signature(expression, signatures)
-    except ValueError:
-        pass
-    else:
-        if (
-            (output_unit is None or inferred[1] == normalize_visible_unit(output_unit))
-            and (output_currency is None or inferred[2] == output_currency)
-            and (output_per_unit is None or inferred[3] == output_per_unit)
-        ):
-            return signatures
-    untyped = tuple(
-        is_text and quantity.dimension == "scalar"
-        for quantity, is_text in zip(quantities, text_sources, strict=True)
-    )
-    unknown_frequency = tuple(
-        is_text and quantity.per_unit is None
-        for quantity, is_text in zip(quantities, text_sources, strict=True)
-    )
-    # Constrain raw text at its authored additive boundary. Looking at every
-    # source period in the expression confuses annual subscriptions converted
-    # by /12 with the monthly result that is actually compared with the user.
-    contextual = list(signatures)
-    tree = ast.parse(expression, mode="eval")
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.BinOp) or not isinstance(
-            node.op, (ast.Add, ast.Sub)
-        ):
-            continue
-        for candidate, peer in ((node.left, node.right), (node.right, node.left)):
-            if not isinstance(candidate, ast.Name):
-                continue
-            match = _VARIABLE_RE.fullmatch(candidate.id)
-            if match is None:
-                continue
-            ordinal = int(match.group("ordinal"))
-            if ordinal >= len(contextual) or not unknown_frequency[ordinal]:
-                continue
-            try:
-                peer_signature = infer_formula_quantity_signature(
-                    ast.get_source_segment(expression, peer),
-                    tuple(contextual),
-                    output_per_unit=output_per_unit,
-                )
-            except ValueError:
-                continue
-            current = contextual[ordinal]
-            if (
-                current is not None
-                and peer_signature[0] == "currency"
-                and (current[:3] == peer_signature[:3] or untyped[ordinal])
-            ):
-                contextual[ordinal] = (*peer_signature[:4], current[4])
-    signatures = tuple(contextual)
-    currencies = {item[2] for item in signatures if item and item[0] == "currency"}
-    if output_currency:
-        currencies.add(output_currency)
-    currency = next(iter(currencies)) if len(currencies) == 1 else None
-    periods = {
-        signature[3]
-        for signature, unknown in zip(signatures, unknown_frequency, strict=True)
-        if signature is not None
-        and signature[0] == "currency"
-        and signature[3] is not None
-        and not _CURRENCY_CODE_RE.fullmatch(signature[3])
-        and not unknown
-    }
-    if expression.strip() == "x0" and len(quantities) == 1 and output_per_unit:
-        # An identity expression can specify the missing unit of a text value.
-        periods.add(output_per_unit)
-    # Output cadence belongs to the complete expression. Propagating it into
-    # raw inputs changes total - adjustment into total - rate before /N can
-    # produce the requested rate. Only source operands constrain input cadence.
-    if not periods:
-        # A typed duration in the authored formula can constrain an unknown
-        # text frequency too: monthly amount * months yields an amount. Never
-        # reinterpret a structured producer's complete period-total identity.
-        periods.update(
-            signature[1]
-            for signature in signatures
-            if signature is not None and signature[0] == "duration"
-        )
-    direct_cadence = (
-        len(signatures) == 1
-        and expression.strip() == "x0"
-        and output_per_unit is not None
-        and normalize_visible_unit(output_unit) == signatures[0][1]
-    )
-    resolved = []
-    for signature, scalar, unknown in zip(
-        signatures, untyped, unknown_frequency, strict=True
-    ):
-        if scalar and currency:
-            signature = ("currency", currency, currency, None, None)
-        if (
-            signature
-            and unknown
-            and signature[3] is None
-            and len(periods) == 1
-            and (signature[0] == "currency" or direct_cadence)
-        ):
-            signature = (*signature[:3], next(iter(periods)), signature[4])
-        resolved.append(signature)
-    return tuple(resolved)
-
-
 def declared_quantity_signature(
     *,
     unit: str,
     currency: str | None = None,
     per_unit: str | None = None,
 ) -> QuantitySignature:
-    normalized_unit = normalize_visible_unit(unit)
+    numerator, separator, denominator = unit.partition("/")
+    normalized_unit = normalize_visible_unit(numerator)
     normalized_currency = currency.strip().upper() if currency else None
-    per_unit = normalize_visible_unit(per_unit)
+    per_unit = normalize_visible_unit(denominator if separator else per_unit)
+    if normalized_unit and _CURRENCY_CODE_RE.fullmatch(normalized_unit):
+        normalized_currency = normalized_unit
+        normalized_unit = "currency"
     if normalized_unit == "currency":
         if not normalized_currency:
             raise ValueError("currency output requires an ISO currency")
@@ -220,18 +192,41 @@ def declared_quantity_signature(
             per_unit,
             None,
         )
-    if normalized_unit in {"percent", "percentage_point"}:
-        return ("percentage", normalized_unit, None, per_unit, None)
-    if normalized_unit in {"day", "week", "month", "quarter", "year"}:
-        canonical_duration = normalized_unit.removesuffix("s")
-        return ("duration", canonical_duration, None, per_unit, None)
-    if normalized_unit == "count":
-        return ("count", "count", None, per_unit, None)
-    if normalized_unit in {"ratio", "multiple", "x"}:
-        return ("ratio", normalized_unit, None, per_unit, None)
-    if normalized_unit in {"rate", "bps", "basis_points"}:
-        return ("rate", normalized_unit, None, per_unit, None)
-    return ("scalar", "1", None, per_unit, None)
+    if normalized_unit in {None, "scalar", "1"}:
+        return ("scalar", "1", None, per_unit, None)
+    if dimension := _DECLARED_UNIT_DIMENSIONS.get(normalized_unit):
+        return (dimension, normalized_unit, None, per_unit, None)
+    raise ValueError(f"Unknown quantity unit: {unit!r}")
+
+
+def quantity_literal(
+    node: ast.Call, expression: str
+) -> tuple[Decimal, QuantitySignature]:
+    """Construct a constant magnitude and unit, not a cast of measured sources."""
+    if (
+        len(node.args) != 2
+        or node.keywords
+        or not isinstance(node.args[1], ast.Constant)
+        or not isinstance(node.args[1].value, str)
+    ):
+        raise ValueError("quantity(number, 'unit') requires a numeric literal and unit")
+    magnitude = node.args[0]
+    number = magnitude.operand if isinstance(magnitude, ast.UnaryOp) else magnitude
+    if (
+        not isinstance(number, ast.Constant)
+        or type(number.value) not in {int, float}
+        or (
+            isinstance(magnitude, ast.UnaryOp)
+            and not isinstance(magnitude.op, (ast.UAdd, ast.USub))
+        )
+    ):
+        raise ValueError(
+            "quantity constructs a literal; source values retain their units"
+        )
+    value = Decimal(ast.get_source_segment(expression, number))
+    if isinstance(magnitude, ast.UnaryOp) and isinstance(magnitude.op, ast.USub):
+        value = value.copy_negate()
+    return value, declared_quantity_signature(unit=node.args[1].value)
 
 
 def quantity_signatures_compatible(
@@ -247,6 +242,8 @@ def quantity_signatures_compatible(
     return (
         left[0] in {"scalar", "ratio", "rate"}
         and right[0] in {"scalar", "ratio", "rate"}
+        and left[1] in DECIMAL_RATIO_UNITS
+        and right[1] in DECIMAL_RATIO_UNITS
         and left[3] == right[3]
     )
 
@@ -314,8 +311,8 @@ def additive_quantity_signature(
     """Validate units; metric names describe provenance, not physical dimensions.
 
     A reserve target and an asset balance can form a funding gap. Their distinct
-    measures remain on the source operands; the result inherits a measure only
-    when they agree or one operand does not declare one.
+    measures remain on the source operands. Only shared metadata survives:
+    unknown or mixed meaning cannot become a later operand's specific measure.
     """
 
     if left[0] == right[0] == "percentage" and left[1] != right[1]:
@@ -326,13 +323,9 @@ def additive_quantity_signature(
     if left[:4] != right[:4]:
         if left[:3] == right[:3]:
             correction = (
-                "Convert both operands to amounts over the same duration, or rates "
-                "per the same duration. Convert the total to a rate: publish "
-                "total / number_of_periods "
-                "with its currency/period unit. For a one-month HKD total, use "
-                "total / 1 with unit=HKD/month, then add or subtract the monthly "
-                "rate. Declaring a unit alone does not convert a total. "
-                "Alternatively, rate * number_of_periods produces a total."
+                "Amounts and rates have different units. Divide an amount by a "
+                "typed duration to obtain a rate, or multiply a rate by a typed "
+                "duration to obtain an amount."
             )
         elif left[0] == right[0] == "currency":
             correction = (
@@ -341,10 +334,9 @@ def additive_quantity_signature(
             )
         elif "scalar" in (left[0], right[0]):
             correction = (
-                "A scalar has no currency or counting unit. For a measured amount or "
-                "count, use its source reference. For an assumed amount or count, "
-                "declare a simulation with a literal expression and currency/unit "
-                "before using it; copying a source number does not bind that source."
+                "A scalar has no currency or counting unit. Use a source reference "
+                "with the corresponding unit; copying a source number does not "
+                "bind that source."
             )
         else:
             correction = (
@@ -358,13 +350,7 @@ def additive_quantity_signature(
         )
     left_measure = left[4]
     right_measure = right[4]
-    measure = (
-        left_measure or right_measure
-        if left_measure is None
-        or right_measure is None
-        or left_measure == right_measure
-        else None
-    )
+    measure = left_measure if left_measure == right_measure else None
     return (*left[:4], measure)
 
 
@@ -372,9 +358,8 @@ def infer_formula_quantity_signature(
     expression: str,
     input_signatures: tuple[QuantitySignature | None, ...],
     *,
-    simulation_literals: bool = False,
-    output_per_unit: str | None = None,
     output_signature: QuantitySignature | None = None,
+    parameter_bindings: dict[QuantityParameter, object] | None = None,
 ) -> QuantitySignature:
     """Infer one expression's quantity identity and reject invalid arithmetic."""
 
@@ -382,6 +367,48 @@ def infer_formula_quantity_signature(
         tree = ast.parse(expression, mode="eval")
     except SyntaxError as exc:
         raise ValueError("invalid expression syntax") from exc
+
+    bindings = parameter_bindings if parameter_bindings is not None else {}
+
+    def resolve(value):
+        while isinstance(value, QuantityParameter) and value in bindings:
+            value = bindings[value]
+        return value
+
+    def normalize(signature):
+        resolved = tuple(resolve(value) for value in signature)
+        # A symbolic currency quotient can become dimensionless when its
+        # parameters are instantiated by another part of the expression.
+        if resolved[0] == "currency" and resolved[2] == resolved[3]:
+            return ("ratio", "ratio", None, None, None)
+        if resolved[0] in {"ratio", "rate"} and resolved[1] in DECIMAL_RATIO_UNITS:
+            return ("ratio", "ratio", *resolved[2:])
+        return resolved
+
+    def equate(left, right):
+        left, right = resolve(left), resolve(right)
+        if left == right:
+            return
+        if not isinstance(left, QuantityParameter):
+            left, right = right, left
+        if not isinstance(left, QuantityParameter):
+            return
+        if isinstance(right, QuantityParameter):
+            if left.kind != right.kind:
+                return
+        elif left.kind == "currency":
+            if not isinstance(right, str) or not _CURRENCY_CODE_RE.fullmatch(right):
+                return
+        elif right is not None and right not in _PERIODS:
+            return
+        bindings[left] = right
+
+    def same_units(left, right):
+        left, right = normalize(left), normalize(right)
+        if left[0] == right[0]:
+            for a, b in zip(left[1:4], right[1:4], strict=True):
+                equate(a, b)
+        return normalize(left), normalize(right)
 
     def literal_zero(node: ast.AST) -> bool:
         while isinstance(node, ast.UnaryOp) and isinstance(
@@ -399,9 +426,7 @@ def infer_formula_quantity_signature(
             and Decimal(ast.get_source_segment(expression, node)).is_zero()
         )
 
-    def infer_multiplicative_signature(
-        node: ast.BinOp, expected: QuantitySignature | None
-    ) -> QuantitySignature:
+    def infer_multiplicative_signature(node: ast.BinOp) -> QuantitySignature:
         """Reduce a complete multiplication/division chain by its net units.
 
         Evaluating the AST pair-by-pair makes dimensional validity depend on
@@ -414,13 +439,9 @@ def infer_formula_quantity_signature(
 
         factors: list[tuple[QuantitySignature, int]] = []
         literal_percent_scale = 0
-        literal_scale = Fraction(1)
-        has_duration_divisor = False
-        literal_directions: set[int] = set()
-        non_percent_literal_directions: set[int] = set()
 
         def collect(current: ast.AST, direction: int = 1) -> None:
-            nonlocal literal_percent_scale, literal_scale, has_duration_divisor
+            nonlocal literal_percent_scale
             if isinstance(current, ast.BinOp) and isinstance(current.op, ast.Mult):
                 collect(current.left, direction)
                 collect(current.right, direction)
@@ -434,55 +455,25 @@ def infer_formula_quantity_signature(
             ):
                 collect(current.operand, direction)
                 return
-            if isinstance(current, ast.Constant) and type(current.value) in {
-                int,
-                float,
-            }:
+            surface = ast.get_source_segment(expression, current)
+            if not expression_variables(surface):
                 # Percent sources store 15, not 0.15. Ordinary /100 and *0.01
                 # express the same scale conversion as a typed formula constant.
-                literal = Decimal(ast.get_source_segment(expression, current))
+                # Closed arithmetic factors use the numeric evaluator too:
+                # x*(6+6) and x*12 must have the same quantity identity.
+                literal = (
+                    Decimal(surface)
+                    if isinstance(current, ast.Constant)
+                    and type(current.value) in {int, float}
+                    else evaluate_decimal_expression(surface, ())[0]
+                ).copy_abs()
                 literal_percent_scale += {Decimal(100): 1, Decimal("0.01"): -1}.get(
                     literal, 0
                 ) * direction
-                if literal != 0:
-                    literal_scale *= Fraction(literal) ** direction
-                    literal_directions.add(direction)
-                    if literal not in {Decimal(100), Decimal("0.01")}:
-                        non_percent_literal_directions.add(direction)
             signature = visit(current)
-            if (
-                direction == -1
-                and isinstance(current, ast.Constant)
-                and type(current.value) in {int, float}
-                and current.value > 0
-                and not (
-                    current.value == 100
-                    and any(s and s[0] == "percentage" for s in input_signatures)
-                )
-            ):
-                has_duration_divisor = True
             factors.append((signature, direction))
 
         collect(node)
-
-        def converts_period(
-            source: str | None, target: str | None, *, allow_calendar_days: bool = False
-        ) -> bool:
-            source_period = _PERIODS.get(source)
-            target_period = _PERIODS.get(target)
-            return bool(source_period and target_period) and (
-                (
-                    source_period[0] == target_period[0]
-                    and literal_scale == Fraction(source_period[1], target_period[1])
-                )
-                or (
-                    allow_calendar_days
-                    and simulation_literals
-                    and source_period[0] != target_period[0]
-                    and literal_scale > 0
-                    and literal_scale != 1
-                )
-            )
 
         base_powers: dict[tuple[str, str, str | None], int] = {}
         duration_powers: dict[str, int] = {}
@@ -496,11 +487,12 @@ def infer_formula_quantity_signature(
             mapping[key] = mapping.get(key, 0) + amount
 
         for signature, direction in factors:
+            signature = normalize(signature)
             dimension, unit, currency, per_unit, _measure = signature
             if dimension == "percentage" or _measure == "ratio_to_percentage":
                 percentage_power += direction
             if per_unit is not None:
-                if _CURRENCY_CODE_RE.fullmatch(per_unit):
+                if _currency_coordinate(per_unit):
                     # A currency-valued per_unit marks an FX-style conversion
                     # factor (target amount per one source-currency unit). Its
                     # denominator must cancel in the currency power space, not
@@ -530,26 +522,18 @@ def infer_formula_quantity_signature(
             add_power(base_powers, base_key, direction)
             base_examples.setdefault(base_key, []).append((signature, direction))
 
-        if percentage_power > 0:
-            percentage_power = max(0, percentage_power + min(literal_percent_scale, 0))
-        elif percentage_power < 0:
-            percentage_power = min(0, percentage_power + max(literal_percent_scale, 0))
+        if percentage_power * literal_percent_scale < 0:
+            # Normalizing a percent operand consumes the corresponding scale
+            # factor. Only the remainder can scale the resulting ratio again.
+            conversion = min(abs(percentage_power), abs(literal_percent_scale))
+            direction = 1 if percentage_power > 0 else -1
+            percentage_power -= direction * conversion
+            literal_percent_scale += direction * conversion
 
         base_powers = {key: power for key, power in base_powers.items() if power}
         duration_powers = {
             unit: power for unit, power in duration_powers.items() if power
         }
-        if len(duration_powers) == 2 and set(duration_powers.values()) == {-1, 1}:
-            numerator = next(
-                unit for unit, power in duration_powers.items() if power == 1
-            )
-            denominator = next(
-                unit for unit, power in duration_powers.items() if power == -1
-            )
-            if converts_period(numerator, denominator, allow_calendar_days=True):
-                # rate * elapsed / conversion_factor is the same calculation as
-                # first publishing the converted duration and then multiplying.
-                duration_powers.clear()
         if percentage_power and (
             base_powers or any(power > 0 for power in duration_powers.values())
         ):
@@ -557,29 +541,6 @@ def infer_formula_quantity_signature(
                 "percentage scale must be converted to a ratio before applying "
                 "it to a dimensional quantity"
             )
-
-        # Resolve an untyped time factor from the declared result and the net
-        # units of the whole chain. This applies equally to rate * 6 -> money
-        # and assets / (rate * 6) -> ratio. Currency, explicit durations and
-        # bound scalar inputs retain their identities; *100 used for percent
-        # conversion cannot also supply the missing duration.
-        if expected is not None and expected[3] is None and not duration_examples:
-            expected_bases = (
-                {}
-                if expected[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-                else {(expected[0], expected[1], expected[2]): 1}
-            )
-            duration_literals = (
-                non_percent_literal_directions
-                if expected[0] == "percentage"
-                else literal_directions
-            )
-            if (
-                base_powers == expected_bases
-                and len(duration_powers) == 1
-                and -next(iter(duration_powers.values())) in duration_literals
-            ):
-                duration_powers.clear()
 
         def invalid() -> None:
             remaining = {
@@ -598,33 +559,12 @@ def infer_formula_quantity_signature(
 
         if not base_powers:
             if not duration_powers:
-                if (
-                    expected is not None
-                    and expected[0] == "duration"
-                    and literal_directions
-                    and base_examples
-                    and not duration_examples
-                    and not percentage_power
-                ):
-                    return expected
                 # A dimensionless ratio explicitly scaled by 100 has the same
                 # percentage identity inline as when published in a prior row.
                 # Multiplying money (or a plain scalar) by 100 is not a ratio.
                 scaled_ratio = literal_percent_scale == 1 and (
                     bool(base_examples or duration_examples)
                     or any(s[0] in {"ratio", "rate"} for s, _ in factors)
-                    or (
-                        expected is not None
-                        and expected[0] == "percentage"
-                        and any(
-                            isinstance(part, ast.BinOp)
-                            and isinstance(part.op, ast.Div)
-                            and expression_variables(
-                                ast.get_source_segment(expression, part.right)
-                            )
-                            for part in ast.walk(node)
-                        )
-                    )
                 )
                 if percentage_power == 1 or scaled_ratio:
                     units = {s[1] for s, _ in factors if s[0] == "percentage"}
@@ -652,18 +592,7 @@ def infer_formula_quantity_signature(
                 invalid()
             if len(numerators) > 1 or len(denominators) > 1:
                 invalid()
-            per_unit = (
-                (
-                    (expected[3] if expected is not None else output_per_unit)
-                    if converts_period(
-                        expected[3] if expected is not None else output_per_unit,
-                        denominators[0],
-                    )
-                    else denominators[0]
-                )
-                if denominators
-                else None
-            )
+            per_unit = denominators[0] if denominators else None
             if not numerators:
                 if percentage_power == 1:
                     units = {s[1] for s, _ in factors if s[0] == "percentage"}
@@ -695,15 +624,6 @@ def infer_formula_quantity_signature(
                 ),
                 None,
             )
-            if (
-                per_unit is None
-                and expected is not None
-                and expected[0] == "duration"
-                and converts_period(
-                    duration_unit, expected[1], allow_calendar_days=True
-                )
-            ):
-                duration_unit = expected[1]
             return ("duration", duration_unit, None, per_unit, measure)
 
         # A quotient of currency amounts is the same target/source identity
@@ -725,7 +645,6 @@ def infer_formula_quantity_signature(
             invalid()
 
         per_unit: str | None = None
-        expected_period = expected[3] if expected is not None else output_per_unit
         if duration_powers:
             if len(duration_powers) != 1:
                 invalid()
@@ -733,19 +652,6 @@ def infer_formula_quantity_signature(
             if duration_power != -1:
                 invalid()
             per_unit = duration_unit
-            # A declared or additive peer cadence supplies the target unit;
-            # the authored arithmetic must contain the exact conversion scale.
-            # Calendar months and years convert exactly. Days and weeks do too;
-            # no fixed day count is assumed for a month or year.
-            if converts_period(expected_period, per_unit):
-                per_unit = expected_period
-
-        elif base_key[0] == "currency" and has_duration_divisor:
-            # A declared output cadence types an untyped divisor as a duration.
-            # Allocation over future periods is just as valid as a historical
-            # average; date parsing cannot establish the author's intent.
-            # Existing rates and explicit duration operands keep their units.
-            per_unit = expected_period
 
         example = next(
             (
@@ -756,7 +662,7 @@ def infer_formula_quantity_signature(
             base_examples[base_key][0][0],
         )
         measure = example[4]
-        if example[3] is not None and _CURRENCY_CODE_RE.fullmatch(example[3]):
+        if example[3] is not None and _currency_coordinate(example[3]):
             # The surviving factor is an FX conversion (target amount per one
             # source-currency unit). FX preserves the source measure:
             # it belongs to the amount whose currency canceled
@@ -780,6 +686,7 @@ def infer_formula_quantity_signature(
         return (base_key[0], base_key[1], base_key[2], per_unit, measure)
 
     def combine_additive(node, left, right):
+        left, right = same_units(left, right)
         # An untyped literal zero stays neutral through dimensionless
         # scaling. A measured zero keeps its currency and cadence.
         # Numeric evaluation still rejects division by zero.
@@ -787,12 +694,6 @@ def infer_formula_quantity_signature(
             return right
         if right[0] in {"scalar", "ratio"} and literal_zero(node.right):
             return left
-        if left[:3] == right[:3] and left[3] != right[3]:
-            converted_left = visit(node.left, right)
-            if converted_left[:4] == right[:4]:
-                left = converted_left
-            else:
-                right = visit(node.right, left)
         # Counting/time offsets and percentage points inherit the
         # operand's unit. Source operands retain their own identity.
         literal_dimensions = {
@@ -806,17 +707,6 @@ def infer_formula_quantity_signature(
             left = right
         if left[0] in literal_dimensions and isinstance(node.right, ast.Constant):
             right = left
-        # Explicit scenario constants inherit the additive amount's
-        # units. Source operands keep their own currency and cadence.
-        if simulation_literals:
-            if left[0] == "currency" and not expression_variables(
-                ast.get_source_segment(expression, node.right)
-            ):
-                right = left
-            elif right[0] == "currency" and not expression_variables(
-                ast.get_source_segment(expression, node.left)
-            ):
-                left = right
         result = additive_quantity_signature(left, right)
         if (
             isinstance(node.op, ast.Sub)
@@ -828,7 +718,7 @@ def infer_formula_quantity_signature(
             result = (result[0], "percentage_point", *result[2:])
         return result
 
-    def infer_additive_signature(node, expected):
+    def infer_additive_signature(node):
         # Preserve AST evaluation order without using one Python frame per row.
         signatures = {}
         pending = [(node, False)]
@@ -846,14 +736,102 @@ def infer_formula_quantity_signature(
                         current, signatures[current.left], signatures[current.right]
                     )
             else:
-                signatures[current] = visit(current, expected)
+                signatures[current] = visit(current)
         return signatures[node]
 
-    def visit(
-        node: ast.AST, expected: QuantitySignature | None = None
-    ) -> QuantitySignature:
+    def normalize_dimensionless(signature):
+        signature = normalize(signature)
+        if signature[0] == "currency" and signature[3] is not None:
+            equate(signature[2], signature[3])
+        return normalize(signature)
+
+    def require_dimensionless(*signatures):
+        if any(
+            normalized[0] not in {"scalar", "ratio", "count"}
+            or normalized[3] is not None
+            for normalized in map(normalize_dimensionless, signatures)
+        ):
+            raise ValueError(
+                "Exponentiation and logarithms require dimensionless ratios; "
+                "normalize percentage scales and time intervals first"
+            )
+
+    def infer_periodic(node):
+        name = node.func.id
+        formula = PERIODIC_FORMULAS[name]
+        if not formula.minimum_arguments <= len(node.args) <= 5:
+            raise ValueError(f"{name} takes {formula.minimum_arguments} to 5 arguments")
+        if len(node.args) == 5 and not (
+            isinstance(node.args[4], ast.Constant)
+            and type(node.args[4].value) in {int, float}
+            and node.args[4].value in {0, 1}
+        ):
+            raise ValueError(f"{name} payment timing is literal 0 (end) or 1 (begin)")
+        signatures = [normalize(visit(arg)) for arg in node.args]
+        rate = normalize_dimensionless(signatures[0])
+        if rate[:2] not in {("scalar", "1"), ("ratio", "ratio")}:
+            raise ValueError(f"{name} rate is a decimal ratio per payment period")
+        period = rate[3]
+        if (
+            period is not None
+            and period not in _PERIODS
+            and not isinstance(period, QuantityParameter)
+        ):
+            raise ValueError(f"{name} requires a time cadence, not a currency quotient")
+        if name != "nper":
+            duration = signatures[1]
+            if duration[0] == "duration":
+                equate(period, duration[1])
+                period = resolve(period) if period is not None else duration[1]
+                if period != resolve(duration[1]):
+                    raise ValueError(
+                        f"{name} rate and duration use different payment periods"
+                    )
+            else:
+                require_dimensionless(duration)
+        payment_index = 1 if name == "nper" else 2 if name in {"fv", "pv"} else None
+        money_indices = (1, 2, 3) if name == "nper" else (2, 3)
+        amounts = []
+        for index in money_indices:
+            if index >= len(signatures):
+                continue
+            shape = signatures[index]
+            if shape[0] == "scalar" and literal_zero(node.args[index]):
+                continue
+            if shape[0] != "currency":
+                raise ValueError(f"{name} cash flows require currency-valued inputs")
+            if index == payment_index and shape[3] is not None:
+                if shape[3] not in _PERIODS and not isinstance(
+                    shape[3], QuantityParameter
+                ):
+                    raise ValueError(f"{name} payment requires a time cadence")
+                equate(period, shape[3])
+                period = resolve(period) if period is not None else shape[3]
+                if period != resolve(shape[3]):
+                    raise ValueError(
+                        f"{name} payment and rate/duration cadences differ"
+                    )
+            elif index != payment_index and shape[3] is not None:
+                raise ValueError(
+                    f"{name} present/future capital is an amount, not a rate"
+                )
+            amounts.append((shape[0], shape[1], shape[2], None, None))
+        if not amounts:
+            raise ValueError(f"{name} requires a monetary source or typed zero")
+        money = amounts[0]
+        for other in amounts[1:]:
+            money = additive_quantity_signature(*same_units(money, other))
+        if name == "nper":
+            return (
+                ("duration", period, None, None, None)
+                if period
+                else ("count", "count", None, None, None)
+            )
+        return (*money[:3], period if name == "pmt" else None, None)
+
+    def visit(node: ast.AST) -> QuantitySignature:
         if isinstance(node, ast.Expression):
-            return visit(node.body, expected)
+            return visit(node.body)
         if isinstance(node, ast.Name):
             match = _VARIABLE_RE.fullmatch(node.id)
             if match is None:
@@ -864,26 +842,63 @@ def infer_formula_quantity_signature(
             signature = input_signatures[ordinal]
             if signature is None:
                 raise ValueError(f"input x{ordinal} has no canonical quantity")
-            return signature
+            return normalize(signature)
         if isinstance(node, ast.Constant) and type(node.value) in {int, float}:
             return SCALAR_QUANTITY_SIGNATURE
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-            return visit(node.operand, expected)
+            return visit(node.operand)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "quantity"
+        ):
+            return quantity_literal(node, expression)[1]
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == "round"
-            and len(node.args) == 2
+            and len(node.args) in (1, 2)
             and not node.keywords
         ):
-            return visit(node.args[0], expected)
+            return visit(node.args[0])
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and not node.keywords
         ):
+            if node.func.id in PERIODIC_FORMULAS:
+                return infer_periodic(node)
+            if node.func.id in QUANTITY_SCALE_CONVERSIONS and len(node.args) == 1:
+                source_dimension, dimension, unit, _ = QUANTITY_SCALE_CONVERSIONS[
+                    node.func.id
+                ]
+                source = visit(node.args[0])
+                source = (
+                    normalize_dimensionless(source)
+                    if source_dimension == "ratio"
+                    else normalize(source)
+                )
+                if source[0] not in {source_dimension, "scalar"}:
+                    raise ValueError(
+                        f"{node.func.id} requires {source_dimension}, got {source[0]}"
+                    )
+                return (dimension, unit, None, source[3], None)
+            if node.func.id in {"ln", "exp"} and len(node.args) == 1:
+                require_dimensionless(visit(node.args[0]))
+                return SCALAR_QUANTITY_SIGNATURE
             if node.func.id == "abs" and len(node.args) == 1:
-                return visit(node.args[0], expected)
+                return visit(node.args[0])
+            if node.func.id in {"sum", "median"} and node.args:
+                signatures = [visit(arg) for arg in node.args]
+                result = signatures[0]
+                for signature in signatures[1:]:
+                    left, right = same_units(result, signature)
+                    if left != right:
+                        raise ValueError(
+                            "Aggregation requires compatible quantity identities"
+                        )
+                    result = left
+                return normalize(result)
             if node.func.id in {"min", "max"} and len(node.args) >= 2:
                 # Literal zero is the additive origin in any unit (clamping a
                 # signed margin); a measured zero retains its own identity.
@@ -891,26 +906,47 @@ def infer_formula_quantity_signature(
                     signature
                     for arg in node.args
                     if not (
-                        (signature := visit(arg, expected))[0] == "scalar"
-                        and literal_zero(arg)
+                        (signature := visit(arg))[0] == "scalar" and literal_zero(arg)
                     )
                 ]
                 if not signatures:
                     return SCALAR_QUANTITY_SIGNATURE
                 result = signatures[0]
-                if not all(result[:4] == item[:4] for item in signatures[1:]):
-                    raise ValueError(
-                        "Extrema require the same quantity identity for every operand"
-                    )
-                return result
+                for item in signatures[1:]:
+                    left, right = same_units(result, item)
+                    if left[:4] != right[:4]:
+                        raise ValueError(
+                            "Extrema require the same quantity identity "
+                            "for every operand"
+                        )
+                    result = left
+                return normalize(result)
         if isinstance(node, ast.BinOp):
+            if isinstance(node.op, ast.Pow):
+                base, exponent = visit(node.left), visit(node.right)
+                require_dimensionless(base, exponent)
+                # A power of a normalized ratio remains a ratio. Retain its
+                # scale through compounding and later percentage conversion;
+                # the exponent does not supply the result's quantity kind.
+                if normalize(base)[0] == "ratio":
+                    return ("ratio", "ratio", None, None, None)
+                return SCALAR_QUANTITY_SIGNATURE
             if isinstance(node.op, (ast.Mult, ast.Div)):
-                return infer_multiplicative_signature(node, expected)
+                return infer_multiplicative_signature(node)
             if isinstance(node.op, (ast.Add, ast.Sub)):
-                return infer_additive_signature(node, expected)
+                return infer_additive_signature(node)
         raise ValueError(f"unsupported expression node {type(node).__name__}")
 
-    return visit(tree, output_signature)
+    inferred = normalize(visit(tree))
+    if output_signature is not None and not quantity_signatures_compatible(
+        inferred, output_signature
+    ):
+        raise ValueError(
+            "Formula output unit does not match its operands: "
+            f"inferred={quantity_signature_payload(inferred)}, "
+            f"declared={quantity_signature_payload(output_signature)}"
+        )
+    return inferred
 
 
 __all__ = [
@@ -918,7 +954,6 @@ __all__ = [
     "SCALAR_QUANTITY_SIGNATURE",
     "QuantitySignature",
     "additive_quantity_signature",
-    "contextual_quantity_signatures",
     "declared_quantity_signature",
     "formula_quantity_identity_error_details",
     "infer_formula_quantity_signature",
@@ -934,7 +969,7 @@ def evaluate_decimal_expression(
     *,
     precision: int = 28,
     rounding_mode: str = "ROUND_HALF_EVEN",
-) -> tuple[Decimal, set[int], bool]:
+) -> tuple[Decimal | None, set[int], bool]:
     try:
         tree = ast.parse(expression, mode="eval")
     except SyntaxError as exc:
@@ -945,9 +980,9 @@ def evaluate_decimal_expression(
     used: set[int] = set()
     additive = False
 
-    computed: dict[ast.AST, Decimal] = {}
+    computed: dict[ast.AST, Decimal | None] = {}
 
-    def evaluate_node(node: ast.AST) -> Decimal:
+    def evaluate_node(node: ast.AST) -> Decimal | None:
         nonlocal additive
         if isinstance(node, ast.Expression):
             return computed[node.body]
@@ -967,15 +1002,23 @@ def evaluate_decimal_expression(
             return Decimal(surface)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
             value = computed[node.operand]
+            if value is None:
+                return None
             return value if isinstance(node.op, ast.UAdd) else -value
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
+            and node.func.id == "quantity"
+        ):
+            return quantity_literal(node, expression)[0]
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
             and node.func.id == "round"
-            and len(node.args) == 2
+            and len(node.args) in (1, 2)
             and not node.keywords
         ):
-            places_node = node.args[1]
+            places_node = node.args[1] if len(node.args) == 2 else ast.Constant(value=0)
             if (
                 not isinstance(places_node, ast.Constant)
                 or type(places_node.value) is not int
@@ -985,20 +1028,77 @@ def evaluate_decimal_expression(
             if places < 0 or places > precision:
                 raise ValueError("round decimal places are outside formula precision")
             quantum = Decimal(1).scaleb(-places)
-            return computed[node.args[0]].quantize(quantum, rounding=rounding)
+            value = computed[node.args[0]]
+            return (
+                value.quantize(quantum, rounding=rounding)
+                if value is not None
+                else None
+            )
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and not node.keywords
         ):
+            arguments = tuple(computed[arg] for arg in node.args)
+            if any(value is None for value in arguments):
+                # PostgreSQL GREATEST/LEAST ignore NULL; other numeric
+                # operations propagate the undefined operand.
+                if node.func.id in {"min", "max"}:
+                    present = [value for value in arguments if value is not None]
+                    return (
+                        (min if node.func.id == "min" else max)(present)
+                        if present
+                        else None
+                    )
+                return None
+            if node.func.id in PERIODIC_FORMULAS:
+                formula = PERIODIC_FORMULAS[node.func.id]
+                args = arguments
+                args += (Decimal(0),) * (5 - len(args))
+                if node.func.id == "nper" and not nper_has_finite_solution(*args):
+                    return None
+                body = (
+                    formula.zero_rate_expression
+                    if args[0].is_zero()
+                    else formula.expression
+                )
+                return evaluate_decimal_expression(
+                    body, args, precision=precision, rounding_mode=rounding_mode
+                )[0]
+            if node.func.id in QUANTITY_SCALE_CONVERSIONS and len(node.args) == 1:
+                return (
+                    computed[node.args[0]] * QUANTITY_SCALE_CONVERSIONS[node.func.id][3]
+                )
             if node.func.id == "abs" and len(node.args) == 1:
                 return abs(computed[node.args[0]])
+            if node.func.id in {"ln", "exp"} and len(node.args) == 1:
+                operand = computed[node.args[0]]
+                return operand.ln() if node.func.id == "ln" else operand.exp()
+            if node.func.id == "sum" and node.args:
+                additive = True
+                operands = [computed[arg] for arg in node.args]
+                # PostgreSQL NUMERIC SUM is exact, unlike sequential Decimal
+                # addition in the surrounding scalar-expression context. Keep
+                # every input digit and enough carry digits for the population.
+                # A later division or arithmetic operation owns its rounding.
+                with localcontext() as accumulator:
+                    accumulator.prec = (
+                        max(value.adjusted() for value in operands)
+                        - min(value.as_tuple().exponent for value in operands)
+                        + 1
+                        + len(str(len(operands)))
+                    )
+                    return sum(operands, Decimal(0))
+            if node.func.id == "median" and node.args:
+                return statistics.median(computed[arg] for arg in node.args)
             if node.func.id in {"min", "max"} and len(node.args) >= 2:
                 operands = [computed[arg] for arg in node.args]
                 return (min if node.func.id == "min" else max)(operands)
         if isinstance(node, ast.BinOp):
             left = computed[node.left]
             right = computed[node.right]
+            if left is None or right is None:
+                return None
             if isinstance(node.op, ast.Add):
                 additive = True
                 return left + right
@@ -1009,6 +1109,19 @@ def evaluate_decimal_expression(
                 return left * right
             if isinstance(node.op, ast.Div):
                 return left / right
+            if isinstance(node.op, ast.Pow):
+                # The C Decimal power is only almost always correctly rounded.
+                # Use CPython's correctly rounded reference operation for proof
+                # evaluation; PostgreSQL remains the query execution owner.
+                power_context = _pydecimal.Context(prec=precision, rounding=rounding)
+                try:
+                    result = power_context.power(
+                        _pydecimal.Decimal(left.as_tuple()),
+                        _pydecimal.Decimal(right.as_tuple()),
+                    )
+                except _pydecimal.DecimalException as exc:
+                    raise ValueError(str(exc)) from exc
+                return Decimal(result.as_tuple())
         raise ValueError(f"unsupported expression node {type(node).__name__}")
 
     with localcontext() as context:
@@ -1027,12 +1140,16 @@ def evaluate_decimal_expression(
             elif isinstance(node, ast.UnaryOp):
                 children = [node.operand]
             elif isinstance(node, ast.Call):
-                children = list(node.args)
+                children = (
+                    []
+                    if isinstance(node.func, ast.Name) and node.func.id == "quantity"
+                    else list(node.args)
+                )
             else:
                 children = []
             pending.append((node, True))
             pending.extend((child, False) for child in reversed(children))
         result = computed[tree]
-    if not result.is_finite():
+    if result is not None and not result.is_finite():
         raise ValueError("formula result is not finite")
     return result, used, additive

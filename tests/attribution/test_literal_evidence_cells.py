@@ -74,7 +74,7 @@ def _snapshot(value, datatype="string", *, alternate=None, kind="fact", record=F
 def _compile(markdown, snapshot):
     return _compile_answer_for_delivery(
         draft=markdown, snapshot=snapshot, visibility="user"
-    )[0]
+    )
 
 
 def _bindings(answer):
@@ -100,18 +100,25 @@ def test_typed_literal_cell_selects_one_canonical_field_value(datatype, value):
     original = item.model_dump(mode="json")
     cell = model_evidence_cell("v1", original)
 
-    assert cell["value_marker"] == value_anchor("v1", value)
-    assert cell["citation_marker"] == "[cite:v1]"
+    assert "value_marker" not in cell
+    assert cell["value"] == value
+    assert "citation_marker" not in cell
     assert cell["ref"] == "v1"
     assert item.model_dump(mode="json") == original
-    answer = _compile(cell["value_marker"], snapshot)
+    answer = _compile(value_anchor(cell["ref"]), snapshot)
     assert answer.document.plain_text == value
     assert answer.attribution.evidence == (item,)
     (binding,) = _bindings(answer)
     assert binding.evidence_id == item.evidence_id
     assert binding.evidence_span_ids == item.source_span_ids
     assert binding.role == "premise"
-    assert len(binding.value_mention_ids) == 1
+    assert binding.value_mention_ids == (answer.document.blocks[0].inlines[0].node_id,)
+    assert all(
+        node.type != "evidence_value" for node in answer.document.blocks[0].inlines
+    )
+    assert any(
+        node.type == "terminal_citation" for node in answer.document.blocks[0].inlines
+    )
 
 
 @pytest.mark.parametrize("kind", ["quote", "fact"])
@@ -138,9 +145,9 @@ def test_untyped_quote_and_narrative_cells_still_select_source_citations(kind):
     snapshot = run.freeze()
     cell = model_evidence_cell("v1", snapshot.evidence[0].model_dump(mode="json"))
     assert cell["value"] == text
-    assert cell["citation_marker"] == "[cite:v1]"
+    assert "citation_marker" not in cell
     assert "value_marker" not in cell
-    answer = _compile(text + cell["citation_marker"], snapshot)
+    answer = _compile(text + f"[cite:{cell['ref']}]", snapshot)
     assert len(_bindings(answer)) == 1
     assert all(binding.role == "context" for binding in _bindings(answer))
     assert all(not binding.value_mention_ids for binding in _bindings(answer))
@@ -151,7 +158,7 @@ def test_quote_with_typed_literal_still_uses_a_source_citation():
     item = snapshot.evidence[0]
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
     assert cell["value"] == "Phone 18"
-    assert cell["citation_marker"] == "[cite:v1]"
+    assert "citation_marker" not in cell
     assert "value_marker" not in cell
 
 
@@ -186,16 +193,13 @@ def test_literal_value_roundtrip_preserves_text_and_exact_binding(value, layout)
     (item,) = snapshot.evidence
     original_snapshot = snapshot.model_dump_json()
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
-    marker = cell["value_marker"]
-    assert (
-        marker == value_anchor("v1", value)
-        if "\n" not in value and "\r" not in value
-        else marker == value_anchor("v1")
-    )
+    marker = value_anchor(cell["ref"])
+    assert marker == value_anchor("v1")
+    assert cell["value"] == value
     if "\n" in value or "\r" in value:
         assert cell["value"] == value
     else:
-        assert cell["citation_marker"] == "[cite:v1]"
+        assert "citation_marker" not in cell
     draft = marker if layout == "paragraph" else f"| Field |\n| --- |\n| {marker} |"
     before = _compile(draft, snapshot)
     expected_plain = value if layout == "paragraph" else "Field\n" + value
@@ -254,9 +258,10 @@ def test_bare_literal_text_does_not_acquire_proof_from_a_matching_snapshot_field
 def test_date_presentation_resolves_only_its_explicit_calendar_identity(label):
     snapshot = _snapshot("2026-11-02", "date")
     answer = _compile(value_anchor("v1", label), snapshot)
-    assert answer.document.plain_text == "2026-11-02"
+    assert answer.document.plain_text == label
     assert _bindings(answer)[0].evidence_id == snapshot.evidence[0].evidence_id
     assert not answer.attribution.issues
+    assert AttributedAnswer.model_validate_json(answer.model_dump_json()) == answer
 
 
 @pytest.mark.parametrize(
@@ -274,7 +279,7 @@ def test_literal_interpretation_uses_citation_without_asserting_value_equality()
     snapshot = _snapshot("true", "boolean")
     cell = model_evidence_cell("v1", snapshot.evidence[0].model_dump(mode="json"))
     assert cell["datatype"] == "boolean"
-    answer = _compile("Excluded from the budget" + cell["citation_marker"], snapshot)
+    answer = _compile("Excluded from the budget" + f"[cite:{cell['ref']}]", snapshot)
     assert _bindings(answer)[0].role == "context"
     assert not _bindings(answer)[0].value_mention_ids
     # An ordinal is not the source boolean. The value operation stays strict.
@@ -286,7 +291,7 @@ def test_literal_value_binding_does_not_fabricate_missing_generation_source_proo
     snapshot = _snapshot("Phone 18")
     (item,) = snapshot.evidence
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
-    answer = _compile(cell["value_marker"], snapshot)
+    answer = _compile(value_anchor(cell["ref"]), snapshot)
     (required,) = required_tool_result_proof_refs(answer.attribution)
     assert required.run_id == item.origin_run_id
     assert required.call_id == item.origin_call_id
@@ -318,7 +323,7 @@ def test_catalog_keeps_literal_display_and_reference_together(value, record):
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
     catalog = project_evidence_catalog(snapshot)
     assert catalog.evidence_ids == {item.evidence_id}
-    assert catalog.text.count(cell["value_marker"]) == 1
+    assert catalog.text.count(f"ref={cell['ref']};") == 1
     assert (
         catalog.text.count(
             json.dumps(value, ensure_ascii=False)
@@ -327,7 +332,7 @@ def test_catalog_keeps_literal_display_and_reference_together(value, record):
         )
         == 1
     )
-    assert catalog.text.count("[cite:v1]") == 1
+    assert "[cite:v1]" not in catalog.text
     assert ("producer_record" in catalog.text) == record
 
 
@@ -339,58 +344,23 @@ def test_fresh_and_retained_literal_projection_preserves_value_and_source(value)
     assert project_model_output(cell, "full") == cell
     retained = rebind_model_references(cell, {"v1": "v7"})
     assert model_references_in(retained) == {"v7"}
-    restored = project_model_output(retained, "full", canonical_evidence={"v7": item})
+    restored = project_model_output(retained, "full")
     assert restored == model_evidence_cell("v7", item.model_dump(mode="json"))
     assert required_tool_result_proof_refs(
-        _compile(cell["value_marker"], snapshot).attribution
+        _compile(value_anchor(cell["ref"]), snapshot).attribution
     ) == required_tool_result_proof_refs(
         _compile(
-            rebind_model_references(restored["value_marker"], {"v7": "v1"}),
+            value_anchor(rebind_model_references(restored, {"v7": "v1"})["ref"]),
             snapshot,
         ).attribution
     )
 
 
-@pytest.mark.parametrize("kind", ["fact", "quote"])
-@pytest.mark.parametrize("value", ["Device [18] | plan", "Device 18\nService plan"])
-def test_legacy_citation_cell_refreshes_from_current_canonical_identity(value, kind):
-    snapshot = _snapshot(value, kind=kind)
-    item = snapshot.evidence[0]
-    legacy = {
-        "ref": "v1",
-        "value": value,
-        "citation_marker": "[cite:v1]",
-        "label": item.label,
-    }
-    saved = json.dumps(legacy)
-    assert project_model_output(legacy, "full") == legacy
-    current = project_model_output(legacy, "full", canonical_evidence={"v1": item})
-    assert current == model_evidence_cell("v1", item.model_dump(mode="json"))
-    assert json.dumps(legacy) == saved
-    retained = rebind_model_references(json.loads(json.dumps(current)), {"v1": "v7"})
-    replayed = project_model_output(retained, "full", canonical_evidence={"v7": item})
-    assert replayed == model_evidence_cell("v7", item.model_dump(mode="json"))
-    assert model_references_in(replayed) == {"v7"}
-    if kind == "quote":
-        assert "value_marker" not in replayed
-        assert replayed["value"] == value
-    else:
-        assert replayed["citation_marker"] == "[cite:v7]"
-        marker = rebind_model_references(replayed["value_marker"], {"v7": "v1"})
-        answer = _compile(marker, snapshot)
-        assert answer.document.plain_text == value
-        assert answer.attribution.evidence == (item,)
-
-
 def test_canonical_projection_does_not_guess_authoring_identity_in_business_dicts():
-    item = _snapshot("Device 18").evidence[0]
     business = [
         {"ref": "v1", "value": "ordinary business field"},
         {"ref": "invoice-1", "value": "Device 18", "citation_marker": "[cite:v1]"},
         {"ref": "v1", "value": "Device 18", "citation_marker": "[cite:v2]"},
         {"ref": "v1", "value": "Device 18", "citation_marker": "[cite:v1,v2]"},
     ]
-    assert (
-        project_model_output(business, "full", canonical_evidence={"v1": item})
-        == business
-    )
+    assert project_model_output(business, "full") == business

@@ -30,7 +30,7 @@ _LONG_INVALID = _PREFIX + " " * (5294 - len(_PREFIX) - 2) + "1 2]}"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wire_name", ["calculate", "use_tool"])
+@pytest.mark.parametrize("wire_name", ["calculate", "unknown_capability"])
 @pytest.mark.parametrize(
     ("arguments", "code"),
     [
@@ -144,11 +144,11 @@ async def test_repeated_invalid_arguments_use_existing_progress_bound() -> None:
         ]
     )
     events = []
-    with pytest.raises(RuntimeError, match="repeated invalid tool requests"):
+    with pytest.raises(RuntimeError, match="provider turn budget"):
         async for event in ModelToolLoop(
             client=client,
             tool_registry=_tool_snapshot({"calculate": calculate}),
-            progress_policy=LoopProgressPolicy(max_repeated_frontiers=2),
+            progress_policy=LoopProgressPolicy(max_provider_turns=2),
         ).run(model="test", input=[{"role": "user", "content": "Calculate."}]):
             events.append(event)
     assert executed == []
@@ -222,11 +222,11 @@ async def test_alternating_rejected_constraints_stop_after_revisiting_prior_work
             async for event in ModelToolLoop(
                 client=client,
                 tool_registry=registry,
-                progress_policy=LoopProgressPolicy(max_repeated_frontiers=3),
+                progress_policy=LoopProgressPolicy(max_provider_turns=4),
             ).run(model="test", metadata={"run_id": "cycling"}, **kwargs)
         ]
 
-    with pytest.raises(RuntimeError, match="repeated invalid tool requests"):
+    with pytest.raises(RuntimeError, match="provider turn budget"):
         try:
             await consume(
                 input=[{"role": "user", "content": "Calculate."}],
@@ -244,7 +244,7 @@ async def test_alternating_rejected_constraints_stop_after_revisiting_prior_work
                 continuation_state=state.continuation_state,
             )
     assert len(client.create_calls) == 4
-    assert len(committed[1].loop_state.seen_frontier_fingerprints) == 2
+    assert committed[1].loop_state.empty_response_count == 0
 
 
 @pytest.mark.asyncio
@@ -296,7 +296,7 @@ async def test_new_work_or_user_steer_allows_a_legitimate_revisit(progress):
         async for event in ModelToolLoop(
             client=client,
             tool_registry=_tool_snapshot({"calculate": calculate}),
-            progress_policy=LoopProgressPolicy(max_repeated_frontiers=3),
+            progress_policy=LoopProgressPolicy(max_provider_turns=8),
         ).run(
             model="test",
             input=[{"role": "user", "content": "Compare."}],

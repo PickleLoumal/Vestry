@@ -12,7 +12,7 @@ explain only the portion supported by current evidence.
 - Use structured `analysis_exec` for premium or discount, period-change
   decomposition, sensitivities, and optional comparison tables.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 - `references/etf_premium_reference.md` defines the core comparison contract.
 - `references/gamma_squeeze_reference.md` defines the evidence required before

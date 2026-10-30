@@ -29,7 +29,6 @@ joined by a blank line ("\\n\\n"), skipping any falsy section:
                                                 forms a KV-cacheable prefix)
     2. get_date_header()                      (churns daily; first dynamic section)
     3. skill_runtime_section                  (if provided)
-    4. "## Bookkeeping Schema Context" block  (if account_schema)
 
 Memory V2 and canonical conversation history enter through the context
 assembler; the removed RAG summaries are not system-prompt arguments.
@@ -47,7 +46,6 @@ from vestry.prompts.date_header import get_date_header
 
 def test_build_unified_system_prompt_golden_all_sections():
     out = build_unified_system_prompt(
-        account_schema=["acct:cash", "acct:food"],
         skill_runtime_section="SKILLS",
     )
     # Order & separator contract: the static identity block is first (cacheable
@@ -61,8 +59,6 @@ def test_build_unified_system_prompt_golden_all_sections():
     assert "## CFO Decision Framework" not in out
     assert "## Conversation History" not in out
     assert "## Historical Successful Tool Patterns" not in out
-    assert "## Bookkeeping Schema Context" in out
-    assert "acct:cash" in out
     # sections are connected with a blank line
     assert "\n\n" in out
 
@@ -86,18 +82,14 @@ def test_build_unified_system_prompt_byte_exact_all_sections(
         if genui_enabled
         else (
             "## Generative UI availability\n\n"
-            "Generative UI is disabled. No interactive chart will be created "
-            "or changed "
-            "after your answer. When asked to generate or rearrange charts, explicitly "
-            "say this feature is turned off and can be enabled in AI models > "
-            "Generative UI. Do not say the requested layout has been applied. "
-            "Existing charts remain viewable. Use text or tables for data answers, "
-            "and do not query or recalculate data solely for a layout edit."
+            "Existing charts are viewable. Creating or rearranging interactive charts "
+            "requires enabling Generative UI in AI models > Generative UI. "
+            "For a layout request, explain this setting and describe "
+            "the proposed layout."
         )
     )
 
     out = build_unified_system_prompt(
-        account_schema=["acct:cash", "acct:food"],
         skill_runtime_section="SKILLS",
     )
     expected = "\n\n".join(
@@ -107,8 +99,6 @@ def test_build_unified_system_prompt_byte_exact_all_sections(
             get_date_header(),
             genui,
             "SKILLS",
-            "## Bookkeeping Schema Context\n\n"
-            "Known ledger accounts and categories:\nacct:cash\nacct:food\n",
         ]
         if s
     )
@@ -119,5 +109,27 @@ def test_build_unified_system_prompt_cold_start_minimal():
     out = build_unified_system_prompt()
     assert "## Conversation History" not in out
     assert "## CFO Decision Framework" not in out
-    assert "Do not use emoji anywhere in the response." in out
     assert out.strip()  # at least date + identity
+
+
+@pytest.mark.parametrize("unlimited", [False, True])
+def test_prompt_contains_selected_identity_without_a_second_ledger_data_source(
+    unlimited,
+):
+    from vestry.orchestrator.prompts.fragments.base import (
+        PermissionSummary,
+        SessionEnvironment,
+    )
+
+    prompt = build_unified_system_prompt(
+        skill_runtime_section="EXISTING SKILL CATALOG",
+        permissions=PermissionSummary(unlimited=unlimited),
+        environment=SessionEnvironment(
+            active_ledger_id="ledger-selected",
+            mentions=({"label": "Card", "id": "selected-card"},),
+        ),
+    )
+    assert "Active ledger: ledger-selected" in prompt
+    assert "EXISTING SKILL CATALOG" in prompt
+    assert "account ID: selected-card" in prompt
+    assert "Known ledger accounts and categories:" not in prompt

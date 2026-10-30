@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from vestry.application.services.session_titles import SessionTitleService
 from vestry.attribution.contracts import AttributionRunSnapshot
+from vestry.attribution.history import read_persisted_run_snapshot
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     ToolResultProofPersistenceResult,
@@ -56,6 +57,7 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
+    project_tool_event_output,
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import (
@@ -136,7 +138,6 @@ if TYPE_CHECKING:
     from vestry.runtime.model_routing import ModelPreferencesRepository
 
 logger = get_logger(__name__)
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -803,9 +804,14 @@ class TurnCoordinator:
                     ):
                         if self._memories is not None and session_id and data_user_id:
                             self._memories.start(
-                                data_user_id, session_id,
-                                ephemeral=bool(fallback_context.extra_metadata.get("ephemeral")),
-                                is_root=not bool(fallback_context.extra_metadata.get("automation_id")),
+                                data_user_id,
+                                session_id,
+                                ephemeral=bool(
+                                    fallback_context.extra_metadata.get("ephemeral")
+                                ),
+                                is_root=not bool(
+                                    fallback_context.extra_metadata.get("automation_id")
+                                ),
                             )
                         await self._schedule_session_title_generation(
                             run_id=trace_run_id,
@@ -1139,13 +1145,7 @@ class TurnCoordinator:
             raise RuntimeError(
                 "Pending tool permission is missing its canonical attribution snapshot"
             )
-        attribution_snapshot = AttributionRunSnapshot.model_validate_json(
-            json.dumps(
-                pending.attribution_snapshot,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-        )
+        attribution_snapshot = read_persisted_run_snapshot(pending.attribution_snapshot)
         if attribution_snapshot.run_id != run_id:
             raise RuntimeError(
                 "Pending attribution snapshot belongs to a different run"
@@ -1957,7 +1957,11 @@ class TurnCoordinator:
                         status=status,
                         outcome=scheduler_update.outcome.audit_record(),
                         summary=scheduler_update.summary,
-                        output=scheduler_update.output,
+                        output=project_tool_event_output(
+                            scheduler_update.output,
+                            update_tool_def,
+                            succeeded=scheduler_update.outcome.succeeded,
+                        ),
                         duration_ms=scheduler_update.duration_ms,
                         display=build_tool_result_display(
                             update_tool_def,
@@ -1986,9 +1990,6 @@ class TurnCoordinator:
     # ------------------------------------------------------------------
     # Post-terminal job planning and execution
     # ------------------------------------------------------------------
-
-
-
 
     async def _dispatch_post_terminal_jobs(
         self,
@@ -2060,8 +2061,6 @@ class TurnCoordinator:
                 error=str(exc),
                 exception_type=type(exc).__name__,
             )
-
-
 
     async def _restore_tool_runtime_state(
         self,
@@ -2168,7 +2167,10 @@ class TurnCoordinator:
             tools_used=self._collect_tool_names(events),
             output_schema="attributed_answer_v3",
             thinking_steps=[
-                event.model_dump(mode="json", exclude_none=True) for event in events
+                event.model_dump(mode="json", exclude_none=True)
+                for event in events
+                # The event archive owns this evidence, not the activity history.
+                if event.event != "evidence_frontier_updated"
             ],
             thinking_start_ms=None,
             reasoning_text=_reasoning_text_from_events(events),

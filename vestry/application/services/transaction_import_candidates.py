@@ -6,9 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from vestry.application.services.transaction_import_source import (
-    TransactionImportSource,
-)
+from vestry.application.services.transaction_provenance import TransactionSource
 
 
 class ImportMatch(BaseModel):
@@ -29,7 +27,11 @@ def match_import_items(items: list[dict], records: list[dict]) -> list[ImportMat
     for record in records:
         for source in record["source_identities"]:
             identities[
-                (source["provider"], record["account_id"], source["external_id"])
+                (
+                    source["provider"],
+                    source.get("account_id") or record["account_id"],
+                    source["external_id"],
+                )
             ].append(record["id"])
         key = (
             record["account_id"],
@@ -43,25 +45,32 @@ def match_import_items(items: list[dict], records: list[dict]) -> list[ImportMat
 
     matches, seen = [], {}
     for index, item in enumerate(items, 1):
-        source = TransactionImportSource.model_validate(item["import_source"])
-        identity = (
-            source.storage_provider,
-            item["source_account_id"],
-            source.external_id,
-        )
-        if identity in seen:
+        sources = [
+            TransactionSource.model_validate(source)
+            for source in item.get("sources", [])
+        ]
+        source_keys = [
+            (
+                source.provider,
+                source.account_id or item["source_account_id"],
+                source.external_id,
+            )
+            for source in sources
+        ]
+        repeated = [seen[key] for key in source_keys if key in seen]
+        if repeated:
             matches.append(
                 ImportMatch(
-                    row=index, kind="repeated_source", duplicate_of_row=seen[identity]
+                    row=index, kind="repeated_source", duplicate_of_row=min(repeated)
                 )
             )
             continue
-        seen[identity] = index
-        if identities[identity]:
+        for key in source_keys:
+            seen[key] = index
+        existing = sorted({tid for key in source_keys for tid in identities[key]})
+        if existing:
             matches.append(
-                ImportMatch(
-                    row=index, kind="imported", transaction_ids=identities[identity]
-                )
+                ImportMatch(row=index, kind="imported", transaction_ids=existing)
             )
             continue
         key = (
@@ -75,14 +84,11 @@ def match_import_items(items: list[dict], records: list[dict]) -> list[ImportMat
         possible = []
         for record in financial[key]:
             # Known distinct occurrences from the same source remain distinct.
+            providers = {source.provider for source in sources}
             same_source = [
-                s
-                for s in record["source_identities"]
-                if s["provider"] == source.storage_provider
+                s for s in record["source_identities"] if s["provider"] in providers
             ]
-            if same_source and all(
-                s["external_id"] != source.external_id for s in same_source
-            ):
+            if same_source:
                 continue
             possible.append(record["id"])
         if possible:

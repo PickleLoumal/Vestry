@@ -73,14 +73,12 @@ class MarketDataEngine:
         # share one provider request through ``_price_history_inflight``.
         self._price_history_ttl_seconds = 300
 
-    async def _bounded_fx_singleflight[ResultT](
+    async def _fx_singleflight[ResultT](
         self,
         key: tuple[object, ...],
         operation: Callable[[], Awaitable[ResultT]],
-        *,
-        timeout_value: ResultT,
     ) -> ResultT:
-        """Share one bounded FX provider call within this engine instance."""
+        """Share the provider operation until its network requests finish."""
 
         async with self._fx_inflight_lock:
             task = self._fx_inflight.get(key)
@@ -88,11 +86,7 @@ class MarketDataEngine:
 
                 async def run() -> ResultT:
                     try:
-                        async with asyncio.timeout(_FX_PROVIDER_TIMEOUT_SECONDS):
-                            return await operation()
-                    except TimeoutError:
-                        logger.warning("market_data_fx_timeout", key=key)
-                        return timeout_value
+                        return await operation()
                     finally:
                         current_task = asyncio.current_task()
                         async with self._fx_inflight_lock:
@@ -116,17 +110,9 @@ class MarketDataEngine:
             raise ValueError("FX currencies must be three-letter ISO codes")
         if base == quote:
             return await self._get_fx_pair_rate_uncached(base, quote)
-        return await self._bounded_fx_singleflight(
+        return await self._fx_singleflight(
             ("current", base, quote),
             lambda: self._get_fx_pair_rate_uncached(base, quote),
-            timeout_value=FxRateSnapshot(
-                base_currency=base,
-                quote_currency=quote,
-                availability="unavailable",
-                source="yfinance",
-                retrieved_at=datetime.now(UTC).isoformat(),
-                source_issues=["fx_provider_timeout"],
-            ),
         )
 
     async def _get_fx_pair_rate_uncached(self, base: str, quote: str) -> FxRateSnapshot:
@@ -189,7 +175,7 @@ class MarketDataEngine:
             return {}
         if base == quote:
             return dict.fromkeys(requested_dates, 1.0)
-        return await self._bounded_fx_singleflight(
+        return await self._fx_singleflight(
             ("historical", base, quote, requested_dates, max_lookback_days),
             lambda: asyncio.to_thread(
                 self._fetch_historical_fx_pair_yfinance,
@@ -198,7 +184,6 @@ class MarketDataEngine:
                 requested_dates,
                 max_lookback_days,
             ),
-            timeout_value={},
         )
 
     def _fetch_historical_fx_pair_yfinance(

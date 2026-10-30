@@ -584,7 +584,8 @@ export const chatPageReducer = (
         const verification = postHocVerifications[interactionId]
         const matchingVerification =
           verification?.result.interactionId === interactionId &&
-          verification.result.graphHash === message.attribution?.graph_hash
+          (verification.result.projectionGraphHash ?? verification.result.graphHash) ===
+            message.attribution?.graph_hash
             ? verification
             : undefined
         if (!hasVote && (!groups || groups.length === 0) && !matchingVerification) {

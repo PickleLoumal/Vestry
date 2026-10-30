@@ -206,9 +206,20 @@ async def test_proof_persistence_allows_brief_shared_pool_contention(persistence
 @pytest.mark.asyncio
 async def test_proof_persistence_reuses_committed_identity_and_rejects_changed_result(
     persistence_store,
+    monkeypatch,
 ):
+    from vestry.attribution import source_snapshot
+
     memory = persistence_store
     proof = _proof()
+    hashes = []
+    original_hash = source_snapshot.canonical_tool_result_hash
+
+    def measured_hash(**kwargs):
+        hashes.append(kwargs["tool_name"])
+        return original_hash(**kwargs)
+
+    monkeypatch.setattr(source_snapshot, "canonical_tool_result_hash", measured_hash)
     with ledger_owner_scope("owner"):
         saved = await memory.save_tool_result_snapshot(proof)
         assert await memory.save_tool_result_snapshot(proof) == saved
@@ -224,9 +235,43 @@ async def test_proof_persistence_reuses_committed_identity_and_rejects_changed_r
         )
         with pytest.raises(ValueError, match="different result snapshot"):
             await memory.save_tool_result_snapshot(changed)
+        assert hashes == []
+        loaded = await memory.get_tool_result_snapshots_for_proofs(
+            session_id=proof.session_id,
+            user_id=proof.user_id,
+            proof_refs=(ToolResultProofRef.from_snapshot(proof),),
+        )
+        assert loaded == (proof,)
+        assert hashes == [proof.tool_name]
     async with memory._connection() as conn:
         assert (
             await conn.fetchval("SELECT count(*) FROM rag_tool_result_snapshots") == 1
+        )
+
+
+@pytest.mark.asyncio
+async def test_hardcut_invalid_data_rolls_back_repair_and_v3_receipt(persistence_store):
+    async with persistence_store._connection() as conn:
+        await conn.execute("""
+            INSERT INTO chat_run_events (global_seq,event)
+            VALUES (1, '{"event":"tool_result","status":"success",
+                         "outcome":{"schema_version":3}}');
+        """)
+        import asyncpg
+
+        with pytest.raises(asyncpg.RaiseError, match="pre-v2 tool outcome"):
+            await apply_runtime_persistence_hardcut(conn)
+        assert (
+            await conn.fetchval(
+                "SELECT to_regclass('vestry_runtime_persistence_migrations')"
+            )
+            is None
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT event #>> '{outcome,schema_version}' FROM chat_run_events"
+            )
+            == "3"
         )
 
 
@@ -277,29 +322,3 @@ async def test_existing_proof_storage_migrates_without_rehash(persistence_store)
             await conn.execute(sql)
             row = await conn.fetchrow("SELECT payload FROM rag_tool_result_snapshots")
     assert RuntimeStore._tool_result_snapshot_from_row(row) == proof
-
-
-@pytest.mark.asyncio
-async def test_hardcut_invalid_data_rolls_back_repair_and_v3_receipt(persistence_store):
-    async with persistence_store._connection() as conn:
-        await conn.execute("""
-            INSERT INTO chat_run_events (global_seq,event)
-            VALUES (1, '{"event":"tool_result","status":"success",
-                         "outcome":{"schema_version":3}}');
-        """)
-        import asyncpg
-
-        with pytest.raises(asyncpg.RaiseError, match="pre-v2 tool outcome"):
-            await apply_runtime_persistence_hardcut(conn)
-        assert (
-            await conn.fetchval(
-                "SELECT to_regclass('vestry_runtime_persistence_migrations')"
-            )
-            is None
-        )
-        assert (
-            await conn.fetchval(
-                "SELECT event #>> '{outcome,schema_version}' FROM chat_run_events"
-            )
-            == "3"
-        )

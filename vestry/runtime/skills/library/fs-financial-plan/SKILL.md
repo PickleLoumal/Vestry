@@ -7,22 +7,6 @@ priority: 80
 description: "Build an evidence-backed household financial plan from canonical ledger, budget, goal, and market reads with transparent Python projections."
 when_to_use: "Use for comprehensive planning, retirement or education funding, cash-flow projections, goal trade-offs, insurance gaps, and plan reviews."
 allowed_tools:
-  - ledger_accounts_read
-  - ledger_transactions_query
-  - ledger_card_statement_read
-  - ledger_subscriptions_read
-  - ledger_upcoming_payments_read
-  - budget_get_plan
-  - budget_history_read
-  - goal_definition_read
-  - goal_factor_catalog_read
-  - goal_health_series_read
-  - goal_portfolio_read
-  - quant_account_snapshot
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_get_expenses
-  - quant_get_income
   - market_fx_rates
   - market_macro_indicators
   - web_search
@@ -60,8 +44,7 @@ artifact without controlling an external application.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

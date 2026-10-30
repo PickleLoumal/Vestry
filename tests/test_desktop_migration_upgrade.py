@@ -91,10 +91,7 @@ def test_populated_0101_upgrades_with_real_deferred_account_trigger(tmp_path):
             sql("SELECT version_num FROM alembic_version")
             == ScriptDirectory(str(ROOT / "alembic")).get_current_head()
         )
-        assert (
-            sql("SELECT liquidity_class FROM accounts ORDER BY id")
-            == "unclassified\nunclassified\nunclassified"
-        )
+        assert sql("SELECT is_liquid FROM accounts ORDER BY id") == "t\nt\nt"
         assert (
             sql("SELECT id, name, currency, opening_balance FROM accounts ORDER BY id")
             == before
@@ -110,9 +107,9 @@ def test_populated_0101_upgrades_with_real_deferred_account_trigger(tmp_path):
             sql("""
             SELECT is_nullable FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'accounts'
-              AND column_name = 'liquidity_class'
+              AND column_name = 'is_liquid'
         """)
-            == "YES"
+            == "NO"
         )
         # Restarting an already upgraded installation must be a no-op.
         upgrade("head")
@@ -129,8 +126,10 @@ def test_populated_0101_upgrades_with_real_deferred_account_trigger(tmp_path):
 async def test_runtime_hardcut_preserves_history_and_is_idempotent(
     tmp_path, already_hardcut
 ):
-    import asyncpg
     import json
+
+    import asyncpg
+
     from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
         apply_runtime_persistence_hardcut,
     )

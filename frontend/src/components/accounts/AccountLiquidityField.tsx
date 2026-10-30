@@ -1,19 +1,26 @@
-import { VestrySearchableSelection } from '@/components/ui/vestry-selection-menu'
-import { ACCOUNT_LIQUIDITY_CLASS_OPTIONS, type AccountLiquidityClass } from './accountClassification'
+import { ElasticSwitch } from '@/components/ui/elastic-switch'
 
-export function AccountLiquidityField({ value, onChange, disabled = false }: {
-  value: AccountLiquidityClass
-  onChange: (value: AccountLiquidityClass) => void
+export function AccountLiquidityField({
+  value,
+  onChange,
+  disabled = false,
+  id,
+}: {
+  value: boolean
+  onChange: (value: boolean) => void
   disabled?: boolean
+  id?: string
 }) {
-  return <VestrySearchableSelection
-    ariaLabel="Liquidity classification"
-    value={value}
-    onValueChange={(next) => onChange(next as AccountLiquidityClass)}
-    options={[...ACCOUNT_LIQUIDITY_CLASS_OPTIONS]}
-    placeholder="Classify liquidity"
-    searchPlaceholder="Search liquidity class"
-    emptyText="No liquidity class found"
-    disabled={disabled}
-  />
+  return (
+    <div className="flex items-center gap-2">
+      <ElasticSwitch
+        id={id}
+        ariaLabel="Liquidity"
+        checked={value}
+        onChange={onChange}
+        disabled={disabled}
+      />
+      <span className="text-sm text-muted-foreground">{value ? 'Yes' : 'No'}</span>
+    </div>
+  )
 }

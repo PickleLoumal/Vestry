@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from math import isfinite
 from statistics import fmean, median, stdev
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -18,6 +17,16 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+NetWorthPositionKind = Literal[
+    "asset_balance",
+    "overdraft_liability",
+    "credit_balance_asset",
+    "card_debt",
+    "liability_balance",
+    "zero_balance",
+    "installment_commitment",
+]
 
 
 def _decimal(value: Decimal | int | float | str) -> Decimal:
@@ -200,15 +209,9 @@ class LiquidityCoverage:
     def to_dict(self) -> dict[str, Any]:
         return {
             "state": self.state.value,
-            "months": float(self.months) if self.months is not None else None,
-            "liquid_assets": (
-                float(self.liquid_assets) if self.liquid_assets is not None else None
-            ),
-            "average_monthly_expense": (
-                str(self.average_monthly_expense)
-                if self.average_monthly_expense is not None
-                else None
-            ),
+            "months": self.months,
+            "liquid_assets": self.liquid_assets,
+            "average_monthly_expense": self.average_monthly_expense,
             "reason": self.reason,
         }
 
@@ -237,9 +240,18 @@ class RunwayMetric(BaseModel):
         ...,
         ge=0,
         description="Finite depletion time; null when assets are not depleting.",
+        json_schema_extra={"unit": "month"},
     )
     state: RunwayState
-    monthly_net_burn: Decimal | None = Field(..., ge=0)
+    monthly_net_burn: Decimal | None = Field(
+        ...,
+        ge=0,
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
+    )
 
     @field_validator("months", "monthly_net_burn", mode="before")
     @classmethod

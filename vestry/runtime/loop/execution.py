@@ -12,7 +12,6 @@ from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from vestry.application.services.proposals import ProposalService
-from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.compiler import (
     AnswerAttributor,
     AttributionContractError,
@@ -22,6 +21,7 @@ from vestry.attribution.contracts import (
     AttributionIssue,
     AttributionRunSnapshot,
 )
+from vestry.attribution.history import read_persisted_run_snapshot
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     ToolResultProofPersistenceResult,
@@ -29,7 +29,6 @@ from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
-from vestry.attribution.streaming import SafeEvidencePreviewStream
 from vestry.attribution.tool_evidence import (
     MaterializedToolEvidence,
 )
@@ -83,6 +82,7 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
+    project_tool_event_output,
     project_tool_model_output,
 )
 from vestry.orchestrator.tool_runtime_context import (
@@ -193,6 +193,7 @@ from vestry.runtime.loop.models import (
     ToolResultRecord,
     TurnExecutionContext,
     TurnExecutionKind,
+    TurnRequest,
     TurnRoute,
     VerificationOutcome,
     VerificationRecord,
@@ -203,7 +204,7 @@ from vestry.runtime.loop.source_evidence import (
     current_turn_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
-from vestry.runtime.providers.contracts import ProviderName
+from vestry.runtime.providers.contracts import ProviderName, ResolvedProvider
 from vestry.runtime.providers.model_info import resolve_provider_model_info
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.skills.catalog_formatter import (
@@ -212,7 +213,7 @@ from vestry.runtime.skills.catalog_formatter import (
 from vestry.runtime.skills.catalog_formatter import (
     skill_runtime_section as build_skill_runtime_section,
 )
-from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS, SKILL_TOOL_NAME
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.skills.visibility import visible_skill_manifests
 from vestry.runtime.transcript_items import (
@@ -436,7 +437,6 @@ _MODEL_OPEN_WORLD_TOOL_NAMES = frozenset(
         "web_search",
     }
 )
-_MENTION_SCOPED_ACCOUNT_TOOL_NAMES = frozenset({"quant_account_snapshot"})
 _TOOL_OUTPUT_ARTIFACTS_KEY = "_artifacts"
 _DIRECT_SYSTEM_PROMPT = (
     "You are Vestry. Reply warmly, naturally, and concisely to this casual "
@@ -464,26 +464,6 @@ def _rendered_tool_names(tools: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _mentioned_account_ids_from_metadata(
-    request_metadata: Mapping[str, Any],
-) -> list[str]:
-    raw_ids = request_metadata.get("mentioned_account_ids")
-    if not isinstance(raw_ids, (list, tuple)):
-        return []
-
-    seen: set[str] = set()
-    out: list[str] = []
-    for raw_id in raw_ids:
-        if not isinstance(raw_id, str):
-            continue
-        account_id = raw_id.strip()
-        if not account_id or account_id in seen:
-            continue
-        seen.add(account_id)
-        out.append(account_id)
-    return out
-
-
 def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, ...]:
     if not isinstance(output, Mapping):
         return ()
@@ -507,27 +487,20 @@ def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, .
     return merge_artifact_payloads(artifacts)
 
 
-def _materialized_evidence_from_tool_output(
-    output: Any,
+def _materialized_evidence_from_run(
+    attribution_run: AttributionRun,
+    offset: int,
 ) -> tuple[MaterializedToolEvidence, ...]:
-    if not isinstance(output, Mapping):
-        return ()
-    raw_evidence = output.get("evidence")
-    if not isinstance(raw_evidence, list):
-        return ()
+    """Project new records from their owner, independent of tool transport."""
     return tuple(
-        MaterializedToolEvidence.model_validate_json(
-            json.dumps(dict(raw), ensure_ascii=False, separators=(",", ":"))
+        MaterializedToolEvidence.model_construct(
+            model_ref=attribution_run.handle_for_id(item.evidence_id).model_reference,
+            locator=item.locator,
+            item=item,
+            handle=attribution_run.handle_for_id(item.evidence_id),
         )
-        for raw in raw_evidence
-        if isinstance(raw, Mapping)
+        for item in attribution_run.evidence_since(offset)
     )
-
-
-def _attribution_frontier_hash(snapshot: AttributionRunSnapshot) -> str:
-    return stable_payload_sha256(
-        snapshot.model_dump(mode="json", exclude_none=True)
-    ).removeprefix("sha256:")
 
 
 def _observe_proof_status_publisher(task: asyncio.Task[None]) -> None:
@@ -535,42 +508,8 @@ def _observe_proof_status_publisher(task: asyncio.Task[None]) -> None:
         task.exception()
 
 
-def _account_scope_handlers(
-    handlers: Mapping[str, Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]],
-    *,
-    request_metadata: Mapping[str, Any],
-) -> dict[str, Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]]:
-    mentioned_account_ids = _mentioned_account_ids_from_metadata(request_metadata)
-    if len(mentioned_account_ids) != 1:
-        return dict(handlers)
-
-    default_account_id = mentioned_account_ids[0]
-    scoped = dict(handlers)
-    for tool_name in _MENTION_SCOPED_ACCOUNT_TOOL_NAMES:
-        handler = scoped.get(tool_name)
-        if handler is None:
-            continue
-
-        async def _wrapped(
-            arguments: dict[str, Any],
-            *,
-            _handler=handler,
-        ) -> dict[str, Any]:
-            next_args = dict(arguments)
-            if not str(next_args.get("account_id") or "").strip():
-                next_args["account_id"] = default_account_id
-            return await _handler(next_args)
-
-        scoped[tool_name] = mark_runtime_tool_handler_wrapper(
-            _wrapped,
-            origin=handler,
-        )
-    return scoped
-
-
 def _derive_permission_summary(
     tool_registry: ToolExecutionSnapshot | None,
-    turn_context: TurnContextSnapshot,
 ) -> PermissionSummary | None:
     """Coarse per-tool policy snapshot for the system-prompt fragment.
 
@@ -583,7 +522,7 @@ def _derive_permission_summary(
     rendered_names = set(_rendered_tool_names(tool_registry.provider_tools()))
     if not rendered_names:
         return None
-    req = turn_context.tool_pool_request()
+    req = tool_registry.request
     is_automation = req.mode == "automation" or req.automation_id is not None
     engine = (
         AutomationToolPolicyEngine()
@@ -673,12 +612,8 @@ def compile_tool_snapshot_for_turn(
     request_metadata: Mapping[str, Any],
     request_ctx: ToolPoolRequest | None = None,
 ) -> ToolExecutionSnapshot:
-    scoped_handlers = _account_scope_handlers(
-        registry.handlers,
-        request_metadata=request_metadata,
-    )
     if not registry.tool_defs:
-        return registry.with_runtime_handlers(scoped_handlers)
+        return registry
 
     base_ctx = request_ctx or registry.request
     disabled_tool_names = set(base_ctx.disabled_tool_names)
@@ -730,7 +665,7 @@ def compile_tool_snapshot_for_turn(
     return compile_tool_execution_snapshot(
         registry.registry,
         request_ctx,
-    ).with_runtime_handlers(scoped_handlers)
+    ).with_runtime_handlers(registry.handlers)
 
 
 def _current_user_provider_message(
@@ -973,9 +908,7 @@ class _RuntimeEventCollector:
             else None
         )
         self._answer_visibility: Literal["user", "transient"] = "user"
-        self._published_evidence_ids = {
-            item.evidence_id for item in attribution_run.freeze().evidence
-        }
+        self._published_evidence_count = attribution_run.evidence_count
         self._announced_proof_call_ids: set[str] = set()
         self._proof_status_publishers: dict[str, asyncio.Task[None]] = {}
         self._assistant_raw_chunks: dict[str, list[str]] = {}
@@ -983,7 +916,6 @@ class _RuntimeEventCollector:
         self._assistant_phases: dict[
             str, Literal["commentary", "final_answer"] | None
         ] = {}
-        self._assistant_previews: dict[str, SafeEvidencePreviewStream] = {}
         self._assistant_public_starts: set[str] = set()
         self._handlers: dict[type[Any], Callable[[Any], None]] = {
             RuntimeWorkUpdate: self._work_update,
@@ -1070,7 +1002,7 @@ class _RuntimeEventCollector:
                 unused=unused,
             )
         draft_markdown = "".join(self._draft_chunks).strip()
-        if not draft_markdown.strip():
+        if not draft_markdown:
             raise ValueError("Agent turn completed without emitting answer text")
         return _CollectedRuntimeOutput(
             draft_markdown=draft_markdown,
@@ -1123,18 +1055,8 @@ class _RuntimeEventCollector:
         if event.phase != "commentary":
             # Reserve the provider's item order, but keep the answer private until
             # the single canonical verifier has completed. Unknown phase may
-            # resolve to commentary; sanitize that authoritative completion once.
+            # resolve to commentary; retain that authoritative completion verbatim.
             self._withheld_assistant_items.add(event.item_id)
-            if event.phase is None:
-                self._assistant_previews[event.item_id] = SafeEvidencePreviewStream(
-                    EvidenceAuthoringResolver.from_snapshot(
-                        self._attribution_run.freeze(),
-                        internal_tool_names=(
-                            call.tool_name for call in self._tool_calls
-                        ),
-                        internal_call_ids=(call.call_id for call in self._tool_calls),
-                    )
-                )
         self._emit_assistant_start(event)
 
     def _emit_assistant_start(self, event: RuntimeAssistantMessageStart) -> None:
@@ -1195,10 +1117,7 @@ class _RuntimeEventCollector:
                 text = ""
             else:
                 raw = event.text or "".join(self._assistant_raw_chunks[event.item_id])
-                preview = self._assistant_previews.get(event.item_id)
-                text = (
-                    preview.feed(raw) + preview.finish() if preview is not None else raw
-                )
+                text = raw
         else:
             text = event.text or "".join(
                 self._assistant_raw_chunks.get(event.item_id, ())
@@ -1226,7 +1145,6 @@ class _RuntimeEventCollector:
         self._assistant_raw_chunks.pop(item_id, None)
         self._assistant_output_indices.pop(item_id, None)
         self._assistant_phases.pop(item_id, None)
-        self._assistant_previews.pop(item_id, None)
         self._assistant_public_starts.discard(item_id)
 
     def _retire_pending_assistant_items(self) -> None:
@@ -1391,10 +1309,10 @@ class _RuntimeEventCollector:
             # The adjacent EvidenceFrontierUpdatedEvent owns materialized
             # evidence for live UI and replay. Keep business output/proposals
             # here; the internal tool result remains intact for verification.
-            output=(
-                {key: value for key, value in event.output.items() if key != "evidence"}
-                if isinstance(event.output, Mapping)
-                else event.output
+            output=project_tool_event_output(
+                event.output,
+                event.tool_def,
+                succeeded=event.outcome.succeeded,
             ),
             artifacts=artifacts,
             duration_ms=event.duration_ms,
@@ -1408,7 +1326,7 @@ class _RuntimeEventCollector:
             execution_group=_execution_group(event.execution_group),
         )
         self._publish_financial_mission_update(event)
-        self._publish_tool_evidence_frontier(event)
+        self._publish_tool_evidence_frontier()
         self._tool_results.append(
             ToolResultRecord(
                 call_id=event.call_id,
@@ -1460,22 +1378,20 @@ class _RuntimeEventCollector:
             cause_call_id=event.call_id,
         )
 
-    def _publish_tool_evidence_frontier(self, event: RuntimeToolEnd) -> None:
-        materialized = _materialized_evidence_from_tool_output(event.output)
-        added = tuple(
-            evidence
-            for evidence in materialized
-            if evidence.item.evidence_id not in self._published_evidence_ids
+    def _publish_tool_evidence_frontier(self) -> None:
+        materialized = _materialized_evidence_from_run(
+            self._attribution_run, self._published_evidence_count
         )
-        self._published_evidence_ids.update(
-            evidence.item.evidence_id for evidence in added
-        )
-        cause_call_ids = {evidence.item.origin_call_id for evidence in materialized}
-        cause_call_id = (
-            next(iter(cause_call_ids)) if len(cause_call_ids) == 1 else event.call_id
-        )
+        self._published_evidence_count = self._attribution_run.evidence_count
+        by_call = {}
+        for evidence in materialized:
+            by_call.setdefault(evidence.item.origin_call_id, []).append(evidence)
+        for call_id, records in by_call.items():
+            self._publish_source_frontier(call_id, tuple(records))
+
+    def _publish_source_frontier(self, cause_call_id, added):
         proof_task = self._source_snapshot_tasks.get(cause_call_id)
-        if not materialized or cause_call_id in self._announced_proof_call_ids:
+        if cause_call_id in self._announced_proof_call_ids:
             return
         self._announced_proof_call_ids.add(cause_call_id)
         if proof_task is None:
@@ -1520,13 +1436,11 @@ class _RuntimeEventCollector:
         proof_attempts: int = 0,
         proof_error_type: str | None = None,
     ) -> None:
-        snapshot = self._attribution_run.freeze()
         self._context.emitter.emit(
             EvidenceFrontierUpdatedEvent,
             node="agent",
             frontier_version=self._context.emitter.next_sequence,
-            frontier_size=len(snapshot.evidence),
-            snapshot_hash=self._attribution_run.frontier_hash(),
+            frontier_size=self._attribution_run.evidence_count,
             cause_call_id=cause_call_id,
             added=added,
             proof_status=proof_status,
@@ -1946,14 +1860,14 @@ class _AdmittedTurn:
 
 def _request_tool_pool_for_turn(
     *,
-    context: TurnExecutionContext,
+    provider: ResolvedProvider,
     turn_context: TurnContextSnapshot,
     persisted: ToolPoolRequest | None,
 ) -> ToolPoolRequest:
     request = persisted or turn_context.tool_pool_request()
     if persisted is None:
         projection_variant = getattr(
-            context.provider.client,
+            provider.client,
             "tool_projection_variant",
             None,
         )
@@ -1965,10 +1879,7 @@ def _request_tool_pool_for_turn(
                 else None
             ),
         )
-    if (
-        request.provider != context.provider.name.value
-        or request.model != context.provider.model
-    ):
+    if request.provider != provider.name.value or request.model != provider.model:
         raise AttributionContractError(
             "Durable tool-pool request belongs to a different provider or model"
         )
@@ -2020,6 +1931,7 @@ class _SourceSnapshotRepository:
         self._memory = memory
         self._session_id = session_id
         self._user_id = user_id
+        self._snapshots: dict[tuple[str, str], ToolResultSnapshot] = {}
 
     async def persist(
         self,
@@ -2031,10 +1943,13 @@ class _SourceSnapshotRepository:
                 attempts=1,
                 last_error_type="ProofStoreUnavailable",
             )
-        return await persist_tool_result_snapshot_with_retry(
+        result = await persist_tool_result_snapshot_with_retry(
             snapshot,
             save_snapshot=self._memory.save_tool_result_snapshot,
         )
+        if result.status == "available":
+            self._snapshots[snapshot.run_id, snapshot.call_id] = snapshot
+        return result
 
     async def resolve(
         self,
@@ -2042,10 +1957,22 @@ class _SourceSnapshotRepository:
     ) -> tuple[ToolResultSnapshot, ...]:
         if self._memory is None or self._user_id is None:
             raise RuntimeError("Tool source snapshot store is unavailable")
-        return await self._memory.get_tool_result_snapshots_for_proofs(
-            session_id=self._session_id,
-            user_id=self._user_id,
-            proof_refs=proof_refs,
+        missing = tuple(
+            ref
+            for ref in dict.fromkeys(proof_refs)
+            if (ref.run_id, ref.call_id) not in self._snapshots
+        )
+        if missing:
+            loaded = await self._memory.get_tool_result_snapshots_for_proofs(
+                session_id=self._session_id,
+                user_id=self._user_id,
+                proof_refs=missing,
+            )
+            self._snapshots.update(((s.run_id, s.call_id), s) for s in loaded)
+        return tuple(
+            self._snapshots[ref.run_id, ref.call_id]
+            for ref in dict.fromkeys(proof_refs)
+            if (ref.run_id, ref.call_id) in self._snapshots
         )
 
 
@@ -2326,9 +2253,7 @@ def _attribution_run_from_resume(
         raise AttributionContractError(
             "Durable resume requires an attribution snapshot"
         )
-    snapshot = AttributionRunSnapshot.model_validate_json(
-        json.dumps(raw_snapshot, ensure_ascii=False, separators=(",", ":"))
-    )
+    snapshot = read_persisted_run_snapshot(raw_snapshot)
     return AttributionRun.from_snapshot(snapshot)
 
 
@@ -2678,7 +2603,6 @@ class AgentTurnExecutor:
         *,
         tool_registry: ToolExecutionSnapshot,
         system_prompt_builder: Any,
-        bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
         proposal_service: ProposalService | None = None,
         memory_service: RuntimeStore | None = None,
         memories=None,
@@ -2693,7 +2617,6 @@ class AgentTurnExecutor:
     ) -> None:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
-        self._bookkeeping_schema_provider = bookkeeping_schema_provider
         self._proposal_service = proposal_service
         self._memory_service = memory_service
         self._memories = memories
@@ -2710,7 +2633,6 @@ class AgentTurnExecutor:
 
     @dataclass(frozen=True, slots=True)
     class _PreparedDependencies:
-        bookkeeping_schema: list[str] | None
         transcript_store: CompactionTranscriptStore | None
         reporting_context: LedgerReportingContext | None
         proposal_summary: list[dict[str, object]]
@@ -2723,15 +2645,6 @@ class AgentTurnExecutor:
         unlimited: bool = False,
     ) -> _PreparedDependencies:
         """Load independent agent-context inputs concurrently and exactly once."""
-
-        async def _bookkeeping_schema() -> list[str] | None:
-            if self._bookkeeping_schema_provider is None or (
-                turn_context.surface == "chat_suggestions"
-                and "ledger"
-                not in turn_context.extra_metadata.get("suggestion_sources", ())
-            ):
-                return None
-            return await self._bookkeeping_schema_provider()
 
         async def _transcript() -> CompactionTranscriptStore | None:
             if turn_context.surface == "chat_suggestions":
@@ -2768,22 +2681,46 @@ class AgentTurnExecutor:
             )
 
         (
-            schema,
             transcript,
             reporting_context,
             proposal_summary,
         ) = await asyncio.gather(
-            _bookkeeping_schema(),
             _transcript(),
             _reporting_context(),
             _proposals(),
         )
         return self._PreparedDependencies(
-            bookkeeping_schema=schema,
             transcript_store=transcript,
             reporting_context=reporting_context,
             proposal_summary=proposal_summary,
         )
+
+    async def prepare_tool_pool(
+        self, request: TurnRequest, provider: ResolvedProvider
+    ) -> ToolPoolRequest:
+        """Resolve the turn's saved mode once, before routing and execution."""
+        turn_context = TurnContextSnapshot.from_turn_request(request)
+        resume = _ResumeDirective.from_turn_context(turn_context)
+        request_tool_pool = _request_tool_pool_for_turn(
+            provider=provider,
+            turn_context=turn_context,
+            persisted=resume.persisted_tool_pool_request,
+        )
+        # Resolve the saved user mode for this turn, including resumed turns.
+        # Background jobs keep their own capability contract.
+        actor = turn_context.user_id or turn_context.actor
+        unlimited = False
+        if (
+            self._proposal_service is not None
+            and actor
+            and request_tool_pool.mode == "chat"
+            and request_tool_pool.automation_id is None
+        ):
+            preferences = await self._proposal_service.get_approval_preferences(
+                actor=actor
+            )
+            unlimited = preferences.mode == "unlimited"
+        return replace(request_tool_pool, unlimited=unlimited)
 
     async def _prepare_admitted_turn(
         self,
@@ -2839,26 +2776,8 @@ class AgentTurnExecutor:
                 developer_context=developer_context,
             )
 
-        request_tool_pool = _request_tool_pool_for_turn(
-            context=context,
-            turn_context=turn_context,
-            persisted=resume.persisted_tool_pool_request,
-        )
-        # Resolve the saved user mode for this turn, including resumed turns.
-        # Background jobs keep their own capability contract.
-        actor = turn_context.user_id or turn_context.actor
-        unlimited = False
-        if (
-            self._proposal_service is not None
-            and actor
-            and request_tool_pool.mode == "chat"
-            and request_tool_pool.automation_id is None
-        ):
-            preferences = await self._proposal_service.get_approval_preferences(
-                actor=actor
-            )
-            unlimited = preferences.mode == "unlimited"
-        request_tool_pool = replace(request_tool_pool, unlimited=unlimited)
+        request_tool_pool = context.tool_pool_request
+        unlimited = request_tool_pool.unlimited
         dependencies = await self._prepare_dependencies(
             context=context,
             turn_context=turn_context,
@@ -2955,7 +2874,6 @@ class AgentTurnExecutor:
         managed_revision = current_reference("strategist/unified-system-v1")
         system_prompt = await self._build_system_prompt(
             context,
-            account_schema=dependencies.bookkeeping_schema,
             recommended_skill_ids=list(recommended_skill_ids),
             tool_registry=tool_registry,
         )
@@ -3460,7 +3378,7 @@ class AgentTurnExecutor:
                 0,
                 int((time.perf_counter() - verification_started_at) * 1000),
             ),
-            metadata={"evidence_count": len(attribution_run.freeze().evidence)},
+            metadata={"evidence_count": attribution_run.evidence_count},
         )
 
         loop_input = await self._build_loop_input(
@@ -3599,7 +3517,8 @@ class AgentTurnExecutor:
             except TypeSafeError as exc:
                 # A provider failure must not discard a completed, verified data
                 # answer. Keep the error explicit; never invent a replacement UI.
-                draft_markdown += f"\n\nCharts could not be composed. {exc}"
+                chart_error = f"Charts could not be composed. {exc}"
+                draft_markdown += f"\n\n{chart_error}"
             if final_chart is not None:
                 artifacts.append(final_chart)
                 draft_markdown += "\n\n" + artifact_anchor(final_chart.artifact_id)
@@ -4125,11 +4044,7 @@ class AgentTurnExecutor:
         filtered: list[str] = []
         for raw_id in skill_ids:
             manifest = registry.get(str(raw_id).strip())
-            if (
-                manifest is None
-                or manifest.id in ALWAYS_LOADED_SKILL_IDS
-                or manifest.id not in visible_ids
-            ):
+            if manifest is None or manifest.id not in visible_ids:
                 continue
             if manifest.id not in filtered:
                 filtered.append(manifest.id)
@@ -4139,29 +4054,39 @@ class AgentTurnExecutor:
         self,
         context: TurnExecutionContext,
         *,
-        account_schema: list[str] | None = None,
         recommended_skill_ids: list[str] | None = None,
         tool_registry: ToolExecutionSnapshot | None = None,
     ) -> str:
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
         execution_snapshot = tool_registry or self._tool_registry
         base_prompt = self._system_prompt_builder(
-            account_schema=account_schema,
             skill_runtime_section=_skill_prompt_section(
                 turn_context=turn_context,
                 execution_snapshot=execution_snapshot,
                 recommended_skill_ids=recommended_skill_ids or (),
             ),
-            permissions=_derive_permission_summary(
-                execution_snapshot,
-                turn_context,
-            ),
+            permissions=_derive_permission_summary(execution_snapshot),
             environment=_derive_session_environment(turn_context),
         )
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
         )
         prompt = _append_prompt_sections(base_prompt, automation_sections)
+        if execution_snapshot.request.automation_id is None:
+            prompt += (
+                "\n\nWrite the full analysis and recommendations in Markdown. "
+                "Every occurrence of a financial number in prose, headings or tables "
+                "uses the complete Markdown value link returned by its VQL cell, "
+                "including repeated figures, assumptions and calculated comparisons. "
+                "The link's label is the displayed number and its value: target is "
+                "the source identity; carry both together into the answer. "
+                "For rounded figures, percentages or scaled amounts, use cell.format() "
+                "to produce the corresponding source-preserving link. "
+                "A table's answer_token inserts the native table as a separate block. "
+                "Develop the interpretation, alternatives and recommendations freely "
+                "in your own prose, keeping each figure's units, period and scenario. "
+                "Return the complete Markdown as your final answer."
+            )
         if (
             get_settings().financial_missions_enabled
             and execution_snapshot.request.mode == _FINANCIAL_MISSION_MODE
@@ -4175,33 +4100,21 @@ def _compile_answer_for_delivery(
     draft: str,
     snapshot: AttributionRunSnapshot,
     visibility: Literal["user", "transient"],
-    internal_tool_names: Iterable[str] = (),
-    internal_call_ids: Iterable[str] = (),
     document_id: str | None = None,
     artifacts: tuple[ArtifactPayload, ...] = (),
-) -> tuple[AttributedAnswer, tuple[AttributionIssue, ...]]:
-    """Compile one answer under the deterministic attribution contract."""
-
-    authoring_resolver = EvidenceAuthoringResolver.from_snapshot(
-        snapshot,
-        internal_tool_names=internal_tool_names,
-        internal_call_ids=internal_call_ids,
-    )
-    authoring = authoring_resolver.normalize_draft(draft)
-    return (
-        AnswerAttributor.compile(
-            raw_markdown=authoring.markdown,
-            evidence=snapshot,
-            visibility=visibility,
-            document_id=document_id,
-            artifact_evidence_ids=tuple(
-                sorted({eid for artifact in artifacts for eid in artifact.evidence_ids})
-            ),
-            artifact_source_ids=tuple(
-                sorted({sid for artifact in artifacts for sid in artifact.source_ids})
-            ),
+) -> AttributedAnswer:
+    """Compile publication fields through the same native document compiler."""
+    return AnswerAttributor.compile(
+        raw_markdown=draft,
+        evidence=snapshot,
+        visibility=visibility,
+        document_id=document_id,
+        artifact_evidence_ids=tuple(
+            sorted({eid for artifact in artifacts for eid in artifact.evidence_ids})
         ),
-        authoring.issues,
+        artifact_source_ids=tuple(
+            sorted({sid for artifact in artifacts for sid in artifact.source_ids})
+        ),
     )
 
 
@@ -4260,6 +4173,10 @@ def _verify_compiled_answer(
             ),
         )
 
+    return _verification_from_report(answer, report, authoring_issues)
+
+
+def _verification_from_report(answer, report, authoring_issues):
     combined_issues = dedupe_attribution_issues(
         (
             *report.issues,
@@ -4298,22 +4215,15 @@ def _compile_and_verify_publication_field(
     text: str,
     snapshot: AttributionRunSnapshot,
     visibility: Literal["user", "transient"],
-    internal_tool_names: Iterable[str],
-    internal_call_ids: Iterable[str],
     document_id: str,
 ) -> VerificationOutcome:
-    answer, authoring_issues = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=text,
         snapshot=snapshot,
         visibility=visibility,
-        internal_tool_names=internal_tool_names,
-        internal_call_ids=internal_call_ids,
         document_id=document_id,
     )
-    authoring_issues = (
-        *authoring_issues,
-        *omitted_value_placeholder_issues(answer.attribution),
-    )
+    authoring_issues = omitted_value_placeholder_issues(answer.attribution)
     return _verify_compiled_answer(
         guardian_agent=guardian_agent,
         answer=answer,
@@ -4327,22 +4237,23 @@ class AnswerVerifier:
         self,
         *,
         guardian_agent: Any,
-        internal_tool_names: Iterable[str] = (),
     ) -> None:
         self._guardian_agent = guardian_agent
-        self._internal_tool_names = frozenset(internal_tool_names)
 
     async def __call__(
         self,
         context: TurnExecutionContext,
         agent: AgentOutcome,
     ) -> VerificationOutcome:
-        # Compilation and validation are CPU work on a completed run snapshot.
-        # Keep the actor event loop free to persist/fan out Evidence checking
-        # and process cancellation. The worker never emits or publishes events.
+        prepared = await asyncio.to_thread(
+            AnswerAttributor.prepare,
+            raw_markdown=agent.draft_markdown,
+            evidence=agent.attribution_snapshot,
+        )
         return await asyncio.to_thread(
             self._verify,
             agent,
+            prepared=prepared,
             run_id=context.request.run_id,
             automation_id=context.request.metadata.get("automation_id"),
         )
@@ -4353,6 +4264,7 @@ class AnswerVerifier:
         *,
         run_id: str,
         automation_id: Any,
+        prepared,
     ) -> VerificationOutcome:
         draft = agent.draft_markdown.strip()
         snapshot = agent.attribution_snapshot
@@ -4364,29 +4276,18 @@ class AnswerVerifier:
             raise AttributionContractError(
                 "Agent turn produced no attribution snapshot"
             )
-        internal_tool_names = (
-            *self._internal_tool_names,
-            *(call.tool_name for call in agent.tool_calls),
-            *(result.tool_name for result in agent.tool_results),
-        )
-        internal_call_ids = (
-            *(call.call_id for call in agent.tool_calls),
-            *(result.call_id for result in agent.tool_results),
-        )
         compile_started_at = time.perf_counter()
-        answer, authoring_issues = _compile_answer_for_delivery(
-            draft=draft,
-            snapshot=snapshot,
+        answer = prepared.finish(
             visibility=agent.draft_visibility,
-            artifacts=agent.artifacts,
-            internal_tool_names=internal_tool_names,
-            internal_call_ids=internal_call_ids,
+            artifact_evidence_ids=tuple(
+                {e for artifact in agent.artifacts for e in artifact.evidence_ids}
+            ),
+            artifact_source_ids=tuple(
+                {s for artifact in agent.artifacts for s in artifact.source_ids}
+            ),
         )
         compile_duration_ms = (time.perf_counter() - compile_started_at) * 1000
-        authoring_issues = (
-            *authoring_issues,
-            *omitted_value_placeholder_issues(answer.attribution),
-        )
+        authoring_issues = omitted_value_placeholder_issues(answer.attribution)
         guardian_started_at = time.perf_counter()
         verified = _verify_compiled_answer(
             guardian_agent=self._guardian_agent,
@@ -4419,8 +4320,6 @@ class AnswerVerifier:
             text=automation_finalization.title,
             snapshot=snapshot,
             visibility=agent.draft_visibility,
-            internal_tool_names=internal_tool_names,
-            internal_call_ids=internal_call_ids,
             document_id=f"{snapshot.run_id}:publication:title",
         )
         verified_summary = _compile_and_verify_publication_field(
@@ -4428,8 +4327,6 @@ class AnswerVerifier:
             text=automation_finalization.summary,
             snapshot=snapshot,
             visibility=agent.draft_visibility,
-            internal_tool_names=internal_tool_names,
-            internal_call_ids=internal_call_ids,
             document_id=f"{snapshot.run_id}:publication:summary",
         )
         field_statuses = {
@@ -4467,7 +4364,6 @@ def build_loop_services(
     *,
     tool_registry: ToolExecutionSnapshot,
     system_prompt_builder: Any,
-    bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
     proposal_service: ProposalService | None = None,
     memory_service: RuntimeStore | None = None,
     memories=None,
@@ -4479,25 +4375,23 @@ def build_loop_services(
     provider_image_projector: ProviderImageProjector | None = None,
     parallel_tool_calls: bool | None = None,
 ) -> VestryLoopServices:
+    executor = AgentTurnExecutor(
+        tool_registry=tool_registry,
+        system_prompt_builder=system_prompt_builder,
+        proposal_service=proposal_service,
+        memory_service=memory_service,
+        memories=memories,
+        chat_turn_control=chat_turn_control,
+        tool_permission_store=tool_permission_store,
+        tool_result_store=tool_result_store,
+        reporting_currency_provider=reporting_currency_provider,
+        provider_image_projector=provider_image_projector,
+        parallel_tool_calls=parallel_tool_calls,
+    )
     return VestryLoopServices(
-        agent=AgentTurnExecutor(
-            tool_registry=tool_registry,
-            system_prompt_builder=system_prompt_builder,
-            bookkeeping_schema_provider=bookkeeping_schema_provider,
-            proposal_service=proposal_service,
-            memory_service=memory_service,
-            memories=memories,
-            chat_turn_control=chat_turn_control,
-            tool_permission_store=tool_permission_store,
-            tool_result_store=tool_result_store,
-            reporting_currency_provider=reporting_currency_provider,
-            provider_image_projector=provider_image_projector,
-            parallel_tool_calls=parallel_tool_calls,
-        ),
-        verification=AnswerVerifier(
-            guardian_agent=guardian_agent,
-            internal_tool_names=(tool.name for tool in tool_registry.tool_defs),
-        ),
+        tool_pool=executor.prepare_tool_pool,
+        agent=executor,
+        verification=AnswerVerifier(guardian_agent=guardian_agent),
     )
 
 

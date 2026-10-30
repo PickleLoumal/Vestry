@@ -11,6 +11,6 @@ export interface LedgerUpcomingPaymentSummary {
   source_type: string
   currency: string
   payment_effect: LedgerUpcomingPaymentSummaryPaymentEffect
-  amount: number
+  amount: string
   count: number
 }

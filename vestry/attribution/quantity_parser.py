@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from dataclasses import dataclass, replace
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import TYPE_CHECKING
 
 from vestry.ledger.currencies import supported_currency_codes
@@ -25,8 +25,8 @@ _SUFFIX = (
     r"percentage points?(?![A-Za-z])|pp(?![A-Za-z])|"
     r"个百分点|個百分點|百分点|百分點|%|(?:months?|years?|days?|weeks?|"
     r"transactions?|records?|items?|entry|entries|"
-    r"payments?|invoices?|charges?|orders?|accounts?)(?![A-Za-z])|"
-    r"个月|個月|年|天|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張|期"
+    r"payments?|invoices?|charges?|orders?|accounts?|quarters?|times)(?![A-Za-z])|"
+    r"个月|個月|季度|季|年|天|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張|期|倍"
 )
 _VISIBLE_QUANTITY_RE = re.compile(
     # Chinese financial prose commonly joins the label and number without a
@@ -38,6 +38,9 @@ _VISIBLE_QUANTITY_RE = re.compile(
     rf"(?:(?P<suffix>(?:{_SUFFIX}))"
     rf"|(?P<currency_after>(?:{_CURRENCY})(?![A-Za-z])))?",
     re.IGNORECASE,
+)
+_QUANTITY_RANGE_SEPARATOR_RE = re.compile(
+    r"\s*(?:[\u2013\u2014~\uFF5E]|至|到|to|through)\s*", re.IGNORECASE
 )
 _MONTH_NAME = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|"
@@ -53,8 +56,7 @@ _CALENDAR_TOKEN_RE = re.compile(
     rf"|\d{{4}}[/\u2010\u2011-](?:0?[1-9]|1[0-2])"
     rf"(?:[/\u2010\u2011-](?:0?[1-9]|[12]\d|3[01]))?"
     rf"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{{2,4}})?"
-    rf"|(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])"
-    rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}|元|圓))"
+    rf"|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
     rf"|{_MONTH_NAME}\s+(?:{_MONTH_DAY}"
     rf",?\s+)?(?:19|20)\d{{2}}"
     rf"|(?:19|20)\d{{2}}\s+{_MONTH_NAME}"
@@ -72,10 +74,10 @@ _CALENDAR_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 _CJK_CALENDAR_TOKEN_RE = re.compile(
-    r"(?<!\d)(?:"
+    r"(?<![\d月\s])\s*(?P<calendar>"
     r"(?:19|20)\d{2}\s*年\s*(?:第?\s*[一二三四1-4]\s*季度)?"
-    r"|(?:19|20)\d{2}\s*年?\s*Q[1-4]"
-    r"|Q[1-4]\s*(?:季度)?"
+    r"|(?:19|20)\d{2}\s*年?\s*Q[1-4](?!\d)"
+    r"|Q[1-4](?!\d)\s*(?:季度)?"
     r"|第?\s*[一二三四1-4]\s*季度"
     r"|(?:1[0-2]|0?[1-9])-(?:0?[1-9]|[12]\d|3[01])\s*(?:至|到|→)\s*"
     r"(?:1[0-2]|0?[1-9])-(?:0?[1-9]|[12]\d|3[01])(?=\s*(?:期间|期間|账期|賬期))"
@@ -87,12 +89,12 @@ _CJK_CALENDAR_TOKEN_RE = re.compile(
     r"|(?:(?:19|20)\d{2}\s*年\s*)?(?:1[0-2]|0?[1-9])\s*"
     r"(?:月?\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*(?:1[0-2]|0?[1-9])\s*)*月(?!个|個)"
     r"(?:\s*(?:0?[1-9]|[12]\d|3[01])\s*"
-    r"(?:[日号號])?"
-    r"(?:\s*(?:至|到|[-\u2013\u2014])\s*"
+    r"(?:[日号號]?\s*(?:至|到|[-\u2013\u2014])\s*"
     r"(?:(?:1[0-2]|0?[1-9])\s*月\s*)?"
-    r"(?:0?[1-9]|[12]\d|3[01])\s*[日号號]?)?"
+    r"(?:0?[1-9]|[12]\d|3[01])\s*)?"
+    r"[日号號](?!元|圓)"
     r")?"
-    r")(?!\d)",
+    r")",
     re.IGNORECASE,
 )
 _CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"
@@ -107,12 +109,12 @@ _UUID_TOKEN_RE = re.compile(
 )
 _ORDINAL_TOKEN_RE = re.compile(
     r"第\s*\d+(?:\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*\d+)*"
-    r"|(?:方案|组合|步驟|步骤|档位?|檔位?|(?:option|scenario|step|tier)\s+)\s*\d+(?![\d.])"
+    r"|(?:方案|组合|步驟|步骤|(?:option|scenario|step)\s+)\s*\d+(?![\d.])"
     rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}))",
     re.IGNORECASE,
 )
 _LINE_ORDINAL_TOKEN_RE = re.compile(
-    r"^[ \t]*\d+\s*[·:\uFF1A](?=\s*[^\d\s])"
+    r"^[ \t]*\d+\s*[.·:\uFF1A](?=\s*[^\d\s])"
     rf"|^[ \t]*[\uFF08(]\d+[\uFF09)](?=\s*\S)"
     rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}))",
     re.MULTILINE | re.IGNORECASE,
@@ -130,6 +132,8 @@ _CARD_LAST4_TOKEN_RE = re.compile(
 )
 _UNIT_ALIASES = {
     "scalar": "1",
+    "倍": "ratio",
+    "times": "ratio",
     "quarter": "quarter",
     "quarters": "quarter",
     "季": "quarter",
@@ -270,27 +274,6 @@ def source_entity_names(items: Iterable[EvidenceItem]) -> tuple[str, ...]:
     """Use source identities, not brand patterns, to recognize digits in names."""
     names: set[str] = set()
     for item in items:
-        literal = item.literal
-        if (
-            literal is not None
-            and literal.datatype == "string"
-            and (
-                literal.semantic_key.field_id == "name"
-                or literal.semantic_key.field_id.endswith("_name")
-            )
-        ):
-            name = literal.lexical_value
-            if any(char.isdigit() for char in name) and any(
-                char.isalpha() for char in name
-            ):
-                names.add(name)
-                # A Latin product label can precede a CJK record descriptor.
-                # Recognize that source-owned token sequence, not a brand list.
-                prefix = re.match(
-                    r"[A-Za-z][A-Za-z0-9 ._-]*[0-9](?=\s*[^\x00-\x7f])", name
-                )
-                if prefix:
-                    names.add(prefix[0].rstrip())
         for key in ("name", "account_name", "merchant_name", "category_name"):
             value = item.metadata.get(key)
             if (
@@ -319,9 +302,28 @@ def source_entity_names(items: Iterable[EvidenceItem]) -> tuple[str, ...]:
 def source_entity_spans(
     text: str, entity_names: tuple[str, ...]
 ) -> tuple[tuple[int, int], ...]:
-    """Locate known names, including source-backed account identifiers."""
+    """Locate source-name text, not support for the surrounding interpretation.
+
+    A quoted portion of an exact source name remains name text. It does not
+    establish an alias, another account identity or a financial quantity.
+    """
     spans: list[tuple[int, int]] = []
+    quoted_names = [
+        (match.start(1), match.end(1), match[1])
+        for pattern in (
+            r"「([^「」]+)」",
+            r"『([^『』]+)』",
+            r'"([^"\n]+)"',
+            r"“([^“”]+)”",
+        )
+        for match in re.finditer(pattern, text)
+        if any(char.isalpha() for char in match[1])
+        and any(char.isdigit() for char in match[1])
+    ]
     for name in entity_names:
+        spans.extend(
+            (start, end) for start, end, quoted in quoted_names if quoted in name
+        )
         masked = _MASKED_ENTITY_NAME_RE.fullmatch(name)
         if masked is None:
             pattern = re.escape(name)
@@ -379,6 +381,57 @@ def cited_literal_integer_spans(
     )
 
 
+def _parse_quantity_match(match: re.Match[str]) -> ParsedVisibleQuantity | None:
+    """Decode a numeric token once, independently of its surrounding prose."""
+    surface = match.group(0).strip()
+    if not surface:
+        return None
+    start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
+    end = match.end() - len(match.group(0)) + len(match.group(0).rstrip())
+    # The left boundary already excludes ASCII identifier fragments. Apply
+    # the same rule at the numeric core's right boundary, while retaining
+    # recognized units/magnitudes such as 7USD, 7months and 7k.
+    if not any(
+        match.group(key)
+        for key in ("currency", "currency_after", "suffix", "magnitude")
+    ) and re.match(r"[A-Za-z0-9_]", match.string[match.end("number") :]):
+        return None
+    number_text = match.group("number").replace(",", "")
+    try:
+        value = Decimal(number_text)
+    except InvalidOperation:
+        return None
+    if match.group("sign") in {"-", "−"}:  # noqa: RUF001
+        value = value.copy_negate()
+    magnitude = match.group("magnitude")
+    scale = {
+        "k": Decimal("1000"),
+        "m": Decimal("1000000"),
+        "万": Decimal("10000"),
+        "萬": Decimal("10000"),
+    }.get(magnitude.lower() if magnitude else "", Decimal("1"))
+    # Lexical parsing must retain every source digit, independent of the
+    # arithmetic context. All supported notation scales are powers of ten.
+    parts = value.as_tuple()
+    value = Decimal((parts.sign, parts.digits, parts.exponent + scale.adjusted()))
+    decimal_places = len(number_text.partition(".")[2])
+    granularity = Decimal((0, (1,), scale.adjusted() - decimal_places))
+    # Financial prose writes the currency on either side of the amount
+    # ("HKD 100.00" and "100.00 HKD" are both canonical notation).
+    currency = match.group("currency") or match.group("currency_after")
+    suffix = match.group("suffix")
+    unit = currency.upper() if currency else suffix.lower() if suffix else None
+    return ParsedVisibleQuantity(
+        surface=surface,
+        decimal_value=value,
+        unit=unit,
+        start=start,
+        end=end,
+        scale=scale,
+        granularity=granularity,
+    )
+
+
 def parse_visible_quantities(
     text: str,
     *,
@@ -388,7 +441,7 @@ def parse_visible_quantities(
 ) -> tuple[ParsedVisibleQuantity, ...]:
     quantities: list[ParsedVisibleQuantity] = []
     non_quantity_spans = tuple(
-        (match.start(), match.end())
+        match.span("calendar") if pattern is _CJK_CALENDAR_TOKEN_RE else match.span()
         for pattern in (
             _CALENDAR_TOKEN_RE,
             _CJK_CALENDAR_TOKEN_RE,
@@ -409,87 +462,72 @@ def parse_visible_quantities(
             for protected_start, protected_end in non_quantity_spans
         ):
             continue
-        surface = match.group(0).strip()
-        if not surface:
+        quantity = _parse_quantity_match(match)
+        if quantity is None or (in_code and quantity.unit is None):
             continue
-        start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
-        end = match.end() - len(match.group(0)) + len(match.group(0).rstrip())
-        if any(left <= start and end <= right for left, right in entity_spans):
+        if any(
+            left <= quantity.start and quantity.end <= right
+            for left, right in entity_spans
+        ):
             continue
-        # The left boundary already excludes ASCII identifier fragments. Apply
-        # the same rule at the numeric core's right boundary, while retaining
-        # recognized units/magnitudes such as 7USD, 7months and 7k.
-        if not any(
-            match.group(key)
-            for key in ("currency", "currency_after", "suffix", "magnitude")
-        ) and re.match(r"[A-Za-z0-9_]", text[match.end("number") :]):
-            continue
-        number_text = match.group("number").replace(",", "")
-        try:
-            value = Decimal(number_text)
-        except InvalidOperation:
-            continue
-        if match.group("sign") in {"-", "−"}:  # noqa: RUF001
-            value = -value
-        magnitude = match.group("magnitude")
-        scale = {
-            "k": Decimal("1000"),
-            "m": Decimal("1000000"),
-            "万": Decimal("10000"),
-            "萬": Decimal("10000"),
-        }.get(magnitude.lower() if magnitude else "", Decimal("1"))
-        value *= scale
-        decimal_places = len(number_text.partition(".")[2])
-        granularity = scale / (Decimal("10") ** decimal_places)
-        # Financial prose writes the currency on either side of the amount
-        # ("HKD 100.00" and "100.00 HKD" are both canonical notation).
-        currency = match.group("currency") or match.group("currency_after")
-        suffix = match.group("suffix")
-        unit = currency.upper() if currency else suffix.lower() if suffix else None
-        if in_code and unit is None:
-            continue
-        quantities.append(
-            ParsedVisibleQuantity(
-                surface=surface,
-                decimal_value=value,
-                unit=unit,
-                start=start,
-                end=end,
-                scale=scale,
-                granularity=granularity,
-            )
-        )
+        quantities.append(quantity)
+    if not in_code:
+        for index in range(1, len(quantities)):
+            left, right = quantities[index - 1 : index + 1]
+            if not _QUANTITY_RANGE_SEPARATOR_RE.fullmatch(text[left.end : right.start]):
+                continue
+            # A range can share its unit ("1 to 2 percentage points", "USD 2 to 5").
+            # Preserve each endpoint's exact text, sign, scale and precision.
+            # Compact scales are not shared: "3 to 5M" is intrinsically ambiguous.
+            if left.unit is None and right.unit is not None:
+                quantities[index - 1] = replace(left, unit=right.unit)
+            elif right.unit is None and left.unit is not None:
+                quantities[index] = replace(right, unit=left.unit)
     return tuple(quantities)
 
 
-def parse_count_value_label(
+def parse_value_label(
     text: str,
 ) -> tuple[ParsedVisibleQuantity, str, str] | None:
-    """Parse one explicit count label, retaining its ordinal/classifier text.
+    """Parse an explicit selected quantity and preserve its surrounding text.
 
-    Bare-prose scanning intentionally excludes structural ordinals. A selected
-    count identity may use that syntax, but never arbitrary surrounding prose.
+    Ordinals remain valid count presentations here; prose scanning separately
+    excludes calendar and structural numbers from unbound-quantity detection.
     """
-    ordinal = re.match(r"^[ \t]*第[ \t]*", text)
-    offset = ordinal.end() if ordinal is not None else 0
-    value_text = text[offset:]
-    match = _VISIBLE_QUANTITY_RE.fullmatch(value_text)
-    parsed = parse_visible_quantities(value_text)
-    if match is None or len(parsed) != 1:
+    matches = tuple(_VISIBLE_QUANTITY_RE.finditer(text))
+    if len(matches) != 1:
         return None
-    quantity = parsed[0]
-    if (
-        normalize_visible_unit(quantity.unit) not in {None, "count"}
-        or quantity.scale != 1
-        or re.fullmatch(r"[0-9]+", match.group("number")) is None
-        or quantity.decimal_value != quantity.decimal_value.to_integral_value()
-    ):
+    match = matches[0]
+    quantity = _parse_quantity_match(match)
+    if quantity is None:
         return None
-    return (
-        quantity,
-        text[: offset + match.start("number")],
-        text[offset + match.end("number") :],
+    number_start = match.start("sign") if match.group("sign") else match.start("number")
+    number_end = (
+        match.end("magnitude") if match.group("magnitude") else match.end("number")
     )
+    return quantity, text[:number_start], text[number_end:]
+
+
+def percentage_as_ratio(value: ParsedVisibleQuantity) -> ParsedVisibleQuantity:
+    """Convert explicit percent notation to its exact unitless magnitude."""
+    if normalize_visible_unit(value.unit) != "percent":
+        return value
+    parts = value.decimal_value.as_tuple()
+    quantum = value.granularity.as_tuple()
+    return replace(
+        value,
+        decimal_value=Decimal((parts.sign, parts.digits, parts.exponent - 2)),
+        granularity=Decimal((quantum.sign, quantum.digits, quantum.exponent - 2)),
+        unit="ratio",
+    )
+
+
+def quantize_visible(value: Decimal, quantum: Decimal, *, rounding: str) -> Decimal:
+    """Round for display without imposing ambient arithmetic precision on SQL values."""
+    with localcontext() as context:
+        # Include a possible carry digit; the source coefficient is unchanged.
+        context.prec = max(1, value.adjusted() - quantum.as_tuple().exponent + 2)
+        return value.quantize(quantum, rounding=rounding)
 
 
 def normalize_visible_unit(unit: str | None) -> str | None:
@@ -509,7 +547,7 @@ __all__ = [
     "cited_literal_integer_spans",
     "normalize_visible_unit",
     "parse_adjacent_quantity_unit",
-    "parse_count_value_label",
+    "parse_value_label",
     "parse_visible_quantities",
     "source_entity_names",
     "source_entity_spans",

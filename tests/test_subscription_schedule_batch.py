@@ -7,13 +7,12 @@ from uuid import uuid4
 import pytest
 
 from vestry.ledger.subscription_schedule_store import (
-    load_subscription_schedule_state,
     load_subscription_schedule_states,
 )
 
 
 @pytest.mark.asyncio
-async def test_batch_keeps_subscriptions_separate_and_preserves_empty_and_string_ids():
+async def test_batch_keeps_subscription_histories_separate_and_preserves_empty_ids():
     one, two, empty = uuid4(), uuid4(), uuid4()
     revisions = [
         SimpleNamespace(
@@ -66,23 +65,23 @@ async def test_batch_keeps_subscriptions_separate_and_preserves_empty_and_string
 
         async def execute(self, statement):
             self.calls += 1
-            ids = {str(i) for i in next(iter(statement.compile().params.values()))}
+            ids = set(next(iter(statement.compile().params.values())))
             rows = [
-                row
+                vars(row)
                 for row in data[statement.get_final_froms()[0].name]
-                if str(row.subscription_id) in ids
+                if row.subscription_id in ids
             ]
-            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows))
+            return SimpleNamespace(mappings=lambda: rows)
 
     session = Session()
-    assert await load_subscription_schedule_states(session, ()) == {}
+    assert await load_subscription_schedule_states(session, []) == {}
     assert session.calls == 0
-    batch = await load_subscription_schedule_states(session, (one, str(two), empty))
+    batch = await load_subscription_schedule_states(session, [one, two, empty])
     assert session.calls == 3
     assert [r.frequency for r in batch[one][0]] == ["monthly", "weekly"]
-    assert batch[str(two)][1] == tuple(bindings)
+    assert [row.due_date for row in batch[two][1]] == [date(2026, 2, 2)]
+    assert all(row.subscription_id == two for row in batch[two][1])
     assert batch[one][1] == ()
     assert batch[one][2][0].resumed_on == date(2026, 4, 1)
-    assert batch[str(two)][2][0].resumed_on is None
+    assert batch[two][2][0].resumed_on is None
     assert batch[empty] == ((), (), ())
-    assert await load_subscription_schedule_state(session, str(two)) == batch[str(two)]

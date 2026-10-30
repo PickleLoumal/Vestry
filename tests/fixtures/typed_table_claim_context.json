@@ -47,7 +47,6 @@
         "confidence": null,
         "source_authority": "current_run_live",
         "presentations": [],
-        "fingerprint": "a7d42b3e2c19b3ef4fb4f2de56b0dd654f936105740114d763a98a27d8117e5a",
         "source_span_ids": [
           "ev_table-contract_7c109ca22c7b64d581c2:source-span:1"
         ],
@@ -83,7 +82,6 @@
         "confidence": null,
         "source_authority": "current_run_live",
         "presentations": [],
-        "fingerprint": "6b6427ba0eaa9ffd8febe176505043a770411d5dc569135bd270417483412e69",
         "source_span_ids": [
           "ev_table-contract_9994ffe104e9f4526abc:source-span:1"
         ],
@@ -119,7 +117,6 @@
         "confidence": null,
         "source_authority": "current_run_live",
         "presentations": [],
-        "fingerprint": "7217c1f219ea67e507514821b6895c02f2a979fe38c26a00615b59a16da6d260",
         "source_span_ids": [
           "ev_table-contract_94899aa55e4ecb18ac00:source-span:1"
         ],
@@ -159,7 +156,6 @@
         "confidence": null,
         "source_authority": "current_run_live",
         "presentations": [],
-        "fingerprint": "33f0887e88295c15993b58b7571fc9e7d7ed02dacb7f2671bbfa02783bcceebb",
         "source_span_ids": [
           "ev_table-contract_539f43d4d5fead9c2e63:source-span:1"
         ],
@@ -177,8 +173,7 @@
         "source_id": "src_table-contract_3295d80531b74693543a",
         "source_revision": "fixture-revision",
         "locator": "name",
-        "record_key": null,
-        "value_hash": "6de4d95d466bed3aa8321bdf59c2896e9b70c3b1e1e4c7b75795947e118ee13e"
+        "record_key": null
       },
       {
         "kind": "structured",
@@ -186,8 +181,7 @@
         "source_id": "src_table-contract_3295d80531b74693543a",
         "source_revision": "fixture-revision",
         "locator": "date",
-        "record_key": null,
-        "value_hash": "491348aca49a273dcdab02fe1d6e17d5c497ec894a4435b9ab881ad67803bcd2"
+        "record_key": null
       },
       {
         "kind": "structured",
@@ -195,8 +189,7 @@
         "source_id": "src_table-contract_3295d80531b74693543a",
         "source_revision": "fixture-revision",
         "locator": "account",
-        "record_key": null,
-        "value_hash": "08804fa8ec8fa42b67bf773f50621e306fa080faed88bf59ab54f001b93df0c4"
+        "record_key": null
       },
       {
         "kind": "structured",
@@ -204,8 +197,7 @@
         "source_id": "src_table-contract_3295d80531b74693543a",
         "source_revision": "fixture-revision",
         "locator": "amount",
-        "record_key": null,
-        "value_hash": "13493ef41f9b5e696295b59dd836c455cb5795643fbf2fafcd9431423e4ec0cf"
+        "record_key": null
       }
     ],
     "handles": [
@@ -230,7 +222,8 @@
         "display_value": "100.00 HKD/month"
       }
     ],
-    "formulas": []
+    "formulas": [],
+    "schema_version": 4
   },
   "answer": {
     "document": {
@@ -312,12 +305,9 @@
                 "cell_id": "table-contract:block:0002:cell:5",
                 "inlines": [
                   {
-                    "type": "evidence_value",
+                    "type": "text",
                     "node_id": "table-contract:leaf:0006",
-                    "mention_id": "table-contract:mention:0001",
-                    "evidence_id": "ev_table-contract_7c109ca22c7b64d581c2",
-                    "claim_id": "table-contract:claim:0001",
-                    "edge_id": "table-contract:edge:0001",
+                    "text": "Example plan",
                     "marks": []
                   }
                 ]
@@ -327,12 +317,9 @@
                 "cell_id": "table-contract:block:0002:cell:6",
                 "inlines": [
                   {
-                    "type": "evidence_value",
+                    "type": "text",
                     "node_id": "table-contract:leaf:0007",
-                    "mention_id": "table-contract:mention:0002",
-                    "evidence_id": "ev_table-contract_9994ffe104e9f4526abc",
-                    "claim_id": "table-contract:claim:0002",
-                    "edge_id": "table-contract:edge:0002",
+                    "text": "2026-11-02",
                     "marks": []
                   }
                 ]
@@ -342,12 +329,9 @@
                 "cell_id": "table-contract:block:0002:cell:7",
                 "inlines": [
                   {
-                    "type": "evidence_value",
+                    "type": "text",
                     "node_id": "table-contract:leaf:0008",
-                    "mention_id": "table-contract:mention:0003",
-                    "evidence_id": "ev_table-contract_94899aa55e4ecb18ac00",
-                    "claim_id": "table-contract:claim:0003",
-                    "edge_id": "table-contract:edge:0003",
+                    "text": "Example account",
                     "marks": []
                   }
                 ]
@@ -359,7 +343,7 @@
                   {
                     "type": "evidence_value",
                     "node_id": "table-contract:leaf:0009",
-                    "mention_id": "table-contract:mention:0004",
+                    "mention_id": "table-contract:mention:0001",
                     "evidence_id": "ev_table-contract_539f43d4d5fead9c2e63",
                     "claim_id": "table-contract:claim:0004",
                     "edge_id": "table-contract:edge:0004",
@@ -372,10 +356,10 @@
         }
       ],
       "plain_text": "Schedule\n\nPlan\nDate\nAccount\nAmount\nExample plan\n2026-11-02\nExample account\n100.00 HKD/month",
-      "digest": "5105f8471636326530b23c16b3c47c7ee530d31fd00ceb06b4a47edfa6223800"
+      "digest": "1cb32c049a763fa7aebe485aac5c6a47ce11a27292f5689863de2bc5cd5263a6"
     },
     "attribution": {
-      "schema_version": 3,
+      "schema_version": 4,
       "graph_id": "table-contract:attribution:1",
       "run_id": "table-contract",
       "session_id": "table-contract-session",
@@ -425,7 +409,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "a7d42b3e2c19b3ef4fb4f2de56b0dd654f936105740114d763a98a27d8117e5a",
           "source_span_ids": [
             "ev_table-contract_7c109ca22c7b64d581c2:source-span:1"
           ],
@@ -461,7 +444,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "6b6427ba0eaa9ffd8febe176505043a770411d5dc569135bd270417483412e69",
           "source_span_ids": [
             "ev_table-contract_9994ffe104e9f4526abc:source-span:1"
           ],
@@ -497,7 +479,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "7217c1f219ea67e507514821b6895c02f2a979fe38c26a00615b59a16da6d260",
           "source_span_ids": [
             "ev_table-contract_94899aa55e4ecb18ac00:source-span:1"
           ],
@@ -537,7 +518,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "33f0887e88295c15993b58b7571fc9e7d7ed02dacb7f2671bbfa02783bcceebb",
           "source_span_ids": [
             "ev_table-contract_539f43d4d5fead9c2e63:source-span:1"
           ],
@@ -555,8 +535,7 @@
           "source_id": "src_table-contract_3295d80531b74693543a",
           "source_revision": "fixture-revision",
           "locator": "name",
-          "record_key": null,
-          "value_hash": "6de4d95d466bed3aa8321bdf59c2896e9b70c3b1e1e4c7b75795947e118ee13e"
+          "record_key": null
         },
         {
           "kind": "structured",
@@ -564,8 +543,7 @@
           "source_id": "src_table-contract_3295d80531b74693543a",
           "source_revision": "fixture-revision",
           "locator": "date",
-          "record_key": null,
-          "value_hash": "491348aca49a273dcdab02fe1d6e17d5c497ec894a4435b9ab881ad67803bcd2"
+          "record_key": null
         },
         {
           "kind": "structured",
@@ -573,8 +551,7 @@
           "source_id": "src_table-contract_3295d80531b74693543a",
           "source_revision": "fixture-revision",
           "locator": "account",
-          "record_key": null,
-          "value_hash": "08804fa8ec8fa42b67bf773f50621e306fa080faed88bf59ab54f001b93df0c4"
+          "record_key": null
         },
         {
           "kind": "structured",
@@ -582,8 +559,7 @@
           "source_id": "src_table-contract_3295d80531b74693543a",
           "source_revision": "fixture-revision",
           "locator": "amount",
-          "record_key": null,
-          "value_hash": "13493ef41f9b5e696295b59dd836c455cb5795643fbf2fafcd9431423e4ec0cf"
+          "record_key": null
         }
       ],
       "claims": [
@@ -726,7 +702,7 @@
             {
               "evidence_id": "ev_table-contract_7c109ca22c7b64d581c2",
               "value_mention_ids": [
-                "table-contract:mention:0001"
+                "table-contract:leaf:0006"
               ],
               "evidence_span_ids": [
                 "ev_table-contract_7c109ca22c7b64d581c2:source-span:1"
@@ -749,7 +725,7 @@
             {
               "evidence_id": "ev_table-contract_9994ffe104e9f4526abc",
               "value_mention_ids": [
-                "table-contract:mention:0002"
+                "table-contract:leaf:0007"
               ],
               "evidence_span_ids": [
                 "ev_table-contract_9994ffe104e9f4526abc:source-span:1"
@@ -772,7 +748,7 @@
             {
               "evidence_id": "ev_table-contract_94899aa55e4ecb18ac00",
               "value_mention_ids": [
-                "table-contract:mention:0003"
+                "table-contract:leaf:0008"
               ],
               "evidence_span_ids": [
                 "ev_table-contract_94899aa55e4ecb18ac00:source-span:1"
@@ -795,7 +771,7 @@
             {
               "evidence_id": "ev_table-contract_539f43d4d5fead9c2e63",
               "value_mention_ids": [
-                "table-contract:mention:0004"
+                "table-contract:mention:0001"
               ],
               "evidence_span_ids": [
                 "ev_table-contract_539f43d4d5fead9c2e63:source-span:1"
@@ -878,7 +854,7 @@
           "value": "0"
         }
       ],
-      "graph_hash": "ff5cec07a208e752a8f42c25d06822d904a238dded489fc91a4f000397245cb6"
+      "graph_hash": "f19c59dd0c08f8598971e9e0b1ab6287b518ed146b0c62c10f50aae8cc1c6354"
     }
   }
 }

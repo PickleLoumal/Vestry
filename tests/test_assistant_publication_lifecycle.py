@@ -137,7 +137,6 @@ async def test_cancel_retires_private_final_without_disclosing_draft():
         e.event in {"answer_document", "run_completed"} for e in context.emitter.events
     )
     assert not collector._assistant_raw_chunks
-    assert not collector._assistant_previews
     assert not collector._assistant_phases
     assert not collector._assistant_public_starts
 

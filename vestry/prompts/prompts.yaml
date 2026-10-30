@@ -1,9 +1,16 @@
 prompts:
-  - id: strategist/unlimited-execution-v1
-    purpose: Approval and direct-write execution policy layered onto the shared CFO prompt.
+  - id: strategist/unlimited-commands-v1
+    purpose: Command transport in the user-selected Unlimited mode.
     owner: orchestrator
     agent: strategist
-    source: agents/strategist/unlimited-execution-v1.md
+    source: agents/strategist/unlimited-commands-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.fragments.permissions.render_permissions_fragment
+    status: active
+  - id: strategist/ledger-workflows-v1
+    purpose: Domain workflows for the proposal command transport.
+    owner: orchestrator
+    agent: strategist
+    source: agents/strategist/ledger-workflows-v1.md
     runtime_entrypoint: vestry.orchestrator.prompts.fragments.permissions.render_permissions_fragment
     status: active
   - id: shared/persona/vestry-core-v1

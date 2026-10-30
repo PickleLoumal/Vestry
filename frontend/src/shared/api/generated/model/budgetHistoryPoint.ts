@@ -23,6 +23,7 @@ export interface BudgetHistoryPoint {
   /** Root-category amounts from the same posted-flow snapshot. An empty list confirms zero category spending. */
   categories?: BudgetHistoryCategorySpending[] | null
   total_amount: number
+  /** Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time. */
   utilization_pct: number
   /** @pattern ^[A-Z]{3}$ */
   currency: string

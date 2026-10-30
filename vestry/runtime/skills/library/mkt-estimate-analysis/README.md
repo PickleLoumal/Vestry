@@ -12,7 +12,7 @@ access to a private estimate provider.
 - Use structured `analysis_exec` for range midpoints, dispersion, revision
   momentum, growth comparisons, and normalization across compatible series.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 See `references/api_reference.md` for the estimate-series contract. An
 incomplete series is reported as partial, not extrapolated into consensus.

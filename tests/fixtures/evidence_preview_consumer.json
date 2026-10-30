@@ -1,16 +1,15 @@
 {
   "raw": "The balance is [HKD -99.00](value:v1), reference [value:v1].[cite:v1]",
-  "normalized": "The balance is [HKD -99.00](value:e_2cff7f0b54d1efae5bd2), reference [value:e_2cff7f0b54d1efae5bd2].[cite:e_2cff7f0b54d1efae5bd2]",
   "evidence": [
     {
       "model_ref": "v1",
       "handle": {
-        "alias": "e_2cff7f0b54d1efae5bd2",
-        "evidence_id": "ev_preview_74d28a6b7ce4b5a52de0",
+        "alias": "e_00000000000000000001",
+        "evidence_id": "ev_preview:call_actual_1:0",
         "display_value": "HKD 10.00"
       },
       "item": {
-        "evidence_id": "ev_preview_74d28a6b7ce4b5a52de0",
+        "evidence_id": "ev_preview:call_actual_1:0",
         "origin_run_id": "preview",
         "origin_call_id": "call_actual_1",
         "tool_name": "ledger_get_balance",
@@ -39,9 +38,8 @@
         "confidence": null,
         "source_authority": "current_run_live",
         "presentations": [],
-        "fingerprint": "be73e54fda2c45e67434ff02c723ebd666050e75fcf52dbdda91c0fa0568b835",
         "source_span_ids": [
-          "ev_preview_74d28a6b7ce4b5a52de0:source-span:1"
+          "ev_preview:call_actual_1:0:source-span:1"
         ],
         "metadata": {},
         "presentation": {

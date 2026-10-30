@@ -21,7 +21,6 @@ from vestry.attribution.financial_evidence import (
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
-from vestry.ledger.account_classification import is_liquid_asset
 
 
 def _payload_currency(payload: dict[str, Any]) -> str:
@@ -59,13 +58,18 @@ def extract_balance_evidence(
         ("net_worth", "Net Worth"),
         ("total_assets", "Total Assets"),
         ("total_liabilities", "Total Liabilities"),
+        ("liquid_assets", "Liquid Assets"),
+        ("financial_structure.liquid_assets", "Liquid Assets"),
+        ("financial_structure.mortgage_debt", "Mortgage Debt"),
+        ("financial_structure.other_debt", "Other Debt"),
         (
-            "liquid_assets"
-            if "liquid_assets" in balance
-            else "financial_structure.liquid_assets",
-            "Liquid Assets (Ledger Classification)",
+            "financial_structure.liquidity_coverage.liquid_assets",
+            "Coverage Liquid Assets",
         ),
-        ("financial_structure.cash_assets", "Classified Cash Assets"),
+        (
+            "financial_structure.liquidity_coverage.average_monthly_expense",
+            "Coverage Average Monthly Expense",
+        ),
         (
             "financial_structure.installment_commitments",
             "Outstanding installments (all due dates)",
@@ -79,15 +83,17 @@ def extract_balance_evidence(
         amount = _coerce_decimal(value)
         if amount is None:
             continue
+        per_unit = "month" if field.endswith("average_monthly_expense") else None
         rows.append(
             {
                 "source": "quant",
                 "kind": "metric",
                 "label": label,
                 "numeric_value": amount,
-                "display_value": _fmt_currency(amount, currency),
+                "display_value": _fmt_currency(amount, currency, per_unit=per_unit),
                 "unit": "currency",
                 "currency": currency,
+                "per_unit": per_unit,
                 "scope": "user_financial",
                 "locator": ".".join((*balance_path, field)),
                 "api_endpoint": "ledger_sql/get_net_worth",
@@ -120,17 +126,16 @@ def extract_balance_evidence(
                 "group": "balance",
                 "temporal_scope": as_of,
                 "period_id": as_of,
+                "entity_scope": f"account:{account['account_id']}"
+                if account.get("account_id")
+                else None,
                 "metadata": {
                     "metric_type": "account_asset_position",
                     **(
                         {
                             "included_in_liquid_assets": (
                                 account["account_type"] == "asset"
-                                and is_liquid_asset(account.get("liquidity_class"))
-                            ),
-                            "included_in_cash_assets": (
-                                account["account_type"] == "asset"
-                                and account.get("liquidity_class") == "cash"
+                                and account["is_liquid"]
                             ),
                         }
                         if account.get("account_type") is not None
@@ -142,7 +147,7 @@ def extract_balance_evidence(
                             "account_id",
                             "account_type",
                             "account_currency",
-                            "liquidity_class",
+                            "is_liquid",
                             "debt_class",
                         )
                         if account.get(key) is not None
@@ -150,6 +155,57 @@ def extract_balance_evidence(
                 },
             }
         )
+    for position, item in enumerate(balance.get("positions") or []):
+        for field in (
+            "source_contribution",
+            "asset_amount",
+            "liability_amount",
+            "net_worth_contribution",
+        ):
+            amount = _coerce_decimal(item[field])
+            currency_field = (
+                "source_currency" if field == "source_contribution" else "currency"
+            )
+            field_currency = item[currency_field]
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": f"{item['name']} {field.replace('_', ' ')}",
+                    "numeric_value": amount,
+                    "display_value": _fmt_currency(amount, field_currency),
+                    "unit": "currency",
+                    "currency": field_currency,
+                    "scope": "user_financial",
+                    "locator": ".".join(
+                        (*balance_path, "positions", str(position), field)
+                    ),
+                    "api_endpoint": "ledger_sql/get_net_worth",
+                    "group": "balance",
+                    "temporal_scope": as_of,
+                    "period_id": as_of,
+                    "entity_scope": item["position_id"],
+                    "metadata": {
+                        "metric_type": field,
+                        "source_currency_locator": ".".join(
+                            (*balance_path, "positions", str(position), currency_field)
+                        ),
+                        **{
+                            key: item[key]
+                            for key in (
+                                "position_id",
+                                "position_kind",
+                                "account_id",
+                                "installment_id",
+                                "account_type",
+                                "is_liquid",
+                                "debt_class",
+                                "included_in_liquid_assets",
+                            )
+                        },
+                    },
+                }
+            )
     return _materialize_observations(rows)
 
 

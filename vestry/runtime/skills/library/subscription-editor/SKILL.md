@@ -4,14 +4,13 @@ display_name: Subscription editor
 domain: personal_finance
 version: "5"
 priority: 94
-description: "Contract for creating, updating, pausing, resuming, and deleting recurring subscription plans: subscription_search matching before edits, unique-candidate proposal preparation, ask_user_question for ambiguity and missing fields, explicit no-defaulting create fields, and propose_subscription_change as the only write path."
+description: "Contract for creating, updating, pausing, resuming, and deleting recurring subscription plans: VQL subscription selection before edits, unique-candidate proposal preparation, ask_user_question for ambiguity and missing fields, explicit no-defaulting create fields, and subscription.change as the only write path."
 when_to_use: "Use to create, edit, pause, resume or delete a recurring plan. Read-only spending analysis and subscription cost reviews use Finance manager."
 allowed_tools:
   - Skill
   - ask_user_question
-  - subscription_search
-  - propose_subscription_change
-  - ledger_subscriptions_read
+  - analysis_exec
+  - vql_propose
 aliases:
   - subscriptions
   - subscription
@@ -19,7 +18,7 @@ aliases:
 
 # Subscription editor
 
-Operational protocol for subscription create/update/pause/resume/delete intents. The proposal path is **`propose_subscription_change`**.
+Operational protocol for subscription create/update/pause/resume/delete intents. The proposal path is **VQL `subscription.change`**.
 
 These operations change Vestry's ledger schedule. They do not contact the merchant,
 cancel a service contract, or stop merchant billing. A cost-saving estimate starts
@@ -27,11 +26,11 @@ when the merchant cancellation takes effect, not when the ledger plan is paused.
 
 ## Hard constraints
 
-1. Before changing an existing plan, use **`subscription_search`** with an explicit ledger business `as_of` date to search existing subscriptions by name/source_url, then use **`propose_subscription_change`** once the target and required fields are known. `propose_subscription_change` is a searchable capability: resolve its schema with `tool_search` (`exact: "propose_subscription_change"`) and invoke it through `use_tool`.
+1. Before changing an existing plan, query the **VQL `subscription` relation** with `as_of` and `active_only=false`, selecting the target by its source ID or a view predicate on name/source_url, then use **VQL `subscription.change`** once the target and required fields are known. Discover `vql_propose` once with `tool_search`; its command accepts `domain="subscription"`, `action="change"` and the typed `parameters`.
 2. A unique plausible search result, including an obvious spelling correction, can proceed to a reviewable proposal. Ask `ask_user_question` only when multiple plausible targets or missing identity information prevent selecting one subscription. The proposal card supplies the final approval.
 3. Missing required subscription fields for create/update/pause/resume/delete require `ask_user_question` rather than guessing or asking in a normal chat reply.
 4. Prefer pause over delete unless the user explicitly asks to delete; delete only removes the subscription plan, not history.
-5. `propose_subscription_change` prepares a pending proposal only. Never claim a subscription was created, changed, paused, resumed, or deleted until proposal approval succeeds; the proposal card is the approval surface.
+5. VQL `subscription.change` prepares a pending proposal only. Never claim a subscription was created, changed, paused, resumed, or deleted until proposal approval succeeds; the proposal card is the approval surface.
 6. `subscription_date` is the subscription date and the calendar-day anchor. For monthly, quarterly, and yearly schedules, its day is reused for later occurrences and clamped to the target month's last day when necessary.
 7. Never calculate or carry a mutable next-due field. The tool preview and execution response project `next_due_date` from the versioned schedule and posted occurrence bindings.
 
@@ -49,7 +48,7 @@ when the merchant cancellation takes effect, not when the ledger plan is paused.
 
 ## Match resolution
 
-1. Run `subscription_search` with the user's naming (brand, service, source URL fragment) and explicit `as_of`. Search includes paused subscriptions by default; do not hide the resume target with `active_only=true`.
+1. Query VQL `subscription` with `as_of` and `active_only=false`; select the relevant rows using name or source_url view predicates. Keep their returned IDs when preparing edits.
 2. One plausible result → prepare one card for that `subscription_id`, displaying its actual name.
 3. Multiple candidates, or only weak/partial matches → present them through `ask_user_question` with identifying details (name, amount, current schedule, account) and let the user pick.
 4. No match on an edit/pause/delete intent → tell the user nothing matched and ask whether they meant to create a new plan instead; do not silently create one.

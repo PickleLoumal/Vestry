@@ -704,7 +704,7 @@ const ledgerAccountRowsFromMetadata = (
         id: toStringValue(account.id) ?? `account-${index}`,
         name,
         type: toStringValue(account.type),
-        role: toStringValue(account.account_role),
+        role: toStringValue(account.type),
         balance:
           typeof account.current_balance === 'number' || typeof account.current_balance === 'string'
             ? account.current_balance

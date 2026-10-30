@@ -19,7 +19,6 @@ _INTERNAL_AUTOMATION_TOOL_NAMES = frozenset(
         "automation_query",
         "tool_result_fetch",
         "tool_search",
-        "use_tool",
     }
 )
 

@@ -93,7 +93,7 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
                     "allocation": 1.0,
                     "account_id": "foreign-cash",
                     "account_type": "asset",
-                    "liquidity_class": "cash",
+                    "is_liquid": True,
                     "debt_class": None,
                     "account_currency": "JPY",
                 }
@@ -114,6 +114,8 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
             },
         },
         expense_overview_1m={
+            "current_period": {"start_date": "2026-07-01", "end_date": "2026-07-01"},
+            "prior_period": {"start_date": "2026-06-01", "end_date": "2026-06-30"},
             "days": [
                 {
                     "date": "2026-07-01",
@@ -134,13 +136,17 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
     assert report.metrics.avg_monthly_income == Decimal("10.1234")
     assert report.metrics.avg_monthly_expense == Decimal("2.3455")
     assert report.metrics.avg_monthly_net_flow == Decimal("7.7779")
+    assert report.metrics.savings_rate_ratio == Decimal("7.7779") / Decimal("10.1234")
+    assert report.metrics.savings_rate_percent == (
+        Decimal("7.7779") / Decimal("10.1234") * 100
+    )
     assert report.metrics.burn_rate.mean == 1.2345
     assert report.metrics.net_worth is not None
     assert report.metrics.net_worth.total_assets == 100.001
     asset = report.metrics.net_worth.assets_breakdown[0]
     assert asset.account_type == "asset"
     assert asset.account_currency == "JPY"
-    assert asset.liquidity_class == "cash"
+    assert asset.is_liquid is True
     assert report.metrics.net_worth.financial_structure is not None
     assert report.metrics.net_worth.financial_structure.other_debt == 20.001
     # A monthly rate is not a posted monetary amount: rounding it before
@@ -212,4 +218,34 @@ def test_report_preserves_unknown_classification_without_inventing_zero(amount):
     expected = None if amount is None else round(amount, 2)
     for key in ("liquid_assets", "mortgage_debt", "other_debt"):
         assert structure[key] == expected
-    assert structure["liquidity_coverage"]["liquid_assets"] == expected
+    assert structure["liquidity_coverage"]["liquid_assets"] == amount
+
+
+@pytest.mark.parametrize("months", [0, 1, 3, 6, 12])
+def test_expense_mean_requires_its_named_window(months):
+    from vestry.agents.quant.models import CashFlowItem
+    from vestry.agents.quant.reports import _expense_chart_averages
+
+    series = [
+        CashFlowItem(
+            period=f"2026-{month:02d}",
+            income=0,
+            expense=month * 100,
+            net=-month * 100,
+            is_partial=False,
+            transaction_count=1,
+        )
+        for month in range(1, months + 1)
+    ]
+    averages = _expense_chart_averages(series, None, "HKD")
+    for field, window in (("three_month", 3), ("six_month", 6), ("one_year", 12)):
+        expected = (
+            sum(x.expense for x in series[-window:]) / window
+            if months >= window
+            else None
+        )
+        assert getattr(averages, field) == expected
+    assert averages.all_months == ((months + 1) * 50 if months else None)
+    assert averages.one_month_daily is None
+    # A measured zero remains zero; absence must not manufacture one.
+    assert _expense_chart_averages(series, 0, "HKD").one_month_daily == 0

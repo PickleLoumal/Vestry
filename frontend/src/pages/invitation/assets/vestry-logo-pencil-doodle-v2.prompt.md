@@ -1,0 +1,7 @@
+# Coarse graphite doodle logo
+
+Built-in imagegen edit on 4 October 2026 of `vestry-logo-pencil-gray-v1.png`, requested by the user as coarse pencil scribbles without thick contour lines. Copied unchanged from `/Users/homemini/.codex/generated_images/01a08ec8-7695-7b62-b831-9a7e044ecefe/exec-06e7692d-dafe-4503-9b0a-d45d955029e9.png`. Used as the invitation download logo.
+
+## Prompt
+
+Restyle the attached Vestry logo as a BOLD SOFT GRAPHITE PENCIL DOODLE for warm ivory invitation stationery. Keep its exact recognizable five separate geometric facets, tall proportions and negative-space openings. The whole mark must be made ONLY of loose broad back-and-forth pencil scribbles, blunt 6B graphite strokes laid on their side, visible energetic diagonal overlapping marks with small transparent gaps. Make the facet interiors medium graphite gray, with the upper-right central facet slightly darker. Very simple informal hand-scribbled flat mark, readable at 32px tall. Crucially DO NOT draw any outlines, contour strokes, borders, dark perimeter lines, bevels, shadowed edges, or polished edge tracing. Each facet's silhouette is created solely by where the coarse filling scribbles stop; soft ragged unoutlined edges, no stroke encircles a facet. No 3D shading, no embossed effect, no paper, no square app icon tile, no text, no extra decoration. Genuine transparent alpha background including all negative spaces. Tight portrait canvas with complete strokes and minimal even transparent margin. Muted neutral graphite gray only, no blue/yellow/color fringe.

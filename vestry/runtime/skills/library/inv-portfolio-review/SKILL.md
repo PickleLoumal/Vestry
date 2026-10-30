@@ -7,9 +7,6 @@ priority: 58
 description: "Review an investment portfolio's performance, allocation, concentration, diversification, and rebalancing choices from explicit holdings and market evidence."
 when_to_use: "Use for portfolio performance, allocation, benchmark comparison, risk metrics, concentration, overlap, tax-lot-aware scenarios, or rebalancing analysis."
 allowed_tools:
-  - quant_get_balance
-  - quant_account_snapshot
-  - goal_portfolio_read
   - market_quote_history
   - market_fx_rates
   - market_macro_indicators
@@ -29,9 +26,9 @@ reconciliation, optimization limits, and evidence.
 Confirm the valuation date, holdings and cash, quantities or weights, cost
 basis and cash flows when relevant, account tax status, reporting currency,
 benchmark, target allocation, risk tolerance, horizon, liquidity needs, and
-constraints. Use `quant_account_snapshot` only for a specifically selected
+constraints. Use `vql` relation `account.snapshot` only for a specifically selected
 account's balance and metadata; it is not a holdings feed. Use
-`quant_get_balance` and `goal_portfolio_read` only when overall balance-sheet or
+`vql` relation `financial.balance` and `vql` relation `goal.default` only when overall balance-sheet or
 goal context is requested. If holdings, lots, fees, or cash flows are absent,
 ask for them and mark the affected analysis unavailable rather than inferring
 them from transactions.
@@ -56,8 +53,7 @@ analysis artifacts.
 
 ## Analysis contract
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, results, and citations. Analysis does not authorize ledger
+Use the `analysis_exec` tool contract for inputs, results, and citations. Analysis does not authorize ledger
 changes, private-storage access, package installation, or calls to external
 providers from analysis code. Missing observations remain unavailable; keep
 assumptions explicit rather than substituting them for source facts.

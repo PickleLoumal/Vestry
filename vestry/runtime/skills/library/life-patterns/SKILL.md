@@ -7,9 +7,6 @@ priority: 75
 description: Explore everyday activities, experiences and social rhythms from explicit personal context and transaction records.
 when_to_use: Use for life-pattern exploration, personal occasions, gifts and experiences, or life-discovery conversation suggestions.
 allowed_tools:
-  - ledger_transactions_query
-  - ledger_merchant_spending_summary
-  - quant_get_expenses
   - web_search
   - analysis_exec
   - analysis_write

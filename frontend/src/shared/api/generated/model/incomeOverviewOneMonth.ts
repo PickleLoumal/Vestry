@@ -5,17 +5,20 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { FlowPeriod } from './flowPeriod'
 import type { IncomeOverviewDayPoint } from './incomeOverviewDayPoint'
 
 /**
  * Daily income series for the overview 1M tab (mirror of expense overview).
  */
 export interface IncomeOverviewOneMonth {
+  current_period: FlowPeriod
+  prior_period: FlowPeriod
   days?: IncomeOverviewDayPoint[]
-  /** Mean daily income across the 30-day window */
+  /** Current-period income divided by its calendar-day count */
   daily_average_income?: number
-  /** Sum of daily income in the current 30-day window */
+  /** Recorded income in current_period's inclusive date bounds */
   current_window_total_income?: number
-  /** Sum of daily income in the immediately preceding 30-day window */
+  /** Recorded income in prior_period's inclusive date bounds */
   prior_window_total_income?: number
 }

@@ -5,7 +5,7 @@ import { AttributedAnswerRenderer } from '@/components/widgets/AttributedAnswerR
 import { RuntimeStreamEventSchema } from '@/shared/api/streaming'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification, ChatTurnWire } from '@/shared/api/ws'
-import { type AttributedAnswer, parseAttributedAnswer } from '@vestry/runtime-contracts'
+import { type AttributedAnswer, parseAttributedAnswer, attributedAnswerDisplayText } from '@vestry/runtime-contracts'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
 import type { ChatMessage } from '../types'
 
@@ -57,7 +57,7 @@ const richNumericAnswer = (): AttributedAnswer =>
       digest: HASH,
     },
     attribution: {
-      schema_version: 3,
+      schema_version: 4,
       graph_id: 'graph-stage8-transport',
       run_id: RUN_ID,
       session_id: SESSION_ID,
@@ -121,7 +121,6 @@ const richNumericAnswer = (): AttributedAnswer =>
               notation_scale: '1',
             },
           ],
-          fingerprint: HASH,
           source_span_ids: ['source-span-bound-value'],
           metadata: {},
         },
@@ -134,7 +133,6 @@ const richNumericAnswer = (): AttributedAnswer =>
           source_revision: 'ledger-stage8:1',
           locator: 'balances.stage8-account',
           record_key: 'stage8-account',
-          value_hash: HASH,
         },
       ],
       claims: [
@@ -368,6 +366,22 @@ const renderMetrics = (message: ChatMessage) => {
 }
 
 describe('rich evidence transport and render parity', () => {
+  it('renders the program-owned mention without changing the exact evidence', () => {
+    const answer = richNumericAnswer()
+    const block = answer.document.blocks[0]
+    if (block.type !== 'paragraph') throw new Error('Expected paragraph')
+    const value = block.inlines.find((node) => node.type === 'evidence_value')
+    if (value?.type !== 'evidence_value') throw new Error('Expected value')
+    value.display_value = '4.0万 HKD'
+    const view = render(<AttributedAnswerRenderer source={{
+      kind: 'canonical', itemId: answer.document.document_id, revealOrigin: 'immediate',
+      document: answer.document, attribution: answer.attribution,
+    }} />)
+    expect(view.container.querySelector('[data-evidence-id]')?.textContent).toBe('4.0万 HKD')
+    expect(attributedAnswerDisplayText(answer)).toContain('4.0万 HKD')
+    expect(answer.attribution.evidence[0].quantity?.decimal_value).toBe('40000')
+    expect(answer.attribution.evidence[0].display_value).toBe(BOUND_VALUE)
+  })
   it('keeps bound and explicit unbound numbers visible through live and history paths', () => {
     const answer = richNumericAnswer()
     const frames = canonicalFrames(answer)

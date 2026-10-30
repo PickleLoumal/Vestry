@@ -485,7 +485,7 @@ export const getPairingQrSyncPairingQrPostUrl = () => {
 }
 
 /**
- * Issue a binding only from the authenticated desktop loopback interface.
+ * Issue a binding only from the authenticated local desktop interface.
  * @summary Pairing Qr
  */
 export const pairingQrSyncPairingQrPost = async (options?: RequestInit): Promise<Blob> => {

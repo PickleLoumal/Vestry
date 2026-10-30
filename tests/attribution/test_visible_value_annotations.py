@@ -44,10 +44,10 @@ def snapshot():
 
 
 def compile_draft(draft, snapshot):
-    answer, issues = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=draft, snapshot=snapshot, visibility="user"
     )
-    return answer, (*issues, *answer.attribution.issues)
+    return answer, answer.attribution.issues
 
 
 def test_monthly_values_keep_every_independent_and_repeated_occurrence(snapshot):
@@ -82,10 +82,9 @@ def test_source_citation_does_not_bind_an_adjacent_bare_amount(snapshot):
 
 
 @pytest.mark.parametrize(
-    ("separator", "invalid"),
-    [(" / CNY [value:v2]", False), (" / CNY", True), (" / USD [value:v2]", True)],
+    "separator", [" / CNY [value:v2]", " / CNY", " / USD 5 项 [value:v2]"]
 )
-def test_currency_pair_separator_is_not_an_exchange_rate_unit(separator, invalid):
+def test_currency_pair_separator_never_changes_slot_unit_or_removes_binding(separator):
     run = AttributionRun.open(run_id="currency-pair", session_id="placement")
     run.ingest_tool_result(
         call_id="principal",
@@ -109,19 +108,12 @@ def test_currency_pair_separator_is_not_an_exchange_rate_unit(separator, invalid
         ],
     )
     answer, issues = compile_draft("本金 HKD [value:v1]" + separator, run.freeze())
-    assert ("VALUE_LABEL_MISMATCH" in {issue.code for issue in issues}) == invalid
-    if not invalid:
-        assert "BARE_QUANTITY" not in {
-            i.code for i in GuardianAgent().validate(answer).issues
-        }
-        assert (
-            sum(
-                node.type == "evidence_value"
-                for block in answer.document.blocks
-                for node in block.inlines
-            )
-            == 2
-        )
+    assert "VALUE_LABEL_MISMATCH" not in {issue.code for issue in issues}
+    assert sum(
+        node.type == "evidence_value"
+        for block in answer.document.blocks
+        for node in block.inlines
+    ) == (2 if "[value:v2]" in separator else 1)
 
 
 @pytest.mark.parametrize("bind_balance", [True, False])
@@ -229,7 +221,7 @@ def test_invalid_annotation_keeps_authored_value_unbound(label, ref, code, snaps
 )
 def test_explicit_positive_sign_preserves_the_quantity_reference(label, snapshot):
     answer, issues = compile_draft(f"收入 [{label}](value:v1)。", snapshot)
-    assert answer.document.plain_text == "收入 HKD 29,513.65/月。"
+    assert answer.document.plain_text == f"收入 {label}。"
     assert len(answer.attribution.edges) == 1
     assert "VALUE_LABEL_MISMATCH" not in {issue.code for issue in issues}
 
@@ -289,10 +281,13 @@ def test_financial_quantity_in_table_header_requires_evidence(snapshot, quantity
     }
 
 
-def test_incomplete_annotation_preserves_label_without_exposing_destination(snapshot):
+def test_incomplete_annotation_preserves_source_and_reports_issue(snapshot):
     answer, issues = compile_draft("收入 [HKD 29,513.65/月](value:v", snapshot)
-    assert answer.document.plain_text == "收入 HKD 29,513.65/月"
-    assert "MALFORMED_ATTRIBUTION_MARKER" in {issue.code for issue in issues}
+    assert answer.document.plain_text == "收入 [HKD 29,513.65/月](value:v"
+    assert not issues
+    assert "BARE_QUANTITY" in {
+        issue.code for issue in GuardianAgent().validate(answer).issues
+    }
 
 
 def test_rebinding_changes_only_reference_destinations():
@@ -313,13 +308,13 @@ def test_tool_replay_keeps_retrieved_source_references_in_their_original_scope()
     output = {
         "content": 'Historical [80](value:v267) and [cite:v1]. {"ref":"v1"}',
         "stdout": "[90](value:v999)",
-        "evidence": [{"ref": "v1", "value_marker": "[10](value:v1)"}],
+        "evidence": [{"ref": "v1", "answer_token": "[value:v1]"}],
     }
     assert model_references_in(output, field="tool_output") == {"v1"}
     rebound = rebind_model_references(output, {"v1": "v7"}, field="tool_output")
     assert rebound["content"] == output["content"]
     assert rebound["stdout"] == output["stdout"]
-    assert rebound["evidence"] == [{"ref": "v7", "value_marker": "[10](value:v7)"}]
+    assert rebound["evidence"] == [{"ref": "v7", "answer_token": "[value:v7]"}]
     envelope = {"type": "function_call_output", "output": json.dumps(output)}
     assert model_references_in(envelope) == {"v1"}
     assert (
@@ -329,73 +324,17 @@ def test_tool_replay_keeps_retrieved_source_references_in_their_original_scope()
         rebind_model_references(output, {}, field="tool_output")
 
 
-def test_recipe_rebinding_keeps_source_and_local_variable_scopes_separate():
-    recipe = {
-        "values": [
-            {"key": "v9", "kind": "simulation", "value": "3", "unit": "month"},
-            {
-                "key": "local_v9",
-                "kind": "simulation",
-                "value": "2",
-                "unit": "count",
-            },
-            {"key": "average", "derivation": {"expression": "v114 / v9"}},
-            {
-                "key": "other",
-                "derivation": {
-                    "expression": "round(v121 / local_v9, 2)",
-                    "inputs": [{"name": "v121"}],
-                },
-            },
-        ]
-    }
-    assert model_references_in(recipe) == {"v114", "v121"}
-    rebound = rebind_model_references(recipe, {"v114": "v9", "v121": "v10"})
-    values = rebound["values"]
-    assert values[0]["key"] == "local_v9_"
-    assert values[2]["derivation"]["expression"] == "v9 / local_v9_"
-    assert values[3]["derivation"] == {
-        "expression": "round(v10 / local_v9, 2)",
-        "inputs": [{"name": "v10"}],
-    }
-    assert model_references_in(rebound) == {"v9", "v10"}
-    assert recipe["values"][0]["key"] == "v9"
-
-
-def test_rebinding_script_inputs_preserves_code_and_filename_aliases():
+def test_rebinding_current_command_preserves_the_complete_argument_contract():
     arguments = {
         "cmd": "cat v1.json; echo '[value:v2]' > note.txt",
-        "inputs": ["v1", {"name": "v2", "selection": "record", "evidence_ref": "v3"}],
-        "values": [
-            {
-                "key": "gap",
-                "derivation": {"expression": "v1 - v4", "inputs": ["v1", "v4"]},
-            }
-        ],
+        "workdir": ".",
+        "max_output_tokens": 2000,
     }
-    assert model_references_in(arguments) == {"v1", "v3", "v4"}
-    rebound = rebind_model_references(arguments, {"v1": "v2", "v3": "v1", "v4": "v5"})
-    assert rebound["cmd"] == arguments["cmd"]
-    assert rebound["inputs"] == [
-        {"name": "v1", "selection": "value", "evidence_ref": "v2"},
-        {"name": "v2", "selection": "record", "evidence_ref": "v1"},
-        {"name": "v4", "selection": "value", "evidence_ref": "v5"},
-    ]
-    assert rebound["values"] == arguments["values"]
-
-
-def test_failed_formula_rebinds_operands_without_accepting_invalid_arithmetic():
-    from vestry.attribution.formula_semantics import evaluate_decimal_expression
-
-    arguments = {
-        "values": [{"key": "failed", "derivation": {"expression": "(v1 + v2"}}]
-    }
-    assert model_references_in(arguments) == {"v1", "v2"}
-    rebound = rebind_model_references(arguments, {"v1": "v8", "v2": "v9"})
-    expression = rebound["values"][0]["derivation"]["expression"]
-    assert expression == "(v8 + v9"
-    with pytest.raises(ValueError, match="invalid expression syntax"):
-        evaluate_decimal_expression(expression, ())
+    assert model_references_in(arguments) == set()
+    assert rebind_model_references(arguments, {}) == arguments
+    raw = json.dumps(arguments)
+    assert model_references_in(raw, field="arguments") == set()
+    assert json.loads(rebind_model_references(raw, {}, field="arguments")) == arguments
 
 
 @pytest.mark.parametrize(
@@ -411,20 +350,15 @@ def test_value_marker_wins_over_markdown_link_syntax(snapshot, following):
     assert all(n.type != "link" for n in answer.document.blocks[0].inlines)
 
 
-@pytest.mark.parametrize(
-    "currency,valid", [("HKD", True), ("港元", True), ("USD", False)]
-)
-def test_currency_prefix_is_checked_and_not_rendered_twice(snapshot, currency, valid):
+@pytest.mark.parametrize("currency", ["HKD", "港元", "USD"])
+def test_currency_prefix_is_separate_authored_text(snapshot, currency):
     answer, issues = compile_draft(f"月收入 {currency} [value:v1]。", snapshot)
-    assert ("VALUE_LABEL_MISMATCH" in {i.code for i in issues}) is not valid
-    if valid:
-        assert answer.document.plain_text == "月收入 HKD 29,513.65/月。"
+    assert "VALUE_LABEL_MISMATCH" not in {i.code for i in issues}
+    assert answer.document.plain_text == f"月收入 {currency} HKD 29,513.65/月。"
 
 
-@pytest.mark.parametrize(
-    "prefix,valid", [("每美元", True), ("美元", True), ("USD", True), ("EUR", False)]
-)
-def test_fx_prefix_can_name_the_source_currency(prefix, valid):
+@pytest.mark.parametrize("prefix", ["每美元", "美元", "USD", "EUR"])
+def test_fx_slot_keeps_source_unit_independent_of_surrounding_prose(prefix):
     run = AttributionRun.open(run_id="fx-prefix", session_id="placement")
     run.ingest_tool_result(
         call_id="fx",
@@ -448,44 +382,28 @@ def test_fx_prefix_can_name_the_source_currency(prefix, valid):
         ],
     )
     answer, issues = compile_draft(f"汇率为{prefix} [value:v1]。", run.freeze())
-    assert ("VALUE_LABEL_MISMATCH" in {issue.code for issue in issues}) is not valid
-    assert sum(
-        node.type == "evidence_value"
-        for block in answer.document.blocks
-        for node in block.inlines
-    ) == int(valid)
-    if valid:
-        assert "7.846420 HKD/USD" in answer.document.plain_text
-
-
-@pytest.mark.parametrize("label", ["29,513.65 HKD/月", "**29,513.65 HKD/月**"])
-def test_explicit_postfix_value_slot_owns_its_single_matching_label(snapshot, label):
-    answer, issues = compile_draft(f"收入 {label} [value:v1]。", snapshot)
-    assert answer.document.plain_text.count("29,513.65") == 1
-    assert not {i.code for i in issues}
-    assert not GuardianAgent().validate(answer).issues
-    node = next(
-        n
-        for b in answer.document.blocks
-        for n in b.inlines
-        if n.type == "evidence_value"
+    assert "VALUE_LABEL_MISMATCH" not in {issue.code for issue in issues}
+    assert (
+        sum(
+            node.type == "evidence_value"
+            for block in answer.document.blocks
+            for node in block.inlines
+        )
+        == 1
     )
-    assert node.evidence_id == snapshot.evidence[0].evidence_id
-    assert ("strong" in node.marks) == label.startswith("**")
+    assert "7.846420 HKD/USD" in answer.document.plain_text
 
 
-@pytest.mark.parametrize(
-    "label", ["29,999 HKD/月", "29,513.65 USD/月", "29,513.65 HKD/年"]
-)
-def test_explicit_postfix_value_slot_does_not_overwrite_conflicting_label(
+@pytest.mark.parametrize("label", ["29,513.65 HKD/月", "29,999 HKD/月", "10 项", "05"])
+def test_value_slot_never_consumes_or_validates_unrelated_neighbor_text(
     snapshot, label
 ):
-    answer, issues = compile_draft(f"收入 {label} [value:v1]。", snapshot)
+    answer, issues = compile_draft(f"记录 {label} [value:v1]。", snapshot)
     assert label in answer.document.plain_text
-    assert not any(
+    assert any(
         n.type == "evidence_value" for b in answer.document.blocks for n in b.inlines
     )
-    assert "VALUE_LABEL_MISMATCH" in {i.code for i in issues}
+    assert "VALUE_LABEL_MISMATCH" not in {i.code for i in issues}
     assert "BARE_QUANTITY" in {i.code for i in GuardianAgent().validate(answer).issues}
 
 
@@ -515,6 +433,17 @@ def test_postfix_count_slot_preserves_its_classifier():
         ],
     )
     answer, issues = compile_draft("共 19 项 [value:v1]。", run.freeze())
-    assert answer.document.plain_text == "共 19 项。"
+    assert answer.document.plain_text == "共 19 项 19。"
     assert not issues
-    assert not GuardianAgent().validate(answer).issues
+    assert "BARE_QUANTITY" in {i.code for i in GuardianAgent().validate(answer).issues}
+
+
+def test_prose_is_not_guessed_to_be_a_serialized_json_document():
+    raw = '{ "explanation": "Line 1\\nLine 2", "ref": "v1" }'
+    assert model_references_in(raw) == set()
+    assert rebind_model_references(raw, {}) == raw
+    assert model_references_in(raw, field="arguments") == {"v1"}
+    assert (
+        json.loads(rebind_model_references(raw, {"v1": "v7"}, field="arguments"))["ref"]
+        == "v7"
+    )

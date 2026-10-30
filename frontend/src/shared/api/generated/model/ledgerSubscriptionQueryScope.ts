@@ -5,8 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { LedgerSubscriptionQueryScopeRelationalPredicatesItem } from './ledgerSubscriptionQueryScopeRelationalPredicatesItem'
 
 export interface LedgerSubscriptionQueryScope {
+  relational_predicates?: LedgerSubscriptionQueryScopeRelationalPredicatesItem[]
   /** @minLength 1 */
   ledger_id: string
   entity_scope: string

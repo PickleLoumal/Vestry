@@ -389,7 +389,6 @@ async def test_evidence_frontier_projects_one_replay_idempotent_sidecar() -> Non
             "sequence": 3,
             "frontier_version": 3,
             "frontier_size": 1,
-            "snapshot_hash": "a" * 64,
             "cause_call_id": "call-ledger-1",
             "added": [],
             "proof_status": "available",

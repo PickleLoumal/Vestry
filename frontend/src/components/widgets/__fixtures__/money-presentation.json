@@ -43,7 +43,7 @@
       "digest": "5302f2a4b73618f822b9e9457f673414fa2bf1ca65ce1d3da6156de3d3bb7412"
     },
     "attribution": {
-      "schema_version": 3,
+      "schema_version": 4,
       "graph_id": "money-history:attribution:1",
       "run_id": "money-history",
       "session_id": "money-session",
@@ -97,7 +97,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "d0e08ed9196999cbb7a3be25030876a6120d9d8f1c2d4dccf12d4ce71a070621",
           "source_span_ids": [
             "ev_money-history_6367ef3b115d15afca44:source-span:1"
           ],
@@ -119,8 +118,7 @@
           "source_id": "src_money-history_3295ac0096546fe0c106",
           "source_revision": "bank-snapshot-1",
           "locator": "monthly_expense",
-          "record_key": null,
-          "value_hash": "0bbf9ea20a28590bc9e43778b01065624e751038dd7a6a891ab678b8f2698d59"
+          "record_key": null
         }
       ],
       "claims": [
@@ -241,7 +239,7 @@
           "value": "1"
         }
       ],
-      "graph_hash": "fb5680366d6e866e66e52b036c7fd8f062a0cbabc8996058340b8862a3f42009"
+      "graph_hash": "442a95a378e73318af367958a522a62e8590ce21ec32e31c6af4f51834c95bb3"
     }
   },
   "large": {
@@ -288,7 +286,7 @@
       "digest": "0296bff0e554be6d6ac6ce14fed8abfeae01f65da00741acbe3406dc676961a1"
     },
     "attribution": {
-      "schema_version": 3,
+      "schema_version": 4,
       "graph_id": "money-history:attribution:1",
       "run_id": "money-history",
       "session_id": "money-session",
@@ -342,7 +340,6 @@
           "confidence": null,
           "source_authority": "current_run_live",
           "presentations": [],
-          "fingerprint": "5222e097c8273eb5199ca19c632d996d8dac30beac628987666d54a970ab9d5c",
           "source_span_ids": [
             "ev_money-history_6367ef3b115d15afca44:source-span:1"
           ],
@@ -364,8 +361,7 @@
           "source_id": "src_money-history_3295ac0096546fe0c106",
           "source_revision": "bank-snapshot-1",
           "locator": "monthly_expense",
-          "record_key": null,
-          "value_hash": "cc089e3ed6e0e69a84f149a7b4340f60e03cd486be9b94da085e8bd501262361"
+          "record_key": null
         }
       ],
       "claims": [
@@ -486,7 +482,7 @@
           "value": "1"
         }
       ],
-      "graph_hash": "09483ba3fdf7b6f50ca4b6fda123561547221f1872284640eae91003ce4c31fc"
+      "graph_hash": "da22c96bc39cd69c352610c19b6ce09b2cb82ba8617f63680474c77ed007ee73"
     }
   }
 }

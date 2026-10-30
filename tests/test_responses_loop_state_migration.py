@@ -123,7 +123,7 @@ def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
         "migrate_responses_loop_state_v11"
     )
     local_schema = memory + responses_loop_state_live_check(column="checkpoint")
-    for source, version in ((core, 11), (local_schema, 14), (bootstrap, 14)):
+    for source, version in ((core, 11), (local_schema, 15), (bootstrap, 15)):
         lowered = source.lower()
         assert f"rag_intent_checkpoints_loop_state_v{version}_live" in lowered
         assert f"rag_tool_continuations_loop_state_v{version}_live" in lowered

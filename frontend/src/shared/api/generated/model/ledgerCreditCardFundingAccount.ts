@@ -5,13 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { LedgerCreditCardFundingAccountLiquidityClass } from './ledgerCreditCardFundingAccountLiquidityClass'
 
 export interface LedgerCreditCardFundingAccount {
   account_id: string
   account_name: string
   currency: string
-  current_balance: string
-  liquidity_class?: LedgerCreditCardFundingAccountLiquidityClass
+  current_balance: number
+  is_liquid?: boolean
   managed_by_goal_id?: string | null
 }

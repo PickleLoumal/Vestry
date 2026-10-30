@@ -62,7 +62,7 @@ async def test_account_create_routes_seed_through_single_repository_call() -> No
                 "currency_code": kwargs["currency_code"],
                 "current_balance": -2000,
                 "opening_balance_as_of": kwargs["opening_balance_as_of"],
-                "account_role": kwargs["account_type"],
+
                 "include_net_worth": kwargs["include_net_worth"],
                 "notes": kwargs["notes"],
                 "card_network": kwargs["card_network"],
@@ -75,7 +75,7 @@ async def test_account_create_routes_seed_through_single_repository_call() -> No
         currency_code="HKD",
         account_type="credit_card",
         opening_balance=2000,
-        credit_card={"statement_day": 16, "payment_due_day": 8},
+        credit_card={"closing_date": "2026-05-16", "due_date": "2026-06-08"},
         seed_statement={
             "statement_balance": 2000,
             "closing_date": "2026-05-16",

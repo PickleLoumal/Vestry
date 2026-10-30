@@ -114,10 +114,9 @@ describe('mark all automation runs read', () => {
 describe('automation run evidence normalization', () => {
   beforeEach(() => apiMocks.customFetch.mockReset())
 
-  it('retains the canonical trigger evidence contract', async () => {
-    apiMocks.customFetch.mockResolvedValue(
-      runListResponse(
-        runResponse({
+  it.each(['runs', 'overview'] as const)('retains the canonical trigger evidence contract on %s', async (surface) => {
+    const response = runListResponse(
+      runResponse({
           source: 'calc',
           kind: 'derived',
           label: 'Monthly surplus',
@@ -133,15 +132,16 @@ describe('automation run evidence normalization', () => {
           derivation: {
             expression: 'income - expenses',
             evaluator_version: 'decimal-expression-v1',
-          precision: 28,
-          rounding_mode: 'ROUND_HALF_EVEN',
-            inputs: [{ locator: 'cashflow.income' }, { alias: 'e_1234567890abcdef1234' }],
+            precision: 28,
+            rounding_mode: 'ROUND_HALF_EVEN',
+            inputs: [{ locator: 'cashflow.income' }, { evidence_id: 'cashflow-expenses' }],
           },
         })
-      )
     )
-
-    const runs = await listAutomationRuns('automation-1')
+    apiMocks.customFetch.mockResolvedValue(surface === 'runs' ? response : { ...response, automations: [] })
+    const runs = surface === 'runs'
+      ? await listAutomationRuns('automation-1')
+      : (await readAutomationOverview()).runs
 
     expect(runs[0]?.trigger_evidence_snapshot).toEqual([
       expect.objectContaining({
@@ -158,7 +158,7 @@ describe('automation run evidence normalization', () => {
           evaluator_version: 'decimal-expression-v1',
           precision: 28,
           rounding_mode: 'ROUND_HALF_EVEN',
-          inputs: [{ locator: 'cashflow.income' }, { alias: 'e_1234567890abcdef1234' }],
+          inputs: [{ locator: 'cashflow.income' }, { evidence_id: 'cashflow-expenses' }],
         },
       }),
     ])
@@ -247,9 +247,9 @@ describe('automation run evidence normalization', () => {
   })
 
   it.each([
-    { inputs: [] },
-    { inputs: [{ locator: 'cashflow.income', alias: 'e_1234567890abcdef1234' }] },
-    { inputs: [{ alias: 'income' }] },
+    { inputs: [{ locator: '' }] },
+    { inputs: [{ evidence_id: '' }] },
+    { inputs: [{ evidence_id: 42 }] },
   ])('rejects an invalid structured derivation: %j', async (derivationFields) => {
     apiMocks.customFetch.mockResolvedValue(
       runListResponse(
@@ -262,8 +262,8 @@ describe('automation run evidence normalization', () => {
           derivation: {
             expression: 'income - expenses',
             evaluator_version: 'decimal-expression-v1',
-          precision: 28,
-          rounding_mode: 'ROUND_HALF_EVEN',
+            precision: 28,
+            rounding_mode: 'ROUND_HALF_EVEN',
             ...derivationFields,
           },
         })

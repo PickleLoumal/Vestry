@@ -909,7 +909,7 @@
           "Device sync"
         ],
         "summary": "Pairing Qr",
-        "description": "Issue a binding only from the authenticated desktop loopback interface.",
+        "description": "Issue a binding only from the authenticated local desktop interface.",
         "operationId": "pairing_qr_sync_pairing_qr_post",
         "parameters": [
           {
@@ -9454,7 +9454,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LedgerHistoryProposalRequest"
+                "$ref": "#/components/schemas/LedgerHistoryPreviewReference"
               }
             }
           }
@@ -23040,23 +23040,10 @@
             "description": "Account type",
             "default": "asset"
           },
-          "liquidity_class": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "cash",
-                  "marketable",
-                  "restricted",
-                  "illiquid",
-                  "unclassified"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquidity Class"
+          "is_liquid": {
+            "type": "boolean",
+            "title": "Is Liquid",
+            "default": true
           },
           "debt_class": {
             "anyOf": [
@@ -23161,7 +23148,7 @@
                 "type": "null"
               }
             ],
-            "description": "Required for credit_card accounts; provide closing_date and due_date as concrete dates."
+            "description": "Optional credit card metadata; when a billing calendar is known, provide closing_date and due_date together."
           },
           "seed_statement": {
             "anyOf": [
@@ -23175,6 +23162,7 @@
             "description": "Optional confirmed previous statement to seed a new credit card"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
@@ -23553,23 +23541,9 @@
             "title": "Type",
             "description": "Primary account type (asset, liability, or credit_card)"
           },
-          "liquidity_class": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "cash",
-                  "marketable",
-                  "restricted",
-                  "illiquid",
-                  "unclassified"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquidity Class"
+          "is_liquid": {
+            "type": "boolean",
+            "title": "Is Liquid"
           },
           "debt_class": {
             "anyOf": [
@@ -23645,18 +23619,6 @@
             ],
             "title": "Archived At",
             "description": "When this account was archived; null for active accounts."
-          },
-          "account_role": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Role",
-            "description": "Account role"
           },
           "include_net_worth": {
             "type": "boolean",
@@ -23784,6 +23746,7 @@
           "id",
           "name",
           "type",
+          "is_liquid",
           "currency_code",
           "current_balance",
           "include_net_worth",
@@ -23835,23 +23798,10 @@
             "title": "Account Type",
             "description": "Primary account type (asset, liability, or credit_card)"
           },
-          "liquidity_class": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "cash",
-                  "marketable",
-                  "restricted",
-                  "illiquid",
-                  "unclassified"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquidity Class"
+          "is_liquid": {
+            "type": "boolean",
+            "title": "Is Liquid",
+            "default": true
           },
           "debt_class": {
             "anyOf": [
@@ -23976,6 +23926,7 @@
             "description": "Credit-card specific profile metadata"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "AccountUpdateRequest",
         "description": "Request schema for updating an account."
@@ -25198,7 +25149,8 @@
                   "asset",
                   "liability",
                   "credit_card"
-                ]
+                ],
+                "description": "Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card."
               },
               {
                 "type": "null"
@@ -25217,23 +25169,10 @@
             ],
             "title": "Account Currency"
           },
-          "liquidity_class": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "cash",
-                  "marketable",
-                  "restricted",
-                  "illiquid",
-                  "unclassified"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquidity Class"
+          "is_liquid": {
+            "type": "boolean",
+            "title": "Is Liquid",
+            "default": false
           },
           "debt_class": {
             "anyOf": [
@@ -25271,7 +25210,9 @@
                 "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               }
             ],
-            "title": "Value"
+            "title": "Value",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "allocation": {
             "anyOf": [
@@ -25289,7 +25230,8 @@
                 "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               }
             ],
-            "title": "Allocation"
+            "title": "Allocation",
+            "unit": "ratio"
           }
         },
         "additionalProperties": false,
@@ -26643,7 +26585,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "description": "Chat workspace file"
           }
@@ -26658,7 +26600,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File",
             "description": "Transaction CSV file"
           },
@@ -26685,7 +26627,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "contentMediaType": "application/octet-stream",
+            "format": "binary",
             "title": "File"
           }
         },
@@ -26770,6 +26712,7 @@
           },
           "date": {
             "type": "string",
+            "format": "date",
             "title": "Date"
           },
           "score": {
@@ -26941,17 +26884,32 @@
             "type": "array",
             "title": "Months"
           },
+          "calculation": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Calculation",
+            "x-vql-role": "provenance"
+          },
           "mean_amount": {
             "type": "number",
-            "title": "Mean Amount"
+            "title": "Mean Amount",
+            "description": "Mean complete-month spending in the reporting currency.",
+            "currency_field": "currency",
+            "per_unit": "month"
           },
           "three_month_average_amount": {
             "type": "number",
-            "title": "Three Month Average Amount"
+            "title": "Three Month Average Amount",
+            "description": "Mean spending over the latest three complete calendar months.",
+            "currency_field": "currency",
+            "per_unit": "month"
           },
           "standard_deviation_amount": {
             "type": "number",
-            "title": "Standard Deviation Amount"
+            "title": "Standard Deviation Amount",
+            "description": "Population standard deviation of complete-month spending.",
+            "currency_field": "currency",
+            "per_unit": "month"
           },
           "coefficient_of_variation": {
             "anyOf": [
@@ -26962,7 +26920,8 @@
                 "type": "null"
               }
             ],
-            "title": "Coefficient Of Variation"
+            "title": "Coefficient Of Variation",
+            "unit": "ratio"
           },
           "p50_amount": {
             "anyOf": [
@@ -26973,33 +26932,44 @@
                 "type": "null"
               }
             ],
-            "title": "P50 Amount"
+            "title": "P50 Amount",
+            "currency_field": "currency",
+            "per_unit": "month"
           },
           "p75_amount": {
             "type": "number",
-            "title": "P75 Amount"
+            "title": "P75 Amount",
+            "currency_field": "currency",
+            "per_unit": "month"
           },
           "p90_amount": {
             "type": "number",
-            "title": "P90 Amount"
+            "title": "P90 Amount",
+            "currency_field": "currency",
+            "per_unit": "month"
           },
           "p95_amount": {
             "type": "number",
-            "title": "P95 Amount"
+            "title": "P95 Amount",
+            "currency_field": "currency",
+            "per_unit": "month"
           },
           "active_months": {
             "type": "integer",
-            "title": "Active Months"
+            "title": "Active Months",
+            "unit": "month"
           },
           "zero_months": {
             "type": "integer",
-            "title": "Zero Months"
+            "title": "Zero Months",
+            "unit": "month"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "months",
+          "calculation",
           "mean_amount",
           "three_month_average_amount",
           "standard_deviation_amount",
@@ -27149,12 +27119,14 @@
           "observed_day_count": {
             "type": "integer",
             "minimum": 0.0,
-            "title": "Observed Day Count"
+            "title": "Observed Day Count",
+            "unit": "day"
           },
           "rate_sample_day_count": {
             "type": "integer",
             "minimum": 0.0,
-            "title": "Rate Sample Day Count"
+            "title": "Rate Sample Day Count",
+            "unit": "day"
           },
           "daily_spend": {
             "anyOf": [
@@ -27244,7 +27216,8 @@
                 "type": "null"
               }
             ],
-            "title": "Utilization Pct"
+            "title": "Utilization Pct",
+            "unit": "percent"
           },
           "projected_utilization_pct": {
             "anyOf": [
@@ -27255,7 +27228,8 @@
                 "type": "null"
               }
             ],
-            "title": "Projected Utilization Pct"
+            "title": "Projected Utilization Pct",
+            "unit": "percent"
           },
           "pace_ratio": {
             "anyOf": [
@@ -27266,7 +27240,8 @@
                 "type": "null"
               }
             ],
-            "title": "Pace Ratio"
+            "title": "Pace Ratio",
+            "unit": "ratio"
           },
           "exhaustion_day": {
             "anyOf": [
@@ -27550,7 +27525,8 @@
           },
           "utilization_pct": {
             "type": "number",
-            "title": "Utilization Pct"
+            "title": "Utilization Pct",
+            "description": "Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time."
           },
           "currency": {
             "type": "string",
@@ -27619,6 +27595,7 @@
           "as_of": {
             "type": "string",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "format": "date",
             "title": "As Of"
           },
           "timezone": {
@@ -27707,6 +27684,7 @@
           "as_of_date": {
             "type": "string",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "format": "date",
             "title": "As Of Date"
           },
           "points": {
@@ -27818,6 +27796,14 @@
             "type": "number",
             "title": "Total Amount"
           },
+          "period_month_count": {
+            "type": "integer",
+            "const": 1,
+            "title": "Period Month Count",
+            "description": "Duration of this calendar-month budget. Divide a period amount by this duration to obtain a monthly rate.",
+            "default": 1,
+            "unit": "month"
+          },
           "currency": {
             "type": "string",
             "title": "Currency"
@@ -27844,27 +27830,33 @@
           },
           "utilization_pct": {
             "type": "number",
-            "title": "Utilization Pct"
+            "title": "Utilization Pct",
+            "description": "Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time."
           },
           "period_start": {
             "type": "string",
+            "format": "date",
             "title": "Period Start"
           },
           "period_end": {
             "type": "string",
+            "format": "date",
             "title": "Period End"
           },
           "as_of_date": {
             "type": "string",
+            "format": "date",
             "title": "As Of Date"
           },
           "period_day_count": {
             "type": "integer",
-            "title": "Period Day Count"
+            "title": "Period Day Count",
+            "description": "Total calendar days in the budget period."
           },
           "elapsed_day_count": {
             "type": "integer",
-            "title": "Elapsed Day Count"
+            "title": "Elapsed Day Count",
+            "description": "Calendar days elapsed in the budget period as of as_of_date."
           },
           "remaining_day_count": {
             "type": "integer",
@@ -27999,7 +27991,8 @@
           },
           "utilization_pct": {
             "type": "number",
-            "title": "Utilization Pct"
+            "title": "Utilization Pct",
+            "description": "Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time."
           },
           "overspend_amount": {
             "type": "number",
@@ -28097,6 +28090,19 @@
       },
       "BudgetPlanPace": {
         "properties": {
+          "calculation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calculation",
+            "x-vql-role": "provenance"
+          },
           "health": {
             "type": "string",
             "enum": [
@@ -28131,11 +28137,13 @@
           },
           "expected_pct": {
             "type": "number",
-            "title": "Expected Pct"
+            "title": "Expected Pct",
+            "description": "Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend)."
           },
           "actual_pct": {
             "type": "number",
-            "title": "Actual Pct"
+            "title": "Actual Pct",
+            "description": "Actual spending / total budget * 100."
           },
           "delta_pct": {
             "type": "number",
@@ -28190,7 +28198,8 @@
           "eta_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -28308,7 +28317,8 @@
           "historical_eta_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -28358,7 +28368,8 @@
           "observed_day_count": {
             "type": "integer",
             "minimum": 0.0,
-            "title": "Observed Day Count"
+            "title": "Observed Day Count",
+            "unit": "day"
           },
           "daily_spend": {
             "anyOf": [
@@ -28450,6 +28461,7 @@
           "as_of": {
             "type": "string",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "format": "date",
             "title": "As Of"
           },
           "timezone": {
@@ -28651,7 +28663,8 @@
           },
           "utilization_pct": {
             "type": "number",
-            "title": "Utilization Pct"
+            "title": "Utilization Pct",
+            "description": "Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time."
           },
           "overspend_amount": {
             "type": "number",
@@ -29012,22 +29025,34 @@
           "mean": {
             "type": "number",
             "title": "Mean",
-            "description": "Average monthly burn rate"
+            "description": "Mean of monthly max(expense - income, 0)",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "median": {
             "type": "number",
             "title": "Median",
-            "description": "Median monthly burn rate"
+            "description": "Median of monthly max(expense - income, 0)",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "std": {
             "type": "number",
             "title": "Std",
-            "description": "Standard deviation"
+            "description": "Sample standard deviation of monthly max(expense - income, 0)",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "mad": {
             "type": "number",
             "title": "Mad",
-            "description": "Median Absolute Deviation - robust outlier metric"
+            "description": "Median Absolute Deviation - robust outlier metric",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           }
         },
         "type": "object",
@@ -29038,7 +29063,7 @@
           "mad"
         ],
         "title": "BurnRate",
-        "description": "Monthly burn rate statistics."
+        "description": "Statistics of monthly max(expense - income, 0); surplus months are zero."
       },
       "BusinessTagCountItem": {
         "properties": {
@@ -29085,7 +29110,6 @@
         "properties": {
           "lexical_value": {
             "type": "string",
-            "minLength": 1,
             "title": "Lexical Value"
           },
           "datatype": {
@@ -29095,7 +29119,8 @@
               "date",
               "datetime",
               "boolean",
-              "identifier"
+              "identifier",
+              "null"
             ],
             "title": "Datatype"
           },
@@ -29266,17 +29291,23 @@
           "income": {
             "type": "number",
             "title": "Income",
-            "description": "Total income for the period"
+            "description": "Total income for the period",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "expense": {
             "type": "number",
             "title": "Expense",
-            "description": "Total expenses for the period"
+            "description": "Total expenses for the period",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "net": {
             "type": "number",
             "title": "Net",
-            "description": "Net cash flow (income - expense)"
+            "description": "Net cash flow (income - expense)",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "is_partial": {
             "type": "boolean",
@@ -29287,7 +29318,9 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Transaction Count",
-            "description": "Posted income/expense transaction count in this period"
+            "description": "Posted income/expense transaction count in this period",
+            "measure": "posted_transactions",
+            "unit": "count"
           }
         },
         "type": "object",
@@ -29351,7 +29384,8 @@
             "type": "string",
             "maxLength": 255,
             "minLength": 1,
-            "title": "Name"
+            "title": "Name",
+            "description": "Name within an income/expense type and parent. Different types or parents may share the same name; returned IDs identify each category."
           },
           "category_type": {
             "type": "string",
@@ -29421,6 +29455,7 @@
             "title": "Sort Order"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name"
@@ -30158,6 +30193,16 @@
             "maxLength": 1024,
             "minLength": 1,
             "title": "Contenthref"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -31443,6 +31488,7 @@
             "title": "Minimum Due"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "statement_balance",
@@ -35655,6 +35701,57 @@
         ],
         "title": "CsvReviewResolutionStartRequest"
       },
+      "DateBucketDerivationDraft": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "date_bucket",
+            "title": "Kind",
+            "default": "date_bucket"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "year",
+              "quarter",
+              "month",
+              "week",
+              "day"
+            ],
+            "title": "Unit"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "default": "UTC"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "const": "arrow-calendar-v1",
+            "title": "Evaluator Version",
+            "default": "arrow-calendar-v1"
+          },
+          "inputs": {
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/EvidenceDerivationInput"
+              }
+            ],
+            "type": "array",
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Inputs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "unit",
+          "inputs"
+        ],
+        "title": "DateBucketDerivationDraft",
+        "description": "Calendar truncation of a date or timestamp in its declared timezone."
+      },
       "DecideDuplicateAction": {
         "properties": {
           "kind": {
@@ -35683,37 +35780,6 @@
           "decision"
         ],
         "title": "DecideDuplicateAction"
-      },
-      "DerivationInputObservation": {
-        "properties": {
-          "locator": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Locator"
-          },
-          "alias": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^e_[a-f0-9]{20}$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Alias"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "DerivationInputObservation"
       },
       "DiagMonthResponse": {
         "properties": {
@@ -35777,6 +35843,40 @@
         ],
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
+      },
+      "DomainFunctionDerivationDraft": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "domain_function",
+            "title": "Kind",
+            "default": "domain_function"
+          },
+          "inputs": {
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/EvidenceDerivationInput"
+              }
+            ],
+            "type": "array",
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Inputs"
+          },
+          "output_path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Output Path"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputs",
+          "output_path"
+        ],
+        "title": "DomainFunctionDerivationDraft",
+        "description": "One output of a versioned domain calculation over captured inputs."
       },
       "DreamProfileComparisonResponse": {
         "properties": {
@@ -36460,6 +36560,37 @@
         ],
         "title": "EvaluationMetric"
       },
+      "EvidenceDerivationInput": {
+        "properties": {
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EvidenceDerivationInput"
+      },
       "EvidenceHandle": {
         "properties": {
           "alias": {
@@ -36474,7 +36605,6 @@
           },
           "display_value": {
             "type": "string",
-            "minLength": 1,
             "title": "Display Value"
           }
         },
@@ -36540,7 +36670,6 @@
           },
           "display_value": {
             "type": "string",
-            "minLength": 1,
             "title": "Display Value"
           },
           "quantity": {
@@ -36562,6 +36691,26 @@
                 "type": "null"
               }
             ]
+          },
+          "structured": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured"
           },
           "source_revision": {
             "type": "string",
@@ -36623,12 +36772,6 @@
             "title": "Presentations",
             "default": []
           },
-          "fingerprint": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 64,
-            "title": "Fingerprint"
-          },
           "source_span_ids": {
             "items": {
               "type": "string"
@@ -36666,7 +36809,6 @@
           "display_value",
           "source_revision",
           "locator",
-          "fingerprint",
           "source_span_ids"
         ],
         "title": "EvidenceItem",
@@ -36755,7 +36897,6 @@
           },
           "display_value": {
             "type": "string",
-            "minLength": 1,
             "title": "Display Value"
           },
           "locator": {
@@ -36783,6 +36924,26 @@
                 "type": "null"
               }
             ]
+          },
+          "structured": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structured"
           },
           "unit": {
             "anyOf": [
@@ -37059,9 +37220,22 @@
                 "$ref": "#/components/schemas/VerifiableDerivationObservation"
               },
               {
+                "$ref": "#/components/schemas/DateBucketDerivationDraft"
+              },
+              {
+                "$ref": "#/components/schemas/PeriodEquivalentDerivationDraft"
+              },
+              {
+                "$ref": "#/components/schemas/LiteralExtremumDerivationDraft"
+              },
+              {
+                "$ref": "#/components/schemas/DomainFunctionDerivationDraft"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Derivation"
           },
           "unresolved_derivation": {
             "anyOf": [
@@ -37090,7 +37264,6 @@
         "properties": {
           "value": {
             "type": "string",
-            "minLength": 1,
             "title": "Value"
           },
           "amounts": {
@@ -37112,34 +37285,79 @@
       "ExpenseChartAverages": {
         "properties": {
           "one_month_daily": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "One Month Daily",
-            "description": "Mean of the 30 daily expense points (1M tab)",
-            "default": 0.0
+            "description": "Mean of the current daily expense series; null without a series",
+            "currency_field": "currency",
+            "per_unit": "day",
+            "unit": "currency"
           },
           "three_month": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Three Month",
-            "description": "Mean monthly expense over the last 3 cash-flow months",
-            "default": 0.0
+            "description": "Mean monthly expense over the last 3 cash-flow months; null when fewer than 3 months are available",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "six_month": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Six Month",
-            "description": "Mean monthly expense over the last 6 cash-flow months",
-            "default": 0.0
+            "description": "Mean monthly expense over the last 6 cash-flow months; null when fewer than 6 months are available",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "one_year": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "One Year",
-            "description": "Mean monthly expense over the last 12 cash-flow months",
-            "default": 0.0
+            "description": "Mean monthly expense over the last 12 cash-flow months; null when fewer than 12 months are available",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "all_months": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "All Months",
-            "description": "Mean monthly expense across all months in the cash-flow series",
-            "default": 0.0
+            "description": "Mean monthly expense across all months in the cash-flow series; null when the series is empty",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           }
         },
         "type": "object",
@@ -37148,20 +37366,34 @@
       },
       "ExpenseMtdMonthComparison": {
         "properties": {
+          "current_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
+          "prior_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
           "current_mtd_expense": {
             "type": "number",
             "title": "Current Mtd Expense",
             "description": "Sum of expenses from month-start through today in reporting currency",
-            "default": 0.0
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "prior_mtd_expense": {
             "type": "number",
             "title": "Prior Mtd Expense",
             "description": "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)",
-            "default": 0.0
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           }
         },
         "type": "object",
+        "required": [
+          "current_period",
+          "prior_period"
+        ],
         "title": "ExpenseMtdMonthComparison",
         "description": "Current month-to-date expense versus the prior month's same day range."
       },
@@ -37225,7 +37457,7 @@
           "prior_period_expense": {
             "type": "number",
             "title": "Prior Period Expense",
-            "description": "Expense on the day 30 calendar days earlier (prior rolling window)"
+            "description": "Expense on the same day-of-month in the prior month, clamped to its end"
           },
           "by_category": {
             "items": {
@@ -37241,7 +37473,7 @@
             },
             "type": "array",
             "title": "Prior By Category",
-            "description": "Category breakdown for the comparison calendar day (30 days earlier)"
+            "description": "Category breakdown for the prior month's aligned calendar day"
           }
         },
         "type": "object",
@@ -37251,10 +37483,16 @@
           "prior_period_expense"
         ],
         "title": "ExpenseOverviewDayPoint",
-        "description": "One day in the rolling 30-day expense overview (ledger reporting currency)."
+        "description": "One expense day with the prior month's calendar-aligned comparison."
       },
       "ExpenseOverviewOneMonth": {
         "properties": {
+          "current_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
+          "prior_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
           "days": {
             "items": {
               "$ref": "#/components/schemas/ExpenseOverviewDayPoint"
@@ -37265,23 +37503,34 @@
           "daily_average_expense": {
             "type": "number",
             "title": "Daily Average Expense",
-            "description": "Mean daily expense across the 30-day window",
-            "default": 0.0
+            "description": "Current-period expense divided by its calendar-day count",
+            "default": 0.0,
+            "currency_field": "currency",
+            "per_unit": "day",
+            "unit": "currency"
           },
           "current_window_total_expense": {
             "type": "number",
             "title": "Current Window Total Expense",
-            "description": "Sum of daily expenses in the current 30-day window",
-            "default": 0.0
+            "description": "Recorded expense in current_period's inclusive date bounds",
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "prior_window_total_expense": {
             "type": "number",
             "title": "Prior Window Total Expense",
-            "description": "Sum of daily expenses in the immediately preceding 30-day window",
-            "default": 0.0
+            "description": "Recorded expense in prior_period's inclusive date bounds",
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           }
         },
         "type": "object",
+        "required": [
+          "current_period",
+          "prior_period"
+        ],
         "title": "ExpenseOverviewOneMonth",
         "description": "Daily expense series for the overview 1M tab."
       },
@@ -38098,17 +38347,23 @@
           "mortgage_debt": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -38119,23 +38374,30 @@
           "other_debt": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Other Debt"
+            "title": "Other Debt",
+            "description": "Total non-mortgage liabilities: posted account liabilities, including negative asset balances, plus remaining installment commitments. This is a cross-account total, not a bank-card balance or amount due."
           },
           "installment_commitments": {
             "anyOf": [
@@ -38154,50 +38416,37 @@
               }
             ],
             "title": "Installment Commitments",
-            "description": "Remaining installment commitments not yet posted into account balances",
-            "default": 0
+            "description": "Contractual remaining installment obligations, included in total liabilities as separate positions from posted account balances",
+            "default": 0,
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "liquid_assets": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Liquid Assets"
-          },
-          "cash_assets": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cash Assets"
           }
         },
         "additionalProperties": false,
@@ -38207,6 +38456,27 @@
         ],
         "title": "FinancialStructure",
         "description": "Financial structure analysis from ledger-derived metrics."
+      },
+      "FlowPeriod": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "title": "FlowPeriod",
+        "description": "Inclusive transaction-date bounds owned by the financial calculation."
       },
       "GlobalSearchGroup": {
         "properties": {
@@ -42395,20 +42665,34 @@
       },
       "IncomeMtdMonthComparison": {
         "properties": {
+          "current_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
+          "prior_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
           "current_mtd_income": {
             "type": "number",
             "title": "Current Mtd Income",
             "description": "Sum of income from month-start through today (reporting currency)",
-            "default": 0.0
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "prior_mtd_income": {
             "type": "number",
             "title": "Prior Mtd Income",
             "description": "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)",
-            "default": 0.0
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           }
         },
         "type": "object",
+        "required": [
+          "current_period",
+          "prior_period"
+        ],
         "title": "IncomeMtdMonthComparison",
         "description": "Current calendar month-to-date income vs same day-range in the previous month."
       },
@@ -42427,7 +42711,7 @@
           "prior_period_income": {
             "type": "number",
             "title": "Prior Period Income",
-            "description": "Income on the day 30 calendar days earlier (prior rolling window)"
+            "description": "Income on the same day-of-month in the prior month, clamped to its end"
           },
           "by_category": {
             "items": {
@@ -42443,7 +42727,7 @@
             },
             "type": "array",
             "title": "Prior By Category",
-            "description": "Category breakdown for the comparison calendar day (30 days earlier)"
+            "description": "Category breakdown for the prior month's aligned calendar day"
           }
         },
         "type": "object",
@@ -42453,10 +42737,16 @@
           "prior_period_income"
         ],
         "title": "IncomeOverviewDayPoint",
-        "description": "One day in the rolling 30-day income overview (ledger reporting currency)."
+        "description": "One income day with the prior month's calendar-aligned comparison."
       },
       "IncomeOverviewOneMonth": {
         "properties": {
+          "current_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
+          "prior_period": {
+            "$ref": "#/components/schemas/FlowPeriod"
+          },
           "days": {
             "items": {
               "$ref": "#/components/schemas/IncomeOverviewDayPoint"
@@ -42467,23 +42757,34 @@
           "daily_average_income": {
             "type": "number",
             "title": "Daily Average Income",
-            "description": "Mean daily income across the 30-day window",
-            "default": 0.0
+            "description": "Current-period income divided by its calendar-day count",
+            "default": 0.0,
+            "currency_field": "currency",
+            "per_unit": "day",
+            "unit": "currency"
           },
           "current_window_total_income": {
             "type": "number",
             "title": "Current Window Total Income",
-            "description": "Sum of daily income in the current 30-day window",
-            "default": 0.0
+            "description": "Recorded income in current_period's inclusive date bounds",
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "prior_window_total_income": {
             "type": "number",
             "title": "Prior Window Total Income",
-            "description": "Sum of daily income in the immediately preceding 30-day window",
-            "default": 0.0
+            "description": "Recorded income in prior_period's inclusive date bounds",
+            "default": 0.0,
+            "currency_field": "currency",
+            "unit": "currency"
           }
         },
         "type": "object",
+        "required": [
+          "current_period",
+          "prior_period"
+        ],
         "title": "IncomeOverviewOneMonth",
         "description": "Daily income series for the overview 1M tab (mirror of expense overview)."
       },
@@ -42618,8 +42919,15 @@
             "$ref": "#/components/schemas/InstallmentAmountBasis"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Amount"
           },
           "fee_basis": {
@@ -42633,6 +42941,9 @@
                 "minimum": 0.0
               },
               {
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -42643,6 +42954,9 @@
               {
                 "type": "number",
                 "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -43018,8 +43332,15 @@
             "$ref": "#/components/schemas/InstallmentAmountBasis"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Amount"
           },
           "fee_basis": {
@@ -43033,6 +43354,9 @@
                 "minimum": 0.0
               },
               {
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -43043,6 +43367,9 @@
               {
                 "type": "number",
                 "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -43276,12 +43603,14 @@
           },
           "start_date": {
             "type": "string",
+            "format": "date",
             "title": "Start Date"
           },
           "next_due_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -43292,7 +43621,8 @@
           "first_payment_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -43520,7 +43850,9 @@
           },
           "amount": {
             "type": "number",
-            "title": "Amount"
+            "title": "Amount",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "fee_basis": {
             "type": "string",
@@ -43529,7 +43861,9 @@
           "fee_amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -43560,12 +43894,16 @@
           },
           "repayment_total": {
             "type": "number",
-            "title": "Repayment Total"
+            "title": "Repayment Total",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "principal_total": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -43575,20 +43913,34 @@
           },
           "fee_total": {
             "type": "number",
-            "title": "Fee Total"
+            "title": "Fee Total",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "fee_per_period": {
             "type": "number",
-            "title": "Fee Per Period"
+            "title": "Fee Per Period",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "regular_payment_amount": {
             "type": "number",
-            "title": "Regular Payment Amount"
+            "title": "Regular Payment Amount",
+            "currency_field": "currency",
+            "per_unit_field": "frequency",
+            "per_unit_values": {
+              "monthly": "month",
+              "weekly": "week",
+              "yearly": "year"
+            },
+            "unit": "currency"
           },
           "final_payment_amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -43598,11 +43950,15 @@
           },
           "paid_amount": {
             "type": "number",
-            "title": "Paid Amount"
+            "title": "Paid Amount",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "remaining_amount": {
             "type": "number",
-            "title": "Remaining Amount"
+            "title": "Remaining Amount",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "installments_remaining": {
             "anyOf": [
@@ -43618,7 +43974,9 @@
           "remaining_principal": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -43629,7 +43987,9 @@
           "remaining_fee": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -43639,12 +43999,14 @@
           },
           "start_date": {
             "type": "string",
+            "format": "date",
             "title": "Start Date"
           },
           "next_due_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -43789,7 +44151,8 @@
           "payment_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -43800,7 +44163,9 @@
           "payment_amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -43847,19 +44212,26 @@
           },
           "due_date": {
             "type": "string",
+            "format": "date",
             "title": "Due Date"
           },
           "total": {
             "type": "number",
-            "title": "Total"
+            "title": "Total",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "principal": {
             "type": "number",
-            "title": "Principal"
+            "title": "Principal",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "fee": {
             "type": "number",
-            "title": "Fee"
+            "title": "Fee",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "currency": {
             "type": "string",
@@ -43899,8 +44271,15 @@
             "$ref": "#/components/schemas/InstallmentAmountBasis"
           },
           "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Amount"
           },
           "fee_basis": {
@@ -43914,6 +44293,9 @@
                 "minimum": 0.0
               },
               {
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -43924,6 +44306,9 @@
               {
                 "type": "number",
                 "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -44248,15 +44633,27 @@
           },
           "type": {
             "type": "string",
-            "title": "Type"
+            "enum": [
+              "asset",
+              "liability",
+              "credit_card"
+            ],
+            "title": "Type",
+            "description": "Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card."
           },
           "currency_code": {
             "type": "string",
             "title": "Currency Code"
           },
+          "posted_balance": {
+            "type": "number",
+            "title": "Posted Balance",
+            "description": "Posted journal balance in currency_code, including the opening balance as of the observation date. This is the account position used for net worth. Positive credit-card balances are accounting credits; negative balances are liabilities. Unposted installment commitments and statement settlement amounts are separate measures."
+          },
           "current_balance": {
             "type": "number",
-            "title": "Current Balance"
+            "title": "Current Balance",
+            "description": "Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions."
           },
           "statement_payment_status": {
             "anyOf": [
@@ -44297,34 +44694,11 @@
             ],
             "title": "Opening Balance As Of"
           },
-          "account_role": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Role"
-          },
-          "liquidity_class": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "cash",
-                  "marketable",
-                  "restricted",
-                  "illiquid",
-                  "unclassified"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquidity Class"
+          "is_liquid": {
+            "type": "boolean",
+            "title": "Is Liquid",
+            "description": "Whether the account is designated as liquid. Only positive balances of included asset accounts contribute to liquid assets. This flag does not establish a specific withdrawal date or investment risk.",
+            "default": false
           },
           "debt_class": {
             "anyOf": [
@@ -44401,7 +44775,8 @@
           "last_activity_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -44417,6 +44792,7 @@
           "name",
           "type",
           "currency_code",
+          "posted_balance",
           "current_balance",
           "include_net_worth"
         ],
@@ -44543,7 +44919,8 @@
           "cycle_start": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -44554,7 +44931,8 @@
           "cycle_end": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -44565,7 +44943,8 @@
           "due_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -44596,17 +44975,17 @@
             "title": "Source Status"
           },
           "settlement_remaining_due": {
-            "type": "number",
+            "type": "string",
             "title": "Settlement Remaining Due"
           },
           "remaining_due": {
-            "type": "number",
+            "type": "string",
             "title": "Remaining Due"
           },
           "statement_balance": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -44617,7 +44996,7 @@
           "minimum_payment_due": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -44628,7 +45007,7 @@
           "paid_amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -44639,7 +45018,8 @@
           "closing_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -44831,7 +45211,13 @@
           "account_type": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "asset",
+                  "liability",
+                  "credit_card"
+                ],
+                "description": "Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card."
               },
               {
                 "type": "null"
@@ -44851,7 +45237,8 @@
           "projected_statement_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -44862,7 +45249,8 @@
           "projected_payment_due_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -44883,7 +45271,7 @@
             "title": "Name"
           },
           "amount": {
-            "type": "number",
+            "type": "string",
             "title": "Amount"
           },
           "currency": {
@@ -44892,6 +45280,7 @@
           },
           "due_date": {
             "type": "string",
+            "format": "date",
             "title": "Due Date"
           },
           "status": {
@@ -44951,26 +45340,13 @@
             "title": "Currency"
           },
           "current_balance": {
-            "type": "string",
+            "type": "number",
             "title": "Current Balance"
           },
-          "liquidity_class": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "cash",
-                  "marketable",
-                  "restricted",
-                  "illiquid",
-                  "unclassified"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquidity Class"
+          "is_liquid": {
+            "type": "boolean",
+            "title": "Is Liquid",
+            "default": false
           },
           "managed_by_goal_id": {
             "anyOf": [
@@ -45114,6 +45490,7 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "timezone": {
@@ -45181,6 +45558,7 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "timezone": {
@@ -45225,30 +45603,32 @@
           },
           "closing_date": {
             "type": "string",
+            "format": "date",
             "title": "Closing Date"
           },
           "due_date": {
             "type": "string",
+            "format": "date",
             "title": "Due Date"
           },
           "statement_balance": {
-            "type": "string",
+            "type": "number",
             "title": "Statement Balance"
           },
           "remaining_due": {
-            "type": "string",
+            "type": "number",
             "title": "Remaining Due"
           },
           "minimum_payment_due": {
-            "type": "string",
+            "type": "number",
             "title": "Minimum Payment Due"
           },
           "paid_amount": {
-            "type": "string",
+            "type": "number",
             "title": "Paid Amount"
           },
           "cash_paid_amount": {
-            "type": "string",
+            "type": "number",
             "title": "Cash Paid Amount"
           },
           "is_confirmed": {
@@ -45330,7 +45710,7 @@
             "title": "Currency"
           },
           "amount": {
-            "type": "number",
+            "type": "string",
             "title": "Amount"
           },
           "count": {
@@ -45347,7 +45727,7 @@
         ],
         "title": "LedgerCurrencyTotal"
       },
-      "LedgerHistoryProposalRequest": {
+      "LedgerHistoryPreviewReference": {
         "properties": {
           "preview_ref": {
             "type": "string",
@@ -45360,7 +45740,7 @@
         "required": [
           "preview_ref"
         ],
-        "title": "LedgerHistoryProposalRequest"
+        "title": "LedgerHistoryPreviewReference"
       },
       "LedgerHistoryReadRequest": {
         "properties": {
@@ -45567,7 +45947,7 @@
           "total_amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -45578,7 +45958,7 @@
           "original_amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -45589,7 +45969,7 @@
           "fee_per_period": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -45660,7 +46040,13 @@
           "account_type": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "asset",
+                  "liability",
+                  "credit_card"
+                ],
+                "description": "Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card."
               },
               {
                 "type": "null"
@@ -45680,7 +46066,8 @@
           "projected_statement_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -45691,7 +46078,8 @@
           "projected_payment_due_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -45712,7 +46100,7 @@
             "title": "Name"
           },
           "amount": {
-            "type": "number",
+            "type": "string",
             "title": "Amount"
           },
           "currency": {
@@ -45721,6 +46109,7 @@
           },
           "due_date": {
             "type": "string",
+            "format": "date",
             "title": "Due Date"
           },
           "status": {
@@ -45876,14 +46265,17 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "horizon_start": {
             "type": "string",
+            "format": "date",
             "title": "Horizon Start"
           },
           "horizon_date": {
             "type": "string",
+            "format": "date",
             "title": "Horizon Date"
           },
           "timezone": {
@@ -45942,6 +46334,7 @@
           },
           "occurrence_date": {
             "type": "string",
+            "format": "date",
             "title": "Occurrence Date"
           },
           "status": {
@@ -45958,7 +46351,7 @@
             "title": "Name"
           },
           "amount": {
-            "type": "number",
+            "type": "string",
             "title": "Amount"
           },
           "currency": {
@@ -46050,14 +46443,17 @@
           },
           "start_date": {
             "type": "string",
+            "format": "date",
             "title": "Start Date"
           },
           "end_date": {
             "type": "string",
+            "format": "date",
             "title": "End Date"
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           }
         },
@@ -46084,10 +46480,12 @@
           },
           "due_date": {
             "type": "string",
+            "format": "date",
             "title": "Due Date"
           },
           "closing_date": {
             "type": "string",
+            "format": "date",
             "title": "Closing Date"
           },
           "statement_balance": {
@@ -46145,7 +46543,8 @@
           "start_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -46156,7 +46555,8 @@
           "end_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -46215,7 +46615,7 @@
             "title": "Id"
           },
           "amount": {
-            "type": "number",
+            "type": "string",
             "title": "Amount"
           },
           "currency": {
@@ -46224,11 +46624,23 @@
           },
           "transaction_date": {
             "type": "string",
+            "format": "date",
             "title": "Transaction Date"
           },
           "description": {
             "type": "string",
             "title": "Description"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
           },
           "source_account_id": {
             "anyOf": [
@@ -46555,9 +46967,7 @@
             "title": "Auto Post"
           },
           "schedule": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Schedule"
+            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
           },
           "source_url": {
             "anyOf": [
@@ -46588,6 +46998,14 @@
       },
       "LedgerSubscriptionQueryScope": {
         "properties": {
+          "relational_predicates": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Relational Predicates"
+          },
           "ledger_id": {
             "type": "string",
             "minLength": 1,
@@ -46599,6 +47017,7 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "timezone": {
@@ -46678,19 +47097,7 @@
             ],
             "title": "Source Url"
           },
-          "amount": {
-            "type": "number",
-            "title": "Amount"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "frequency": {
-            "type": "string",
-            "title": "Frequency"
-          },
-          "next_due_date": {
+          "icon_source": {
             "anyOf": [
               {
                 "type": "string"
@@ -46699,7 +47106,119 @@
                 "type": "null"
               }
             ],
+            "title": "Icon Source"
+          },
+          "icon_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Key"
+          },
+          "icon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Url"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount",
+            "description": "Contract charge for one recurrence, in the contract currency.",
+            "label": "Contract charge per occurrence"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+          },
+          "schedule_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
+            },
+            "type": "array",
+            "title": "Schedule Revisions"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Next Due Date"
+          },
+          "next_due_occurrence_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Occurrence Key"
+          },
+          "outstanding_occurrence_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Outstanding Occurrence Keys"
+          },
+          "posted_occurrence_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Posted Occurrence Keys"
+          },
+          "occurrence_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionOccurrenceBindingResponse"
+            },
+            "type": "array",
+            "title": "Occurrence Bindings"
+          },
+          "pause_intervals": {
+            "items": {
+              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
+            },
+            "type": "array",
+            "title": "Pause Intervals"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
           },
           "category_id": {
             "anyOf": [
@@ -46711,17 +47230,6 @@
               }
             ],
             "title": "Category Id"
-          },
-          "category": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
           },
           "tags": {
             "items": {
@@ -46737,6 +47245,34 @@
           "active": {
             "type": "boolean",
             "title": "Active"
+          },
+          "frequency": {
+            "type": "string",
+            "title": "Frequency"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name",
+            "description": "Stored leaf category name."
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path",
+            "description": "Stored category hierarchy; null means unclassified, not a model-inferred category."
           }
         },
         "additionalProperties": false,
@@ -46749,10 +47285,22 @@
           "name",
           "amount",
           "currency",
-          "frequency",
+          "schedule",
+          "schedule_revisions",
+          "next_due_date",
+          "next_due_occurrence_key",
+          "outstanding_occurrence_keys",
+          "posted_occurrence_keys",
+          "occurrence_bindings",
+          "pause_intervals",
+          "as_of",
+          "version",
+          "created_at",
+          "updated_at",
           "tags",
           "auto_post",
-          "active"
+          "active",
+          "frequency"
         ],
         "title": "LedgerSubscriptionReadItem"
       },
@@ -46792,7 +47340,13 @@
           "account_type": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "asset",
+                  "liability",
+                  "credit_card"
+                ],
+                "description": "Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card."
               },
               {
                 "type": "null"
@@ -46812,7 +47366,8 @@
           "projected_statement_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -46823,7 +47378,8 @@
           "projected_payment_due_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -46844,7 +47400,7 @@
             "title": "Name"
           },
           "amount": {
-            "type": "number",
+            "type": "string",
             "title": "Amount"
           },
           "currency": {
@@ -46853,6 +47409,7 @@
           },
           "due_date": {
             "type": "string",
+            "format": "date",
             "title": "Due Date"
           },
           "status": {
@@ -46929,6 +47486,7 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "query_scope": {
@@ -46986,7 +47544,7 @@
             "title": "Payment Effect"
           },
           "amount": {
-            "type": "number",
+            "type": "string",
             "title": "Amount"
           },
           "count": {
@@ -47049,10 +47607,12 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "horizon_date": {
             "type": "string",
+            "format": "date",
             "title": "Horizon Date"
           },
           "timezone": {
@@ -47152,17 +47712,22 @@
           "months": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "unit": "month"
               },
               {
                 "type": "null"
@@ -47173,17 +47738,23 @@
           "liquid_assets": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -47194,17 +47765,24 @@
           "average_monthly_expense": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "per_unit": "month",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -47278,6 +47856,46 @@
           "truncated"
         ],
         "title": "ListOutput"
+      },
+      "LiteralExtremumDerivationDraft": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "literal_extremum",
+            "title": "Kind",
+            "default": "literal_extremum"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "min",
+              "max"
+            ],
+            "title": "Operation"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "const": "arrow-extremum-v1",
+            "title": "Evaluator Version",
+            "default": "arrow-extremum-v1"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDerivationInput"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Inputs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "inputs"
+        ],
+        "title": "LiteralExtremumDerivationDraft",
+        "description": "An ordered literal aggregate over the complete non-null input set."
       },
       "LiteralSemanticKey": {
         "properties": {
@@ -47443,6 +48061,18 @@
             "type": "string",
             "pattern": "^v[1-9][0-9]*$",
             "title": "Model Ref"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
           },
           "handle": {
             "$ref": "#/components/schemas/EvidenceHandle"
@@ -47924,6 +48554,13 @@
             "type": "array",
             "title": "Assets Breakdown"
           },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/NetWorthPosition"
+            },
+            "type": "array",
+            "title": "Positions"
+          },
           "financial_structure": {
             "anyOf": [
               {
@@ -47944,6 +48581,194 @@
           "assets_breakdown"
         ],
         "title": "NetWorth"
+      },
+      "NetWorthPosition": {
+        "properties": {
+          "position_id": {
+            "type": "string",
+            "title": "Position Id"
+          },
+          "position_kind": {
+            "type": "string",
+            "enum": [
+              "asset_balance",
+              "overdraft_liability",
+              "credit_balance_asset",
+              "card_debt",
+              "liability_balance",
+              "zero_balance",
+              "installment_commitment"
+            ],
+            "title": "Position Kind",
+            "description": "Posted balance-sheet role: asset_balance, overdraft_liability, credit_balance_asset, card_debt, liability_balance or zero_balance. credit_balance_asset is a positive journal balance on a card or liability account; it is independent of historical statement dues and does not establish withdrawal access, interest or credit limit. installment_commitment is the separate remaining contractual liability, excluded from the posted account position."
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "installment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "account_type": {
+            "type": "string",
+            "enum": [
+              "asset",
+              "liability",
+              "credit_card"
+            ],
+            "title": "Account Type",
+            "description": "Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card."
+          },
+          "source_currency": {
+            "type": "string",
+            "title": "Source Currency"
+          },
+          "source_contribution": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Source Contribution",
+            "description": "Signed net-worth contribution in the source currency.",
+            "currency_field": "source_currency",
+            "unit": "currency"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "asset_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Asset Amount",
+            "description": "This position's gross asset contribution in reporting currency.",
+            "currency_field": "currency",
+            "unit": "currency"
+          },
+          "liability_amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Liability Amount",
+            "description": "This position's gross liability contribution in reporting currency.",
+            "currency_field": "currency",
+            "unit": "currency"
+          },
+          "net_worth_contribution": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Net Worth Contribution",
+            "description": "asset_amount minus liability_amount for this position only. A credit card's displayed current balance also includes its separate installment positions.",
+            "currency_field": "currency",
+            "unit": "currency"
+          },
+          "is_liquid": {
+            "type": "boolean",
+            "title": "Is Liquid"
+          },
+          "debt_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mortgage",
+                  "other",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt Class"
+          },
+          "included_in_liquid_assets": {
+            "type": "boolean",
+            "title": "Included In Liquid Assets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "position_id",
+          "position_kind",
+          "account_id",
+          "installment_id",
+          "name",
+          "account_type",
+          "source_currency",
+          "source_contribution",
+          "currency",
+          "asset_amount",
+          "liability_amount",
+          "net_worth_contribution",
+          "is_liquid",
+          "debt_class",
+          "included_in_liquid_assets"
+        ],
+        "title": "NetWorthPosition",
+        "description": "One included balance-sheet contribution, before aggregation."
       },
       "NotRecurringReviewDetails": {
         "properties": {},
@@ -48676,6 +49501,46 @@
         ],
         "title": "PendingCategoryReference"
       },
+      "PeriodEquivalentDerivationDraft": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "period_equivalent",
+            "title": "Kind",
+            "default": "period_equivalent"
+          },
+          "per_unit": {
+            "type": "string",
+            "enum": [
+              "year",
+              "quarter",
+              "month",
+              "week",
+              "day"
+            ],
+            "title": "Per Unit"
+          },
+          "inputs": {
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/EvidenceDerivationInput"
+              }
+            ],
+            "type": "array",
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Inputs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "per_unit",
+          "inputs"
+        ],
+        "title": "PeriodEquivalentDerivationDraft",
+        "description": "Explicit recurring-rate conversion; ordinary arithmetic never changes cadence."
+      },
       "PositiveDecimalString": {
         "type": "string",
         "pattern": "^\\d+(?:\\.\\d+)?$"
@@ -48905,6 +49770,19 @@
             "maxLength": 64,
             "minLength": 64,
             "title": "Graph Hash"
+          },
+          "projection_graph_hash": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projection Graph Hash"
           },
           "run_id": {
             "type": "string",
@@ -50260,7 +51138,10 @@
                 "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               }
             ],
-            "title": "Avg Monthly Expense"
+            "title": "Avg Monthly Expense",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "expense_mtd_month": {
             "anyOf": [
@@ -50386,17 +51267,24 @@
           "avg_monthly_income": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "per_unit": "month",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -50407,17 +51295,24 @@
           "avg_monthly_expense": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "per_unit": "month",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -50428,17 +51323,24 @@
           "avg_monthly_net_flow": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "per_unit": "month",
+                "unit": "currency"
               },
               {
                 "type": "null"
@@ -50459,7 +51361,22 @@
           "savings_rate_ratio": {
             "anyOf": [
               {
-                "type": "number"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "unit": "ratio"
               },
               {
                 "type": "null"
@@ -50471,7 +51388,22 @@
           "savings_rate_percent": {
             "anyOf": [
               {
-                "type": "number"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "unit": "percent"
               },
               {
                 "type": "null"
@@ -51451,7 +52383,9 @@
           "value": {
             "type": "number",
             "title": "Value",
-            "description": "Safety floor value in reporting currency"
+            "description": "Safety floor value in reporting currency",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "currency": {
             "type": "string",
@@ -51461,28 +52395,37 @@
           "necessary_monthly_expense": {
             "type": "number",
             "title": "Necessary Monthly Expense",
-            "description": "Average monthly necessary expense in reporting currency"
+            "description": "Average monthly necessary expense in reporting currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           },
           "target_months": {
             "type": "number",
             "title": "Target Months",
-            "description": "Target number of months to keep covered"
+            "description": "Target number of months to keep covered",
+            "unit": "month"
           },
           "upcoming_deterministic_payments_30d": {
             "type": "number",
             "title": "Upcoming Deterministic Payments 30D",
-            "description": "Known subscription payments due in the next 30 days"
+            "description": "Known subscription payments due in the next 30 days",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "minimum_debt_service_30d": {
             "type": "number",
             "title": "Minimum Debt Service 30D",
-            "description": "Minimum credit-card and installment service due in the next 30 days"
+            "description": "Minimum credit-card and installment service due in the next 30 days",
+            "currency_field": "currency",
+            "unit": "currency"
           },
           "horizon_days": {
             "type": "integer",
             "title": "Horizon Days",
             "description": "Forward-looking obligation window",
-            "default": 30
+            "default": 30,
+            "unit": "day"
           },
           "as_of": {
             "type": "string",
@@ -51851,7 +52794,8 @@
               }
             ],
             "title": "Months",
-            "description": "Finite depletion time; null when assets are not depleting."
+            "description": "Finite depletion time; null when assets are not depleting.",
+            "unit": "month"
           },
           "state": {
             "$ref": "#/components/schemas/RunwayState"
@@ -51865,7 +52809,10 @@
                 "type": "null"
               }
             ],
-            "title": "Monthly Net Burn"
+            "title": "Monthly Net Burn",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
           }
         },
         "additionalProperties": false,
@@ -52902,6 +53849,7 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           }
         },
@@ -52985,24 +53933,6 @@
         "type": "object",
         "title": "SubscriptionMetadataPatch"
       },
-      "SubscriptionOccurrenceBindingResponse": {
-        "properties": {
-          "occurrence_key": {
-            "type": "string",
-            "title": "Occurrence Key"
-          },
-          "transaction_id": {
-            "type": "string",
-            "title": "Transaction Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "occurrence_key",
-          "transaction_id"
-        ],
-        "title": "SubscriptionOccurrenceBindingResponse"
-      },
       "SubscriptionOccurrenceListResponse": {
         "properties": {
           "items": {
@@ -53014,14 +53944,17 @@
           },
           "start_date": {
             "type": "string",
+            "format": "date",
             "title": "Start Date"
           },
           "end_date": {
             "type": "string",
+            "format": "date",
             "title": "End Date"
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           }
         },
@@ -53054,6 +53987,7 @@
           },
           "due_date": {
             "type": "string",
+            "format": "date",
             "title": "Due Date"
           },
           "amount": {
@@ -53101,31 +54035,6 @@
           "tags"
         ],
         "title": "SubscriptionOccurrenceResponse"
-      },
-      "SubscriptionPauseIntervalResponse": {
-        "properties": {
-          "paused_from": {
-            "type": "string",
-            "title": "Paused From"
-          },
-          "resumed_on": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resumed On"
-          }
-        },
-        "type": "object",
-        "required": [
-          "paused_from",
-          "resumed_on"
-        ],
-        "title": "SubscriptionPauseIntervalResponse"
       },
       "SubscriptionRecurringReviewDetails": {
         "properties": {
@@ -53248,11 +54157,11 @@
             "title": "Currency"
           },
           "schedule": {
-            "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
+            "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
           },
           "schedule_revisions": {
             "items": {
-              "$ref": "#/components/schemas/SubscriptionScheduleRevisionResponse"
+              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse"
             },
             "type": "array",
             "title": "Schedule Revisions"
@@ -53260,7 +54169,8 @@
           "next_due_date": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -53295,20 +54205,21 @@
           },
           "occurrence_bindings": {
             "items": {
-              "$ref": "#/components/schemas/SubscriptionOccurrenceBindingResponse"
+              "$ref": "#/components/schemas/vestry__presentation__schemas__financial_wire__SubscriptionOccurrenceBindingResponse"
             },
             "type": "array",
             "title": "Occurrence Bindings"
           },
           "pause_intervals": {
             "items": {
-              "$ref": "#/components/schemas/SubscriptionPauseIntervalResponse"
+              "$ref": "#/components/schemas/vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse"
             },
             "type": "array",
             "title": "Pause Intervals"
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "version": {
@@ -53317,10 +54228,12 @@
           },
           "created_at": {
             "type": "string",
+            "format": "date-time",
             "title": "Created At"
           },
           "updated_at": {
             "type": "string",
+            "format": "date-time",
             "title": "Updated At"
           },
           "category_id": {
@@ -53410,57 +54323,6 @@
           "timezone"
         ],
         "title": "SubscriptionScheduleInput"
-      },
-      "SubscriptionScheduleRevisionResponse": {
-        "properties": {
-          "revision_id": {
-            "type": "string",
-            "title": "Revision Id"
-          },
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "quarterly",
-              "yearly"
-            ],
-            "title": "Frequency"
-          },
-          "effective_from": {
-            "type": "string",
-            "title": "Effective From"
-          },
-          "effective_until": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective Until"
-          },
-          "timezone": {
-            "type": "string",
-            "title": "Timezone"
-          },
-          "subscription_date": {
-            "type": "string",
-            "title": "Subscription Date"
-          }
-        },
-        "type": "object",
-        "required": [
-          "revision_id",
-          "frequency",
-          "effective_from",
-          "effective_until",
-          "timezone",
-          "subscription_date"
-        ],
-        "title": "SubscriptionScheduleRevisionResponse"
       },
       "SubscriptionUpdateRequest": {
         "properties": {
@@ -53567,6 +54429,56 @@
           "model_mode"
         ],
         "title": "SuggestionSettings"
+      },
+      "TableProfile": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "title": "Format"
+          },
+          "columns": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Columns"
+          },
+          "row_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Count"
+          },
+          "read_options": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Read Options"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "format"
+        ],
+        "title": "TableProfile"
       },
       "TargetBalancePreviewRequest": {
         "properties": {
@@ -54258,7 +55170,7 @@
               }
             ],
             "title": "Currency",
-            "description": "Account currency for a same-currency write"
+            "description": "Currency of amount. When different from the account currency, the ledger preserves the original amount and resolves dated FX settlement. Provide settled_amount for an actual recorded settlement."
           },
           "entry_kind": {
             "anyOf": [
@@ -54270,7 +55182,7 @@
               }
             ],
             "title": "Entry Kind",
-            "description": "Journal entry kind for journal-backed writes"
+            "description": "Optional journal kind. Omit to derive purchase/income/transfer and foreign_purchase/fx_exchange from type and currencies."
           },
           "original_amount": {
             "anyOf": [
@@ -54315,7 +55227,7 @@
               }
             ],
             "title": "Settled Amount",
-            "description": "Settled account-currency amount recorded on postings"
+            "description": "Actual account-currency settlement. Required for transfers between different account currencies; it is the received destination amount. For an expense/income, omission uses the dated reference FX rate."
           },
           "settled_currency": {
             "anyOf": [
@@ -54452,15 +55364,14 @@
           "notes": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 1000
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Notes",
-            "description": "Optional notes"
+            "description": "Full source/user notes, preserved with the journal revision"
           },
           "idempotency_key": {
             "anyOf": [
@@ -54475,17 +55386,6 @@
             ],
             "title": "Idempotency Key",
             "description": "Retry-safe write key. Reusing the key with the same payload returns the original transaction; a different payload is rejected."
-          },
-          "import_source": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TransactionImportSource"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Original source occurrence; merged transfers retain both sides"
           }
         },
         "additionalProperties": false,
@@ -54793,6 +55693,7 @@
           },
           "as_of": {
             "type": "string",
+            "format": "date",
             "title": "As Of"
           },
           "scope_fingerprint": {
@@ -54858,63 +55759,6 @@
         ],
         "title": "TransactionDeleteResponse",
         "description": "Response schema for transaction deletion."
-      },
-      "TransactionImportSource": {
-        "properties": {
-          "provider": {
-            "type": "string",
-            "maxLength": 48,
-            "minLength": 1,
-            "pattern": "^[a-z0-9_-]+$",
-            "title": "Provider"
-          },
-          "external_id": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "External Id"
-          },
-          "destination_external_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Destination External Id",
-            "description": "The destination-side source occurrence of a merged transfer"
-          },
-          "record_kind": {
-            "type": "string",
-            "enum": [
-              "transaction",
-              "balance_adjustment"
-            ],
-            "title": "Record Kind",
-            "default": "transaction"
-          },
-          "balance_effect": {
-            "type": "string",
-            "enum": [
-              "movement",
-              "backfill"
-            ],
-            "title": "Balance Effect",
-            "description": "Backfill requires approved preservation of dated balances; ordinary movement changes balances.",
-            "default": "movement"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "provider",
-          "external_id"
-        ],
-        "title": "TransactionImportSource"
       },
       "TransactionListResponse": {
         "properties": {
@@ -55431,6 +56275,17 @@
             "type": "string",
             "title": "Description"
           },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
           "date": {
             "type": "string",
             "format": "date",
@@ -55811,6 +56666,17 @@
           "description": {
             "type": "string",
             "title": "Description"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
           },
           "date": {
             "type": "string",
@@ -56254,6 +57120,17 @@
             ],
             "title": "Description"
           },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
           "date": {
             "anyOf": [
               {
@@ -56631,13 +57508,6 @@
           "type": {
             "type": "string",
             "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
           }
         },
         "type": "object",
@@ -56663,10 +57533,9 @@
           },
           "inputs": {
             "items": {
-              "$ref": "#/components/schemas/DerivationInputObservation"
+              "$ref": "#/components/schemas/EvidenceDerivationInput"
             },
             "type": "array",
-            "minItems": 1,
             "title": "Inputs"
           },
           "precision": {
@@ -57322,6 +58191,105 @@
           "body"
         ],
         "title": "WikiWrite"
+      },
+      "vestry__presentation__schemas__financial_wire__SubscriptionOccurrenceBindingResponse": {
+        "properties": {
+          "occurrence_key": {
+            "type": "string",
+            "title": "Occurrence Key"
+          },
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "occurrence_key",
+          "transaction_id"
+        ],
+        "title": "SubscriptionOccurrenceBindingResponse"
+      },
+      "vestry__presentation__schemas__financial_wire__SubscriptionScheduleRevisionResponse": {
+        "properties": {
+          "revision_id": {
+            "type": "string",
+            "title": "Revision Id"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "quarterly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "effective_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Until"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "subscription_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Subscription Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision_id",
+          "frequency",
+          "effective_from",
+          "effective_until",
+          "timezone",
+          "subscription_date"
+        ],
+        "title": "SubscriptionScheduleRevisionResponse"
+      },
+      "vestry__presentation__schemas__subscriptions__SubscriptionPauseIntervalResponse": {
+        "properties": {
+          "paused_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Paused From"
+          },
+          "resumed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumed On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paused_from",
+          "resumed_on"
+        ],
+        "title": "SubscriptionPauseIntervalResponse"
       }
     }
   }

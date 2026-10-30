@@ -38,7 +38,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from vestry.logging import get_logger
-from vestry.runtime.transcript_items import AttributionFrontierItem
 
 if TYPE_CHECKING:
     import asyncpg
@@ -420,16 +419,20 @@ class ChatRunEventStore:
             "attribution_frontier",
             None,
         )
-        frontier_payload = (
-            AttributionFrontierItem(
-                run_id=run_id,
-                snapshot=attribution_frontier,
-            ).model_dump(mode="json")
-            if attribution_frontier is not None
-            else None
-        )
-
         await self._lock_run_lifecycle(conn, run_id=run_id)
+        frontier_payload = None
+        if attribution_frontier is not None:
+            from vestry.infrastructure.runtime_store.attribution_records import (
+                append_snapshot,
+                snapshot_frontier,
+            )
+
+            await append_snapshot(conn, attribution_frontier, user_id=user_id)
+            frontier_payload = {
+                "type": "attribution_frontier",
+                "run_id": run_id,
+                "snapshot": snapshot_frontier(attribution_frontier),
+            }
         existing_terminals = await self._terminal_records_on_connection(
             conn,
             run_id=run_id,
@@ -891,7 +894,18 @@ class ChatRunEventStore:
             sql += f" LIMIT ${len(params)}"
         async with self._memory._connection() as conn:
             rows = await conn.fetch(sql, *params)
-        return [self.record_from_row(row) for row in rows]
+            records = [self.record_from_row(row) for row in rows]
+            from vestry.infrastructure.runtime_store.attribution_records import (
+                load_snapshot,
+            )
+
+            for record in records:
+                if record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER:
+                    snapshot = await load_snapshot(
+                        conn, record.event["snapshot"], user_id=record.user_id
+                    )
+                    record.event["snapshot"] = snapshot.model_dump(mode="json")
+        return records
 
     async def latest_session_seq(
         self,
@@ -1018,7 +1032,24 @@ class ChatRunEventStore:
     @staticmethod
     def _event_payload(event: RuntimeStreamEvent | Any) -> dict[str, Any]:
         if hasattr(event, "model_dump"):
-            payload = event.model_dump(mode="json", exclude_none=True)
+            # Source scope and field definitions belong to the canonical proof;
+            # live evidence carries its identities, values and presentation.
+            exclude = (
+                {
+                    "added": {
+                        "__all__": {
+                            "item": {
+                                "metadata": {"scope_payload", "field_origins"}
+                            }
+                        }
+                    }
+                }
+                if getattr(event, "event", None) == "evidence_frontier_updated"
+                else None
+            )
+            payload = event.model_dump(
+                mode="json", exclude_none=True, exclude=exclude
+            )
             if payload.get("event") in {
                 "assistant_message_started",
                 "assistant_message_delta",

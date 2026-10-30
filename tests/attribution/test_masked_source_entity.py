@@ -81,43 +81,6 @@ def _snapshot(*, last4="5678", network=None, literal_name=False):
     return run.freeze()
 
 
-@pytest.mark.parametrize("name", ["iPhone 18 购机分期", "Example 18 服务合约"])
-def test_typed_record_name_identifies_product_digits_without_hiding_quantities(name):
-    run = AttributionRun.open(run_id="product-name", session_id="names")
-    run.ingest_tool_result(
-        call_id="record",
-        tool_name="ledger",
-        drafts=(
-            EvidenceDraft(
-                source="ledger",
-                kind="fact",
-                label="Record name",
-                display_value=name,
-                literal=CanonicalLiteral(
-                    datatype="string",
-                    lexical_value=name,
-                    semantic_key=LiteralSemanticKey(
-                        field_id="name", entity_id="record:1"
-                    ),
-                ),
-                source_revision="record-v1",
-                locator="items.0.name",
-            ),
-        ),
-    )
-    prefix = name.split(" 18 ")[0]
-    text = f"{prefix} 18 尚余 18 期, 每月 18 HKD; {prefix} 19, {prefix} 180。"
-    quantities = parse_visible_quantities(
-        text, entity_names=source_entity_names(run.freeze().evidence)
-    )
-    assert [text[item.start : item.end] for item in quantities] == [
-        "18 期",
-        "18 HKD",
-        "19",
-        "180",
-    ]
-
-
 @pytest.mark.parametrize("table", [False, True])
 @pytest.mark.parametrize(
     ("suffix", "bare"),
@@ -136,7 +99,7 @@ def test_source_identity_crosses_inline_leaves_but_not_claims(table, suffix, bar
     if table:
         # A newline starts a distinct row/claim rather than extending the name.
         text = "| Account |\n| --- |\n| " + text.replace(".\n\n", " |\n| ") + " |"
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=text, snapshot=snapshot, visibility="user"
     )
     issues, quantities = binding_target_analysis(
@@ -203,6 +166,50 @@ def test_mask_requires_a_canonical_source_last4_string(last4):
         q.surface
         for q in parse_visible_quantities("Example Card(…5678)", entity_names=names)
     ) == ("5678",)
+
+
+@pytest.mark.parametrize("quote", [("「", "」"), ("『", "』"), ('"', '"'), ("“", "”")])
+def test_quoted_source_name_fragment_is_not_a_financial_number(quote):
+    names = ("Reconciliation · Example Card(5678)",)
+    text = f"{quote[0]}Example Card(5678){quote[1]} changed by 5678 HKD."
+    assert tuple(
+        q.surface for q in parse_visible_quantities(text, entity_names=names)
+    ) == ("5678 HKD",)
+    for different in ("Other Card(5678)", "Example Card(9012)", "5678 HKD", "5678"):
+        assert parse_visible_quantities(
+            f"{quote[0]}{different}{quote[1]}", entity_names=names
+        )
+
+
+def test_quoted_name_fragment_retains_the_same_source_witness_after_closure():
+    run = AttributionRun.open(run_id="qualified-name", session_id="qualified-name")
+    run.ingest_tool_result(
+        call_id="source",
+        tool_name="vql",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Account name",
+                display_value="Reconciliation · Example Card(5678)",
+                source_revision="source",
+                locator="account.name",
+                literal=CanonicalLiteral(
+                    datatype="string",
+                    lexical_value="Reconciliation · Example Card(5678)",
+                    semantic_key=LiteralSemanticKey(
+                        field_id="name", entity_id="account"
+                    ),
+                ),
+                metadata={"account_name": "Reconciliation · Example Card(5678)"},
+            ),
+        ),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown="The label contains 「Example Card(5678)」.", evidence=run.freeze()
+    )
+    assert answer.attribution.evidence
+    assert not GuardianAgent().validate(answer).issues
 
 
 @pytest.mark.parametrize("text", ["Other Card(...5678)", "Other Card(••5678)"])
@@ -276,7 +283,7 @@ def test_network_identity_across_value_leaf_has_exact_source_scope(table, suffix
     text = f"[Example Card](value:v2){suffix}"
     if table:
         text = "| Account |\n| --- |\n| " + text.replace(".\n\n", " |\n| ") + " |"
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=text, snapshot=snapshot, visibility="user"
     )
     _, quantities = binding_target_analysis(
@@ -378,7 +385,7 @@ def test_account_value_leaf_cannot_borrow_another_same_name_source(
     include_other, prefix, tail
 ):
     snapshot = _same_name_accounts(include_other=include_other)
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=f"[Example Card](value:v1)({prefix}{tail})",
         snapshot=snapshot,
         visibility="user",
@@ -402,7 +409,7 @@ def test_other_same_claim_account_cannot_authorize_wrong_or_missing_owner(
     prefix,
 ):
     snapshot = _same_name_accounts(owner_metadata=owner_metadata)
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=f"[Example Card](value:v1)({prefix}2222) and "
         f"[Example Card](value:v2)({prefix}2222)",
         snapshot=snapshot,
@@ -429,7 +436,7 @@ def test_other_same_claim_account_cannot_authorize_wrong_or_missing_owner(
 )
 def test_inline_ordinal_shape_is_not_a_real_line_start(include_other, text):
     snapshot = _same_name_accounts(include_other=include_other)
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=text, snapshot=snapshot, visibility="user"
     )
     _, quantities = binding_target_analysis(
@@ -453,7 +460,7 @@ def test_inline_ordinal_shape_is_not_a_real_line_start(include_other, text):
 )
 def test_actual_line_start_ordinals_survive_inline_and_break_context(text):
     snapshot = _same_name_accounts()
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=text, snapshot=snapshot, visibility="user"
     )
     _, quantities = binding_target_analysis(

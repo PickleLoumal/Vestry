@@ -24,7 +24,6 @@ from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolHandler,
 )
-from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
     ToolOutcome,
@@ -631,7 +630,8 @@ class ToolSchedulerV2:
         outcome = raw_result.outcome
         # One diagnostic per invocation, including handled failures that let the
         # model continue. Keep live exceptions here, outside durable tool data.
-        canonical_output = outcome.canonical_payload()
+        public_output = outcome.public_payload()
+        canonical_output = public_output if outcome.has_canonical_output else None
         failure_details = {}
         if outcome.kind is not ToolOutcomeKind.SUCCEEDED and isinstance(
             canonical_output, Mapping
@@ -696,7 +696,6 @@ class ToolSchedulerV2:
             self._record_discovery_grants(raw_result.call, outcome)
 
         summary = outcome.summary
-        public_output = outcome.public_payload()
         event_output = public_output
         results = (
             raw_result.call.tool_def.results
@@ -1006,34 +1005,18 @@ def _execution_group_for_call(
     group: tuple[BufferedToolCall, ...],
     call: BufferedToolCall,
 ) -> SchedulerExecutionGroup | None:
-    """Describe the user-visible batch without counting hidden runtime calls."""
+    """Describe the user-visible execution batch."""
 
     if not group:
         raise ValueError("execution group cannot be empty")
-    visible_group = tuple(
-        candidate
-        for candidate in group
-        if not is_user_hidden_tool_call(
-            tool_name=candidate.effective_tool_name,
-            arguments=candidate.arguments,
-        )
-    )
-    if len(visible_group) <= 1:
+    if len(group) <= 1:
         return None
-    try:
-        index = visible_group.index(call)
-    except ValueError as exc:  # pragma: no cover - internal invariant guard
-        if call in group:
-            return None
-        raise ValueError("tool call does not belong to execution group") from exc
-    is_parallel = len(group) > 1
-    if not is_parallel:
-        return None
+    index = group.index(call)
     return SchedulerExecutionGroup(
-        id=f"tool-group:{visible_group[0].call_id}",
+        id=f"tool-group:{group[0].call_id}",
         mode="parallel",
         index=index,
-        size=len(visible_group),
+        size=len(group),
     )
 
 

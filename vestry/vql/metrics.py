@@ -1,0 +1,232 @@
+"""Native scalar composition of named relations, with input scopes intact.
+
+The query planner owns dependencies and single-row selection. PostgreSQL owns
+execution; the quantity algebra binds meaning and independent proof edges.
+"""
+
+from uuid import uuid4
+
+from vestry.attribution.contracts import (
+    CanonicalLiteral,
+    EvidenceDerivationInput,
+    LiteralSemanticKey,
+)
+from vestry.attribution.financial_evidence import format_quantity
+from vestry.attribution.formula_semantics import (
+    declared_quantity_signature,
+)
+from vestry.attribution.scope import scope_fingerprint
+from vestry.attribution.semantic_context import aggregate_context, derivation_origin
+from vestry.attribution.tool_evidence import (
+    EvidenceObservation,
+    VerifiableDerivationObservation,
+)
+from vestry.vql.quantity_types import field_quantity_shape, resolved_shape
+
+
+def bind_metric(metric, items, observations, output, value, quantity_type, coordinates):
+    operands = []
+    scopes = {}
+    source_paths = []
+    for name, selector in metric.bound.operands.items():
+        source = items[selector.source]
+        row = next(iter(source["rows"]), None)
+        original = observations.get(row["cells"].get(selector.field)) if row else None
+        if (
+            value is None
+            and row is not None
+            and (
+                original is None
+                or (
+                    original.literal is not None and original.literal.datatype == "null"
+                )
+            )
+        ):
+            # A selected row retains its NULL witness or missing field. Empty
+            # selections have no row to project and keep their scope below.
+            return {
+                **_field_projection(
+                    source, selector.field, original.locator if original else None
+                ),
+                "columns": {
+                    "value": {
+                        **resolved_shape(quantity_type.shape, coordinates),
+                        "nullable": True,
+                    }
+                },
+            }
+        if value is not None and (original is None or original.numeric_value is None):
+            raise ValueError(f"Metric input {name!r} is not an available quantity")
+        if original is not None:
+            operands.append(original)
+        metadata = original.metadata if original is not None else {}
+        scope = metadata.get("scope_payload") or source["scope"]
+        if scope.get("scope_kind") == "named_metric":
+            scopes.update(scope["inputs"])
+        else:
+            # The derivation edges own expression topology. A scope owns the
+            # original selections, not recursively copied parent calculations.
+            # Reuse the producer's identity; do not hash each operand again.
+            identity = (
+                metadata.get("source_identity")
+                or metadata.get("scope_fingerprint")
+                or (original.locator if original is not None else source["result_id"])
+            )
+            scopes.setdefault(
+                f"{identity}:{selector.field}",
+                {
+                    "field": selector.field,
+                    "meaning": source["meaning"],
+                    "scope": scope,
+                },
+            )
+        source_paths.extend(source["source_paths"])
+    expression = metric.bound.expression
+    # NULL is a SQL result with its selected input scopes, not a fabricated
+    # numeric operand. Its type comes from the compiled expression.
+    shape = (
+        resolved_shape(quantity_type.shape, coordinates)
+        if value is None
+        else quantity_type.instantiate(
+            [
+                field_quantity_shape(
+                    items[operand.source],
+                    items[operand.source]["rows"][0],
+                    operand.field,
+                    observations,
+                )
+                for operand in metric.bound.operands.values()
+            ]
+        )
+    )
+    unit, currency, per_unit = (
+        shape.get(key) for key in ("unit", "currency", "per_unit")
+    )
+    if value is not None:
+        _, unit, currency, per_unit, _ = declared_quantity_signature(
+            unit=shape.get("unit") or "1",
+            currency=shape.get("currency"),
+            per_unit=shape.get("per_unit"),
+        )
+    measure = shape.get("measure")
+    if expression == "x0" and metric.scenario_id is None and operands:
+        selector = next(iter(metric.bound.operands.values()))
+        return _field_projection(
+            items[selector.source], selector.field, operands[0].locator
+        )
+    ledger_ids = {
+        s["scope"].get("ledger_id")
+        for s in scopes.values()
+        if s["scope"].get("ledger_id")
+    }
+    if len(ledger_ids) > 1:
+        raise ValueError("Metric inputs belong to different ledgers")
+    scope = {
+        "scope_kind": "named_metric",
+        "ledger_id": next(iter(ledger_ids), None),
+        "expression": metric.expression,
+        "inputs": scopes,
+        **({"scenario_id": metric.scenario_id} if metric.scenario_id else {}),
+    }
+    identity = scope_fingerprint(scope)
+    scope_locator = f"derived_scopes.{metric.name}.0"
+    output.setdefault("derived_scopes", {})[metric.name] = [
+        {"scope_payload": scope, "scope_fingerprint": identity}
+    ]
+    output.setdefault("derived", {})[metric.name] = [
+        {"value": str(value) if value is not None else None}
+    ]
+    locator = f"derived.{metric.name}.0.value"
+    partial = any(o.metadata.get("is_partial", False) for o in operands) or any(
+        items[i.source]["coverage"] != "complete"
+        for i in metric.bound.operands.values()
+    )
+    observations[locator] = EvidenceObservation(
+        source="calc",
+        source_authority="current_run_derivation",
+        **derivation_origin(operands, scenario_id=metric.scenario_id),
+        **({"semantic_role": "formula_constant"} if not metric.bound.operands else {}),
+        label=metric.name,
+        locator=locator,
+        numeric_value=value,
+        literal=CanonicalLiteral(
+            datatype="null",
+            lexical_value="null",
+            semantic_key=LiteralSemanticKey(
+                field_id=metric.name,
+                entity_id=identity,
+                scenario_id=metric.scenario_id,
+            ),
+        )
+        if value is None
+        else None,
+        unit=unit,
+        currency=currency,
+        per_unit=per_unit,
+        measure=measure,
+        display_value="null"
+        if value is None
+        else format_quantity(
+            value, unit, currency=currency, per_unit=per_unit, measure=measure
+        ),
+        calculation_method=metric.expression,
+        derivation=VerifiableDerivationObservation(
+            expression=expression,
+            precision=38,
+            inputs=tuple(EvidenceDerivationInput(locator=o.locator) for o in operands),
+        )
+        if len(operands) == len(metric.bound.operands)
+        and all(o.numeric_value is not None for o in operands)
+        else None,
+        metadata={
+            **aggregate_context(operands, scenario_id=metric.scenario_id),
+            "scope_payload": scope,
+            "scope_fingerprint": identity,
+            "source_scope_locator": scope_locator,
+            "selection_kind": "named_metric",
+            "operand_count": len(metric.bound.operands),
+            "is_partial": partial,
+            **({"value_state": "undefined"} if value is None else {}),
+        },
+    )
+    return {
+        "rows": [{"key": identity, "cells": {"value": locator}}],
+        "source_paths": list(dict.fromkeys(source_paths)),
+        "columns": {
+            "value": {
+                "type": "quantity",
+                "label": metric.name,
+                "description": metric.expression,
+                "unit": unit,
+                "currency": currency,
+                "per_unit": per_unit,
+                "measure": measure,
+                **({"nullable": True} if value is None else {}),
+            }
+        },
+        "default_columns": ["value"],
+        "grain": [],
+        "meaning": (
+            "Scalar expression over named selections; "
+            "each input retains its own selection and time scope."
+        ),
+        "availability": "partial" if partial else "available",
+        "coverage": "partial" if partial else "complete",
+        "scope": scope,
+    }
+
+
+def _field_projection(source, field, locator):
+    """A renamed existing field is the same fact, not another calculation."""
+    return {
+        **source,
+        "result_id": uuid4().hex,
+        "rows": [
+            {
+                "key": source["rows"][0]["key"],
+                "cells": {"value": locator} if locator is not None else {},
+            }
+        ],
+        "columns": {"value": dict(source["columns"][field])},
+        "default_columns": ["value"],
+    }

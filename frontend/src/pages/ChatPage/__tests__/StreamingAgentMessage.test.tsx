@@ -1,7 +1,12 @@
 import { answerPresentation } from '@/components/widgets/answerPresentation'
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { StreamingAgentMessage, splitStreamingMarkdown } from '../StreamingAgentMessage'
+import { StreamingAgentMessage, splitStreamingMarkdown as parseBlocks } from '../StreamingAgentMessage'
+const splitStreamingMarkdown = (markdown: string) => {
+  const result = parseBlocks(markdown)
+  return { completed: result.completed.map(block => block.markdown), pending: result.pending?.markdown ?? null }
+}
+
 
 describe('StreamingAgentMessage', () => {
   afterEach(() => vi.useRealTimers())

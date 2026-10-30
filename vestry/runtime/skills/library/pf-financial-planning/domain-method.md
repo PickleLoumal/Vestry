@@ -1,79 +1,63 @@
 # Financial planning domain method
 
-## Scope and required inputs
+## Wealth strategy
 
-Define whether the plan covers a household, a business, or linked but separately
-reported scopes. Fix the planning date, base currency, horizon, cash-flow cadence,
-goals, constraints, tax timing, reserve policy, and minimum cash floor. Separate
-actuals, commitments, planned amounts, and assumptions.
+Develop a strategy for the life the user wants to finance. Identify what most
+limits their choices and which change would create the greatest lasting benefit.
+Connect current assets and liabilities with future earning capacity, lifestyle
+commitments, goal deadlines and risk capacity. Explain the economic mechanism
+behind the central judgment.
 
-## Canonical domain definitions
+Compare the relevant ways to improve that position: growing income, preserving
+productive capacity, reshaping spending, financing efficiently, allocating
+capital and changing goal timing. Evaluate expenditures by the experience,
+capability and flexibility they purchase. Relate income concentration and
+stability to the cash buffer and investment risk the user can carry.
 
-- Household and business are separate scopes; transfers between them appear once
-  in each standalone view with opposite signs and eliminate in the combined view.
-- Actual, committed, planned, forecast, and scenario cash flows remain distinct.
-- Emergency reserve, operating float, tax reserve, goal balances, and available
-  funding cannot reuse the same asset.
-- Nominal cash flows use nominal rates; real cash flows use real rates. A target
-  gap is the unfunded amount after existing dedicated assets, not gross target size.
+Connect the most consequential findings to actionable choices. Distinguish gains
+available through better allocation from gains requiring a change in earning
+capacity. Explain which approach best fits the user's priorities, its opportunity
+cost, what to do first and which observable developments would change that
+choice. Let the decision determine the answer's structure and depth.
 
-## Ordered analysis workflow
+## Financial basis
 
-1. Reconcile opening liquid assets, liabilities, recurring income, recurring
-   expenses, debt service, taxes, and known one-time flows.
-2. Construct a period cash schedule: `ending cash = opening cash + inflows -
-   outflows + financing/transfers`. A business-to-household transfer appears in
-   both scopes with opposite signs and only once in the combined view.
-3. Normalize irregular annual or quarterly obligations into the periods when they
-   are actually payable; do not smooth them out of the cash-floor calculation.
-4. Where a plan exists, compare it with actuals on a matched basis, preserving
-   uncategorized or unplanned items.
+Current balances describe resources; obligations describe commitments.
+`financial.estimate` supplies user-confirmed planning estimates, recorded
+history supplies observed behavior, and `budget.history` supplies completed-month
+comparisons. Carry their dates, coverage and actual, planned or scenario basis
+into each comparison. Partial records retain their covered period.
 
-Select the measures the question requires. Household measures may include
-savings, reserve coverage, debt service and goal funding; business measures may
-include contribution margin, break-even revenue, working capital and operating
-runway. Essential/discretionary, fixed/variable and one-time/recurring splits
-require supporting records or user confirmation. Category names and unusually
-large monthly totals alone do not establish them. Without that detail, use the
-recorded aggregate baseline and label exclusions as hypothetical scenarios.
+Build an observed base case with the ledger's dates and coverage. Derive
+alternative interpretations and proposed choices as named scenarios from that
+base, carrying changed inputs through every dependent amount. A comparison
+takes its measured value, configured rule and gap from one matched scope; a
+decision package uses one scenario's capital and cash flows throughout. Explain
+the resulting choice and the assumptions on which it depends.
 
-## Formulas and decision rules
+Keep household and business scopes identifiable. Transfers appear with opposite
+signs in their separate views and eliminate in the combined view. Express
+cross-currency comparisons at dated rates and match nominal or real assumptions
+to the corresponding cash flows. Apply current jurisdiction-specific tax inputs
+when they affect the decision.
 
-```text
-ending_cash = opening_cash + inflows - outflows + financing_and_transfers
-net_cash_flow = inflows - outflows
-budget_variance = actual - plan
-reserve_coverage_months = eligible_reserve / essential_monthly_outflow
-target_gap = target_amount - dedicated_assets_at_target_date
-contribution_margin = (revenue - variable_cost) / revenue
-break_even_units = fixed_cost / contribution_per_unit
-```
+## Funding and timing
 
-Use amount variance when the plan denominator is zero. Report the first period
-below the minimum cash floor rather than dividing by a changing average burn.
+For a financial projection, allocate opening capital across reserves, operating
+cash, obligations and goals; the remainder is investable capital. Calculate
+recurring income less the package's spending,
+then the surplus remaining after all proposed goal contributions. Compare each
+goal's required contribution with its available funding as a calculated gap,
+alongside its other configured criteria. Sum itemized spending changes into the
+package's total change and resulting savings rate. Interpret those same results
+when recommending the package and its sequence.
 
-## Validation and reconciliation
-
-- Opening plus net flows must equal closing cash for every period; business and
-  household transfers must eliminate in the combined view.
-- Reserve, goal, and operating balances must not double count the same asset.
-- Match nominal cash flows with nominal growth/discount rates and real cash flows
-  with real rates. Convert currencies only with dated evidence.
-- Goal contributions plus other uses must fit the available cash flow and every
-  business/household transfer must eliminate in the combined view.
-
-## Scenario interpretation and limitations
-
-For a target funding calculation, establish the amount, deadline, dedicated
-balance, required periodic contribution, funding source, and priority relative to
-other targets. Compute the gap from the current baseline, not from gross income.
-Where uncertainty can change the choice, model cases by changing explicit drivers
-such as income, collection timing, inflation, interest rate, large expenses,
-hiring, owner draw, or goal date.
-If two goals compete for the same cash, show the allocation trade-off rather than
-funding both independently.
-
-A scenario changes explicit drivers and preserves every cash/transfer relationship.
-Historical averages do not guarantee future income, inflation, collections, or
-returns. Tax effects require current jurisdiction-specific evidence; missing timing
-or rule inputs remain assumptions or unavailable.
+Match each allocation's liquidity and risk to when the money is needed. Put
+recurring obligations into the cash schedule when payable; monthly equivalents
+serve cost comparisons. Relate the reserve to the spending and income risks it
+covers. Project growth from the allocated investment capital and contributions.
+Compare changes in income, return, spending or deadline using the same model.
+Evaluate debt settlement by comparing future payments, fees and refunds under
+continued repayment and early settlement. Historical financing cost describes
+the contract; the difference between the two future cash schedules is the
+benefit available from acting today.

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
+
+from vestry.ledger.business_date import ledger_business_date
 
 
 class CashFlowWindowMode(StrEnum):
@@ -205,3 +207,89 @@ class CalendarMonthComparisonWindow:
             if self.period_state is CalendarMonthPeriodState.COMPLETE
             else "calendar_month_to_date"
         )
+
+
+def resolve_period_bounds(
+    *,
+    period: str,
+    start_date: str | None,
+    end_date: str | None,
+    as_of: date | None = None,
+) -> tuple[date | None, date | None, str]:
+    if start_date and end_date:
+        return (
+            date.fromisoformat(start_date),
+            date.fromisoformat(end_date),
+            f"{start_date}_to_{end_date}",
+        )
+    if start_date:
+        return date.fromisoformat(start_date), None, f"from_{start_date}"
+    if end_date:
+        return None, date.fromisoformat(end_date), f"until_{end_date}"
+
+    today = as_of or ledger_business_date()
+    normalized = (period or "last_month").strip().lower()
+    if normalized == "all_time":
+        return None, today, "all_time"
+    period_parts = normalized.split("_")
+    if (
+        len(period_parts) == 3
+        and period_parts[0] == "last"
+        and period_parts[2] == "months"
+    ):
+        try:
+            month_count = int(period_parts[1])
+        except ValueError:
+            month_count = 0
+        if month_count > 0:
+            window = CashFlowWindow.resolve(
+                mode=CashFlowWindowMode.TRAILING_MONTHS,
+                months=month_count,
+                as_of=today,
+            )
+            return (
+                window.start_date,
+                window.end_date,
+                f"last_{month_count}_months",
+            )
+    if (
+        len(period_parts) == 4
+        and period_parts[0] == "last"
+        and period_parts[2:] == ["complete", "months"]
+    ):
+        try:
+            month_count = int(period_parts[1])
+        except ValueError:
+            month_count = 0
+        if month_count > 0:
+            window = CashFlowWindow.resolve(
+                mode=CashFlowWindowMode.COMPLETE_MONTHS,
+                months=month_count,
+                as_of=today,
+            )
+            return (
+                window.start_date,
+                window.end_date,
+                f"last_{month_count}_complete_months",
+            )
+    if normalized == "ytd":
+        return date(today.year, 1, 1), today, "ytd"
+    if normalized == "this_month":
+        start = date(today.year, today.month, 1)
+        return start, today, "this_month"
+    if normalized == "last_year":
+        return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31), "last_year"
+    if normalized == "last_month":
+        start_of_this_month = date(today.year, today.month, 1)
+        last_day_prev_month = start_of_this_month - timedelta(days=1)
+        start_prev_month = date(
+            last_day_prev_month.year,
+            last_day_prev_month.month,
+            1,
+        )
+        return start_prev_month, last_day_prev_month, "last_month"
+    raise ValueError(
+        "Unsupported period token. Use last_month, this_month, ytd, "
+        "last_<N>_months, last_<N>_complete_months, last_year, all_time, "
+        "or provide start_date/end_date."
+    )

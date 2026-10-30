@@ -27,14 +27,9 @@ from vestry.runtime.skills.registry import SkillRegistry
 _GOLDEN = Path(__file__).parent / "golden" / "tools_registry_snapshot.json"
 
 
-class _FakeQuant:  # handlers are never invoked; only captured by closures
-    pass
-
-
 def _build_registry():
     return compile_tool_execution_snapshot(
         create_tool_registry(
-            quant_agent=_FakeQuant(),
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
             web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
@@ -151,20 +146,18 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     by_name = {tool.name: tool for tool in registry.tool_defs}
 
     assert by_name["Skill"].display.capability_kind == "skill"
-    assert by_name["ledger_transactions_query"].display.capability_kind == "read"
+    assert {"vql", "vql_write"}.isdisjoint(by_name)
     assert by_name["web_search"].display.capability_kind == "search"
     for name in ("analysis_exec", "analysis_write"):
         assert by_name[name].display.capability_kind == "command"
-    assert by_name["quant_get_expenses"].display.capability_kind == "analysis"
-    # These lookup tools used to inherit proposal semantics merely because they
-    # were returned by the same factory. Their contract must reflect what they
-    # actually do, not which Python list happened to contain them.
-    assert by_name["budget_get_plan"].display.capability_kind == "read"
-    assert by_name["budget_get_plan"].display.interaction_kind == "none"
-    assert by_name["subscription_search"].display.capability_kind == "search"
-    assert by_name["subscription_search"].display.interaction_kind == "none"
+    assert by_name["market_quote_history"].display.capability_kind == "analysis"
+    assert {
+        "quant_get_expenses",
+        "subscription_search",
+        "bookkeeping_suggest_defaults",
+    }.isdisjoint(by_name)
 
-    proposal = by_name["propose_transaction"].display
+    proposal = by_name["vql_propose"].display
     assert proposal.capability_kind == "action"
     assert proposal.interaction_kind == "proposal"
     assert proposal.activity_surface == "work"
@@ -219,7 +212,8 @@ def test_every_model_capability_has_exactly_one_supported_addressing_path(unlimi
         for tool in registry.provider_tools()
         if tool.get("type") == "function"
     }
-    assert {"tool_search", "use_tool"}.issubset(provider_function_names)
+    assert "tool_search" in provider_function_names
+    assert "use_tool" not in provider_function_names
 
     for tool_def in registry.tool_defs:
         if not is_tool_admitted(tool_def, registry.request):
@@ -247,69 +241,43 @@ def test_every_model_capability_has_exactly_one_supported_addressing_path(unlimi
 
 def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     registry = _build_registry()
-    by_name = {tool.name: tool.render_tool() for tool in registry.tool_defs}
     defs_by_name = {tool.name: tool for tool in registry.tool_defs}
 
-    upcoming_description = by_name["ledger_upcoming_payments_read"]["description"]
-    upcoming_parameters = by_name["ledger_upcoming_payments_read"]["parameters"]
-    preview_description = by_name["ledger_card_statement_read"]["description"]
-    payment_read_description = by_name["ledger_credit_card_payment_options_read"][
-        "description"
-    ]
-    payment_read_parameters = by_name["ledger_credit_card_payment_options_read"][
-        "parameters"
-    ]
-    payment_write_description = by_name["propose_credit_card_payment"]["description"]
-    accounts_description = by_name["ledger_accounts_read"]["description"]
-
-    assert "explicitly reminder-suppressed" in upcoming_description
-    assert "Never infer an overdue recommendation" in upcoming_description
-    assert "canonical upcoming obligations" in upcoming_description
-    assert "source and occurrence identity" in upcoming_description
-    assert "attributable totals" in upcoming_description
-    assert upcoming_parameters["properties"]["source_types"]["items"]["enum"] == [
-        "subscription",
-        "installment",
-        "card_statement",
-    ]
-    assert set(upcoming_parameters["required"]) == {"as_of", "source_types"}
-    assert "User-handled (manually closed) statements" in preview_description
-    assert "omitted before evidence generation" in preview_description
-    assert "User-handled" in payment_read_description
-    assert "propose_credit_card_statement_control" in preview_description
-    assert (
-        defs_by_name["propose_credit_card_statement_control"].catalog.exposure
-        == "direct"
+    from vestry.application.services.ledger_commands.approval_catalog import (
+        PROPOSAL_COMMANDS,
     )
-    control = by_name["propose_credit_card_statement_control"]
-    assert set(control["parameters"]["properties"]["action"]["enum"]) == {
+    from vestry.application.services.vql import build_catalog
+
+    catalog = build_catalog(None)
+    upcoming = catalog.resolve("payment")
+    statements = catalog.resolve("account", "statements")
+    choices = catalog.resolve("account", "payment_options")
+    assert "reminder-suppressed" in upcoming.meaning
+    assert "never infer an overdue recommendation" in upcoming.meaning
+    assert "source and occurrence identity" in upcoming.meaning
+    assert "attributable totals" in upcoming.meaning
+    assert "User-handled (manually closed)" in statements.meaning
+    assert "omitted before evidence generation" in statements.meaning
+    assert "payment choices, not additive cash obligations" in choices.meaning
+    assert "recommendation_allowed" in choices.columns
+    assert statements.rows == "cards.*.statements"
+    assert choices.rows == "cards.*.payable_statements"
+    commands = {d.action: d for d in PROPOSAL_COMMANDS if d.domain == "payment"}
+    control = commands["statement_control"].parameters.model_json_schema()
+    assert set(control["properties"]["action"]["enum"]) == {
         "close",
         "reopen",
         "disable_carry_forward",
         "restore_carry_forward",
     }
-    assert "control" not in control["parameters"]["properties"]
-    assert "reminders" not in control["description"]
-    assert "disabled carry-forward" not in preview_description
-    assert "statement_lookup resolves individual bills" in accounts_description
-    assert "payment choices, not additive cash obligations" in payment_read_description
-    assert "removes that overlap" in payment_read_description
-    assert "suppression does not erase debt" not in payment_read_description
-    assert set(payment_read_parameters["required"]) == {"as_of"}
-    assert defs_by_name["ledger_credit_card_payment_options_read"].tool_ref == (
-        "ledger_credit_card_payment_options_read@7"
+    assert "control" not in control["properties"]
+    assert {"account_id", "statement_id", "as_of", "scope_fingerprint"} <= set(
+        commands["pay_statement"].parameters.model_json_schema()["required"]
     )
-    assert "exact payable statement_id" in payment_write_description
-    assert "creates no ledger transaction until approved" in (payment_write_description)
-    assert defs_by_name["propose_credit_card_payment"].tool_ref == (
-        "propose_credit_card_payment@6"
-    )
-    assert (
-        by_name["propose_credit_card_payment"]["parameters"]["properties"][
-            "funding_amount"
-        ]["type"]
-        == "string"
-    )
+    proposal = defs_by_name["vql_propose"]
+    assert proposal.catalog.exposure == "searchable"
+    assert proposal.display.interaction_kind == "proposal"
+    assert {"vql", "vql_write"}.isdisjoint(defs_by_name)
 
 
 def test_general_execution_replaces_domain_calculators():

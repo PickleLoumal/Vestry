@@ -7,6 +7,7 @@
  */
 import type { AssetBreakdownItem } from './assetBreakdownItem'
 import type { FinancialStructure } from './financialStructure'
+import type { NetWorthPosition } from './netWorthPosition'
 
 export interface NetWorth {
   total_assets: number
@@ -14,5 +15,6 @@ export interface NetWorth {
   net_worth: number
   reporting_currency: string
   assets_breakdown: AssetBreakdownItem[]
+  positions?: NetWorthPosition[]
   financial_structure?: FinancialStructure | null
 }

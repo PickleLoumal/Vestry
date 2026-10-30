@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from vestry.application.services.category_tools import category_state_revision
+from vestry.application.services.category_commands import category_state_revision
 
 
 @pytest.fixture

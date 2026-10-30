@@ -1,6 +1,6 @@
 # Goal funding from the personal ledger
 
-Use `goal_definition_read` for an existing Goal. Read `goal_portfolio_read` when
+Use `vql` relation `goal.definition` for an existing Goal. Read `vql` relation `goal.default` when
 comparing Goals or assessing shared funding commitments. Read other sources for
 missing inputs needed by the decision, and preserve their as-of dates.
 

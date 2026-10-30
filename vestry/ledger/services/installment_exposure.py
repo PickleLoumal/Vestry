@@ -22,6 +22,7 @@ from vestry.ledger.models import (
     InstallmentModel,
     InstallmentPaymentRequestModel,
 )
+from vestry.query_session import read_source
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,25 @@ async def load_installment_exposure_series(
     if account_ids is not None and not account_ids:
         return {as_of: [] for as_of in dates}
 
+    async def load():
+        series = await _load_installment_exposure_series(
+            session=session, ledger_id=ledger_id, account_ids=account_ids, dates=dates
+        )
+        return tuple((day, tuple(exposures)) for day, exposures in series.items())
+
+    series, _ = await read_source(
+        (
+            "installment_exposure_series",
+            ledger_id,
+            None if account_ids is None else tuple(sorted(account_ids)),
+            dates,
+        ),
+        load,
+    )
+    return {day: list(exposures) for day, exposures in series}
+
+
+async def _load_installment_exposure_series(*, session, ledger_id, account_ids, dates):
     stmt = select(InstallmentModel).where(
         InstallmentModel.ledger_id == ledger_id,
         InstallmentModel.status.in_(("active", "completed")),

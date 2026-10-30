@@ -147,6 +147,12 @@ def build_seatbelt_launch(
     policy = _BASE_POLICY
     if layout.network:
         policy += "\n(allow network*)"
+    elif layout.ledger_socket is not None:
+        parameters["LEDGER_SOCKET"] = layout.ledger_socket
+        policy += (
+            "\n(allow network-outbound "
+            '(remote unix-socket (literal (param "LEDGER_SOCKET"))))'
+        )
     for index, root in enumerate(layout.read_only_roots):
         name = f"READ_ROOT_{index}"
         parameters[name] = root.resolve(strict=True)

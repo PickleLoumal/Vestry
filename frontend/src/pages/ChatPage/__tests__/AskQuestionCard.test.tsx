@@ -49,7 +49,6 @@ const questionEvidence = MaterializedToolEvidenceSchema.parse({
     locator: 'savings.gap',
     captured_at: null,
     confidence: 1,
-    fingerprint: 'a'.repeat(64),
     source_span_ids: ['es_gap'],
     metadata: {},
   },

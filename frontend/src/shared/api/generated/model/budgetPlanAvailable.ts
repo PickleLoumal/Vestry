@@ -36,17 +36,22 @@ export interface BudgetPlanAvailable {
   /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   effective_month: string
   total_amount: number
+  /** Duration of this calendar-month budget. Divide a period amount by this duration to obtain a monthly rate. */
+  period_month_count?: 1
   currency: string
   allocated_amount: number
   tag_allocated_amount: number
   unallocated_amount: number
   spent: number
   remaining: number
+  /** Actual budget utilization: spent / allocated budget * 100; monetary usage, not elapsed calendar time. */
   utilization_pct: number
   period_start: string
   period_end: string
   as_of_date: string
+  /** Total calendar days in the budget period. */
   period_day_count: number
+  /** Calendar days elapsed in the budget period as of as_of_date. */
   elapsed_day_count: number
   remaining_day_count: number
   period_daily_budget_amount: number

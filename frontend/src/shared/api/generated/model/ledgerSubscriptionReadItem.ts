@@ -6,6 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerSubscriptionReadItemCardNetwork } from './ledgerSubscriptionReadItemCardNetwork'
+import type { VestryPresentationSchemasFinancialWireSubscriptionOccurrenceBindingResponse } from './vestryPresentationSchemasFinancialWireSubscriptionOccurrenceBindingResponse'
+import type { VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse } from './vestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse'
+import type { VestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse } from './vestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse'
 
 export interface LedgerSubscriptionReadItem {
   account_id: string
@@ -15,13 +18,31 @@ export interface LedgerSubscriptionReadItem {
   id: string
   name: string
   source_url?: string | null
+  icon_source?: string | null
+  icon_key?: string | null
+  icon_url?: string | null
+  /** Contract charge for one recurrence, in the contract currency. */
   amount: number
   currency: string
-  frequency: string
-  next_due_date?: string | null
+  schedule: VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse
+  schedule_revisions: VestryPresentationSchemasFinancialWireSubscriptionScheduleRevisionResponse[]
+  next_due_date: string | null
+  next_due_occurrence_key: string | null
+  outstanding_occurrence_keys: string[]
+  posted_occurrence_keys: string[]
+  occurrence_bindings: VestryPresentationSchemasFinancialWireSubscriptionOccurrenceBindingResponse[]
+  pause_intervals: VestryPresentationSchemasSubscriptionsSubscriptionPauseIntervalResponse[]
+  as_of: string
+  version: number
+  created_at: string
+  updated_at: string
   category_id?: string | null
-  category?: string | null
   tags: string[]
   auto_post: boolean
   active: boolean
+  frequency: string
+  /** Stored leaf category name. */
+  category_name?: string | null
+  /** Stored category hierarchy; null means unclassified, not a model-inferred category. */
+  category_path?: string | null
 }

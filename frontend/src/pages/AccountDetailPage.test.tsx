@@ -21,7 +21,6 @@ const accountHooks = vi.hoisted(() => {
     ['currency_code', 'HKD'],
     ['current_balance', 1234.56],
     ['include_net_worth', true],
-    ['account_role', 'asset'],
     ['notes', null],
     ['card_network', 'generic'],
     ['card_last4', null],
@@ -147,7 +146,7 @@ describe('AccountDetailPage', () => {
       type: 'asset',
       currency_code: 'HKD',
       current_balance: 1234.56,
-      account_role: 'asset',
+
       card_network: 'generic',
       card_last4: null,
       credit_card: null,
@@ -167,7 +166,7 @@ describe('AccountDetailPage', () => {
     async (target, input, collapsedHeight) => {
       Object.assign(accountHooks.account, {
         type: 'credit_card',
-        account_role: 'liability',
+
         credit_card: { current_statement_date: '2026-06-14' },
       })
       accountHooks.transactions = [transactionFixture()]
@@ -502,7 +501,7 @@ describe('AccountDetailPage', () => {
       Object.assign(accountHooks.account, {
         name: 'Visa',
         type: 'credit_card',
-        account_role: 'liability',
+
         credit_card: { credit_limit: 10000 },
       })
       accountHooks.transactions = [
@@ -551,7 +550,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
-      account_role: 'liability',
+
       card_network: 'visa',
       credit_card: {
         credit_limit: 10000,
@@ -609,7 +608,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
-      account_role: 'liability',
+
       card_network: 'visa',
       credit_card: {
         credit_limit: 10000,
@@ -673,7 +672,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1723.48,
-      account_role: 'liability',
+
       credit_card: {
         credit_limit: 5000,
         next_statement_amount: 0,
@@ -737,7 +736,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -282,
-      account_role: 'liability',
+
       credit_card: {
         credit_limit: 5000,
         next_statement_amount: 0,
@@ -791,7 +790,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1723.48,
-      account_role: 'liability',
+
       credit_card: {
         credit_limit: 5000,
         next_statement_amount: 0,
@@ -843,7 +842,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
-      account_role: 'liability',
+
       card_network: 'visa',
       credit_card: {
         credit_limit: 10000,
@@ -901,7 +900,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -5847.9,
-      account_role: 'liability',
+
       card_network: 'visa',
       credit_card: {
         credit_limit: 10000,
@@ -982,7 +981,7 @@ describe('AccountDetailPage', () => {
       Object.assign(accountHooks.account, {
         name: 'Pluse HKD',
         type: 'credit_card',
-        account_role: 'liability',
+
         currency_code: 'HKD',
         current_balance: -591.3,
         card_network: 'visa',
@@ -1126,7 +1125,7 @@ describe('AccountDetailPage', () => {
     Object.assign(accountHooks.account, {
       name: 'Visa Gold',
       type: 'credit_card',
-      account_role: 'liability',
+
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
@@ -1166,7 +1165,7 @@ describe('AccountDetailPage', () => {
     async (currency) => {
       Object.assign(accountHooks.account, {
         type: 'credit_card',
-        account_role: 'liability',
+
         currency_code: currency,
         credit_card: { current_statement_date: '2026-06-14' },
       })
@@ -1227,7 +1226,7 @@ describe('AccountDetailPage', () => {
   it('does not offer payment before the first statement is issued even when marked current', async () => {
     Object.assign(accountHooks.account, {
       type: 'credit_card',
-      account_role: 'liability',
+
       credit_card: { current_statement_date: '2026-06-14' },
     })
     vi.mocked(customFetch).mockImplementation((url: string) =>
@@ -1268,7 +1267,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
-      account_role: 'liability',
+
       credit_card: {
         current_statement_date: '2026-06-14',
         statement_day: 14,
@@ -1322,7 +1321,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'CNY',
       current_balance: -1500,
-      account_role: 'liability',
+
       credit_card: {
         current_statement_date: '2026-06-14',
         statement_day: 14,
@@ -1392,7 +1391,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1800,
-      account_role: 'liability',
+
       credit_card: {
         current_statement_date: '2026-06-14',
         statement_day: 14,
@@ -1447,7 +1446,7 @@ describe('AccountDetailPage', () => {
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
-      account_role: 'liability',
+
       credit_card: {
         current_statement_date: '2026-06-14',
         statement_day: 14,

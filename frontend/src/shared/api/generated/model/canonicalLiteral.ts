@@ -12,7 +12,6 @@ import type { LiteralSemanticKey } from './literalSemanticKey'
  * Exact typed source value whose lexical form is server-realized.
  */
 export interface CanonicalLiteral {
-  /** @minLength 1 */
   lexical_value: string
   datatype: CanonicalLiteralDatatype
   semantic_key: LiteralSemanticKey

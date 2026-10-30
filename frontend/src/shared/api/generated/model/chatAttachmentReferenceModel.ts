@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TableProfile } from './tableProfile'
 
 /**
  * An immutable upload or published artifact in the authenticated Chat workspace.
@@ -45,4 +46,5 @@ export interface ChatAttachmentReferenceModel {
    * @maxLength 1024
    */
   contentHref: string
+  table?: TableProfile | null
 }

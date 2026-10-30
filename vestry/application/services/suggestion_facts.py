@@ -46,7 +46,6 @@ def research_facts(output: Any) -> list[dict]:
         result = {
             key: metadata[key]
             for key in (
-                "analysis_value_kind",
                 "is_partial",
                 "availability",
                 "period_state",

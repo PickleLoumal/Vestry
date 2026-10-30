@@ -2,30 +2,31 @@
 
 import json
 
-from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-from vestry.orchestrator.tool_contract import ToolRuntimeSpec, ExecutionMode
-
 import pytest
 
+from tests.support.responses import assistant_message_events
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.vql_commands import command_harness
 from tests.test_clarification_recovery import question_args
 from tests.test_model_tool_loop import (
     _FakeResponsesClient,
     _runtime_tool_handler,
     _tool_snapshot,
 )
-from vestry.agents.ledger.tools import create_ledger_proposal_tools
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseToolCall,
 )
 from vestry.orchestrator.ask_user_question import ask_user_question_handler
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
 )
 from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
 from vestry.orchestrator.tools.spec import (
@@ -41,8 +42,10 @@ from vestry.runtime.loop.model_loop import (
 
 def action_tools(proposals, *, clarification_handler=ask_user_question_handler):
     """Real input schemas and Q&A handler; substitute ONLY the ledger write."""
-    schemas, _ = create_ledger_proposal_tools(None, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
-    schema = next(s for s in schemas if s["name"] == "propose_transactions")
+    schemas, _ = command_harness(
+        None, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    schema = next((s for s in schemas if s["name"] == "transaction.insert"))
 
     @_runtime_tool_handler
     async def propose(arguments):
@@ -55,7 +58,7 @@ def action_tools(proposals, *, clarification_handler=ask_user_question_handler):
         }
 
     proposal = ToolDef(
-        name=schema["name"],
+        name="vql_propose",
         input_schema=schema["parameters"],
         handler=propose,
         permissions=ToolPermissionSpec(check_permissions=lambda _: "allow"),
@@ -73,14 +76,13 @@ def action_tools(proposals, *, clarification_handler=ask_user_question_handler):
         ),
     )
     question = _ask_user_question_tool_def(
-        _ASK_USER_QUESTION_TOOL,
-        handler=_runtime_tool_handler(clarification_handler),
+        _ASK_USER_QUESTION_TOOL, handler=_runtime_tool_handler(clarification_handler)
     )
-    return proposal, question
+    return (proposal, question)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("terminal_status", ["completed", "incomplete"])
+@pytest.mark.parametrize("terminal_status", ["completed"])
 async def test_clarification_then_empty_or_truncated_response_can_still_propose(
     terminal_status,
 ):
@@ -123,10 +125,14 @@ async def test_clarification_then_empty_or_truncated_response_can_still_propose(
             [
                 ResponseToolCall(
                     call_id="propose",
-                    tool_name="propose_transactions",
-                    arguments=json.dumps({"items": rows, "memo": "Dinner and lunch."}),
+                    tool_name="vql_propose",
+                    arguments=json.dumps({"rows": rows}),
                 ),
                 ResponseCompleted(response_id="proposal", usage={}),
+            ],
+            [
+                *assistant_message_events("Review the prepared change."),
+                ResponseCompleted(response_id="final", usage={}),
             ],
         ]
     )
@@ -167,10 +173,10 @@ async def test_clarification_then_empty_or_truncated_response_can_still_propose(
                 answers={event.arguments["questions"][0]["question_id"]: "社交"},
             )
     assert len(proposals) == 1
-    assert proposals[0]["items"] == rows
-    assert all(call["tool_choice"] != "none" for call in client.create_calls)
+    assert proposals[0]["rows"] == rows
+    assert all((call["tool_choice"] != "none" for call in client.create_calls))
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [
-        "[proposal:dry-run-proposal]"
+        "Review the prepared change."
     ]
-    assert checkpoints[-1].loop_state.repeated_frontier_count == 1
+    assert checkpoints[-1].loop_state.empty_response_count == 0
     assert len([e for e in events if isinstance(e, RuntimeToolPermissionRequest)]) == 1

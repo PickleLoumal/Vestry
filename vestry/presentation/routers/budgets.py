@@ -27,6 +27,7 @@ from vestry.presentation.schemas.budgets import (
     BudgetResponse,
     BudgetUpsertRequest,
 )
+from vestry.presentation.schemas.financial_wire import financial_wire_type
 
 router = APIRouter()
 
@@ -72,7 +73,7 @@ async def upsert_budget(
 
 @router.get(
     "/plan",
-    response_model=BudgetPlanReadResult,
+    response_model=financial_wire_type(BudgetPlanReadResult),
 )
 async def get_budget_plan(
     repo: BudgetRepositoryDep,
@@ -105,7 +106,7 @@ async def get_budget_plan(
 
 @router.get(
     "/plan/history",
-    response_model=BudgetHistoryReadResult,
+    response_model=financial_wire_type(BudgetHistoryReadResult),
 )
 async def get_budget_history(
     repo: BudgetRepositoryDep,
@@ -143,7 +144,7 @@ async def get_budget_history(
 
 @router.put(
     "/plan",
-    response_model=BudgetPlanAvailable,
+    response_model=financial_wire_type(BudgetPlanAvailable),
 )
 async def save_budget_plan(
     request: BudgetPlanSaveRequest,

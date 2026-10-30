@@ -25,10 +25,7 @@ class SessionEnvironment:
 
 @dataclass(frozen=True, slots=True)
 class SystemPromptInputs:
-    # 既有 section(行为中性):
-    account_schema: tuple[str, ...] | None = None
     skill_runtime_section: str | None = None
-    # 新增 Vestry 原生 fragment 数据(默认 None → fragment 输出空 → 跳过):
     permissions: PermissionSummary | None = None
     environment: SessionEnvironment | None = None
 
@@ -55,16 +52,12 @@ def _build_registry() -> tuple[Fragment, ...]:
         render_permissions_fragment,
     )
     from vestry.orchestrator.prompts.fragments.sections import (
-        account_schema_fragment,
         date_fragment,
         genui_fragment,
         identity_fragment,
         skill_fragment,
     )
 
-    # Order contract (identity -> date -> [Task3 permissions] -> [Task4 environment]
-    #   -> GenUI -> user instructions -> skill -> cfo -> memory
-    #   -> success -> schema).
     # Identity leads so the large static block forms a byte-identical, KV-cacheable
     # prefix; the date header churns daily and would invalidate that cache if it
     # stayed first. Everything from date onward is per-day / per-session dynamic.
@@ -77,7 +70,6 @@ def _build_registry() -> tuple[Fragment, ...]:
         render_session_environment_fragment,
         genui_fragment,
         skill_fragment,
-        account_schema_fragment,
     )
 
 

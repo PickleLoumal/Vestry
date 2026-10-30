@@ -8,7 +8,6 @@
 import type { AccountUpdateRequestAccountType } from './accountUpdateRequestAccountType'
 import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
 import type { AccountUpdateRequestDebtClass } from './accountUpdateRequestDebtClass'
-import type { AccountUpdateRequestLiquidityClass } from './accountUpdateRequestLiquidityClass'
 import type { CreditCardProfileInput } from './creditCardProfileInput'
 
 /**
@@ -21,7 +20,7 @@ export interface AccountUpdateRequest {
   currency_code?: string | null
   /** Primary account type (asset, liability, or credit_card) */
   account_type?: AccountUpdateRequestAccountType
-  liquidity_class?: AccountUpdateRequestLiquidityClass
+  is_liquid?: boolean
   debt_class?: AccountUpdateRequestDebtClass
   /** Replacement opening balance in the account currency */
   opening_balance?: number | string | null

@@ -421,16 +421,12 @@ def statement_cycles(
 
 def build_statement_drafts(
     *,
-    statement_day: int | None,
-    payment_due_day: int | None,
+    cycles: list[CardCycle],
     opening_owed: Decimal,
     as_of: date,
     flows: list[dict[str, Any]],
-    first_cycle_start: date,
     confirmed_balances_by_closing_date: dict[date, Decimal] | None = None,
     confirmed_minimums_by_closing_date: dict[date, Decimal] | None = None,
-    preserved_cycles: list[CardCycle] | None = None,
-    schedule_anchor: CardCycle | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
     ledger_balances_by_date: dict[date, Decimal | None],
     currency: str,
@@ -441,15 +437,6 @@ def build_statement_drafts(
     Target links identify the recorded action; they cannot move its cash date.
     Reminder controls never enter the balance equation.
     """
-    cycles = statement_cycles(
-        statement_day=statement_day,
-        payment_due_day=payment_due_day,
-        first_cycle_start=first_cycle_start,
-        as_of=as_of,
-        preserved_cycles=preserved_cycles,
-        schedule_anchor=schedule_anchor,
-    )
-
     confirmed = confirmed_balances_by_closing_date or {}
     minimums = confirmed_minimums_by_closing_date or {}
     activities: list[list[dict[str, Any]]] = [[] for _ in cycles]

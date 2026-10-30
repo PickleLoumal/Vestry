@@ -20,8 +20,9 @@ _GLM_REASONING_EFFORT_ALIASES = {
     "xhigh": "max",
     "max": "max",
 }
-# DeepSeek V4's native Responses catalog exposes exactly low/high/max.
-_DEEPSEEK_REASONING_EFFORTS = ("low", "high", "max")
+# Responses uses none to disable thinking. /models lists thinking effort levels
+# only; omitting none there does not mean non-thinking requests are unsupported.
+_DEEPSEEK_REASONING_EFFORTS = ("low", "high", "max", "none")
 _DEEPSEEK_REASONING_EFFORT_SET = frozenset(_DEEPSEEK_REASONING_EFFORTS)
 _DEEPSEEK_FLASH_MODEL = "deepseek-v4-flash-vision-exp"
 
@@ -67,7 +68,7 @@ def _deepseek_mode(
         provider=ProviderName.DEEPSEEK,
         provider_model=provider_model,
         label=label,
-        thinking=True,
+        thinking=reasoning_effort != "none",
         reasoning_effort=reasoning_effort,
     )
 

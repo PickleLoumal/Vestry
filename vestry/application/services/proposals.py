@@ -5,14 +5,17 @@ Proposal lifecycle service for approval-gated ledger mutations.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from vestry.application.services.ledger_commands.context import (
+    CommandExecutionContext,
+    command_execution_scope,
+)
 from vestry.application.services.proposal_models import (
     ApprovalMode,
     ProposalApprovalPreferences,
@@ -58,21 +61,6 @@ DEFAULT_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class ProposalExecutionContext:
-    """Run-local identity and database transaction for one approved item."""
-
-    group_id: str
-    item_id: str
-    actor: str
-    session: Any | None
-
-
-_proposal_execution_context: ContextVar[ProposalExecutionContext | None] = ContextVar(
-    "vestry_proposal_execution_context",
-    default=None,
-)
-
 _validation_cache: ContextVar[dict[str, Any] | None] = ContextVar(
     "proposal_validation_cache", default=None
 )
@@ -90,24 +78,6 @@ async def _batch_validation_scope():
         yield
     finally:
         _validation_cache.reset(token)
-
-
-def require_proposal_execution_context() -> ProposalExecutionContext:
-    """Return the approval UoW visible to a transaction-aware executor."""
-
-    context = _proposal_execution_context.get()
-    if context is None:
-        raise RuntimeError("proposal executor is outside an approval unit of work")
-    return context
-
-
-@contextmanager
-def _proposal_execution_scope(context: ProposalExecutionContext):
-    token = _proposal_execution_context.set(context)
-    try:
-        yield
-    finally:
-        _proposal_execution_context.reset(token)
 
 
 class ProposalVersionConflictError(ValueError):
@@ -261,7 +231,10 @@ class ProposalService:
                 continue
             revision = doc.require_current_revision(item)
             payload = dict(revision.payload)
-            if not str(payload.get("idempotency_key") or "").strip():
+            if (
+                not payload.get("sources")
+                and not str(payload.get("idempotency_key") or "").strip()
+            ):
                 payload["idempotency_key"] = (
                     f"proposal:transaction:{doc.group_id}:{item.item_id}"
                 )
@@ -382,14 +355,12 @@ class ProposalService:
 
         revision = doc.require_current_revision(item)
         executor = self._executors[item.action_type]
-        execution_context = ProposalExecutionContext(
-            group_id=doc.group_id,
-            item_id=item.item_id,
+        execution_context = CommandExecutionContext(
             actor=doc.actor,
             session=session,
         )
         with (
-            _proposal_execution_scope(execution_context),
+            command_execution_scope(execution_context),
             ledger_unit_of_work_scope(session),
         ):
             execution_result = await executor(dict(revision.payload))

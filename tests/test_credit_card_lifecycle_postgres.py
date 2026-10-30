@@ -584,3 +584,42 @@ async def test_bank_statement_before_opening_snapshot_is_not_added_twice(card_ca
     assert (await c["accounts"].get_account_by_id(c["card"]))[
         "current_balance"
     ] == -1000
+
+
+@pytest.mark.parametrize("as_of", [date(2026, 10, 3), date(2026, 10, 22)])
+async def test_native_statement_observation_date_reaches_canonical_projection(
+    card_case, as_of
+):
+    from vestry.application.services.vql import build_catalog
+    from vestry.vql.contracts import decode_parameters
+
+    c = card_case
+    relation = build_catalog(PROVIDER).resolve("account", "statements")
+    parameters = decode_parameters(
+        relation.parameters, {"account_id": c["card"], "as_of": as_of.isoformat()}
+    )
+    result = await relation.execute(parameters)
+    assert result["query_scope"]["as_of"] == as_of.isoformat()
+    assert len(result["cards"]) == 1
+    statements = result["cards"][0]["statements"]
+    assert max(s["closing_date"] for s in statements) == (
+        "2026-10-14" if as_of == date(2026, 10, 3) else "2026-11-14"
+    )
+    raw = {r["id"]: r for r in await c["repo"].list_statements(c["card"], as_of=as_of)}
+    for statement in statements:
+        for field in (
+            "statement_balance",
+            "remaining_due",
+            "balance_correction_amount",
+            "ledger_difference",
+        ):
+            assert statement[field] == raw[statement["id"]][field]
+    reader = LedgerReadService(
+        market_data_provider=PROVIDER,
+        account_repo=c["accounts"],
+        statement_repo=c["repo"],
+        today_provider=lambda: as_of,
+    )
+    default = await reader.card_statements(account_id=c["card"])
+    assert default["query_scope"]["as_of"] == result["query_scope"]["as_of"]
+    assert default["cards"][0]["statements"] == statements

@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetPlanPaceCalculation } from './budgetPlanPaceCalculation'
 import type { BudgetPlanPaceEtaBasis } from './budgetPlanPaceEtaBasis'
 import type { BudgetPlanPaceExpectedBasis } from './budgetPlanPaceExpectedBasis'
 import type { BudgetPlanPaceHealth } from './budgetPlanPaceHealth'
@@ -13,10 +14,13 @@ import type { BudgetPlanPaceProjectionMethod } from './budgetPlanPaceProjectionM
 import type { BudgetPlanPaceStatus } from './budgetPlanPaceStatus'
 
 export interface BudgetPlanPace {
+  calculation?: BudgetPlanPaceCalculation
   health?: BudgetPlanPaceHealth
   status: BudgetPlanPaceStatus
   expected_amount: number
+  /** Expected spending / total budget * 100, according to expected_basis (planned pace or historical blend). */
   expected_pct: number
+  /** Actual spending / total budget * 100. */
   actual_pct: number
   delta_pct: number
   reserve_amount: number

@@ -70,7 +70,7 @@ export const LiteralSemanticKeySchema = z.object(LiteralSemanticKeyShape).strict
 
 const CanonicalLiteralShape = {
   lexical_value: Id,
-  datatype: z.enum(['string', 'date', 'datetime', 'boolean', 'identifier']),
+  datatype: z.enum(['string', 'date', 'datetime', 'boolean', 'identifier', 'null']),
   semantic_key: LiteralSemanticKeySchema,
 } satisfies Record<keyof GeneratedCanonicalLiteral, z.ZodTypeAny>
 
@@ -87,6 +87,13 @@ export const CanonicalLiteralSchema = z
         code: z.ZodIssueCode.custom,
         path: ['lexical_value'],
         message: "Boolean literals must be 'true' or 'false'",
+      })
+    }
+    if (literal.datatype === 'null' && literal.lexical_value !== 'null') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lexical_value'],
+        message: "Null literals must use the JSON lexical value 'null'",
       })
     }
   })
@@ -179,6 +186,7 @@ const EvidenceItemShape = {
     .optional(),
   quantity: CanonicalQuantitySchema.nullable().optional().default(null),
   literal: CanonicalLiteralSchema.nullable().optional().default(null),
+  structured: z.record(z.string(), z.unknown()).nullable().optional(),
   source_revision: Id,
   locator: Id,
   captured_at: OptionalNullableString,
@@ -195,7 +203,6 @@ const EvidenceItemShape = {
     .optional()
     .default(null),
   presentations: z.array(QuantityPresentationTransformSchema).optional().default([]),
-  fingerprint: Hash,
   source_span_ids: z.array(Id).min(1),
   metadata: z.record(z.string(), JsonValueSchema),
 } satisfies Record<keyof GeneratedEvidenceItem, z.ZodTypeAny>
@@ -289,7 +296,6 @@ export const StructuredEvidenceSpanSchema = z
     source_revision: Id,
     locator: Id,
     record_key: OptionalNullableString,
-    value_hash: Hash,
   })
   .strict()
 
@@ -327,6 +333,7 @@ export const EvidenceValueInlineSchema = z
     evidence_id: Id,
     claim_id: Id,
     edge_id: Id,
+    display_value: z.string().nullable().optional(),
   })
   .strict()
 export const TerminalCitationInlineSchema = z
@@ -350,7 +357,11 @@ export const InlineNodeSchema = z.discriminatedUnion('type', [
 export type InlineNode = z.infer<typeof InlineNodeSchema>
 
 export const TableCellSchema = z
-  .object({ cell_id: Id, inlines: z.array(InlineNodeSchema), alignment: z.enum(["left", "center", "right"]).nullable().optional() })
+  .object({
+    cell_id: Id,
+    inlines: z.array(InlineNodeSchema),
+    alignment: z.enum(['left', 'center', 'right']).nullable().optional(),
+  })
   .strict()
 
 export type AnswerBlock =
@@ -367,6 +378,8 @@ export type AnswerBlock =
       block_id: string
       header: z.infer<typeof TableCellSchema>[]
       rows: z.infer<typeof TableCellSchema>[][]
+      result_evidence_id?: string
+      result_columns?: string[]
     }
   | {
       type: 'list'
@@ -416,6 +429,8 @@ export const AnswerBlockSchema: z.ZodType<AnswerBlock, unknown> = z.lazy(() =>
         block_id: Id,
         header: z.array(TableCellSchema),
         rows: z.array(z.array(TableCellSchema)),
+        result_evidence_id: Id.optional(),
+        result_columns: z.array(Id).optional(),
       })
       .strict(),
     z
@@ -424,7 +439,15 @@ export const AnswerBlockSchema: z.ZodType<AnswerBlock, unknown> = z.lazy(() =>
         block_id: Id,
         ordered: z.boolean(),
         start: z.number().int().min(1).nullable().optional().default(null),
-        items: z.array(z.object({ item_id: Id, blocks: z.array(AnswerBlockSchema), checked: z.boolean().nullable().optional() }).strict()),
+        items: z.array(
+          z
+            .object({
+              item_id: Id,
+              blocks: z.array(AnswerBlockSchema),
+              checked: z.boolean().nullable().optional(),
+            })
+            .strict()
+        ),
       })
       .strict(),
     z
@@ -595,7 +618,39 @@ export const DecimalExpressionFormulaRecordSchema = z
   })
   .strict()
 
-export const FormulaRecordSchema = DecimalExpressionFormulaRecordSchema
+export const DateBucketFormulaRecordSchema = z
+  .object({
+    ...FormulaBaseShape,
+    kind: z.literal('date_bucket'),
+    input_evidence_ids: z.tuple([Id]),
+    unit: z.enum(['year', 'quarter', 'month', 'week', 'day']),
+    evaluator_version: z.literal('arrow-calendar-v1'),
+  })
+  .strict()
+
+export const FormulaRecordSchema = z.discriminatedUnion('kind', [
+  DecimalExpressionFormulaRecordSchema,
+  DateBucketFormulaRecordSchema,
+  z.object({
+    ...FormulaBaseShape,
+    kind: z.literal('period_equivalent'),
+    input_evidence_ids: z.tuple([Id]),
+    per_unit: z.enum(['year', 'quarter', 'month', 'week', 'day']),
+  }).strict(),
+  z.object({
+    ...FormulaBaseShape,
+    kind: z.literal('domain_function'),
+    input_evidence_ids: z.tuple([Id]),
+    output_path: Id,
+  }).strict(),
+  z.object({
+    ...FormulaBaseShape,
+    kind: z.literal('literal_extremum'),
+    input_evidence_ids: z.array(Id).min(1),
+    operation: z.enum(['min', 'max']),
+    evaluator_version: z.literal('arrow-extremum-v1'),
+  }).strict(),
+])
 
 export const AttributionIssueSchema = z
   .object({
@@ -620,7 +675,7 @@ export const AttributionMetricSchema = z
 
 export const AttributionGraphSnapshotSchema = z
   .object({
-    schema_version: z.literal(3),
+    schema_version: z.literal(4),
     graph_id: Id,
     run_id: Id,
     session_id: Id,
@@ -699,7 +754,7 @@ export const attributedAnswerDisplayText = (answer: AttributedAnswer): string =>
     nodes
       .map((node) =>
         node.type === 'evidence_value'
-          ? evidenceDisplayValue(evidence.get(node.evidence_id))
+          ? node.display_value ?? evidenceDisplayValue(evidence.get(node.evidence_id))
           : inlineText(node, evidence)
       )
       .join('')
@@ -725,9 +780,10 @@ export const attributedAnswerDisplayText = (answer: AttributedAnswer): string =>
 /** Project only bound value leaves; raw quotations and proof offsets stay unchanged. */
 export const attributedAnswerDisplaySpans = (
   answer: AttributedAnswer,
-  evidenceIndex?: ReadonlyMap<string, EvidenceItem>,
+  evidenceIndex?: ReadonlyMap<string, EvidenceItem>
 ): Map<string, string> => {
-  const evidence = evidenceIndex ?? new Map(answer.attribution.evidence.map((item) => [item.evidence_id, item]))
+  const evidence =
+    evidenceIndex ?? new Map(answer.attribution.evidence.map((item) => [item.evidence_id, item]))
   const containers = new Map<string, InlineNode[]>()
   walkBlocks(answer.document.blocks, (block) => {
     for (const container of blockInlineContainers(block))
@@ -749,7 +805,7 @@ export const attributedAnswerDisplaySpans = (
           const start = index === 0 ? span.start.utf8_offset : 0
           const end = index === last - first ? span.end.utf8_offset : size
           if (leaf.type === 'evidence_value' && start === 0 && end === size)
-            return evidenceDisplayValue(evidence.get(leaf.evidence_id))
+            return leaf.display_value ?? evidenceDisplayValue(evidence.get(leaf.evidence_id))
           return sliceUtf8(source, start, end) ?? ''
         })
         .join('')
@@ -800,7 +856,7 @@ export const createClientTextAnswer = ({
     digest: sha256Hex(canonicalJsonString(documentWithoutDigest)),
   }
   const graphWithoutHash = {
-    schema_version: 3 as const,
+    schema_version: 4 as const,
     graph_id: `${documentId}_graph`,
     run_id: runId,
     session_id: sessionId,
@@ -879,10 +935,13 @@ const blockInlineContainers = (
   return []
 }
 
-const inlineText = (inline: InlineNode, evidenceIndex: ReadonlyMap<string, EvidenceItem>): string => {
+const inlineText = (
+  inline: InlineNode,
+  evidenceIndex: ReadonlyMap<string, EvidenceItem>
+): string => {
   if (inline.type === 'text' || inline.type === 'link') return inline.text
   if (inline.type === 'evidence_value')
-    return evidenceIndex.get(inline.evidence_id)?.display_value ?? ''
+    return inline.display_value ?? evidenceIndex.get(inline.evidence_id)?.display_value ?? ''
   if (inline.type === 'inline_math') return inline.value
   if (inline.type === 'soft_break' || inline.type === 'hard_break') return '\n'
   return ''
@@ -894,7 +953,10 @@ const tableClaimContexts = (
 ): Map<string, string> => {
   const contexts = new Map<string, string>()
   const visible = (inlines: InlineNode[]) =>
-    inlines.map((node) => inlineText(node, evidence)).join('').trim()
+    inlines
+      .map((node) => inlineText(node, evidence))
+      .join('')
+      .trim()
   const visit = (sequence: AnswerBlock[], inheritedHeading = '') => {
     let heading = inheritedHeading
     for (const block of sequence) {
@@ -904,9 +966,13 @@ const tableClaimContexts = (
       else if (block.type === 'table') {
         const headers = block.header.map((cell) => visible(cell.inlines))
         for (const row of block.rows) {
-          const axes = row.filter((cell) =>
-            !cell.inlines.some((node) =>
-              node.type === 'evidence_value' && evidence.get(node.evidence_id)?.quantity != null))
+          const axes = row.filter(
+            (cell) =>
+              !cell.inlines.some(
+                (node) =>
+                  node.type === 'evidence_value' && evidence.get(node.evidence_id)?.quantity != null
+              )
+          )
           row.forEach((cell, index) => {
             const column = headers[index] ?? ''
             const context = [
@@ -1008,6 +1074,15 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
   const leafToLocation = new Map<string, { blockId: string; containerId: string }>()
   const containerLeaves = new Map<string, Array<{ leafId: string; text: string }>>()
   const mentions = new Map<string, { evidenceIds: Set<string>; claimId: string; edgeId: string }>()
+  const textNodes = new Map<string, Extract<InlineNode, { type: 'text' }>>()
+  const textTargets = new Map<string, { evidenceId: string; claimId: string; edgeId: string }>()
+  for (const edge of attribution.edges) {
+    for (const binding of edge.bindings) {
+      for (const nodeId of binding.value_mention_ids) {
+        textTargets.set(nodeId, { evidenceId: binding.evidence_id, claimId: edge.claim_id, edgeId: edge.edge_id })
+      }
+    }
+  }
   const terminalCitations = new Map<string, string>()
   walkBlocks(document.blocks, (block) => {
     if (blockIds.has(block.block_id)) issue(ctx, `Duplicate answer block id "${block.block_id}"`)
@@ -1027,6 +1102,7 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
           terminalCitations.set(inline.citation_group_id, inline.node_id)
           continue
         }
+        if (inline.type === 'text') textNodes.set(inline.node_id, inline)
         if (inline.type !== 'evidence_value') continue
         if (mentions.has(inline.mention_id))
           issue(ctx, `Duplicate mention id "${inline.mention_id}"`)
@@ -1038,6 +1114,14 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
       }
     }
   })
+
+  for (const [nodeId, target] of textTargets) {
+    const inline = textNodes.get(nodeId)
+    if (!inline || mentions.has(nodeId)) continue
+    if (inline.text !== evidenceIndex.get(target.evidenceId)?.display_value)
+      issue(ctx, `Bound text "${nodeId}" differs from its source value`)
+    mentions.set(nodeId, { evidenceIds: new Set([target.evidenceId]), claimId: target.claimId, edgeId: target.edgeId })
+  }
 
   for (const claim of attribution.claims) {
     if (!answerSpanIndex.has(claim.answer_span_id))
@@ -1080,8 +1164,11 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
     if (rendered.join('') !== span.quote)
       issue(ctx, `Answer span "${span.span_id}" quote differs from the document`)
     const claim = claimIndex.get(span.claim_id)
-    if (claim && claim.claim_text !== span.quote && claim.claim_text !==
-      `${tableContexts.get(span.start.container_id) ?? ''}${span.quote}`)
+    if (
+      claim &&
+      claim.claim_text !== span.quote &&
+      claim.claim_text !== `${tableContexts.get(span.start.container_id) ?? ''}${span.quote}`
+    )
       issue(ctx, `Claim "${claim.claim_id}" text differs from its answer span`)
   }
 
@@ -1160,8 +1247,7 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
           issue(ctx, `Edge "${edge.edge_id}" references unknown mention "${mentionId}"`)
         } else if (
           mention.claimId !== edge.claim_id ||
-          mention.edgeId !== edge.edge_id ||
-          !mention.evidenceIds.has(binding.evidence_id)
+          mention.edgeId !== edge.edge_id
         ) {
           issue(ctx, `Edge "${edge.edge_id}" and mention "${mentionId}" disagree`)
         }

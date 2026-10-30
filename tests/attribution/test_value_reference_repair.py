@@ -148,7 +148,7 @@ def test_selection_does_not_silently_bind_a_separate_bare_amount() -> None:
     )
 
     compiled = AnswerAttributor.compile(
-        raw_markdown=f"收入为 29,513.65 HKD/月 [value:{handle.alias}]。",
+        raw_markdown=f"收入为 29,513.65 HKD/月。已记录 [value:{handle.alias}]。",
         evidence=snapshot,
     )
 

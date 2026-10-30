@@ -1,3 +1,4 @@
+import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { useAccountArchiveMutation } from '@/components/accounts/useAccountArchiveMutation'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
@@ -16,9 +17,7 @@ import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarous
 import { setAccountCardArt } from '@/components/accounts/accountCardArt'
 import {
   ACCOUNT_DEBT_CLASS_OPTIONS,
-  ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
   type AccountDebtClass,
-  type AccountLiquidityClass,
 } from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -377,7 +376,9 @@ export function AccountsPage() {
                 aria-hidden
               />
               <div className="flex max-w-sm flex-col gap-1.5">
-                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">No accounts yet</p>
+                <p className="text-[13px] tracking-[-0.01em] text-muted-foreground">
+                  No accounts yet
+                </p>
                 <p className="text-[13px] tracking-[-0.01em] text-subtle">
                   Create your first account to start building the overview.
                 </p>
@@ -662,7 +663,7 @@ export function AccountsPage() {
                       opening_balance: data.openingBalance,
                       opening_balance_as_of: data.openingBalanceAsOf,
                       include_net_worth: data.includeNetWorth,
-                      liquidity_class: data.liquidityClass,
+                      is_liquid: data.isLiquid,
                       debt_class: data.debtClass,
                       notes: data.notes,
                       card_network: data.cardNetwork,
@@ -690,7 +691,7 @@ export function AccountsPage() {
                       account_type: data.accountType,
                       currency_code: data.currencyCode,
                       include_net_worth: data.includeNetWorth,
-                      liquidity_class: data.liquidityClass,
+                      is_liquid: data.isLiquid,
                       debt_class: data.debtClass,
                       notes: data.notes,
                       card_network: data.cardNetwork,
@@ -775,7 +776,7 @@ export function AccountForm({
     openingBalance?: number
     openingBalanceAsOf?: string
     includeNetWorth?: boolean
-    liquidityClass?: AccountLiquidityClass | null
+    isLiquid?: boolean
     debtClass?: AccountDebtClass | null
     notes?: string
     cardNetwork: CardNetworkOption
@@ -805,9 +806,7 @@ export function AccountForm({
     account?.opening_balance_as_of ?? getLocalDateKey(new Date(), timezone)
   )
   const [includeNetWorth, setIncludeNetWorth] = useState(account?.include_net_worth ?? true)
-  const [liquidityClass, setLiquidityClass] = useState<AccountLiquidityClass>(
-    account?.liquidity_class ?? 'unclassified'
-  )
+  const [isLiquid, setIsLiquid] = useState<boolean>(account?.is_liquid ?? true)
   const [debtClass, setDebtClass] = useState<AccountDebtClass>(
     account?.debt_class ?? 'unclassified'
   )
@@ -960,7 +959,7 @@ export function AccountForm({
           ),
           openingBalanceAsOf: !account ? openingBalanceAsOf : undefined,
           includeNetWorth,
-          liquidityClass: accountType === 'asset' ? liquidityClass : null,
+          isLiquid: accountType === 'asset' && isLiquid,
           debtClass: accountType === 'liability' ? debtClass : null,
           notes: notes || undefined,
           cardNetwork,
@@ -1056,17 +1055,7 @@ export function AccountForm({
           {accountKind === 'asset' ? (
             <div className="flex flex-col gap-2">
               <Label className={workspaceFormLabelClassName}>Liquidity</Label>
-              <VestrySearchableSelection
-                id="liquidity-class-select"
-                ariaLabel="Liquidity classification"
-                value={liquidityClass}
-                onValueChange={(value) => setLiquidityClass(value as AccountLiquidityClass)}
-                options={[...ACCOUNT_LIQUIDITY_CLASS_OPTIONS]}
-                placeholder="Classify liquidity"
-                searchPlaceholder="Search liquidity class"
-                emptyText="No liquidity class found"
-                triggerClassName={accountFormSelectTriggerClassName}
-              />
+              <AccountLiquidityField value={isLiquid} onChange={setIsLiquid} />
             </div>
           ) : null}
 

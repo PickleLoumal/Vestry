@@ -4,7 +4,7 @@ export const LEGACY_DEEPSEEK_MODEL_PREFERENCES: Readonly<Record<string, string>>
   ...Object.fromEntries(
     ['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'].flatMap((model) =>
       Object.entries({
-        none: 'low',
+        none: 'none',
         minimal: 'low',
         low: 'low',
         medium: 'high',
@@ -17,7 +17,6 @@ export const LEGACY_DEEPSEEK_MODEL_PREFERENCES: Readonly<Record<string, string>>
       ])
     )
   ),
-  'deepseek-v4-pro-effort-none': 'deepseek-v4-pro-effort-low',
   'deepseek-v4-pro-effort-medium': 'deepseek-v4-pro-effort-high',
   'deepseek-v4-pro-effort-xhigh': 'deepseek-v4-pro-effort-high',
 }

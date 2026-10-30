@@ -49,7 +49,7 @@ def _record(kind, event, index=0):
 def _store(*, cite=True):
     origin, output = _result()
     authored_value_1 = value_anchor("v1", origin.evidence[0].display_value)
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=(
             f"Account balance: {authored_value_1}. The service has reopened. [cite:v2]"
         )
@@ -119,7 +119,7 @@ def _target(origin):
 
 def test_followup_carries_local_verification_limits_without_repeating_pending_claims():
     store, origin = _store()
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=(
             f"Account balance: {value_anchor('v1', origin.evidence[0].display_value)}. "
             "There is HKD 42.00 left over. The service has reopened. [cite:v2]"
@@ -225,7 +225,7 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     final = next(
         item["content"] for item in history if item.get("phase") == "final_answer"
     )
-    assert value_anchor(amount_ref, origin.evidence[0].display_value) in final
+    assert value_anchor(amount_ref) in final
     assert f"[cite:{source_ref}]" in final
     tool = json.loads(
         next(
@@ -236,7 +236,7 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     )
     assert tool["evidence"][0]["ref"] == amount_ref
     assert tool["evidence"][1]["ref"] == source_ref
-    assert tool["evidence"][1]["citation_marker"] == f"[cite:{source_ref}]"
+    assert "citation_marker" not in tool["evidence"][1]
     assert {
         item.evidence_id for item in origin.evidence
     } == evidence_ids_referenced_by_provider_input(target, history)
@@ -247,11 +247,8 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
     store, origin = _store()
     original = store.records[2]
     output = json.loads(original.event["output"])
-    output["evidence"][0] = {
-        "ref": "v1",
-        "value_marker": "[value:v1]",
-        "formula_value": "99999.000000",
-    }
+    # Extraneous envelope fields cannot replace the canonical owned item.
+    output["evidence"][0]["formula_value"] = "99999.000000"
     output_json = json.dumps(output)
     modified = replace(original, event={**original.event, "output": output_json})
     store = CanonicalChatTranscriptStore(
@@ -272,9 +269,8 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
     )
     amount = projected["evidence"][0]
     assert amount["ref"] == "v2"
-    assert amount["value_marker"] == value_anchor(
-        "v2", origin.evidence[0].display_value
-    )
+    assert amount["value"] == origin.evidence[0].display_value
+    assert "value_marker" not in amount
     assert "display_value" not in amount
     assert "formula_value" not in amount
     assert store.records[2].event["output"] == output_json
@@ -405,7 +401,7 @@ def test_compaction_summary_and_capsule_keep_evidence_after_final_graph_is_empty
 
 def test_narrative_sources_are_not_computed_values_or_verified_semantics():
     origin, _ = _result()
-    cited, _ = _compile_answer_for_delivery(
+    cited = _compile_answer_for_delivery(
         draft="The service has reopened. [cite:v2]", snapshot=origin, visibility="user"
     )
     assert cited.attribution.edges
@@ -414,7 +410,7 @@ def test_narrative_sources_are_not_computed_values_or_verified_semantics():
         item.reason_codes == ("SEMANTIC_CHECK_PENDING",)
         for item in cited.attribution.assessments
     )
-    uncited, _ = _compile_answer_for_delivery(
+    uncited = _compile_answer_for_delivery(
         draft="The service has reopened.", snapshot=origin, visibility="user"
     )
     assert all(
@@ -425,7 +421,7 @@ def test_narrative_sources_are_not_computed_values_or_verified_semantics():
 
 def test_live_compiler_never_guesses_provenance_from_matching_raw_numbers():
     origin, _ = _result()
-    plain, _ = _compile_answer_for_delivery(
+    plain = _compile_answer_for_delivery(
         draft="Account balance: HKD 100.00.", snapshot=origin, visibility="user"
     )
     assert plain.document.plain_text == "Account balance: HKD 100.00."
@@ -437,7 +433,7 @@ def test_live_compiler_never_guesses_provenance_from_matching_raw_numbers():
     )
     assert "UNCITED_VERIFIABLE_CLAIM" in {issue.code for issue in validated.issues}
     authored_value_1 = value_anchor("v1", origin.evidence[0].display_value)
-    bound, _ = _compile_answer_for_delivery(
+    bound = _compile_answer_for_delivery(
         draft=f"Account balance: {authored_value_1}.",
         snapshot=origin,
         visibility="user",
@@ -505,7 +501,7 @@ def test_followup_restores_heading_and_table_context_at_original_claims():
         "| The service has reopened. [cite:v2] | The account is available. [cite:v1] |"
     )
     store, origin = _store()
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=draft, snapshot=origin, visibility="user"
     )
     assert not answer.attribution.citation_groups
@@ -538,7 +534,7 @@ def test_followup_restores_heading_and_table_context_at_original_claims():
         "| The service has reopened.[cite:v1] | The account is available.[cite:v2] |"
         in projected
     )
-    recovered, _ = _compile_answer_for_delivery(
+    recovered = _compile_answer_for_delivery(
         draft=projected, snapshot=target, visibility="user"
     )
     assert _claim_context_signature(recovered) == _claim_context_signature(answer)
@@ -565,7 +561,7 @@ def test_followup_restores_heading_and_table_context_at_original_claims():
 def test_followup_sentence_group_does_not_broadcast_sources_between_claims():
     origin, _ = _result()
     draft = "The service has reopened; [cite:v2] the account is available. [cite:v1]"
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=draft, snapshot=origin, visibility="user"
     )
     assert any(
@@ -582,7 +578,7 @@ def test_followup_sentence_group_does_not_broadcast_sources_between_claims():
     assert "The service has reopened;[cite:v1]" in projected
     assert "the account is available.[cite:v2]" in projected
     assert "[cite:v1,v2]" not in projected and "[cite:v2,v1]" not in projected
-    recovered, _ = _compile_answer_for_delivery(
+    recovered = _compile_answer_for_delivery(
         draft=projected, snapshot=target, visibility="user"
     )
     assert _claim_context_signature(recovered) == _claim_context_signature(answer)
@@ -590,7 +586,7 @@ def test_followup_sentence_group_does_not_broadcast_sources_between_claims():
 
 def test_followup_missing_reference_does_not_guess_or_erase_other_claim_bindings():
     origin, _ = _result()
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=(
             "## The service has reopened. [cite:v2]\n\n"
             "The account is available. [cite:v1]"
@@ -613,7 +609,7 @@ def test_followup_missing_reference_does_not_guess_or_erase_other_claim_bindings
 def test_followup_context_projection_does_not_turn_premise_into_context():
     origin, _ = _result()
     amount = value_anchor("v1", origin.evidence[0].display_value)
-    answer, _ = _compile_answer_for_delivery(
+    answer = _compile_answer_for_delivery(
         draft=(
             f"| Summary |\n| --- |\n| Account {amount}; "
             "The service has reopened. [cite:v2] |"
@@ -629,10 +625,10 @@ def test_followup_context_projection_does_not_turn_premise_into_context():
             target
         ).reference_by_evidence_id,
     )
-    assert value_anchor("v2", origin.evidence[0].display_value) in projected
+    assert value_anchor("v2") in projected
     assert "[cite:v2]" not in projected
     assert "[cite:v1]" in projected
-    recovered, _ = _compile_answer_for_delivery(
+    recovered = _compile_answer_for_delivery(
         draft=projected, snapshot=target, visibility="user"
     )
     assert _claim_context_signature(recovered) == _claim_context_signature(answer)

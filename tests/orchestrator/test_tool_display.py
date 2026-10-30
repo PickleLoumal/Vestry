@@ -101,14 +101,14 @@ def test_build_tool_call_display_skill_uses_skill_id_in_row_title() -> None:
             )
         ),
         tool_name=SKILL_TOOL_NAME,
-        arguments={"skill": "fact-citation"},
+        arguments={"skill": "budget-reallocation"},
     )
-    assert display["user_facing_name"] == "fact citation"
-    assert display["label"] == "Calling fact citation"
+    assert display["user_facing_name"] == "budget reallocation"
+    assert display["label"] == "Calling budget reallocation"
     assert display["collapse_kind"] == "skill"
     assert display["capability_kind"] == "skill"
     assert display["interaction_kind"] == "none"
-    assert display["hidden"] is True
+    assert "hidden" not in display
 
 
 def test_tool_display_exposes_typed_activity_and_interaction_ownership() -> None:
@@ -145,18 +145,18 @@ def test_skill_success_display_uses_manifest_title_and_omits_label() -> None:
             )
         ),
         tool_name=SKILL_TOOL_NAME,
-        summary="Learning fact citation skill",
+        summary="Learning budget reallocation skill",
         output={
-            "skill_id": "fact-citation",
-            "display_name": "Fact citation & ref markers",
+            "skill_id": "budget-reallocation",
+            "display_name": "Budget reallocation",
             "protocol_markdown": "# x",
         },
         status="success",
     )
-    assert display["user_facing_name"] == "Fact citation & ref markers"
+    assert display["user_facing_name"] == "Budget reallocation"
     assert display["collapse_kind"] == "skill"
     assert "label" not in display
-    assert display["hidden"] is True
+    assert "hidden" not in display
 
 
 def test_build_tool_result_display_visible_skill_is_not_hidden() -> None:

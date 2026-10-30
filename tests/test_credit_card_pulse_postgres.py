@@ -14,11 +14,14 @@ from fastapi import FastAPI
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER as PROVIDER,
 )
+from tests.support.vql_commands import command_harness
+from tests.support.vql_reads import attach_relation_evidence, execute_vql
 from tests.test_credit_card_payment_postgres_integration import _delete_test_ledger
-from tests.test_tools_registry_golden import _build_registry
 from vestry.agents.guardian import GuardianAgent
+from vestry.application.services.ledger_commands import service as command_service
 from vestry.application.services.transaction_write import LedgerTransactionModule
-from vestry.attribution.run import AttributionRun
+from vestry.application.services.vql import build_catalog
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.ledger.db import close_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -33,12 +36,9 @@ from vestry.ledger.repositories.credit_card_statement import (
 )
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-from vestry.orchestrator.tools.handlers.ledger_reads import build_ledger_read_handlers
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.routers.accounts import router
-from vestry.runtime.loop.execution import _compile_answer_for_delivery
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Requires isolated PostgreSQL"
@@ -104,12 +104,10 @@ async def pulse_case(monkeypatch):
                         | {TODAY.isoformat()}
                     ]
                 )
-                card_id, cash_id = str(card.id), str(cash.id)
+                card_id, cash_id = (str(card.id), str(cash.id))
             payment_targets = {}
             async with session_scope() as db:
                 for item in CSV["statements"]:
-                    # Import the exported identity/control facts. Old monetary cache
-                    # values are deliberately excluded from the new schema.
                     fields = {
                         k: v
                         for k, v in item.items()
@@ -179,7 +177,6 @@ async def pulse_case(monkeypatch):
                             statement_id=statement_id,
                             transaction_id=uuid.UUID(transaction_ids[index]),
                             amount=amount,
-                            request_fingerprint="csv-replay",
                             request_payload={},
                         )
                     )
@@ -200,7 +197,7 @@ async def pulse_case(monkeypatch):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://test"
             ) as http:
-                yield repo, accounts, card_id, http
+                yield (repo, accounts, card_id, http)
         finally:
             await _delete_test_ledger(ledger)
             await close_ledger_engine()
@@ -212,7 +209,7 @@ async def test_csv_multi_cycle_close_carry_restore_and_fx_payment(pulse_case):
     response = await http.get(url)
     assert response.status_code == 200, response.text
     rows = {r["closing_date"]: r for r in response.json()}
-    assert len(rows) == 5  # Imports before account creation are included.
+    assert len(rows) == 5
     june, september, october = (rows[f"2026-{m}-14"] for m in ("06", "09", "10"))
     assert june["statement_balance"] == 282
     assert june["paid_amount"] == 0
@@ -262,94 +259,70 @@ async def test_csv_multi_cycle_close_carry_restore_and_fx_payment(pulse_case):
 
 
 async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
-    pulse_case,
-    monkeypatch,
+    pulse_case, monkeypatch
 ):
     repo, accounts, card, http = pulse_case
     monkeypatch.setattr(
         "vestry.application.services.ledger_reads.ledger_business_date", lambda: TODAY
     )
-    names = {
-        "ledger_card_statement_read",
-        "ledger_credit_card_payment_options_read",
-        "ledger_upcoming_payments_read",
-    }
-    definitions = {
-        item.name: item for item in _build_registry().tool_defs if item.name in names
-    }
+    catalog = build_catalog(PROVIDER)
 
     async def read(stage):
-        # A user mutation is followed by a fresh read turn, not a retry of the
-        # preceding turn's intentionally immutable tool result.
-        run = AttributionRun.open(run_id=f"csv-card-{stage}", session_id="csv-evidence")
-        handlers = build_runtime_tool_handlers(
-            custom_tool_handlers={
-                name: handler
-                for name, handler in build_ledger_read_handlers(
-                    market_data_provider=PROVIDER
-                ).items()
-                if name in names
+        bundle, snapshot, model = await execute_vql(
+            {
+                "queries": [
+                    {
+                        "name": "statements",
+                        "domain": "account",
+                        "view": "statements",
+                        "parameters": {"account_id": card},
+                    },
+                    {
+                        "name": "options",
+                        "domain": "account",
+                        "view": "payment_options",
+                        "parameters": {"account_id": card, "as_of": TODAY.isoformat()},
+                    },
+                    {
+                        "name": "payments",
+                        "domain": "payment",
+                        "parameters": {
+                            "as_of": TODAY.isoformat(),
+                            "horizon_days": 60,
+                            "include_overdue": True,
+                            "source_types": ["card_statement"],
+                        },
+                    },
+                ],
+                "views": [
+                    {
+                        "name": "details",
+                        "source": "options",
+                        "columns": list(
+                            catalog.resolve("account", "payment_options").columns
+                        ),
+                    }
+                ],
+                "outputs": ["details"],
             },
-            tool_defs=tuple(definitions.values()),
-            attribution_run=run,
+            market_data_provider=PROVIDER,
+            run_id=f"csv-card-{stage}",
         )
-        outputs = {}
-        for name in sorted(names):
-            arguments = (
-                {"account_id": card}
-                if name == "ledger_card_statement_read"
-                else {"account_id": card, "as_of": TODAY.isoformat()}
-                if name == "ledger_credit_card_payment_options_read"
-                else {
-                    "as_of": TODAY.isoformat(),
-                    "horizon_days": 60,
-                    "include_overdue": True,
-                    "source_types": ["card_statement"],
-                }
-            )
-            output = (
-                await handlers[name](arguments, call_id=f"{stage}-{name}")
-            ).public_payload()
-            outputs[name] = output
-            entries = output["evidence"]
-            assert entries
-            # Every amount reaches the actual answer compiler/validator with its
-            # source-owned value, currency and run reference.
-            answer, authoring_issues = _compile_answer_for_delivery(
-                draft="\n\n".join(
-                    (
-                        f"{entry['item']['label']}: "
-                        f"[{entry['item']['display_value']}](value:{entry['model_ref']})."
-                        if entry["item"].get("quantity")
-                        else f"{entry['item']['label']}: "
-                        f"{entry['item']['display_value']} "
-                        f"[cite:{entry['model_ref']}]."
-                    )
-                    for entry in entries
-                ),
-                snapshot=run.freeze(),
-                visibility="user",
-            )
-            assert not authoring_issues, authoring_issues
-            check = GuardianAgent().validate(answer)
-            assert not check.issues, check.issues
-            assert check.checked_mention_count == sum(
-                bool(e["item"].get("quantity")) for e in entries
-            )
-            assert definitions[name].results.model_projector(output)
-        options = outputs["ledger_credit_card_payment_options_read"]
-        view = definitions[
-            "ledger_credit_card_payment_options_read"
-        ].results.model_projector(options)
-        amounts = {
-            entry["model_ref"]: entry["item"]["quantity"]
-            for entry in options["evidence"]
-        }
-        for statement in view["cards"][0]["payable_statements"]:
+        assert snapshot.evidence
+        answer = AnswerAttributor.compile_results(
+            references=tuple(item["ref"] for item in model["items"].values()),
+            evidence=snapshot,
+        )
+        check = GuardianAgent().validate(answer)
+        assert not check.issues, check.issues
+        sources = {source["producer"]: source["data"] for source in bundle["sources"]}
+        options = sources["account.payment_options"]
+        history = sources["account.statements"]["cards"][0]
+        for row_index, statement in enumerate(model["items"]["details"]["rows"]):
             original = next(
                 row
                 for row in options["cards"][0]["payable_statements"]
-                if row["statement_id"] == statement["statement_id"]
+                if row["statement_id"] == statement["statement_id"]["value"]
             )
             for field in (
                 "paid_amount",
@@ -357,33 +330,26 @@ async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
                 "remaining_due",
                 "minimum_payment_due",
             ):
-                quantity = amounts[statement[field]["ref"]]
-                assert D(quantity["decimal_value"]) == D(str(original[field]))
-                assert quantity["currency"] == "CNY"
-                assert quantity["temporal_scope"] == original["closing_date"]
-                assert statement[field]["statement_id"] == original["statement_id"]
-                assert statement[field]["closing_date"] == original["closing_date"]
-                for state_field in (
-                    "cycle_state",
-                    "obligation_state",
-                    "reminder_state",
-                ):
-                    assert statement[field][state_field] == original[state_field]
-                history = next(
+                coordinate = bundle["items"]["details"]["rows"][row_index]["cells"][
+                    field
+                ]
+                evidence = next(e for e in snapshot.evidence if e.locator == coordinate)
+                assert evidence.quantity.decimal_value == D(str(original[field]))
+                assert evidence.quantity.currency == "CNY"
+                assert evidence.quantity.temporal_scope == original["closing_date"]
+                assert evidence.metadata["statement_id"] == original["statement_id"]
+                for state in ("cycle_state", "obligation_state", "reminder_state"):
+                    assert evidence.metadata[state] == original[state]
+                previous = next(
                     row
-                    for row in outputs["ledger_card_statement_read"]["cards"][0][
-                        "statements"
-                    ]
+                    for row in history["statements"]
                     if row["id"] == original["statement_id"]
                 )
-                assert D(str(history[field])) == D(str(original[field]))
-        return (
-            {
-                row["closing_date"]: row
-                for row in options["cards"][0]["payable_statements"]
-            },
-            outputs["ledger_card_statement_read"]["cards"][0],
-        )
+                assert D(str(previous[field])) == D(str(original[field]))
+        return {
+            row["closing_date"]: row
+            for row in options["cards"][0]["payable_statements"]
+        }, history
 
     rows = await repo.list_statements(card, as_of=TODAY)
     september_id = next(
@@ -421,7 +387,6 @@ async def test_csv_statement_tools_preserve_evidence_through_lifecycle(
         assert D(history["2026-10-14"]["excluded_carry_amount"]) == (
             378 if disabled else 0
         )
-
     await accounts.update_account(
         card, credit_card={"statement_day": 6, "payment_due_day": 2}
     )
@@ -453,7 +418,6 @@ async def test_bank_confirmation_keeps_issuer_amount_and_discloses_ledger_gap(
     pulse_case,
 ):
     repo, accounts, card, _http = pulse_case
-    # Correct the exported 14/3 calendar to the user's current 6/2 setting.
     await accounts.update_account(
         card, credit_card={"statement_day": 6, "payment_due_day": 2}
     )
@@ -476,7 +440,6 @@ async def test_bank_confirmation_keeps_issuer_amount_and_discloses_ledger_gap(
     assert bank["cash_paid_amount"] == 0
     assert rows[0]["statement_balance"] == D("2069.10")
     assert (await accounts.get_account_by_id(card))["current_balance"] == D("-1981.30")
-    # Bank evidence reconciles: missing 98, purchase 190 vs 183.80, prior 120 vs 116.
     assert D("98") - (D("190") - D("183.80")) - (D("120") - D("116")) == D("87.80")
 
 
@@ -575,20 +538,14 @@ async def test_late_import_changes_ledger_gap_without_rewriting_bank_snapshot(
 async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
     pulse_case, monkeypatch
 ):
-    from vestry.agents.ledger.tools import (
-        create_default_proposal_service,
-        create_ledger_proposal_tools,
-    )
     from vestry.config import settings
     from vestry.ledger.tenancy import get_ledger_owner_user_id
-    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from tests.support.tool_evidence import materialize_configured_evidence
 
     repo, accounts, card, _http = pulse_case
     monkeypatch.setattr(settings, "proposal_store_backend", "postgres")
-    service = create_default_proposal_service(market_data_provider=PROVIDER)
-    _tools, handlers = create_ledger_proposal_tools(
-        service, market_data_provider=PROVIDER
-    )
+    service = command_service.build_proposal_service(market_data_provider=PROVIDER)
+    _tools, handlers = command_harness(service, market_data_provider=PROVIDER)
     owner = get_ledger_owner_user_id()
     session_id = str(uuid.uuid4())
     rows = await repo.list_statements(card)
@@ -603,24 +560,20 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
     baseline = {r["id"]: {f: r[f] for f in money_fields} for r in rows}
 
     async def propose(control, enabled):
-        result = await handlers["propose_credit_card_statement_control"](
+        result = await handlers["payment.statement_control"](
             {
                 "account_id": card,
                 "statement_id": statement_id,
-                "action": (
-                    ("reopen" if enabled else "close")
-                    if control == "reminders"
-                    else (
-                        "restore_carry_forward" if enabled else "disable_carry_forward"
-                    )
-                ),
+                "action": ("reopen" if enabled else "close")
+                if control == "reminders"
+                else "restore_carry_forward"
+                if enabled
+                else "disable_carry_forward",
             },
             session_id=session_id,
             actor=owner,
         )
-        evidence = _attach_evidence("propose_credit_card_statement_control", result)[
-            "evidence"
-        ]
+        evidence = materialize_configured_evidence("vql_propose", result)["evidence"]
         assert evidence
         assert all(not item.get("quantity") for item in evidence)
         assert all(
@@ -636,7 +589,9 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
             assert cell["action"] == (
                 ("reopen" if enabled else "close")
                 if control == "reminders"
-                else ("restore_carry_forward" if enabled else "disable_carry_forward")
+                else "restore_carry_forward"
+                if enabled
+                else "disable_carry_forward"
             )
             assert "obligation_state" not in cell
             assert "remaining_due" not in cell
@@ -684,16 +639,12 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
         assert after == await repo.list_statements(card), (
             "Replay must not rewrite control history"
         )
-
-    # Rejection leaves both controls and all financial values unchanged.
     before = await repo.list_statements(card)
     group = await propose("reminders", True)
     await service.reject_all(
         group["group_id"], actor=owner, expected_version=group["version"]
     )
     assert before == await repo.list_statements(card)
-
-    # Calendar edits invalidate a pending control on the same stable statement ID.
     group = await propose("reminders", True)
     await accounts.update_account(
         card, credit_card={"statement_day": 6, "payment_due_day": 2}
@@ -707,8 +658,6 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
     assert row["closing_date"] == "2026-09-06"
     assert row["cash_paid_amount"] == 116
     assert row["remaining_due"] == 4
-
-    # A due-day-only calendar edit also changes what the approval card showed.
     group = await propose("carry_forward", True)
     await accounts.update_account(
         card, credit_card={"statement_day": 6, "payment_due_day": 3}
@@ -717,8 +666,6 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
         await service.approve_all(
             group["group_id"], actor=owner, expected_version=group["version"]
         )
-
-    # An off/on round trip must also invalidate the pending proposal (ABA).
     group = await propose("carry_forward", True)
     await repo.update_carry_forward(
         account_id=card, statement_id=statement_id, disabled=False
@@ -730,8 +677,6 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
         await service.approve_all(
             group["group_id"], actor=owner, expected_version=group["version"]
         )
-
-    # A different owner cannot prepare a control for this account.
     with (
         ledger_owner_scope(str(uuid.uuid4())),
         pytest.raises(ValueError, match="Credit card account not found"),
@@ -742,10 +687,6 @@ async def test_chat_statement_controls_use_approval_and_preserve_csv_money(
 async def test_closed_statement_blocks_chat_payment_preparation_and_pending_approval(
     pulse_case, monkeypatch
 ):
-    from vestry.agents.ledger.tools import (
-        create_default_proposal_service,
-        create_ledger_proposal_tools,
-    )
     from vestry.application.services.credit_card_payment import (
         CreditCardPaymentSnapshotConflictError,
     )
@@ -755,8 +696,8 @@ async def test_closed_statement_blocks_chat_payment_preparation_and_pending_appr
 
     repo, accounts, card, _http = pulse_case
     monkeypatch.setattr(settings, "proposal_store_backend", "postgres")
-    service = create_default_proposal_service(market_data_provider=PROVIDER)
-    _, handlers = create_ledger_proposal_tools(service, market_data_provider=PROVIDER)
+    service = command_service.build_proposal_service(market_data_provider=PROVIDER)
+    _, handlers = command_harness(service, market_data_provider=PROVIDER)
     owner = get_ledger_owner_user_id()
     rows = await repo.list_statements(card)
     september = next(r for r in rows if r["closing_date"] == "2026-09-14")
@@ -775,7 +716,7 @@ async def test_closed_statement_blocks_chat_payment_preparation_and_pending_appr
     }
 
     async def propose():
-        return await handlers["propose_credit_card_payment"](
+        return await handlers["payment.pay_statement"](
             args, session_id=str(uuid.uuid4()), actor=owner
         )
 
@@ -806,23 +747,19 @@ async def test_closed_statement_blocks_chat_payment_preparation_and_pending_appr
 async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
     pulse_case, monkeypatch
 ):
-    from vestry.agents.ledger.tools import (
-        create_default_proposal_service,
-        create_ledger_proposal_tools,
-    )
     from vestry.application.services.ledger_reads import LedgerReadService
     from vestry.attribution.references import model_evidence_cell
     from vestry.config import settings
     from vestry.ledger.tenancy import get_ledger_owner_user_id
-    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from tests.support.tool_evidence import materialize_configured_evidence
 
     repo, accounts, card, _http = pulse_case
     monkeypatch.setattr(settings, "proposal_store_backend", "postgres")
     await accounts.update_account(
         card, credit_card={"statement_day": 6, "payment_due_day": 2}
     )
-    service = create_default_proposal_service(market_data_provider=PROVIDER)
-    _, handlers = create_ledger_proposal_tools(service, market_data_provider=PROVIDER)
+    service = command_service.build_proposal_service(market_data_provider=PROVIDER)
+    _, handlers = command_harness(service, market_data_provider=PROVIDER)
     owner = get_ledger_owner_user_id()
     reads = LedgerReadService(market_data_provider=PROVIDER)
     session = str(uuid.uuid4())
@@ -836,7 +773,7 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
             for s in options["cards"][0]["payable_statements"]
             if s["closing_date"] == "2026-10-06"
         )
-        result = await handlers["propose_credit_card_payment"](
+        result = await handlers["payment.pay_statement"](
             {
                 "account_id": card,
                 "statement_id": selected["statement_id"],
@@ -851,9 +788,7 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
             session_id=session,
             actor=owner,
         )
-        proposal_evidence = _attach_evidence("propose_credit_card_payment", result)[
-            "evidence"
-        ]
+        proposal_evidence = materialize_configured_evidence("vql_propose", result)["evidence"]
         for item in proposal_evidence:
             cell = model_evidence_cell("v1", item)
             assert cell["payment_kind"] == kind
@@ -872,12 +807,10 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
         )
         assert row["obligation_state"] == after_state
         assert D(str(row["remaining_due"])) == D(remaining)
-        # Reuse the public read handler and source extractor, including the fully
-        # paid case that is intentionally absent from payment intake options.
-        output = await build_ledger_read_handlers(market_data_provider=PROVIDER)[
-            "ledger_card_statement_read"
-        ]({"account_id": card})
-        evidence = _attach_evidence("ledger_card_statement_read", output)["evidence"]
+        output = await reads.card_statements(account_id=card)
+        evidence = attach_relation_evidence("account", output, view="statements")[
+            "evidence"
+        ]
         entries = [
             e for e in evidence if e["metadata"].get("statement_id") == row["id"]
         ]
@@ -890,15 +823,11 @@ async def test_csv_partial_and_full_payment_evidence_keep_settlement_state(
         assert (await accounts.get_account_by_id(card))["current_balance"] == -(
             D(remaining) + D(4)
         )
-        # Historical proposal evidence remains a preparation snapshot after posting.
         assert (
             proposal_evidence[0]["metadata"]["obligation_state_before"] == before_state
         )
-
-    # A settled statement may retain or change its reminder setting, but reopening
-    # that setting must not reactivate a paid obligation or create debt.
     for enabled in (False, True):
-        result = await handlers["propose_credit_card_statement_control"](
+        result = await handlers["payment.statement_control"](
             {
                 "account_id": card,
                 "statement_id": row["id"],
@@ -930,7 +859,6 @@ async def test_handled_csv_statements_are_absent_from_tool_and_evidence(pulse_ca
     import json
 
     from vestry.application.services.ledger_reads import LedgerReadService
-    from vestry.orchestrator.tools.evidence import _attach_evidence
 
     repo, accounts, card, _http = pulse_case
     await accounts.update_account(
@@ -950,76 +878,52 @@ async def test_handled_csv_statements_are_absent_from_tool_and_evidence(pulse_ca
     reads = LedgerReadService(
         market_data_provider=PROVIDER, today_provider=lambda: TODAY
     )
-    statements = _attach_evidence(
-        "ledger_card_statement_read", await reads.card_statements(account_id=card)
+    statements = attach_relation_evidence(
+        "account", await reads.card_statements(account_id=card), view="statements"
     )
-    options = _attach_evidence(
-        "ledger_credit_card_payment_options_read",
+    options = attach_relation_evidence(
+        "account",
         await reads.credit_card_payment_options(account_id=card, as_of=TODAY),
+        view="payment_options",
     )
-    account_facts = _attach_evidence(
-        "ledger_accounts_read", await reads.accounts_summary()
-    )
+    account_facts = attach_relation_evidence("account", await reads.accounts_summary())
     assert "credit_card_repayment_summaries" not in account_facts
     assert all("repayment_summary" not in a for a in account_facts["accounts"])
     assert all(
         e.get("group") != "card_repayment_summary" for e in account_facts["evidence"]
     )
-    # Exercise both real read paths, their shared evidence policy and the exact
-    # model projection. Raw account money remains available to the account UI.
-    from vestry.agents.quant.agent import QuantAgent
-    from vestry.orchestrator.tool_result_store import project_tool_model_output
-    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
-
-    registry = _build_registry()
-    definitions = {td.name: td for td in registry.tool_defs}
-    ledger_handlers = build_ledger_read_handlers(market_data_provider=PROVIDER)
-    quant_handlers = build_quant_handlers(QuantAgent(market_data_provider=PROVIDER))
-    runtime = build_runtime_tool_handlers(
-        custom_tool_handlers={
-            "ledger_accounts_read": ledger_handlers["ledger_accounts_read"],
-            "quant_account_snapshot": quant_handlers["quant_account_snapshot"],
+    _bundle, evidence, model = await execute_vql(
+        {
+            "queries": [{"name": "accounts", "domain": "account"}],
+            "views": [
+                {
+                    "name": "account_state",
+                    "source": "accounts",
+                    "columns": [
+                        "id",
+                        "name",
+                        "current_balance",
+                        "statement_payment_status",
+                    ],
+                }
+            ],
+            "outputs": ["account_state"],
         },
-        tool_defs=[
-            definitions[name]
-            for name in ("ledger_accounts_read", "quant_account_snapshot")
-        ],
-        attribution_run=AttributionRun.open(run_id="closed-balance", session_id="test"),
+        market_data_provider=PROVIDER,
     )
-    account_facts = (
-        await runtime["ledger_accounts_read"]({}, call_id="accounts")
-    ).public_payload()
-    snapshot = (
-        await runtime["quant_account_snapshot"](
-            {"account_id": card}, call_id="snapshot"
-        )
-    ).public_payload()
-    assert D(str(snapshot["account"]["current_balance"])) == D("-1981.30")
-    assert snapshot["account"]["statement_payment_status"] == "no_payment_required"
+    selected = next(
+        row
+        for row in model["items"]["account_state"]["rows"]
+        if row["id"]["value"] == card
+    )
+    assert selected["current_balance"]["value"] == "-1,981.30 CNY"
+    assert selected["statement_payment_status"]["value"] == "no_payment_required"
+    assert selected["current_balance"]["value_marker"].startswith("[value:")
+    assert any(
+        e.quantity and e.quantity.decimal_value == D("-1981.30")
+        for e in evidence.evidence
+    )
     assert statements["cards"][0]["statement_payment_status"] == "no_payment_required"
-    assert (
-        next(a for a in account_facts["accounts"] if a["id"] == card)[
-            "statement_payment_status"
-        ]
-        == "no_payment_required"
-    )
-
-    for tool_name, payload in (
-        ("ledger_accounts_read", account_facts),
-        ("quant_account_snapshot", snapshot),
-    ):
-        model = project_tool_model_output(payload, definitions[tool_name])
-        model_text = json.dumps(model, default=str)
-        assert "-1,981.30" in model_text
-        assert "no_payment_required" in model_text
-        assert "ledger_card_statement_read" in model_text
-        assert card in model_text
-        assert any(
-            e["item"].get("quantity", {}).get("decimal_value") == "-1981.3"
-            or e["item"].get("quantity", {}).get("decimal_value") == "-1981.30"
-            for e in payload["evidence"]
-            if e["item"].get("quantity")
-        )
     assert D(str((await accounts.get_account_by_id(card))["current_balance"])) == D(
         "-1981.30"
     )

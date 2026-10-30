@@ -43,7 +43,7 @@ async def _terminal_result(service, result):
 async def _run_smoke(workspace_root: Path) -> dict[str, object]:
     native_sandbox = resolve_native_analysis_sandbox()
     workspace_id = f"smoke-{uuid.uuid4().hex}"
-    scope = AnalysisWorkspaceScope.create(
+    scope = AnalysisWorkspaceScope(
         workspace_id=workspace_id,
         session_scope_id=f"smoke-session-{uuid.uuid4().hex}",
         ledger_scope_id=f"smoke-ledger-{uuid.uuid4().hex}",

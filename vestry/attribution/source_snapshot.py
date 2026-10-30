@@ -14,9 +14,9 @@ from pydantic import Field, model_validator
 
 from vestry.attribution.contracts import AttributionModel, EvidenceItem
 from vestry.attribution.tool_evidence import (
-    canonical_tool_result_payload,
+    ToolResultContent,
+    canonical_tool_result_hash,
     canonical_tool_value,
-    tool_result_payload_hash,
 )
 from vestry.canonical_json import canonical_json_hash
 from vestry.logging import get_logger
@@ -32,9 +32,12 @@ TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS = 5.0
 logger = get_logger(__name__)
 
 
-def _arguments_hash(arguments: Mapping[str, Any]) -> str:
+def _canonical_arguments_hash(arguments: dict[str, Any]) -> str:
     encoded = json.dumps(
-        arguments, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        arguments,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -51,11 +54,10 @@ def _snapshot_id(
     return f"trs_{canonical_json_hash(identity)[:40]}"
 
 
-class ToolResultSnapshot(AttributionModel):
-    """Backend-only generation-time payload bound to a provider tool call."""
+class _ToolResultSnapshotContent(AttributionModel):
+    """Validated proof content, before its content-addressed identity is sealed."""
 
     schema_version: Literal[1] = 1
-    snapshot_id: str = Field(default="trs_" + "0" * 40, pattern=r"^trs_[a-f0-9]{40}$")
     interaction_id: str = Field(min_length=1)
     user_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -63,8 +65,6 @@ class ToolResultSnapshot(AttributionModel):
     call_id: str = Field(min_length=1)
     tool_name: str = Field(min_length=1)
     ledger_id: str | None = Field(default=None, min_length=1)
-    arguments_hash: str = Field(default="0" * 64, pattern=r"^[a-f0-9]{64}$")
-    payload_hash: str = Field(default="0" * 64, pattern=r"^[a-f0-9]{64}$")
     canonical_arguments: dict[str, Any]
     canonical_payload: dict[str, Any]
     canonicalization_version: Literal["tool-result-json-v1"] = (
@@ -73,72 +73,8 @@ class ToolResultSnapshot(AttributionModel):
     extractor_version: Literal["tool-evidence-v1"] = TOOL_EVIDENCE_EXTRACTOR_VERSION
     captured_at: datetime
 
-    @classmethod
-    def capture(
-        cls,
-        *,
-        interaction_id: str,
-        user_id: str,
-        session_id: str,
-        run_id: str,
-        call_id: str,
-        tool_name: str,
-        arguments: Mapping[str, Any],
-        payload: Mapping[str, Any],
-        ledger_id: str | None = None,
-    ) -> ToolResultSnapshot:
-        canonical_arguments = canonical_tool_value(arguments)
-        canonical_payload = canonical_tool_result_payload(payload)
-        query_scope = canonical_payload.get("query_scope")
-        payload_ledger_id = (
-            query_scope.get("ledger_id") if isinstance(query_scope, Mapping) else None
-        )
-        argument_ledger_id = canonical_arguments.get("ledger_id")
-        resolved_ledger_id = next(
-            (
-                str(candidate).strip()
-                for candidate in (ledger_id, argument_ledger_id, payload_ledger_id)
-                if candidate not in (None, "") and str(candidate).strip()
-            ),
-            None,
-        )
-        return cls.model_validate(
-            {
-                "interaction_id": interaction_id,
-                "user_id": user_id,
-                "session_id": session_id,
-                "run_id": run_id,
-                "call_id": call_id,
-                "tool_name": tool_name,
-                "ledger_id": resolved_ledger_id,
-                "canonical_arguments": canonical_arguments,
-                "canonical_payload": canonical_payload,
-                "captured_at": datetime.now(UTC),
-            }
-        )
-
     @model_validator(mode="after")
-    def validate_identity(self) -> ToolResultSnapshot:
-        arguments_hash = _arguments_hash(self.canonical_arguments)
-        payload_hash = tool_result_payload_hash(
-            tool_name=self.tool_name, payload=self.canonical_payload
-        )
-        identities = {
-            "arguments_hash": arguments_hash,
-            "payload_hash": payload_hash,
-            "snapshot_id": _snapshot_id(
-                run_id=self.run_id,
-                call_id=self.call_id,
-                tool_name=self.tool_name,
-                arguments_hash=arguments_hash,
-                payload_hash=payload_hash,
-            ),
-        }
-        for field, expected in identities.items():
-            if field in self.model_fields_set and getattr(self, field) != expected:
-                raise ValueError(f"tool result snapshot {field} mismatch")
-            object.__setattr__(self, field, expected)
-        self.__pydantic_fields_set__.update(identities)
+    def validate_scope(self):
         if self.interaction_id != self.run_id:
             raise ValueError("tool result snapshot must bind interaction_id to run_id")
         argument_ledger_id = self.canonical_arguments.get("ledger_id")
@@ -160,7 +96,120 @@ class ToolResultSnapshot(AttributionModel):
             raise ValueError("tool result snapshot query_scope ledger_id mismatch")
         return self
 
-    def storage_payload(self) -> dict[str, Any]:
+
+class ToolResultSnapshot(_ToolResultSnapshotContent):
+    """Backend-only generation-time payload bound to a provider tool call."""
+
+    snapshot_id: str = Field(pattern=r"^trs_[a-f0-9]{40}$")
+    arguments_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    payload_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @classmethod
+    def capture(
+        cls,
+        *,
+        interaction_id: str,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+        call_id: str,
+        tool_name: str,
+        arguments: Mapping[str, Any],
+        payload: Mapping[str, Any],
+        ledger_id: str | None = None,
+    ) -> ToolResultSnapshot:
+        return cls.from_content(
+            interaction_id=interaction_id,
+            user_id=user_id,
+            session_id=session_id,
+            run_id=run_id,
+            call_id=call_id,
+            arguments=arguments,
+            content=ToolResultContent.capture(tool_name, payload),
+            ledger_id=ledger_id,
+        )
+
+    @classmethod
+    def from_content(
+        cls,
+        *,
+        interaction_id: str,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+        call_id: str,
+        arguments: Mapping[str, Any],
+        content: ToolResultContent,
+        ledger_id: str | None = None,
+    ) -> ToolResultSnapshot:
+        """Bind an already captured source to its durable call identity."""
+        tool_name = content.tool_name
+        payload_hash = content.payload_hash
+        canonical_arguments = canonical_tool_value(arguments)
+        canonical_payload = content.payload
+        query_scope = canonical_payload.get("query_scope")
+        payload_ledger_id = (
+            query_scope.get("ledger_id") if isinstance(query_scope, Mapping) else None
+        )
+        argument_ledger_id = canonical_arguments.get("ledger_id")
+        resolved_ledger_id = next(
+            (
+                str(candidate).strip()
+                for candidate in (ledger_id, argument_ledger_id, payload_ledger_id)
+                if candidate not in (None, "") and str(candidate).strip()
+            ),
+            None,
+        )
+        content = _ToolResultSnapshotContent(
+            interaction_id=interaction_id,
+            user_id=user_id,
+            session_id=session_id,
+            run_id=run_id,
+            call_id=call_id,
+            tool_name=tool_name,
+            ledger_id=resolved_ledger_id,
+            canonical_arguments=canonical_arguments,
+            canonical_payload=canonical_payload,
+            captured_at=datetime.now(UTC),
+        )
+        arguments_hash = _canonical_arguments_hash(content.canonical_arguments)
+        # The factory validates content once and computes its seals once.
+        # model_validate/json (durable reads and wire input) still checks seals.
+        return cls.model_construct(
+            **{name: getattr(content, name) for name in type(content).model_fields},
+            arguments_hash=arguments_hash,
+            payload_hash=payload_hash,
+            snapshot_id=_snapshot_id(
+                run_id=run_id,
+                call_id=call_id,
+                tool_name=tool_name,
+                arguments_hash=arguments_hash,
+                payload_hash=payload_hash,
+            ),
+        )
+
+    @model_validator(mode="after")
+    def validate_proof_hashes(self) -> ToolResultSnapshot:
+        if self.arguments_hash != _canonical_arguments_hash(self.canonical_arguments):
+            raise ValueError("tool result snapshot arguments_hash mismatch")
+        expected_payload_hash = canonical_tool_result_hash(
+            tool_name=self.tool_name,
+            payload=self.canonical_payload,
+        )
+        if self.payload_hash != expected_payload_hash:
+            raise ValueError("tool result snapshot payload_hash mismatch")
+        expected_snapshot_id = _snapshot_id(
+            run_id=self.run_id,
+            call_id=self.call_id,
+            tool_name=self.tool_name,
+            arguments_hash=self.arguments_hash,
+            payload_hash=self.payload_hash,
+        )
+        if self.snapshot_id != expected_snapshot_id:
+            raise ValueError("tool result snapshot identity mismatch")
+        return self
+
+    def storage_payload(self, *, canonical_payload=None) -> dict[str, Any]:
         """Keep arbitrary source strings lossless inside PostgreSQL JSONB."""
         payload = self.model_dump(
             mode="json", exclude={"canonical_arguments", "canonical_payload"}
@@ -169,7 +218,9 @@ class ToolResultSnapshot(AttributionModel):
             self.canonical_arguments, ensure_ascii=False, separators=(",", ":")
         )
         payload["canonical_payload"] = json.dumps(
-            self.canonical_payload, ensure_ascii=False, separators=(",", ":")
+            self.canonical_payload if canonical_payload is None else canonical_payload,
+            ensure_ascii=False,
+            separators=(",", ":"),
         )
         return payload
 
@@ -193,7 +244,7 @@ class ToolResultProofPersistenceResult(AttributionModel):
     """Final durability state after bounded, idempotent snapshot writes."""
 
     status: Literal["available", "missing"]
-    attempts: int = Field(ge=1)
+    attempts: int = Field(ge=0)
     last_error_type: str | None = None
 
 
@@ -246,7 +297,7 @@ async def persist_tool_result_snapshot_with_retry(
                     tool_name=snapshot.tool_name,
                     stage="snapshot_persistence",
                     attempt_timeout_seconds=attempt_timeout_seconds,
-                    snapshot=snapshot.model_dump(mode="json"),
+                    snapshot_id=snapshot.snapshot_id,
                     attempt=attempt,
                     max_attempts=max_attempts,
                     error_type=type(exc).__name__,
@@ -266,7 +317,7 @@ async def persist_tool_result_snapshot_with_retry(
                 tool_name=snapshot.tool_name,
                 stage="snapshot_persistence",
                 attempt_timeout_seconds=attempt_timeout_seconds,
-                snapshot=snapshot.model_dump(mode="json"),
+                snapshot_id=snapshot.snapshot_id,
                 attempt=attempt,
                 max_attempts=max_attempts,
                 retry_in_seconds=delay,

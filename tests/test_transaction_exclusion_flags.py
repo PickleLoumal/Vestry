@@ -84,7 +84,6 @@ async def test_transaction_module_preserves_revision_exclusion_flags() -> None:
         source_type="transaction",
         source_id=str(transaction_id),
         idempotency_key=None,
-        request_fingerprint=None,
         exclude_from_budget=True,
         exclude_from_ei=True,
     )

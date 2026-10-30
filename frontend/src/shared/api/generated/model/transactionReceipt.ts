@@ -40,6 +40,7 @@ export interface TransactionReceipt {
   fx_gain_loss_amount?: number | null
   fx_gain_loss_currency?: string | null
   description: string
+  notes?: string | null
   date: string
   source_account: string
   source_account_id?: string | null

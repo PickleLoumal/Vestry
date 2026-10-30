@@ -7,21 +7,20 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     AttributionRunSnapshot,
     CanonicalLiteral,
     CanonicalQuantity,
-    EvidenceDerivationDraft,
+    DecimalExpressionDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceIdentity,
     LiteralSemanticKey,
 )
-from vestry.attribution.run import EvidenceIdentityConflict
+from vestry.attribution.run import AttributionRun, EvidenceIdentityConflict
 from vestry.attribution.scope import (
     canonical_scope_payload,
     scope_payload_with_fingerprint,
@@ -41,8 +40,8 @@ def test_evidence_identity_is_run_scoped_and_quantity_is_decimal_on_the_wire() -
     )
 
     assert first.evidence_id != second.evidence_id
-    assert first.evidence_id.startswith("ev_run-a_")
-    assert second.evidence_id.startswith("ev_run-b_")
+    assert first.evidence_id.startswith("ev_run-a:")
+    assert second.evidence_id.startswith("ev_run-b:")
 
     quantity = CanonicalQuantity(
         decimal_value=Decimal("0.30"),
@@ -92,7 +91,7 @@ def test_typed_literal_is_exact_and_mutually_exclusive_with_quantity() -> None:
             source_revision="ledger-v1",
             locator="items.0.transaction_date",
         )
-    with pytest.raises(ValidationError, match="both a quantity and a literal"):
+    with pytest.raises(ValidationError, match="one canonical value type"):
         EvidenceDraft(
             source="ledger",
             kind="fact",
@@ -208,6 +207,35 @@ def test_cross_turn_evidence_keeps_global_identity_and_gets_a_new_local_alias() 
     assert snapshot.evidence[0].origin_run_id == "run-previous"
 
 
+def test_imported_aliases_follow_the_run_frontier_without_rehashing_identity():
+    previous = AttributionRun.open(run_id="previous", session_id="session-a")
+    old = previous.ingest_tool_result(
+        call_id="old-read",
+        tool_name="ledger",
+        drafts=[_cash_balance_draft(locator="old.balance")],
+    )[0]
+    current = AttributionRun.open(run_id="current", session_id="session-a")
+    own = current.ingest_tool_result(
+        call_id="new-read",
+        tool_name="ledger",
+        drafts=[_cash_balance_draft(locator="new.balance")],
+    )[0]
+    imported = current.import_snapshot(
+        previous.freeze(), evidence_ids=(old.evidence_id,)
+    )
+    assert old.alias == own.alias
+    assert imported[0].alias != old.alias
+    assert imported[0].evidence_id == old.evidence_id
+    assert current.evidence_for_alias(own.alias).origin_run_id == "current"
+    assert current.evidence_for_alias(imported[0].alias).origin_run_id == "previous"
+    snapshot = current.freeze()
+    assert AttributionRun.from_snapshot(snapshot).freeze() == snapshot
+    assert (
+        current.import_snapshot(previous.freeze(), evidence_ids=(old.evidence_id,))
+        == imported
+    )
+
+
 def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> None:
     origin = AttributionRun.open(run_id="run-policy-origin", session_id="session-a")
     target = origin.ingest_tool_result(
@@ -300,11 +328,11 @@ def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> Non
                     "scope_payload": canonical_scope_payload(composed_scope),
                     "scope_fingerprint": composed_scope["scope_fingerprint"],
                 },
-                derivation=EvidenceDerivationDraft(
+                derivation=DecimalExpressionDerivationDraft(
                     expression="x0 * x1",
                     inputs=(
-                        EvidenceDerivationInput(alias=income.alias),
-                        EvidenceDerivationInput(alias=imported_target.alias),
+                        EvidenceDerivationInput(evidence_id=income.evidence_id),
+                        EvidenceDerivationInput(evidence_id=imported_target.evidence_id),
                     ),
                 ),
             )
@@ -388,4 +416,31 @@ def _cash_balance_draft(*, locator: str) -> EvidenceDraft:
         ),
         source_revision="ledger:42",
         locator=locator,
+    )
+
+
+def test_evidence_occurrence_coordinates_do_not_collide_or_hash(monkeypatch):
+    import vestry.attribution.contracts as contracts
+
+    def unexpected_hash(_value):
+        raise AssertionError("An occurrence identity needs no content digest")
+
+    monkeypatch.setattr(contracts, "canonical_json_hash", unexpected_hash)
+    coordinates = [
+        ("a:b", "c", 0),
+        ("a", "b:c", 0),
+        ("a", "b:c", 1),
+        ("a%3Ab", "c", 0),
+        ("a_b", "c", 0),
+        ("a", "b_c", 0),
+        ("运行", "调用", 0),
+    ]
+    ids = [
+        EvidenceIdentity.from_parts(run_id=r, call_id=c, ordinal=i).evidence_id
+        for r, c, i in coordinates
+    ]
+    assert len(set(ids)) == len(coordinates)
+    assert (
+        EvidenceIdentity.from_parts(run_id="a:b", call_id="c", ordinal=0).evidence_id
+        == ids[0]
     )

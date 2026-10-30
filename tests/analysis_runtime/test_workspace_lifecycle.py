@@ -31,7 +31,7 @@ def native_sandbox() -> ResolvedNativeSandbox:
 
 
 def _scope(name: str) -> AnalysisWorkspaceScope:
-    return AnalysisWorkspaceScope.create(
+    return AnalysisWorkspaceScope(
         workspace_id=f"workspace-{name}",
         session_scope_id=f"session-{name}",
         ledger_scope_id=f"ledger-{name}",
@@ -71,11 +71,6 @@ import os
 from pathlib import Path
 
 value = Path("normalized.json").read_text()
-Path(os.environ["VESTRY_RESULTS_PATH"]).write_text(json.dumps({
-    "values": [{"key": "alipay_total", "value": value, "currency": "HKD",
-                "measure": "transaction_total",
-                "calculation_method": "sum-csv-amounts-v1"}]
-}))
 print(f"scenario={value}", flush=True)
 PY"""
     try:
@@ -96,7 +91,7 @@ PY"""
         )
         assert first.status == "succeeded"
         assert second.status == "succeeded"
-        assert second.values[0].value == "80.5"
+        assert second.stdout.text.strip() == "scenario=80.5"
         assert second.data_files[0].source_id == "alipay-csv"
         assert second.receipt is not None
         assert second.receipt.data_files == second.data_files
@@ -125,7 +120,7 @@ async def test_chat_session_files_are_automatic_and_follow_thread_forks(
     source_session_id = "thread-source"
     target_session_id = "thread-fork"
     attachment_bytes = b"merchant,amount\nCoffee,18.5\nTaxi,62\n"
-    source_scope = AnalysisWorkspaceScope.create(
+    source_scope = AnalysisWorkspaceScope(
         workspace_id="workspace-chat-source",
         session_scope_id=analysis_session_scope_id(
             owner_id=owner_id,
@@ -133,7 +128,7 @@ async def test_chat_session_files_are_automatic_and_follow_thread_forks(
         ),
         ledger_scope_id="ledger-chat",
     )
-    target_scope = AnalysisWorkspaceScope.create(
+    target_scope = AnalysisWorkspaceScope(
         workspace_id="workspace-chat-fork",
         session_scope_id=analysis_session_scope_id(
             owner_id=owner_id,
@@ -239,7 +234,7 @@ def test_workspace_pruning_preserves_persistent_chat_session_data(tmp_path) -> N
         source_ids=frozenset({"attachment:statement"}),
     )
     session_root = tmp_path / session_scope_id
-    execution_scope = AnalysisWorkspaceScope.create(
+    execution_scope = AnalysisWorkspaceScope(
         workspace_id="workspace-expired",
         session_scope_id=session_scope_id,
         ledger_scope_id="ledger-prune",
@@ -489,18 +484,16 @@ async def test_invalid_structured_output_returns_validation_diagnostic(
             AnalysisExecRequest(
                 workspace_scope=scope,
                 command=(
-                    'printf \'%s\' \'{"values":[{"key":"cash",'
-                    '"value":"12.3.45","currency":"HKD",'
-                    '"measure":"cash","calculation_method":"cash-v1"}]}\' '
+                    'printf \'%s\' \'{"artifacts":[{"artifact_id":"file"}]}\' '
                     '> "$VESTRY_RESULTS_PATH"'
                 ),
                 yield_time_ms=30_000,
             )
         )
 
-        assert result.status == "succeeded"
-        assert not result.values
-        assert "canonical decimal string" in "\n".join(result.value_errors)
+        assert result.status == "failed"
+        assert result.error_code == "analysis_result_invalid"
+        assert "artifacts.0.relative_path" in result.error_message
     finally:
         await service.aclose()
 
@@ -538,7 +531,7 @@ async def test_session_deletion_removes_the_prepared_workspace_set(
 ) -> None:
     service = AnalysisWorkspaceService(tmp_path, execution_policy=_POLICY)
     await service.initialize(native_sandbox)
-    scope = AnalysisWorkspaceScope.create(
+    scope = AnalysisWorkspaceScope(
         workspace_id="workspace-delete",
         session_scope_id=analysis_session_scope_id(
             owner_id="owner-delete",
@@ -569,10 +562,12 @@ async def test_session_deletion_removes_the_prepared_workspace_set(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("upgrade", [False, True])
+@pytest.mark.parametrize("opaque_metadata", [False, True])
 async def test_published_artifact_survives_scratch_gc_and_is_deleted_with_session(
     tmp_path,
     native_sandbox,
     upgrade,
+    opaque_metadata,
 ) -> None:
     service = AnalysisWorkspaceService(tmp_path, execution_policy=_POLICY)
     await service.initialize(native_sandbox)
@@ -593,6 +588,27 @@ SCRIPT""",
             )
         )
         assert result.status == "succeeded"
+        execution_root = tmp_path / scope.workspace_id
+        published_receipt = (
+            tmp_path
+            / scope.session_scope_id
+            / "artifacts"
+            / scope.workspace_id
+            / result.execution_id
+            / "_receipt.json"
+        )
+        saved_receipt = execution_root / "receipts" / f"{result.execution_id}.json"
+        if opaque_metadata:
+            # Artifact retrieval consumes its manifest and ownership identity,
+            # not the execution producer's complete receipt contract. Additional
+            # provenance fields must survive publication byte-for-byte.
+            payload = json.loads(saved_receipt.read_bytes())
+            payload["receipt"]["producer_annotation"] = {"retained": True}
+            payload["workspace_scope"]["producer_annotation"] = "retained"
+            serialized = json.dumps(payload).encode()
+            saved_receipt.write_bytes(serialized)
+            published_receipt.write_bytes(serialized)
+        expected_receipt = saved_receipt.read_bytes()
         if upgrade:
             import shutil
 
@@ -600,7 +616,7 @@ SCRIPT""",
             (tmp_path / ".published-artifacts-v1").unlink()
             service.store.migrate_published_artifacts()
             service.store.migrate_published_artifacts()
-        execution_root = tmp_path / scope.workspace_id
+        assert published_receipt.read_bytes() == expected_receipt
         expired = time.time() - _POLICY.workspace_ttl_seconds - 60
         os.utime(execution_root, (expired, expired))
         assert service.store.prune_expired() == (scope.workspace_id,)
@@ -617,6 +633,7 @@ SCRIPT""",
         with handle:
             assert handle.read() == b"amount\n42\n"
         assert artifact.sha256 == result.artifacts[0].sha256
+        assert published_receipt.read_bytes() == expected_receipt
         with pytest.raises(FileNotFoundError):
             store.resolve_artifact(
                 scope.workspace_id,
@@ -628,6 +645,26 @@ SCRIPT""",
         assert store.published_artifacts(scope.session_scope_id) == ()
     finally:
         await service.aclose()
+
+
+def test_workspace_reuse_compares_owned_identity_not_serialized_annotations(tmp_path):
+    store = AnalysisWorkspaceStore(tmp_path, policy=_POLICY)
+    scope = _scope("identity")
+    store.prepare(scope, execution_id="first", data_files=())
+    scope_path = tmp_path / scope.workspace_id / "scope.json"
+    payload = json.loads(scope_path.read_bytes())
+    payload["producer_annotation"] = "retained"
+    scope_path.write_text(json.dumps(payload))
+    original = scope_path.read_bytes()
+    store.prepare(scope, execution_id="second", data_files=())
+    assert scope_path.read_bytes() == original
+    assert scope.workspace_id in store.workspaces_for_session(scope.session_scope_id)
+    with pytest.raises(RuntimeError, match="scope changed"):
+        store.prepare(
+            scope.model_copy(update={"ledger_scope_id": "other-ledger"}),
+            execution_id="third",
+            data_files=(),
+        )
 
 
 def test_attachment_download_opens_a_file_without_base64_buffer(tmp_path, monkeypatch):

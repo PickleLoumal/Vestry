@@ -24,10 +24,9 @@ from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER as PROVIDER,
 )
 from tests.support.responses import assistant_message_events
-from vestry.agents.ledger.tools import (
-    create_default_proposal_service,
-    proposal_runtime_context,
-)
+from tests.support.vql_commands import command_harness
+from vestry.application.services.ledger_commands import service as command_service
+from vestry.application.services.ledger_commands.context import command_request_scope
 from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
@@ -72,20 +71,22 @@ class ScriptedProvider:
                 yield ResponseToolCall(
                     call_id="account-search",
                     tool_name="tool_search",
-                    arguments=json.dumps(
-                        {"query": " ".join({name for name, _ in self.calls})}
-                    ),
+                    arguments=json.dumps({"query": "vql_propose"}),
                 )
             elif self.turn == 2:
                 for index, (name, args) in enumerate(self.calls):
-                    version = "2" if name == "propose_account_change" else "1"
+                    domain, action = name.split(".")
                     yield ResponseToolCall(
                         call_id=f"account-{index}",
                         tool_name="use_tool",
                         arguments=json.dumps(
                             {
-                                "tool_ref": f"{name}@{version}",
-                                "arguments": args,
+                                "tool_ref": "vql_propose@1",
+                                "arguments": {
+                                    "domain": domain,
+                                    "action": action,
+                                    "parameters": args,
+                                },
                             }
                         ),
                     )
@@ -99,9 +100,7 @@ class ScriptedProvider:
 
 @pytest.fixture
 async def chat_case(monkeypatch):
-    monkeypatch.setattr(
-        "vestry.agents.ledger.tools.settings.proposal_store_backend", "postgres"
-    )
+    monkeypatch.setattr(command_service.settings, "proposal_store_backend", "postgres")
     engine = create_async_engine(os.environ["VESTRY_TEST_POSTGRES_DSN"])
     async with engine.connect() as connection:
         transaction = await connection.begin()
@@ -111,7 +110,7 @@ async def chat_case(monkeypatch):
                 with (
                     ledger_unit_of_work_scope(db),
                     ledger_owner_scope(owner),
-                    proposal_runtime_context(session_id=str(uuid4()), actor=owner),
+                    command_request_scope(session_id=str(uuid4()), actor=owner),
                 ):
                     ledger = LedgerModel(
                         name="Chat runtime test",
@@ -120,12 +119,11 @@ async def chat_case(monkeypatch):
                     )
                     db.add(ledger)
                     await db.flush()
-                    service = create_default_proposal_service(
+                    service = command_service.build_proposal_service(
                         market_data_provider=PROVIDER
                     )
                     registry = compile_tool_execution_snapshot(
                         create_tool_registry(
-                            quant_agent=object(),
                             proposal_service=service,
                             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
                             market_data_provider=PROVIDER,
@@ -148,12 +146,7 @@ async def chat_case(monkeypatch):
                                     custom_tool_handlers={
                                         name: handler
                                         for name, handler in registry.handlers.items()
-                                        if name
-                                        in {
-                                            "tool_search",
-                                            "propose_account_change",
-                                            "propose_account_reconciliation",
-                                        }
+                                        if name in {"tool_search", "vql_propose"}
                                     },
                                     tool_defs=registry.tool_defs,
                                     attribution_run=AttributionRun(
@@ -181,8 +174,7 @@ async def chat_case(monkeypatch):
                         events = [
                             event
                             async for event in ModelToolLoop(
-                                client=client,
-                                tool_registry=runtime_registry,
+                                client=client, tool_registry=runtime_registry
                             ).run(
                                 model=model,
                                 instructions=instructions,
@@ -248,7 +240,7 @@ FIELD_CASES = [
     ("name", "Renamed"),
     ("currency_code", "USD"),
     ("account_type", "liability"),
-    ("liquidity_class", "restricted"),
+    ("is_liquid", False),
     ("debt_class", "mortgage"),
     ("opening_balance", "1234567890123.45"),
     ("opening_balance_as_of", "2026-01-02"),
@@ -285,18 +277,16 @@ async def test_runtime_updates_each_writable_field(chat_case, field, value):
         opening_balance_as_of=date(2026, 1, 1),
         notes="Keep",
         card_last4="1234",
-        **(
-            {
-                "credit_card": {
-                    "issuer": "Original issuer",
-                    "credit_limit": Decimal("10000"),
-                    "statement_day": 14,
-                    "payment_due_day": 8,
-                }
+        **{
+            "credit_card": {
+                "issuer": "Original issuer",
+                "credit_limit": Decimal("10000"),
+                "statement_day": 14,
+                "payment_due_day": 8,
             }
-            if kind == "credit_card"
-            else {}
-        ),
+        }
+        if kind == "credit_card"
+        else {},
     )
     if value == "funding":
         value = (await repo.create_account(name="Funding", currency_code="HKD"))["id"]
@@ -308,15 +298,13 @@ async def test_runtime_updates_each_writable_field(chat_case, field, value):
     await run(
         [
             (
-                "propose_account_change",
+                "account.change",
                 {"action": "update", "account_id": current["id"], "fields": fields},
             )
         ]
     )
     account = await repo.get_account_by_id(current["id"])
-    mapped = {
-        "account_type": "type",
-    }
+    mapped = {"account_type": "type"}
     actual = (
         account["credit_card"][field.split(".")[1]]
         if "." in field
@@ -354,7 +342,9 @@ async def test_runtime_updates_each_writable_field(chat_case, field, value):
         assert account["card_last4"] == "1234"
 
 
-async def test_credit_card_http_requires_cycle_days_and_opens_exact_preview(chat_case):
+async def test_credit_card_http_preserves_unknown_calendar_and_opens_exact_preview(
+    chat_case,
+):
     _db, owner, _run, repo = chat_case
     app = FastAPI()
     app.include_router(accounts_router.router, prefix="/accounts")
@@ -371,12 +361,29 @@ async def test_credit_card_http_requires_cycle_days_and_opens_exact_preview(chat
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://vestry.test"
     ) as client:
-        for profile in (None, {}, {"statement_day": 31}, {"payment_due_day": 15}):
+        for index, profile in enumerate(
+            (None, {}, {"statement_day": 31}, {"payment_due_day": 15})
+        ):
             response = await client.post(
-                "/accounts/", json={**payload, "credit_card": profile}
+                "/accounts/",
+                json={
+                    **payload,
+                    "name": f"Card awaiting calendar {index}",
+                    "credit_card": profile,
+                },
             )
-            assert response.status_code == 422, response.text
-        assert await repo.get_account_identities() == []
+            assert response.status_code == 200, response.text
+            saved = response.json()["account"]
+            assert saved["type"] == "credit_card"
+            assert saved["current_balance"] == -123.45
+            preview = await client.get(f"/accounts/{saved['id']}/preview")
+            terms = preview.json()["account"]["credit_card"]
+            if profile is not None:
+                assert terms["next_statement_amount"] is None
+                assert terms["statement_day"] == profile.get("statement_day")
+                assert terms["payment_due_day"] == profile.get("payment_due_day")
+            else:
+                assert terms is None
         response = await client.post(
             "/accounts/",
             json={
@@ -398,13 +405,16 @@ async def test_credit_card_http_requires_cycle_days_and_opens_exact_preview(chat
         for field in ("statement_day", "payment_due_day"):
             rejected = await client.put(
                 f"/accounts/{account_id}",
-                json={"name": "Must not be saved", "credit_card": {field: None}},
+                json={"credit_card": {field: None}},
             )
-            assert rejected.status_code == 400, rejected.text
+            assert rejected.status_code == 200, rejected.text
         unchanged = await client.get(f"/accounts/{account_id}/preview")
         assert unchanged.json()["account"]["name"] == "HSBC Visa"
-        assert unchanged.json()["account"]["credit_card"]["statement_day"] == 31
-        assert unchanged.json()["account"]["credit_card"]["payment_due_day"] == 15
+        assert unchanged.json()["account"]["credit_card"]["statement_day"] is None
+        assert unchanged.json()["account"]["credit_card"]["payment_due_day"] is None
+        assert (
+            unchanged.json()["account"]["credit_card"]["next_statement_amount"] is None
+        )
 
 
 async def test_runtime_multi_card_add_update_delete(chat_case):
@@ -412,7 +422,7 @@ async def test_runtime_multi_card_add_update_delete(chat_case):
     await run(
         [
             (
-                "propose_account_change",
+                "account.change",
                 {
                     "action": "create",
                     "fields": {
@@ -430,7 +440,7 @@ async def test_runtime_multi_card_add_update_delete(chat_case):
     await run(
         [
             (
-                "propose_account_change",
+                "account.change",
                 {
                     "action": "update",
                     "account_id": cards[name]["id"],
@@ -444,17 +454,12 @@ async def test_runtime_multi_card_add_update_delete(chat_case):
         actual = await repo.get_account_by_id(cards[name]["id"])
         assert actual["name"] == name + " updated" and actual["card_last4"] == last4
     await run(
-        [
-            (
-                "propose_account_change",
-                {"action": "delete", "account_id": cards["Card B"]["id"]},
-            )
-        ]
+        [("account.change", {"action": "delete", "account_id": cards["Card B"]["id"]})]
     )
     assert await repo.get_account_by_id(cards["Card B"]["id"]) is None
 
 
-async def test_runtime_credit_dates_preserve_closed_statement_and_reproject_open_cycle(
+async def test_credit_date_edit_preserves_confirmed_and_reprojects_open_statement(
     chat_case,
 ):
     db, owner, run, repo = chat_case
@@ -470,13 +475,21 @@ async def test_runtime_credit_dates_preserve_closed_statement_and_reproject_open
     stored = await db.get(AccountModel, UUID(card["id"]))
     stored.created_at = datetime(2026, 9, 1, tzinfo=UTC)
     await db.flush()
+    await statements.create_confirmed_statement(
+        account_id=card["id"],
+        statement_balance=Decimal("1000"),
+        minimum_payment_due=Decimal("50"),
+        closing_date=date(2026, 9, 14),
+        due_date=date(2026, 10, 8),
+        as_of=date(2026, 10, 4),
+    )
     before = await statements.list_statements(card["id"], as_of=date(2026, 10, 4))
-    closed = {s["id"]: s for s in before if not s["is_open"]}
+    closed = {s["id"]: s for s in before if s["is_confirmed"]}
     assert closed
     await run(
         [
             (
-                "propose_account_change",
+                "account.change",
                 {
                     "action": "update",
                     "account_id": card["id"],
@@ -508,7 +521,7 @@ async def test_runtime_balance_uses_existing_reconciliation_channel(chat_case):
     await run(
         [
             (
-                "propose_account_reconciliation",
+                "account.reconcile",
                 {
                     "items": [
                         {
@@ -516,7 +529,7 @@ async def test_runtime_balance_uses_existing_reconciliation_channel(chat_case):
                             "target_balance": "150.25",
                             "date": "2026-10-04",
                         }
-                    ],
+                    ]
                 },
             )
         ]
@@ -547,21 +560,12 @@ async def test_live_deepseek_multi_card_and_balance_routing(chat_case, effort):
         opening_balance=Decimal("100.00"),
         opening_balance_as_of=date(2026, 1, 1),
     )
-    # Supply the exact, freshly read account snapshot; no financial user data is sent.
-    query = f"""This is a synthetic account integration test.
-The current, authenticated account snapshot has just been read:
-{json.dumps(account, default=str)}.
-Prepare proposals for these three changes, do not ask further questions:
-1. Change the CURRENT balance of this account to HKD 150.25 today 2026-10-04.
-Do not change its opening balance.
-2. Add a new credit card called Live Card A, HKD, Visa, last four digits 1111,
-credit limit 5000.25, statement day 14 and due day 8.
-3. Add another credit card called Live Card B, HKD, Mastercard, last digits 2222,
-credit limit 7000.75, statement day 19 and due day 20.
-Use tool_search to discover account mutation tools and use_tool to prepare
- each proposal. Other tools are outside this test scope.
-The supplied snapshot is authoritative; it is unnecessary to fetch it again.
-Present the proposal tokens for approval."""
+    query = (
+        "Reconcile Live routing account to HKD 150.25 as of 2026-10-04. "
+        "Add two HKD credit cards: Live Card A, Visa ending 1111, limit 5000.25, "
+        "statement day 14 and payment day 8; and Live Card B, Mastercard ending "
+        "2222, limit 7000.75, statement day 19 and payment day 20."
+    )
     groups = await run([None] * 3, live_query=query, effort=effort)
     assert sorted(g.kind for g in groups) == [
         "account_change",
@@ -587,7 +591,7 @@ async def test_runtime_create_card_with_seed_statement(chat_case):
     await run(
         [
             (
-                "propose_account_change",
+                "account.change",
                 {
                     "action": "create",
                     "fields": {
@@ -640,7 +644,7 @@ async def test_runtime_clears_fields_without_overwriting_omitted_values(chat_cas
     await run(
         [
             (
-                "propose_account_change",
+                "account.change",
                 {
                     "action": "update",
                     "account_id": card["id"],
@@ -660,50 +664,33 @@ async def test_runtime_clears_fields_without_overwriting_omitted_values(chat_cas
     assert actual["credit_card"]["statement_day"] == 14
 
 
-async def test_missing_card_dates_can_be_completed_then_approved(chat_case):
+async def test_credit_card_identity_can_be_approved_before_calendar_is_known(chat_case):
     db, _owner, run, repo = chat_case
     fields = {
-        "name": "Repairable card",
+        "name": "Card awaiting calendar",
         "account_type": "credit_card",
         "currency_code": "HKD",
     }
-    calls = [("propose_account_change", {"action": "create", "fields": fields})]
-
-    class AskForDates(ScriptedProvider):
-        async def create(self, **kwargs):
-            if self.turn != 2:
-                return await super().create(**kwargs)
-            self.turn += 1
-            # The provider receives useful repair instructions through use_tool.
-            supplied = json.dumps(kwargs["input"])
-            assert "$.fields.credit_card.statement_day" in supplied
-            assert "$.fields.credit_card.payment_due_day" in supplied
-            assert "temporarily unavailable" not in supplied
-            assert not [
-                a for a in await repo.list_accounts() if a["name"] == fields["name"]
-            ]
-
-            async def stream():
-                for event in assistant_message_events(
-                    "What are this card's statement day and payment due day?"
-                ):
-                    yield event
-                yield ResponseCompleted(response_id="ask-card-dates", usage={})
-
-            return stream()
-
-    assert (
-        await run(calls, provider_client=AskForDates(calls), expected_rejections=1)
-        == []
-    )
-    # User supplies the missing facts; the next invocation uses the same path.
-    fields = {**fields, "credit_card": {"statement_day": 14, "payment_due_day": 8}}
+    groups = await run([("account.change", {"action": "create", "fields": fields})])
+    assert len(groups) == 1 and groups[0].status == "approved"
+    cards = [a for a in await repo.list_accounts() if a["name"] == fields["name"]]
+    assert len(cards) == 1 and cards[0]["type"] == "credit_card"
+    assert cards[0]["credit_card"] is None
     groups = await run(
-        [("propose_account_change", {"action": "create", "fields": fields})]
+        [
+            (
+                "account.change",
+                {
+                    "action": "update",
+                    "account_id": cards[0]["id"],
+                    "fields": {
+                        "credit_card": {"statement_day": 14, "payment_due_day": 8}
+                    },
+                },
+            )
+        ]
     )
     assert len(groups) == 1 and groups[0].status == "approved"
-    cards = [a for a in await repo.list_accounts() if a["name"] == "Repairable card"]
-    assert len(cards) == 1
     profile = await db.scalar(
         select(CreditCardProfileModel).where(
             CreditCardProfileModel.account_id == UUID(cards[0]["id"])
@@ -721,7 +708,10 @@ async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
     chat_case, profile_fields
 ):
     from vestry.application.services.ledger_read_contract import (
-        validate_ledger_read_tool_result,
+        LedgerAccountsReadResponse,
+        LedgerCardStatementReadResponse,
+        LedgerCreditCardPaymentOptionsReadResponse,
+        LedgerUpcomingPaymentsReadResponse,
     )
     from vestry.application.services.ledger_reads import LedgerReadService
 
@@ -743,13 +733,13 @@ async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
     statements = CreditCardStatementRepository(owner_user_id=owner)
     assert await statements.list_statements(str(missing.id)) == []
     summary = await reader.accounts_summary()
-    validate_ledger_read_tool_result("ledger_accounts_read", summary)
+    LedgerAccountsReadResponse.model_validate(summary)
     assert Decimal(str(summary["accounts"][0]["current_balance"])) == Decimal("-123.45")
     preview = await reader.card_statement_preview(account_id=str(missing.id))
-    validate_ledger_read_tool_result("ledger_card_statement_read", preview)
+    LedgerCardStatementReadResponse.model_validate(preview)
     assert preview["cards"][0]["pending_statement"] is None
     payment = await reader.credit_card_payment_options(account_id=str(missing.id))
-    validate_ledger_read_tool_result("ledger_credit_card_payment_options_read", payment)
+    LedgerCreditCardPaymentOptionsReadResponse.model_validate(payment)
     assert payment["availability"]["state"] == "unavailable"
     assert payment["cards"][0]["payable_statements"] == []
     scheduled = await accounts.create_account(
@@ -764,7 +754,7 @@ async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
     scheduled_row.created_at = datetime(2026, 9, 1, tzinfo=UTC)
     await db.flush()
     upcoming = await reader.upcoming_payments(as_of=date(2026, 10, 4), horizon_days=45)
-    validate_ledger_read_tool_result("ledger_upcoming_payments_read", upcoming)
+    LedgerUpcomingPaymentsReadResponse.model_validate(upcoming)
     assert upcoming["availability"]["state"] == "partial"
     assert upcoming["obligations"]
     assert upcoming["availability"]["issues"][0]["source_id"] == str(missing.id)
@@ -801,7 +791,6 @@ async def test_zero_opening_balance_keeps_later_backdated_postings(chat_case, se
         )
     stored = await db.get(AccountModel, UUID(account["id"]))
     if setup == "legacy":
-        # Existing day-end snapshots retain their original meaning.
         stored.opening_balance_recorded_at = None
         await db.flush()
     elif setup != "undated":
@@ -837,15 +826,14 @@ async def test_zero_opening_balance_keeps_later_backdated_postings(chat_case, se
 async def test_category_batch_approval_writes_all_reviewed_categories(
     chat_case, nested
 ):
-    from vestry.agents.ledger.tools import create_ledger_proposal_tools
     from vestry.ledger.repositories.category import LedgerCategoryRepository
 
     _db, owner, _run, _repo = chat_case
     categories = LedgerCategoryRepository(owner_user_id=owner)
     parent = await categories.create(name="Parent") if nested else None
-    service = create_default_proposal_service(market_data_provider=PROVIDER)
-    _, handlers = create_ledger_proposal_tools(service, market_data_provider=PROVIDER)
-    result = await handlers["propose_category_change"](
+    service = command_service.build_proposal_service(market_data_provider=PROVIDER)
+    _, handlers = command_harness(service, market_data_provider=PROVIDER)
+    result = await handlers["category.change"](
         {
             "changes": [
                 {

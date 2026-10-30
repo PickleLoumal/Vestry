@@ -477,7 +477,7 @@ class BookkeepingDefaultsService:
         all_rows = await repo.get_all(limit=1000, max_pages=1, as_of=as_of)
         source_revision = transaction_source_revision(all_rows)
         scope = {
-            "tool_name": "bookkeeping_suggest_defaults",
+            "producer": "transaction.defaults",
             "ledger_id": resolved_ledger_id,
             "entity_scope": f"ledger:{resolved_ledger_id}",
             "as_of": as_of.isoformat(),

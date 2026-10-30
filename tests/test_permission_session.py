@@ -109,6 +109,7 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
         ],
         "deferred_calls": [],
         "attribution_snapshot": {
+            "schema_version": 4,
             "run_id": "run-perm-1",
             "session_id": "sess-perm-1",
             "sources": [],

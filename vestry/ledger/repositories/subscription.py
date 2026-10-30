@@ -7,8 +7,10 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from uuid import uuid4
 
-from sqlalchemy import exists, inspect, select
+from sqlalchemy import delete, exists, inspect, select
+from sqlalchemy.orm import aliased
 
 from vestry.application.services.recurring_journal import (
     build_subscription_charge_payload,
@@ -25,7 +27,9 @@ from vestry.ledger.currencies import (
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    CategoryModel,
     CurrentTransactionModel,
+    LedgerModel,
     SubscriptionModel,
     SubscriptionOccurrenceBindingModel,
     SubscriptionPauseModel,
@@ -33,6 +37,7 @@ from vestry.ledger.models import (
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.set_operations import insert_records, update_records
 from vestry.ledger.subscription_recurrence import (
     ScheduleFrequency,
     SubscriptionOccurrence,
@@ -43,9 +48,10 @@ from vestry.ledger.subscription_recurrence import (
     replace_schedule_revisions,
 )
 from vestry.ledger.subscription_schedule_store import (
-    load_subscription_schedule_state,
+    load_subscription_schedule_records,
     load_subscription_schedule_states,
     schedule_revision_from_model,
+    subscription_schedule_state,
 )
 from vestry.ledger.tag_query import (
     normalize_tags_for_api,
@@ -126,11 +132,90 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             owner_user_id=self._owner_user_id,
         )
 
+    async def metadata_for(self, subscription_ids):
+        if not subscription_ids:
+            return {}
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            rows = (
+                await session.execute(
+                    select(
+                        SubscriptionModel.id,
+                        SubscriptionModel.name,
+                        SubscriptionModel.source_url,
+                    ).where(
+                        SubscriptionModel.ledger_id == ledger_id,
+                        SubscriptionModel.id.in_(
+                            [self._coerce_uuid(i) for i in subscription_ids]
+                        ),
+                    )
+                )
+            ).mappings()
+            return {str(row["id"]): dict(row) for row in rows}
+
+    @staticmethod
+    def active_at(as_of: date):
+        """The contract is active outside its recorded half-open pause intervals."""
+        pause = aliased(SubscriptionPauseModel)
+        return ~exists(
+            select(pause.id).where(
+                pause.subscription_id == SubscriptionModel.id,
+                pause.paused_from <= as_of,
+                pause.resumed_on.is_(None) | (pause.resumed_on > as_of),
+            )
+        )
+
+    def _calendar_relation(self, ledger_id, model, fields, *, as_of, active_only):
+        statement = (
+            select(model.subscription_id, *fields)
+            .join(SubscriptionModel, SubscriptionModel.id == model.subscription_id)
+            .where(SubscriptionModel.ledger_id == ledger_id)
+        )
+        return statement.where(self.active_at(as_of)) if active_only else statement
+
+    def schedule_relation(self, ledger_id, *, as_of, active_only):
+        model = SubscriptionScheduleRevisionModel
+        return self._calendar_relation(
+            ledger_id,
+            model,
+            (
+                model.id.label("revision_id"),
+                model.frequency,
+                model.subscription_date,
+                model.effective_from,
+                model.effective_until,
+                model.timezone,
+            ),
+            as_of=as_of,
+            active_only=active_only,
+        )
+
+    def pause_relation(self, ledger_id, *, as_of, active_only):
+        model = SubscriptionPauseModel
+        return self._calendar_relation(
+            ledger_id,
+            model,
+            (model.id.label("pause_id"), model.paused_from, model.resumed_on),
+            as_of=as_of,
+            active_only=active_only,
+        )
+
+    def binding_relation(self, ledger_id, *, as_of, active_only):
+        model = SubscriptionOccurrenceBindingModel
+        return self._calendar_relation(
+            ledger_id,
+            model,
+            (model.occurrence_key, model.transaction_id),
+            as_of=as_of,
+            active_only=active_only,
+        )
+
     async def list(
         self,
         *,
         as_of: date,
         active_only: bool = True,
+        selection=None,
     ) -> list[dict[str, Any]]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -138,30 +223,17 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 SubscriptionModel.ledger_id == ledger_id
             )
             if active_only:
-                stmt = stmt.where(
-                    ~exists(
-                        select(SubscriptionPauseModel.id).where(
-                            SubscriptionPauseModel.subscription_id
-                            == SubscriptionModel.id,
-                            SubscriptionPauseModel.paused_from <= as_of,
-                            (
-                                SubscriptionPauseModel.resumed_on.is_(None)
-                                | (SubscriptionPauseModel.resumed_on > as_of)
-                            ),
-                        )
-                    )
-                )
-            rows = (
-                (await session.execute(stmt.order_by(SubscriptionModel.name)))
-                .scalars()
-                .all()
-            )
-            schedules = await load_subscription_schedule_states(
+                stmt = stmt.where(self.active_at(as_of))
+            stmt = stmt.order_by(SubscriptionModel.name)
+            if selection is not None:
+                stmt = selection.apply(stmt, SubscriptionModel)
+            rows = (await session.execute(stmt)).scalars().all()
+            states = await load_subscription_schedule_states(
                 session, [row.id for row in rows]
             )
             results = [
                 await self._serialize(
-                    session=session, row=row, as_of=as_of, schedule=schedules[row.id]
+                    session=session, row=row, as_of=as_of, schedule_state=states[row.id]
                 )
                 for row in rows
             ]
@@ -186,7 +258,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             )
             if row is None or row.ledger_id != ledger_id:
                 return None
-            return await self._serialize(session=session, row=row, as_of=as_of)
+            return await self._serialize(
+                session=session,
+                row=row,
+                as_of=as_of,
+                schedule_state=(
+                    await load_subscription_schedule_states(session, [row.id])
+                )[row.id],
+            )
 
     async def get_by_occurrence_transactions(
         self,
@@ -238,13 +317,16 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 session=session,
                 row=subscription,
                 as_of=as_of,
+                schedule_state=(
+                    await load_subscription_schedule_states(session, [subscription.id])
+                )[subscription.id],
             )
 
     async def preview_update(
         self,
         subscription_id: str,
         *,
-        expected_version: int,
+        expected_version: int | None = None,
         as_of: date,
         patch: Mapping[str, Any] | None = None,
         schedule_change: Mapping[str, Any] | None = None,
@@ -259,9 +341,9 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             if row is None or row.ledger_id != ledger_id:
                 raise ValueError("Subscription not found")
             self._assert_version(row, expected_version)
-            revisions, bindings, pauses = await load_subscription_schedule_state(
-                session, row.id
-            )
+            revisions, bindings, pauses = (
+                await load_subscription_schedule_states(session, [row.id])
+            )[row.id]
             result = dict(patch or {})
             if active is not None:
                 current_pause = next(
@@ -477,11 +559,11 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                         "transaction_id": str(transaction.id),
                     }
                 )
-            schedules = await load_subscription_schedule_states(
-                session, [row.id for row in subscriptions]
+            states = await load_subscription_schedule_states(
+                session, [subscription.id for subscription in subscriptions]
             )
             for subscription in subscriptions:
-                revisions, bindings, pauses = schedules[subscription.id]
+                revisions, bindings, pauses = states[subscription.id]
                 if any(
                     pause.paused_from <= as_of
                     and (pause.resumed_on is None or as_of < pause.resumed_on)
@@ -518,6 +600,420 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             rows, key=lambda item: (item["due_date"], item["subscription_name"])
         )
 
+    async def apply_changes(self, changes: Sequence[Mapping[str, Any]], *, as_of: date):
+        """Apply the complete contract set with set reads and set mutations."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            ids = [
+                self._coerce_uuid(c["subscription_id"])
+                for c in changes
+                if c["action"] != "create"
+            ]
+            stored = (
+                {
+                    row.id: row
+                    for row in (
+                        await session.scalars(
+                            select(SubscriptionModel)
+                            .where(
+                                SubscriptionModel.ledger_id == ledger_id,
+                                SubscriptionModel.id.in_(ids),
+                            )
+                            .order_by(SubscriptionModel.id)
+                            .with_for_update()
+                        )
+                    )
+                }
+                if ids
+                else {}
+            )
+            calendars = await load_subscription_schedule_records(session, list(stored))
+            account_ids, category_ids, transaction_ids = set(), set(), set()
+            for change in changes:
+                fields = (
+                    change
+                    if change["action"] == "create"
+                    else change.get("patch") or {}
+                )
+                if fields.get("account_id"):
+                    account_ids.add(self._coerce_uuid(fields["account_id"]))
+                if fields.get("category_id"):
+                    category_ids.add(self._coerce_uuid(fields["category_id"]))
+                previous = stored.get(self._coerce_uuid(change.get("subscription_id")))
+                if change.get("active") and previous and previous.category_id:
+                    category_ids.add(previous.category_id)
+                transaction_ids.update(
+                    self._coerce_uuid(b["transaction_id"])
+                    for b in change.get("occurrence_bindings", ())
+                )
+            accounts = (
+                set(
+                    (
+                        await session.scalars(
+                            select(AccountModel.id).where(
+                                AccountModel.ledger_id == ledger_id,
+                                AccountModel.id.in_(account_ids),
+                            )
+                        )
+                    ).all()
+                )
+                if account_ids
+                else set()
+            )
+            if account_ids - accounts:
+                raise ValueError("Account not found in ledger")
+            categories = {}
+            if category_ids:
+                await session.get(
+                    LedgerModel, ledger_id, with_for_update={"read": True}
+                )
+                categories = {
+                    row.id: row
+                    for row in await session.scalars(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id,
+                            CategoryModel.id.in_(category_ids),
+                        )
+                    )
+                }
+                writer = self._get_transaction_module()
+                for identifier in category_ids:
+                    await writer._resolve_category_id(
+                        session=session,
+                        ledger_id=ledger_id,
+                        transaction_type="expense",
+                        category_id=str(identifier),
+                        category_rows=categories,
+                    )
+            transactions = (
+                set(
+                    (
+                        await session.scalars(
+                            select(CurrentTransactionModel.id).where(
+                                CurrentTransactionModel.ledger_id == ledger_id,
+                                CurrentTransactionModel.id.in_(transaction_ids),
+                            )
+                        )
+                    ).all()
+                )
+                if transaction_ids
+                else set()
+            )
+            if transaction_ids - transactions:
+                raise ValueError("occurrence transaction was not found in the ledger")
+            creates, updates, removed = [], [], []
+            (
+                new_revisions,
+                closed_revisions,
+                new_pauses,
+                changed_pauses,
+                new_bindings,
+            ) = [], [], [], [], []
+            selected = []
+            fields = (
+                "name",
+                "source_url",
+                "icon_source",
+                "icon_key",
+                "icon_url",
+                "amount",
+                "currency",
+                "category_id",
+                "account_id",
+                "tags",
+                "auto_post",
+                "version",
+            )
+            for change in changes:
+                action = change["action"]
+                if action == "create":
+                    amount, currency = normalize_subscription_money(
+                        change["amount"], change["currency"]
+                    )
+                    row = SubscriptionModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        name=change["name"],
+                        amount=amount,
+                        currency=currency,
+                        account_id=self._coerce_uuid(change["account_id"]),
+                        category_id=self._coerce_uuid(change.get("category_id")),
+                        tags=normalize_transaction_tags_for_write(
+                            change.get("tags") or []
+                        ),
+                        auto_post=change.get("auto_post", False),
+                        version=1,
+                        **{
+                            f: change.get(f)
+                            for f in (
+                                "source_url",
+                                "icon_source",
+                                "icon_key",
+                                "icon_url",
+                            )
+                        },
+                    )
+                    if row.account_id is None:
+                        raise ValueError("account_id is required")
+                    calendars[row.id] = ([], [], [])
+                    creates.append(
+                        {
+                            "id": row.id,
+                            "ledger_id": ledger_id,
+                            **{f: getattr(row, f) for f in fields},
+                        }
+                    )
+                    schedule_change = change["schedule"]
+                else:
+                    identifier = self._coerce_uuid(change["subscription_id"])
+                    previous = stored.get(identifier)
+                    if previous is None:
+                        selected.append(
+                            {"id": str(identifier), "deleted": False}
+                            if action == "delete"
+                            else None
+                        )
+                        continue
+                    self._assert_version(previous, change.get("expected_version"))
+                    if action == "delete":
+                        removed.append(identifier)
+                        selected.append({"id": str(identifier), "deleted": True})
+                        continue
+                    patch = dict(change.get("patch") or {})
+                    unsupported = sorted(
+                        set(patch) - SUBSCRIPTION_EDITABLE_METADATA_FIELDS
+                    )
+                    if unsupported:
+                        raise ValueError(
+                            f"unsupported subscription fields: {', '.join(unsupported)}"
+                        )
+                    schedule_change, active = (
+                        change.get("schedule_change"),
+                        change.get("active"),
+                    )
+                    if not patch and schedule_change is None and active is None:
+                        raise ValueError(
+                            "subscription update requires patch, "
+                            "schedule_change, or active"
+                        )
+                    row = SubscriptionModel(
+                        id=previous.id,
+                        ledger_id=ledger_id,
+                        **{f: getattr(previous, f) for f in fields},
+                    )
+                    if "amount" in patch or "currency" in patch:
+                        row.amount, row.currency = normalize_subscription_money(
+                            patch.get("amount", row.amount),
+                            patch.get("currency", row.currency),
+                        )
+                    for key, value in patch.items():
+                        if key in {"amount", "currency"}:
+                            continue
+                        if key in {"account_id", "category_id"}:
+                            value = self._coerce_uuid(value)
+                        elif key == "tags":
+                            value = normalize_transaction_tags_for_write(
+                                list(value or [])
+                            )
+                        elif key in {
+                            "name",
+                            "source_url",
+                            "icon_source",
+                            "icon_key",
+                            "icon_url",
+                        }:
+                            value = str(value).strip() if value is not None else None
+                        setattr(row, key, value)
+                    revisions, bindings, pauses = calendars[row.id]
+                    pause = next(
+                        (
+                            p
+                            for p in pauses
+                            if p.paused_from <= as_of
+                            and (p.resumed_on is None or p.resumed_on > as_of)
+                        ),
+                        None,
+                    )
+                    if active is True and pause is not None and schedule_change is None:
+                        current = next(
+                            r for r in revisions if r.effective_until is None
+                        )
+                        schedule_change = {
+                            "frequency": current.frequency,
+                            "subscription_date": as_of,
+                            "timezone": current.timezone,
+                        }
+                    if active is not None:
+                        if active and pause is not None:
+                            resume_on = (
+                                self._parse_schedule(schedule_change)[1]
+                                if schedule_change
+                                else as_of
+                            )
+                            pause.paused_from, pause.resumed_on = (
+                                min(pause.paused_from, resume_on),
+                                resume_on,
+                            )
+                            changed_pauses.append(
+                                {
+                                    "id": pause.id,
+                                    "paused_from": pause.paused_from,
+                                    "resumed_on": pause.resumed_on,
+                                }
+                            )
+                        elif not active and pause is not None:
+                            pause.resumed_on = None
+                            changed_pauses.append(
+                                {
+                                    "id": pause.id,
+                                    "paused_from": pause.paused_from,
+                                    "resumed_on": None,
+                                }
+                            )
+                        elif not active:
+                            pause = SubscriptionPauseModel(
+                                id=uuid4(),
+                                subscription_id=row.id,
+                                paused_from=as_of,
+                                resumed_on=None,
+                            )
+                            pauses.append(pause)
+                            new_pauses.append(
+                                {
+                                    "id": pause.id,
+                                    "subscription_id": row.id,
+                                    "paused_from": as_of,
+                                    "resumed_on": None,
+                                }
+                            )
+                    row.version += 1
+                    updates.append(
+                        {"id": row.id, **{f: getattr(row, f) for f in fields}}
+                    )
+                selected.append(row.id)
+                revisions, bindings, pauses = calendars[row.id]
+                if schedule_change is not None:
+                    frequency, subscription_date, timezone = self._parse_schedule(
+                        schedule_change
+                    )
+                    revision = self._new_revision_model(
+                        subscription_id=row.id,
+                        frequency=frequency,
+                        subscription_date=subscription_date,
+                        timezone=timezone,
+                    )
+                    revision.id = uuid4()
+                    projected = replace_schedule_revisions(
+                        [schedule_revision_from_model(r) for r in revisions],
+                        schedule_revision_from_model(revision),
+                    )
+                    for existing, changed in zip(
+                        revisions, projected[:-1], strict=True
+                    ):
+                        if existing.effective_until == changed.effective_until:
+                            continue
+                        existing.effective_until = changed.effective_until
+                        closed_revisions.append(
+                            {
+                                "id": existing.id,
+                                "effective_until": existing.effective_until,
+                            }
+                        )
+                    revisions.append(revision)
+                    new_revisions.append(
+                        {
+                            "id": revision.id,
+                            "subscription_id": row.id,
+                            "frequency": frequency,
+                            "subscription_date": subscription_date,
+                            "effective_from": subscription_date,
+                            "effective_until": None,
+                            "timezone": timezone,
+                        }
+                    )
+                    source_bindings = change.get("occurrence_bindings", ())
+                    if source_bindings:
+                        normalized = [
+                            (
+                                b["due_date"]
+                                if isinstance(b["due_date"], date)
+                                else date.fromisoformat(str(b["due_date"])),
+                                self._coerce_uuid(b["transaction_id"]),
+                            )
+                            for b in source_bindings
+                        ]
+                        if len({d for d, _ in normalized}) != len(normalized) or len(
+                            {i for _, i in normalized}
+                        ) != len(normalized):
+                            raise ValueError("occurrence bindings must be one-to-one")
+                        occurrences = {
+                            o.due_date: o
+                            for o in project_occurrences(
+                                subscription_id=str(row.id),
+                                revisions=(schedule_revision_from_model(revision),),
+                                start=subscription_date,
+                                end=max(d for d, _ in normalized),
+                            )
+                        }
+                        for due, transaction in normalized:
+                            if due not in occurrences:
+                                raise ValueError(
+                                    f"{due.isoformat()} is not an occurrence "
+                                    "of the schedule"
+                                )
+                            bound = {
+                                "id": uuid4(),
+                                "subscription_id": row.id,
+                                "schedule_revision_id": revision.id,
+                                "occurrence_key": occurrences[due].occurrence_key,
+                                "due_date": due,
+                                "transaction_id": transaction,
+                            }
+                            new_bindings.append(bound)
+                            bindings.append(SubscriptionOccurrenceBindingModel(**bound))
+            written = await insert_records(session, SubscriptionModel, creates)
+            written.extend(
+                await update_records(
+                    session,
+                    SubscriptionModel,
+                    updates,
+                    where=(SubscriptionModel.ledger_id == ledger_id,),
+                )
+            )
+            await update_records(
+                session, SubscriptionScheduleRevisionModel, closed_revisions
+            )
+            await insert_records(
+                session, SubscriptionScheduleRevisionModel, new_revisions
+            )
+            await update_records(session, SubscriptionPauseModel, changed_pauses)
+            await insert_records(session, SubscriptionPauseModel, new_pauses)
+            await insert_records(
+                session, SubscriptionOccurrenceBindingModel, new_bindings
+            )
+            if removed:
+                await session.execute(
+                    delete(SubscriptionModel).where(
+                        SubscriptionModel.ledger_id == ledger_id,
+                        SubscriptionModel.id.in_(removed),
+                    )
+                )
+            serialized = {
+                row["id"]: await self._serialize(
+                    session=session,
+                    row=SubscriptionModel(**row),
+                    as_of=as_of,
+                    schedule_state=subscription_schedule_state(calendars[row["id"]]),
+                )
+                for row in written
+            }
+            return [
+                serialized[item]
+                if not isinstance(item, dict) and item is not None
+                else item
+                for item in selected
+            ]
+
     async def create(
         self,
         *,
@@ -536,187 +1032,55 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         icon_url: str | None = None,
         occurrence_bindings: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        normalized_amount, normalized_currency = normalize_subscription_money(
-            amount,
-            currency,
-        )
-        frequency, subscription_date, timezone = self._parse_schedule(schedule)
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            category_uuid = self._coerce_uuid(category_id)
-            if category_uuid is not None:
-                await self._get_transaction_module().resolve_expense_category_id(
-                    session=session,
-                    ledger_id=ledger_id,
-                    category_id=self._uuid_str(category_uuid),
-                )
-            account_uuid = await self._resolve_account_id_for_ledger(
-                session=session,
-                ledger_id=ledger_id,
-                account_id=account_id,
-            )
-            row = SubscriptionModel(
-                ledger_id=ledger_id,
-                name=name,
-                source_url=source_url,
-                icon_source=icon_source,
-                icon_key=icon_key,
-                icon_url=icon_url,
-                amount=normalized_amount,
-                currency=normalized_currency,
-                category_id=category_uuid,
-                account_id=account_uuid,
-                tags=normalize_transaction_tags_for_write(tags or []),
-                auto_post=auto_post,
-                version=1,
-            )
-            session.add(row)
-            await session.flush()
-            revision = self._new_revision_model(
-                subscription_id=row.id,
-                frequency=frequency,
-                subscription_date=subscription_date,
-                timezone=timezone,
-            )
-            session.add(revision)
-            await session.flush()
-            await self._bind_existing_occurrences(
-                session=session,
-                ledger_id=ledger_id,
-                subscription=row,
-                revision=revision,
-                frequency=frequency,
-                subscription_date=subscription_date,
-                timezone=timezone,
-                bindings=occurrence_bindings,
-            )
-            return await self._serialize(session=session, row=row, as_of=as_of)
+        change = dict(locals())
+        change.pop("self")
+        change.pop("as_of")
+        change["action"] = "create"
+        return (await self.apply_changes([change], as_of=as_of))[0]
 
     async def update(
         self,
         subscription_id: str,
         *,
-        expected_version: int,
+        expected_version: int | None = None,
         as_of: date,
         patch: Mapping[str, Any] | None = None,
         schedule_change: Mapping[str, Any] | None = None,
         active: bool | None = None,
     ) -> dict[str, Any] | None:
-        metadata_patch = dict(patch or {})
-        unsupported = sorted(
-            set(metadata_patch) - SUBSCRIPTION_EDITABLE_METADATA_FIELDS
-        )
-        if unsupported:
-            raise ValueError(
-                f"unsupported subscription fields: {', '.join(unsupported)}"
+        return (
+            await self.apply_changes(
+                [
+                    {
+                        "action": "update",
+                        "subscription_id": subscription_id,
+                        "expected_version": expected_version,
+                        "patch": dict(patch or {}),
+                        "schedule_change": schedule_change,
+                        "active": active,
+                    }
+                ],
+                as_of=as_of,
             )
-        if not metadata_patch and schedule_change is None and active is None:
-            raise ValueError(
-                "subscription update requires patch, schedule_change, or active"
-            )
-
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            row = (
-                await session.execute(
-                    select(SubscriptionModel)
-                    .where(
-                        SubscriptionModel.id == self._coerce_uuid(subscription_id),
-                        SubscriptionModel.ledger_id == ledger_id,
-                    )
-                    .with_for_update()
-                )
-            ).scalar_one_or_none()
-            if row is None:
-                return None
-            self._assert_version(row, expected_version)
-            await self._apply_metadata_patch(
-                session=session,
-                ledger_id=ledger_id,
-                row=row,
-                patch=metadata_patch,
-            )
-            if active is True and row.category_id is not None:
-                await self._get_transaction_module().resolve_expense_category_id(
-                    session=session,
-                    ledger_id=ledger_id,
-                    category_id=str(row.category_id),
-                )
-            pause = None
-            if active is not None:
-                pause = (
-                    await session.execute(
-                        select(SubscriptionPauseModel)
-                        .where(
-                            SubscriptionPauseModel.subscription_id == row.id,
-                            SubscriptionPauseModel.paused_from <= as_of,
-                            (
-                                SubscriptionPauseModel.resumed_on.is_(None)
-                                | (SubscriptionPauseModel.resumed_on > as_of)
-                            ),
-                        )
-                        .with_for_update()
-                    )
-                ).scalar_one_or_none()
-                # Undoing a pause on its business date must not move the billing anchor.
-                if (
-                    active and pause is not None and schedule_change is None
-                    and pause.paused_from != as_of
-                ):
-                    revisions, _, _ = await load_subscription_schedule_state(
-                        session, row.id
-                    )
-                    schedule_change = SubscriptionScheduleInput(
-                        frequency=next(
-                            item for item in revisions if item.effective_until is None
-                        ).frequency,
-                        subscription_date=as_of,
-                        timezone=next(
-                            item for item in revisions if item.effective_until is None
-                        ).timezone,
-                    ).model_dump(mode="json")
-            if schedule_change is not None:
-                await self._replace_schedule(
-                    session=session,
-                    row=row,
-                    schedule_change=schedule_change,
-                )
-            if active is not None:
-                if active and pause is not None:
-                    resume_on = (
-                        date.fromisoformat(str(schedule_change["subscription_date"]))
-                        if schedule_change
-                        else as_of
-                    )
-                    pause.paused_from = min(pause.paused_from, resume_on)
-                    pause.resumed_on = resume_on
-                elif not active and pause is not None:
-                    pause.resumed_on = None
-                elif not active:
-                    session.add(
-                        SubscriptionPauseModel(
-                            subscription_id=row.id,
-                            paused_from=as_of,
-                        )
-                    )
-            row.version += 1
-            await session.flush()
-            return await self._serialize(session=session, row=row, as_of=as_of)
+        )[0]
 
     async def delete(
         self,
         subscription_id: str,
         *,
-        expected_version: int,
+        expected_version: int | None = None,
     ) -> bool:
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            row = await self._locked_subscription(session, ledger_id, subscription_id)
-            if row is None:
-                return False
-            self._assert_version(row, expected_version)
-            await session.delete(row)
-            return True
+        result = await self.apply_changes(
+            [
+                {
+                    "action": "delete",
+                    "subscription_id": subscription_id,
+                    "expected_version": expected_version,
+                }
+            ],
+            as_of=ledger_business_date(),
+        )
+        return result[0]["deleted"]
 
     async def run_auto_post(self, *, as_of: date | None = None) -> dict[str, Any]:
         run_date = as_of or ledger_business_date()
@@ -752,6 +1116,9 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             )
             transaction_module = self._get_transaction_module()
             fx_service = self._get_fx_service()
+            states = await load_subscription_schedule_states(
+                session, [row.id for row in rows]
+            )
             for row in rows:
                 subscription_id = self._uuid_str(row.id) or ""
                 try:
@@ -760,7 +1127,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                         revisions,
                         bindings,
                         pauses,
-                    ) = await load_subscription_schedule_state(session, row.id)
+                    ) = states[row.id]
                     posted_dates = {binding.due_date for binding in bindings}
                     projection = project_schedule(
                         subscription_id=subscription_id,
@@ -964,7 +1331,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             "transaction_id": str(transaction_id),
             "occurrence_key": occurrence.occurrence_key,
             "name": row.name,
-            "amount": float(row.amount),
+            "amount": row.amount,
             "currency": row.currency,
             "posted_date": occurrence.due_date.isoformat(),
             "next_due_date": (
@@ -980,14 +1347,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         session: Any,
         row: SubscriptionModel,
         as_of: date,
-        schedule=None,
+        schedule_state,
     ) -> dict[str, Any]:
         await self._refresh_server_managed_fields(session=session, row=row)
-        revisions, bindings, pauses = (
-            schedule
-            if schedule is not None
-            else await load_subscription_schedule_state(session, row.id)
-        )
+        revisions, bindings, pauses = schedule_state
         posted_dates = {binding.due_date for binding in bindings}
         projection = project_schedule(
             subscription_id=self._uuid_str(row.id) or "",
@@ -1008,7 +1371,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             "icon_source": row.icon_source,
             "icon_key": row.icon_key,
             "icon_url": row.icon_url,
-            "amount": float(row.amount),
+            "amount": row.amount,
             "currency": row.currency,
             "schedule": self._revision_to_payload(current),
             "schedule_revisions": [
@@ -1072,158 +1435,6 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         if expired:
             await session.refresh(row, attribute_names=sorted(expired))
 
-    async def _replace_schedule(
-        self,
-        *,
-        session: Any,
-        row: SubscriptionModel,
-        schedule_change: Mapping[str, Any],
-    ) -> None:
-        frequency, subscription_date, timezone = self._parse_schedule(schedule_change)
-        revision_rows = (
-            await session.scalars(
-                select(SubscriptionScheduleRevisionModel)
-                .where(SubscriptionScheduleRevisionModel.subscription_id == row.id)
-                .with_for_update()
-            )
-        ).all()
-        replacement = self._new_revision_model(
-            subscription_id=row.id,
-            frequency=frequency,
-            subscription_date=subscription_date,
-            timezone=timezone,
-        )
-        projected = replace_schedule_revisions(
-            [schedule_revision_from_model(item) for item in revision_rows],
-            SubscriptionScheduleRevision(
-                revision_id="replacement",
-                subscription_date=subscription_date,
-                effective_from=subscription_date,
-                effective_until=None,
-                timezone=timezone,
-                frequency=frequency,
-            ),
-        )
-        for stored, changed in zip(revision_rows, projected[:-1], strict=True):
-            stored.effective_until = changed.effective_until
-        await session.flush()
-        session.add(replacement)
-
-    async def _apply_metadata_patch(
-        self,
-        *,
-        session: Any,
-        ledger_id: Any,
-        row: SubscriptionModel,
-        patch: Mapping[str, Any],
-    ) -> None:
-        if "amount" in patch or "currency" in patch:
-            amount, currency = normalize_subscription_money(
-                patch.get("amount", row.amount),
-                patch.get("currency", row.currency),
-            )
-            row.amount = amount
-            row.currency = currency
-
-        for key, value in patch.items():
-            if key in {"name", "icon_source", "icon_key", "icon_url"}:
-                setattr(row, key, str(value).strip() if value is not None else None)
-            elif key == "source_url":
-                row.source_url = str(value).strip() if value else None
-            elif key in {"amount", "currency"}:
-                continue
-            elif key == "category_id":
-                category_uuid = self._coerce_uuid(value)
-                if category_uuid is not None:
-                    await self._get_transaction_module().resolve_expense_category_id(
-                        session=session,
-                        ledger_id=ledger_id,
-                        category_id=self._uuid_str(category_uuid),
-                    )
-                row.category_id = category_uuid
-            elif key == "account_id":
-                row.account_id = await self._resolve_account_id_for_ledger(
-                    session=session,
-                    ledger_id=ledger_id,
-                    account_id=str(value),
-                )
-            elif key == "tags":
-                row.tags = normalize_transaction_tags_for_write(list(value or []))
-            elif key == "auto_post":
-                row.auto_post = bool(value)
-
-    async def _bind_existing_occurrences(
-        self,
-        *,
-        session: Any,
-        ledger_id: Any,
-        subscription: SubscriptionModel,
-        revision: SubscriptionScheduleRevisionModel,
-        frequency: ScheduleFrequency,
-        subscription_date: date,
-        timezone: str,
-        bindings: Sequence[Mapping[str, Any]],
-    ) -> None:
-        if not bindings:
-            return
-        normalized: list[tuple[date, Any]] = []
-        seen_due_dates: set[date] = set()
-        seen_transaction_ids: set[Any] = set()
-        for item in bindings:
-            raw_due_date = item.get("due_date")
-            due_date = (
-                raw_due_date
-                if isinstance(raw_due_date, date)
-                else date.fromisoformat(str(raw_due_date))
-            )
-            transaction_id = self._coerce_uuid(item.get("transaction_id"))
-            if transaction_id is None:
-                raise ValueError("occurrence binding requires transaction_id")
-            if due_date in seen_due_dates or transaction_id in seen_transaction_ids:
-                raise ValueError("occurrence bindings must be one-to-one")
-            seen_due_dates.add(due_date)
-            seen_transaction_ids.add(transaction_id)
-            normalized.append((due_date, transaction_id))
-
-        revision_id = self._uuid_str(revision.id) or ""
-        subscription_id = self._uuid_str(subscription.id) or ""
-        schedule_revision = SubscriptionScheduleRevision(
-            revision_id=revision_id,
-            subscription_date=subscription_date,
-            effective_from=subscription_date,
-            effective_until=None,
-            timezone=timezone,
-            frequency=frequency,
-        )
-        projected = {
-            occurrence.due_date: occurrence
-            for occurrence in project_occurrences(
-                subscription_id=subscription_id,
-                revisions=(schedule_revision,),
-                start=subscription_date,
-                end=max(due_date for due_date, _ in normalized),
-            )
-        }
-        for due_date, transaction_id in normalized:
-            occurrence = projected.get(due_date)
-            if occurrence is None:
-                raise ValueError(
-                    f"{due_date.isoformat()} is not an occurrence of the schedule"
-                )
-            transaction = await session.get(CurrentTransactionModel, transaction_id)
-            if transaction is None or transaction.ledger_id != ledger_id:
-                raise ValueError("occurrence transaction was not found in the ledger")
-            session.add(
-                SubscriptionOccurrenceBindingModel(
-                    subscription_id=subscription.id,
-                    schedule_revision_id=revision.id,
-                    occurrence_key=occurrence.occurrence_key,
-                    due_date=occurrence.due_date,
-                    transaction_id=transaction.id,
-                )
-            )
-        await session.flush()
-
     async def _locked_subscription(
         self,
         session: Any,
@@ -1242,8 +1453,8 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         ).scalar_one_or_none()
 
     @staticmethod
-    def _assert_version(row: SubscriptionModel, expected_version: int) -> None:
-        if row.version != expected_version:
+    def _assert_version(row: SubscriptionModel, expected_version: int | None) -> None:
+        if expected_version is not None and row.version != expected_version:
             raise StaleSubscriptionVersionError(
                 "subscription version changed "
                 f"(expected {expected_version}, got {row.version})"

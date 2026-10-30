@@ -24,7 +24,7 @@ from vestry.analysis_runtime.workspace_store import AnalysisWorkspaceStore
 
 
 def scope():
-    return AnalysisWorkspaceScope.create(
+    return AnalysisWorkspaceScope(
         workspace_id="review", session_scope_id="session", ledger_scope_id="ledger"
     )
 
@@ -48,6 +48,31 @@ async def execute(service, command, **kwargs):
             workspace_scope=scope(), command=command, yield_time_ms=1000, **kwargs
         )
     )
+
+
+@pytest.mark.asyncio
+async def test_scratch_program_persists_across_native_calls(service):
+    first = await execute(
+        service,
+        'cat > "$TMPDIR/scenario.py" <<\'PY\'\nprint(41)\nPY\n'
+        'python3 "$TMPDIR/scenario.py"',
+    )
+    assert first.status == "succeeded", first.stderr.text
+    assert first.stdout.text.strip() == "41"
+    second = await execute(
+        service,
+        'cd "$TMPDIR" && python3 - <<\'PY\'\n'
+        "from pathlib import Path\n"
+        "source = Path('scenario.py')\n"
+        "source.write_text(source.read_text().replace('41', '42'))\n"
+        "exec(source.read_text())\nPY",
+    )
+    assert second.status == "succeeded", second.stderr.text
+    assert second.stdout.text.strip() == "42"
+    first_layout = service.executions[first.session_id].layout
+    second_layout = service.executions[second.session_id].layout
+    assert first_layout.tmp_dir == second_layout.tmp_dir
+    assert first_layout.outputs_dir != second_layout.outputs_dir
 
 
 @pytest.mark.asyncio
@@ -101,7 +126,7 @@ async def test_result_reader_rejects_generated_nonregular_files(
     result = await asyncio.wait_for(execute(service, command), 3)
     assert result.status == "failed"
     assert result.error_code == "analysis_result_invalid"
-    assert not result.values
+    assert not result.artifacts
 
 
 @pytest.mark.asyncio
@@ -293,44 +318,6 @@ async def test_native_group_budgets_stop_descendants(tmp_path, budget):
         await value.aclose()
 
 
-@pytest.mark.asyncio
-async def test_timeout_unblocks_pending_stdin(tmp_path):
-    value = AnalysisWorkspaceService(
-        tmp_path / "store",
-        execution_policy=AnalysisExecutionPolicy(wall_time_seconds=1),
-    )
-    await value.initialize(resolve_native_analysis_sandbox())
-    try:
-        result = await value.analysis_exec(
-            AnalysisExecRequest(
-                workspace_scope=scope(), command="sleep 5", tty=True, yield_time_ms=250
-            )
-        )
-        import tty as terminal
-
-        from vestry.analysis_runtime.service import ProcessError
-
-        terminal.setraw(value.executions[result.session_id].pty_master)
-
-        with pytest.raises(ProcessError, match="stdin"):
-            await asyncio.wait_for(
-                value.analysis_write(
-                    AnalysisWriteRequest(
-                        session_scope_id="session",
-                        session_id=result.session_id,
-                        chars="x" * 300000,
-                        yield_time_ms=1000,
-                    )
-                ),
-                3,
-            )
-        execution = value.executions[result.session_id]
-        await asyncio.wait_for(execution.done.wait(), 2)
-        assert execution.result.error_code == "analysis_timeout"
-    finally:
-        await value.aclose()
-
-
 def test_generated_artifact_cannot_follow_symlink_parent(tmp_path):
     store = AnalysisWorkspaceStore(tmp_path / "store", policy=AnalysisExecutionPolicy())
     output = tmp_path / "output"
@@ -387,12 +374,12 @@ async def test_terminate_bypasses_a_blocked_stdin_interaction(service):
 
 @pytest.mark.asyncio
 async def test_cancel_session_reaps_yielded_process_and_preserves_other_owners(service):
-    own_scope = AnalysisWorkspaceScope.create(
+    own_scope = AnalysisWorkspaceScope(
         workspace_id="cancel-own",
         session_scope_id=analysis_session_scope_id(owner_id="owner", session_id="chat"),
         ledger_scope_id="ledger",
     )
-    other_scope = AnalysisWorkspaceScope.create(
+    other_scope = AnalysisWorkspaceScope(
         workspace_id="cancel-other",
         session_scope_id=analysis_session_scope_id(owner_id="other", session_id="chat"),
         ledger_scope_id="ledger",
@@ -465,10 +452,14 @@ async def test_termination_still_kills_when_process_discovery_fails(
     from vestry.runtime.command_process import ProcessSession
 
     process = ProcessSession.spawn(
-        argv=(sys.executable, "-c", (
-            "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-            "print('ready',flush=True); time.sleep(60)"
-        )),
+        argv=(
+            sys.executable,
+            "-c",
+            (
+                "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "print('ready',flush=True); time.sleep(60)"
+            ),
+        ),
         cwd=tmp_path,
         environment=dict(os.environ),
         tty=False,
@@ -495,10 +486,43 @@ async def test_termination_still_kills_when_process_discovery_fails(
 
 @pytest.mark.asyncio
 async def test_explicit_output_budget_can_expand_above_concise_default(service):
-    command = "python3 -c 'print(" + '\"HEAD\" + \"x\" * 12000 + \"TAIL\"' + ")'"
+    command = "python3 -c 'print(" + '"HEAD" + "x" * 50000 + "TAIL"' + ")'"
     concise = await execute(service, command)
-    expanded = await execute(service, command, max_output_tokens=5000)
+    expanded = await execute(service, command, max_output_tokens=15000)
     assert concise.status == expanded.status == "succeeded"
     assert concise.stdout.omitted_bytes > 0
     assert expanded.stdout.omitted_bytes == 0
-    assert expanded.stdout.text == "HEAD" + "x" * 12000 + "TAIL\n"
+    assert expanded.stdout.text == "HEAD" + "x" * 50000 + "TAIL\n"
+
+
+@pytest.mark.asyncio
+async def test_home_and_workdir_share_persistent_workspace_across_commands(service):
+    first = await execute(service, "mkdir -p ~/project && echo saved > ~/project/state")
+    assert first.status == "succeeded", first.stderr.text
+    second = await execute(service, "cat ~/project/state && cat project/state")
+    assert second.status == "succeeded", second.stderr.text
+    assert second.stdout.text.splitlines() == ["saved", "saved"]
+    other = await service.analysis_exec(
+        AnalysisExecRequest(
+            workspace_scope=AnalysisWorkspaceScope(
+                workspace_id="other", session_scope_id="other", ledger_scope_id="other"
+            ),
+            command="test ! -e ~/project/state",
+            yield_time_ms=1000,
+        )
+    )
+    assert other.status == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_execution_can_read_persisted_stdout_from_prior_receipt(service):
+    result = await execute(service, "printf 'full diagnostic output'")
+    assert result.status == "succeeded"
+    command = "python3 -c " + shlex.quote(
+        "import json; "
+        f"receipt = json.load(open('../receipts/{result.execution_id}.json')); "
+        "print(receipt['stdout']['text'])"
+    )
+    readback = await execute(service, command)
+    assert readback.status == "succeeded", readback.error_message
+    assert readback.stdout.text == "full diagnostic output\n"

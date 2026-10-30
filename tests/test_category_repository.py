@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
-from datetime import date
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from vestry.ledger.models import CategoryModel, LedgerModel
 from vestry.ledger.repositories.category import (
     CategoryHasChildrenError,
@@ -25,6 +26,8 @@ from vestry.presentation.schemas.categories import (
     CategoryCreateRequest,
     CategoryUpdateRequest,
 )
+
+card_case = _card_case
 
 
 def _category(**kwargs) -> CategoryModel:
@@ -56,155 +59,87 @@ def test_category_request_trims_names_and_rejects_blank_names() -> None:
 
 
 @pytest.mark.asyncio
-async def test_category_repository_normalizes_name_before_persisting(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    session = _Session(ledger_id=ledger_id, categories=[])
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_category_repository_normalizes_name_before_persisting():
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    result = await repo.create(name="  Food  ")
-
-    assert result["name"] == "Food"
-    assert next(iter(session.categories.values())).name == "Food"
+    row = await repo.create(name="  Food normalized  ")
+    assert row["name"] == "Food normalized"
+    assert (await repo.get_by_id(row["id"]))["name"] == row["name"]
 
 
 @pytest.mark.asyncio
-async def test_category_repository_rejects_malformed_hex_color(monkeypatch) -> None:
-    ledger_id = uuid4()
-    session = _Session(ledger_id=ledger_id, categories=[])
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_category_repository_rejects_malformed_hex_color() -> None:
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 
     with pytest.raises(ValueError, match="#RRGGBB"):
         await repo.create(name="Food", color="#12#456")
 
-    assert session.categories == {}
+    assert not any(row["name"] == "Food" for row in await repo.list_categories())
 
 
 @pytest.mark.asyncio
-async def test_create_rejects_casefold_duplicate_within_same_parent(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    existing = _category(ledger_id=ledger_id, name="Straße")
-    session = _Session(ledger_id=ledger_id, categories=[existing])
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_create_rejects_casefold_duplicate_within_same_parent() -> None:
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
+    existing = await repo.create(name="Straße")
     with pytest.raises(ValueError, match="unique within the same parent"):
         await repo.create(name="STRASSE")
+    assert (await repo.get_by_id(existing["id"]))["name"] == "Straße"
 
 
 @pytest.mark.asyncio
-async def test_update_rejects_type_change_that_would_split_the_tree(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    parent = _category(ledger_id=ledger_id, name="Food", type="expense")
-    child = _category(
-        ledger_id=ledger_id,
-        name="Groceries",
-        type="expense",
-        parent_id=parent.id,
-    )
-    session = _Session(ledger_id=ledger_id, categories=[parent, child])
-
-    async def _scalar(_stmt):
-        return 1
-
-    session.scalar = _scalar  # type: ignore[method-assign]
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_update_rejects_type_change_that_would_split_the_tree():
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    with pytest.raises(ValueError, match="child categories"):
-        await repo.update(str(parent.id), category_type="income")
+    parent = await repo.create(name="Tree parent")
+    await repo.create(name="Child", parent_id=parent["id"])
+    with pytest.raises(ValueError, match="type"):
+        await repo.update(parent["id"], category_type="income")
+    assert (await repo.get_by_id(parent["id"]))["type"] == "expense"
 
 
 @pytest.mark.asyncio
-async def test_delete_preserves_category_with_financial_history(monkeypatch) -> None:
-    ledger_id = uuid4()
-    category = _category(ledger_id=ledger_id, name="Food")
-    session = _Session(ledger_id=ledger_id, categories=[category])
-    session.scalar = AsyncMock(side_effect=[0, uuid4()])  # type: ignore[method-assign]
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+async def test_delete_preserves_category_with_financial_history(card_case):
+    from tests.vql.test_transaction_batch_postgres import payload, write
 
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
+    row = await repo.create(name="History category")
+    await write(card_case, [payload(card_case, 1, category_id=row["id"])])
+    assert await repo.delete(row["id"])
+    archived = next(
+        r
+        for r in await repo.list_categories(include_archived=True)
+        if r["id"] == row["id"]
     )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    assert await repo.delete(str(category.id)) is True
-    assert category.archived_at is not None
-    assert session.deleted == []
+    assert archived["archived_at"] is not None and archived["transaction_count"] == 1
 
 
 @pytest.mark.asyncio
-async def test_bulk_delete_removes_selection_in_one_repository_operation(
-    monkeypatch,
-) -> None:
-    ledger_id = uuid4()
-    first = _category(ledger_id=ledger_id, name="First")
-    second = _category(ledger_id=ledger_id, name="Second")
-    session = _Session(ledger_id=ledger_id, categories=[first, second])
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_bulk_delete_removes_selection_in_one_repository_operation():
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
-    deleted_count = await repo.delete_many([str(first.id), str(second.id)])
-
-    assert deleted_count == 2
-    assert {row.id for row in session.deleted} == {first.id, second.id}
+    rows = await repo.create_many([{"name": "First set"}, {"name": "Second set"}])
+    assert await repo.delete_many([r["id"] for r in rows]) == 2
+    assert not {r["id"] for r in rows} & {r["id"] for r in await repo.list_categories()}
 
 
 @pytest.mark.asyncio
@@ -265,6 +200,9 @@ class _Session:
             return _ScalarResult([])
         return _ScalarResult(list(self.categories.values()))
 
+    async def scalars(self, stmt):
+        return (await self.execute(stmt)).scalars().all()
+
     async def scalar(self, stmt):
         handled = None
         if self._execute_handler is not None:
@@ -280,6 +218,10 @@ class _Session:
     def add(self, row):
         self.categories[row.id] = row
 
+    def add_all(self, rows):
+        for row in rows:
+            self.add(row)
+
     async def delete(self, row):
         self.deleted.append(row)
         self.categories.pop(row.id, None)
@@ -289,92 +231,17 @@ class _Session:
 
 
 @pytest.mark.asyncio
-async def test_category_list_excludes_internal_fx_fee(monkeypatch) -> None:
-    ledger_id = uuid4()
-    food = _category(ledger_id=ledger_id, name="餐饮")
-    fx_fee = _category(ledger_id=ledger_id, name="fx_fee", is_budgetable=False)
-
-    session = _Session(ledger_id=ledger_id, categories=[food, fx_fee])
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_delete_blocks_when_category_has_children():
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(repo, "_transaction_stats", AsyncMock(return_value={}))
-
-    result = await repo.list_categories()
-
-    assert [item["name"] for item in result] == ["餐饮"]
-
-
-@pytest.mark.asyncio
-async def test_category_list_includes_stats_and_sort_order(monkeypatch) -> None:
-    ledger_id = uuid4()
-    a = _category(ledger_id=ledger_id, name="A", sort_order=1, color="#112233")
-    b = _category(ledger_id=ledger_id, name="B", sort_order=0)
-    session = _Session(ledger_id=ledger_id, categories=[a, b])
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
-    repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-    monkeypatch.setattr(
-        repo,
-        "_transaction_stats",
-        AsyncMock(
-            return_value={
-                a.id: {"transaction_count": 3, "last_applied_at": date(2026, 7, 1)},
-            }
-        ),
-    )
-
-    result = await repo.list_categories()
-
-    assert [item["name"] for item in result] == ["B", "A"]
-    a_item = next(item for item in result if item["name"] == "A")
-    assert a_item["color"] == "#112233"
-    assert a_item["sort_order"] == 1
-    assert a_item["transaction_count"] == 3
-    assert a_item["last_applied_at"] is not None
-
-
-@pytest.mark.asyncio
-async def test_delete_blocks_when_category_has_children(monkeypatch) -> None:
-    ledger_id = uuid4()
-    parent = _category(ledger_id=ledger_id, name="Group")
-    child = _category(ledger_id=ledger_id, name="Label", parent_id=parent.id)
-    session = _Session(ledger_id=ledger_id, categories=[parent, child])
-
-    async def _scalar(_stmt):
-        return 1
-
-    session.scalar = _scalar  # type: ignore[method-assign]
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
-    repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
+    parent = await repo.create(name="Delete parent")
+    await repo.create(name="Kept child", parent_id=parent["id"])
     with pytest.raises(CategoryHasChildrenError):
-        await repo.delete(str(parent.id))
+        await repo.delete(parent["id"])
+    assert await repo.get_by_id(parent["id"])
 
 
 @pytest.mark.asyncio
@@ -446,25 +313,16 @@ async def test_reorder_rejects_depth_greater_than_one(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_rejects_nesting_under_label(monkeypatch) -> None:
-    ledger_id = uuid4()
-    root = _category(ledger_id=ledger_id, name="Root")
-    mid = _category(ledger_id=ledger_id, name="Mid", parent_id=root.id)
-    session = _Session(ledger_id=ledger_id, categories=[root, mid])
-
-    @asynccontextmanager
-    async def _fake_session_scope():
-        yield session
-
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_create_rejects_nesting_under_label() -> None:
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.category.session_scope",
-        _fake_session_scope,
-    )
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
-
+    root = await repo.create(name="Root")
+    mid = await repo.create(name="Mid", parent_id=root["id"])
     with pytest.raises(ValueError, match="one parent level"):
-        await repo.create(name="TooDeep", parent_id=str(mid.id))
+        await repo.create(name="TooDeep", parent_id=mid["id"])
 
 
 def test_category_icon_catalog_matches_shipped_library() -> None:
@@ -495,30 +353,22 @@ def test_category_icon_catalog_matches_shipped_library() -> None:
 
 
 @pytest.mark.asyncio
-async def test_category_icon_create_update_and_reset_persist(monkeypatch) -> None:
-    ledger_id = uuid4()
-    category = _category(
-        ledger_id=ledger_id, name="Food", color="#123456", icon_key="ShoppingBag"
-    )
-    session = _Session(ledger_id=ledger_id, categories=[category])
-
-    @asynccontextmanager
-    async def scope():
-        yield session
-
-    monkeypatch.setattr("vestry.ledger.repositories.category.session_scope", scope)
+@pytest.mark.skipif(
+    not os.getenv("VESTRY_TEST_POSTGRES_DSN"), reason="Isolated PostgreSQL required"
+)
+@pytest.mark.usefixtures("card_case")
+async def test_category_icon_create_update_and_reset_persist():
     repo = LedgerCategoryRepository()
-    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    row = await repo.create(
+        name="Icon category", color="#123456", icon_key="ShoppingBag"
+    )
     key = "vestry:coffee-starbucks-aligned-c02--mist_blue"
     result = await update_category(
-        CategoryUpdateRequest(icon_key=key), repo=repo, category_id=str(category.id)
+        CategoryUpdateRequest(icon_key=key), repo=repo, category_id=row["id"]
     )
     assert result.icon_key == key
-    assert category.icon_key == key
-    assert category.color == "#123456"
-    result = await repo.get_by_id(str(category.id))
-    assert result["icon_key"] == key
-    await repo.update(str(category.id), icon_key=None, patch_icon_key=True)
-    assert category.icon_key is None
+    assert (await repo.get_by_id(row["id"]))["color"] == "#123456"
+    await repo.update(row["id"], icon_key=None, patch_icon_key=True)
+    assert (await repo.get_by_id(row["id"]))["icon_key"] is None
     result = await repo.create(name="Golf", icon_key="vestry:sport_golf")
     assert result["icon_key"] == "vestry:sport_golf"

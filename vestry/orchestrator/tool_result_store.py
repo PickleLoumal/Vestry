@@ -11,16 +11,23 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from vestry.attribution.anchors import value_anchor
-from vestry.attribution.contracts import EvidenceItem
 from vestry.attribution.references import (
-    MODEL_EVIDENCE_REFERENCE_RE,
     model_evidence_cell,
 )
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeState
 
 ToolResultFetchView = Literal["preview", "full", "path"]
+
+
+def project_tool_event_output(output, tool_def, *, succeeded):
+    """Project activity/replay once; source snapshots retain canonical proof data."""
+    if succeeded and tool_def is not None and tool_def.results.event_projector:
+        return tool_def.results.event_projector(output)
+    if isinstance(output, Mapping):
+        return {key: value for key, value in output.items() if key != "evidence"}
+    return output
+
 
 _SAFE_PATH_SEGMENT_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _REFERENCE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -321,45 +328,12 @@ class FileToolResultStore:
 
 def _project_model_evidence(
     output: Any,
-    canonical_evidence: Mapping[str, EvidenceItem] | None = None,
 ) -> Any:
     if isinstance(output, list):
-        return [_project_model_evidence(item, canonical_evidence) for item in output]
+        return [_project_model_evidence(item) for item in output]
     if not isinstance(output, dict):
         return output
-    output = {
-        key: _project_model_evidence(value, canonical_evidence)
-        for key, value in output.items()
-    }
-    reference = output.get("ref", output.get("evidence_ref"))
-    if (
-        isinstance(reference, str)
-        and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference)
-        and (
-            "value_marker" in output
-            or (
-                canonical_evidence is not None
-                and reference in canonical_evidence
-                and output.get("citation_marker") == f"[cite:{reference}]"
-            )
-        )
-    ):
-        if canonical_evidence is not None and reference in canonical_evidence:
-            cell = model_evidence_cell(
-                reference, canonical_evidence[reference].model_dump(mode="json")
-            )
-            for key in ("value_marker", "citation_marker", "value"):
-                output.pop(key, None)
-            output.update(cell)
-            output.pop("display_value", None)
-        # Retained tool history uses the same display contract as fresh output.
-        # Inline labels already carry their display; reference-only markers
-        # retain multiline source text so the model can still select it.
-        if "value_marker" in output:
-            output.pop("formula_value", None)
-            if output["value_marker"] != value_anchor(reference):
-                output.pop("value", None)
-            output.pop("calculation", None)
+    output = {key: _project_model_evidence(value) for key, value in output.items()}
     evidence = output.get("evidence")
     if not isinstance(evidence, list):
         return output
@@ -391,17 +365,6 @@ def _project_model_evidence(
                 cell[name] = item[name]
         if metadata.get("url"):
             cell["url"] = metadata["url"]
-        for name in (
-            "account_id",
-            "account_type",
-            "account_currency",
-            "liquidity_class",
-            "debt_class",
-            "included_in_liquid_assets",
-            "included_in_cash_assets",
-        ):
-            if metadata.get(name) is not None:
-                cell[name] = metadata[name]
         scope = output.get("query_scope")
         if isinstance(scope, dict):
             for name in ("ledger_id", "entity_scope"):
@@ -414,8 +377,6 @@ def _project_model_evidence(
 def project_model_output(
     output: Any,
     model_view: str,
-    *,
-    canonical_evidence: Mapping[str, EvidenceItem] | None = None,
 ) -> Any:
     """Restrict what the model sees. event_output stays full upstream."""
     if not isinstance(output, dict):
@@ -423,11 +384,14 @@ def project_model_output(
     if model_view == "interaction_ref":
         projected = {
             key: output[key]
-            for key in ("summary", "answer_part", "answer_token", "render_contract")
+            for key in ("summary",)
             if key in output
         }
         group = output.get("proposal_group")
         if isinstance(group, dict):
+            from vestry.attribution.anchors import proposal_anchor
+
+            projected["answer_token"] = proposal_anchor(group["group_id"])
             projected["proposal_state"] = {
                 key: group[key]
                 for key in ("group_id", "status", "version", "automatic_approval_error")
@@ -435,9 +399,9 @@ def project_model_output(
             }
         if output.get("evidence"):
             projected["evidence"] = output["evidence"]
-        return _project_model_evidence(projected, canonical_evidence)
+        return _project_model_evidence(projected)
     if model_view != "evidence_only":
-        return _project_model_evidence(output, canonical_evidence)
+        return _project_model_evidence(output)
     if output.get("error") is True:
         summary = next(
             (
@@ -493,7 +457,7 @@ def project_model_output(
         projected["claim_constraints"] = claim_constraints
     if isinstance(output.get("evidence"), list):
         projected["evidence"] = output["evidence"]
-    return _project_model_evidence(projected, canonical_evidence)
+    return _project_model_evidence(projected)
 
 
 def project_tool_model_output(output: Any, tool_def: ToolDef | None) -> Any:

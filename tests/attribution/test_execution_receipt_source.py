@@ -6,9 +6,8 @@ import pytest
 from pydantic import ValidationError
 
 from vestry.attribution.contracts import AttributionRunSnapshot, EvidenceDraft
-from vestry.attribution.identity import evidence_content_fingerprint, source_record_id
+from vestry.attribution.identity import source_record_id
 from vestry.attribution.run import AttributionRun, EvidenceIdentityConflict
-from vestry.runtime.loop.model_loop import _semantic_frontier_value
 
 
 def drafts(receipt):
@@ -63,20 +62,6 @@ def test_values_share_one_authenticated_execution_source_and_retry_checks_it():
         AttributionRunSnapshot.model_validate(corrupted)
 
 
-def test_progress_identity_uses_shared_receipt_program_not_execution_id():
-    def fingerprint(execution_id, command):
-        run = AttributionRun.open(run_id="r", session_id="s")
-        run.ingest_tool_result(
-            call_id="calc",
-            tool_name="analysis_exec",
-            drafts=drafts({"command": command, "execution_id": execution_id}),
-        )
-        return _semantic_frontier_value({"ref": "v1", "value": "0"}, run.freeze())
-
-    assert fingerprint("first", "same") == fingerprint("second", "same")
-    assert fingerprint("first", "same") != fingerprint("first", "different")
-
-
 def test_persisted_value_owned_receipt_retry_preserves_its_original_identity():
     receipt = {"command": "old program", "execution_id": "old-execution"}
     run = AttributionRun.open(run_id="r", session_id="s")
@@ -91,7 +76,6 @@ def test_persisted_value_owned_receipt_retry_preserves_its_original_identity():
         span["source_id"] = source["source_id"]
     for item in payload["evidence"]:
         item["metadata"]["execution_receipt"] = receipt
-        item["fingerprint"] = evidence_content_fingerprint(item)
     import json
 
     old = AttributionRunSnapshot.model_validate_json(json.dumps(payload))

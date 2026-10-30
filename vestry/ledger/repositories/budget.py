@@ -7,12 +7,14 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select
+from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 
 from vestry.application.services.journal import (
@@ -27,6 +29,7 @@ from vestry.ledger.budget_pace import (
     BUDGET_HISTORY_WINDOW_MONTHS,
     BudgetHistoryMonth,
 )
+from vestry.ledger.budget_statistics import BudgetStatistics
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.currencies import (
     currency_quantum,
@@ -48,6 +51,7 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
 )
 from vestry.market.tools import MarketDataProvider
+from vestry.query_session import read_source
 
 TAG_BUDGET_PRIORITY = ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
 PLAN_DEFAULT_BUDGET_TAGS = ("Fixed Expenses", "Daily Expenses", "Unexpected Expenses")
@@ -56,10 +60,23 @@ PLAN_DEFAULT_BUDGET_TAGS = ("Fixed Expenses", "Daily Expenses", "Unexpected Expe
 def _published_money(
     value: Decimal | int | float | str,
     currency: str,
-) -> float:
+) -> Decimal:
     """Publish a monetary value at the reporting currency's ISO quantum."""
 
-    return float(quantize_currency_amount(Decimal(str(value)), currency))
+    return quantize_currency_amount(Decimal(str(value)), currency)
+
+
+@dataclass(frozen=True)
+class BudgetDefinitionState:
+    """One authored-plan read shared by definition and execution consumers."""
+
+    payload: dict[str, Any]
+    root_categories: list[Row]
+    all_categories: list[Row]
+    allocation_by_category: dict[str, Decimal]
+    allocation_by_tag: dict[str, Decimal]
+    ledger_id: Any
+    total_amount: Decimal | None
 
 
 class LedgerBudgetRepository(LedgerRepositoryBase):
@@ -104,49 +121,66 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
 
     async def get_plan(
-        self,
-        *,
-        month: str,
-        as_of_date: date,
-        assume_total: Decimal | None = None,
-    ) -> dict[str, Any]:
-        """Resolve the effective MPVP monthly budget plan for ``month``."""
+        self, *, month: str, as_of_date: date, assume_total: Decimal | None = None
+    ):
+        """Compute execution metrics from the shared authored-plan definition."""
+        async with ledger_read_snapshot_scope(reuse_existing=True) as session:
+            state = await self._read_definition_state(
+                month=month, as_of_date=as_of_date, assume_total=assume_total
+            )
+            return await self._build_plan_execution(
+                session=session, state=state, month=month, as_of_date=as_of_date
+            )
+
+    async def get_definition(self, *, month: str, as_of_date: date):
+        """Read authored allocations without loading spending or forecasts."""
+        async with ledger_read_snapshot_scope(reuse_existing=True):
+            state = await self._read_definition_state(
+                month=month, as_of_date=as_of_date
+            )
+            return state.payload
+
+    async def _read_definition_state(self, *, month, as_of_date, assume_total=None):
         self._period_bounds(period_type="month", period_value=month)
         assume_total = self._validate_assume_total(assume_total, required=False)
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            ledger = await session.get(LedgerModel, ledger_id)
-            if ledger is None:
-                raise ValueError("Ledger not found")
-            base_currency = ledger.reporting_currency.upper()
 
-        async with ledger_read_snapshot_scope(reuse_existing=True) as session:
-            # Re-read plan identity and money in the same snapshot as commitments.
-            ledger = await session.get(LedgerModel, ledger_id)
-            if ledger is None:
-                raise ValueError("Ledger not found")
-            base_currency = ledger.reporting_currency.upper()
-            root_categories = await self._budgetable_root_categories(
-                session=session,
-                ledger_id=ledger_id,
-            )
-            plan_rows, source_type, effective_month = await self._resolve_plan_rows(
-                session=session,
-                ledger_id=ledger_id,
-                month=month,
-            )
-            return await self._build_plan_payload(
-                session=session,
-                ledger_id=ledger_id,
-                month=month,
-                currency=base_currency,
-                root_categories=root_categories,
-                plan_rows=plan_rows,
-                source_type=source_type,
-                effective_month=effective_month,
-                as_of_date=as_of_date,
-                assume_total=assume_total,
-            )
+        async def load():
+            async with session_scope() as session:
+                ledger_id = await self._resolve_ledger_id(session)
+                ledger = await session.get(LedgerModel, ledger_id)
+                if ledger is None:
+                    raise ValueError("Ledger not found")
+                roots = await self._budgetable_root_categories(
+                    session=session, ledger_id=ledger_id
+                )
+                rows, source_type, effective_month = await self._resolve_plan_rows(
+                    session=session, ledger_id=ledger_id, month=month
+                )
+                return await self._build_definition_state(
+                    session=session,
+                    ledger_id=ledger_id,
+                    month=month,
+                    currency=ledger.reporting_currency.upper(),
+                    root_categories=roots,
+                    plan_rows=rows,
+                    source_type=source_type,
+                    effective_month=effective_month,
+                    as_of_date=as_of_date,
+                    assume_total=assume_total,
+                )
+
+        state, _ = await read_source(
+            (
+                "budget.definition",
+                self._ledger_id,
+                self._owner_user_id,
+                month,
+                as_of_date,
+                assume_total,
+            ),
+            load,
+        )
+        return state
 
     async def get_history(
         self,
@@ -649,7 +683,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         session,
         ledger_id,
         base_currency: str,
-        root_categories: list[CategoryModel],
+        root_categories: list[Row],
         month: str,
         months: int = BUDGET_HISTORY_WINDOW_MONTHS,
         as_of_date: date | None = None,
@@ -673,19 +707,12 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             if self._uuid_str(category.id) is not None
         }
 
-        analytics_repo = LedgerAnalyticsRepository(
-            self._ledger_id,
-            market_data_provider=self._market_data_provider,
-            owner_user_id=self._owner_user_id,
-        )
-        flow_rows = await analytics_repo.load_posted_flow_rows(
+        flow_rows = await self._monthly_allocation_totals(
             session=session,
             ledger_id=ledger_id,
             base_currency=base_currency,
             start_bound=start_month,
             end_bound=end_date,
-            tx_type="expense",
-            respect_budget_exclusion=True,
         )
 
         monthly_by_root = {
@@ -703,10 +730,8 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         }
 
         for flow in flow_rows:
-            month_key = self._flow_month_key(flow.get("transaction_date"))
-            if month_key not in month_keys:
-                continue
-            amount = Decimal(str(flow.get("amount_base") or 0))
+            month_key = flow["month"]
+            amount = flow["amount"]
 
             root_id = flow.get("root_category_id")
             if root_id in root_id_set:
@@ -715,72 +740,18 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     {key: Decimal("0") for key in month_keys},
                 )[month_key] += amount
 
-            business_tag = extract_business_tag_from_stored(flow.get("tags") or [])
-            normalized_tag = self._normalize_plan_tag(business_tag)
+            normalized_tag = flow["business_tag"]
             if normalized_tag:
                 monthly_by_tag.setdefault(
                     normalized_tag,
                     {key: Decimal("0") for key in month_keys},
                 )[month_key] += amount
 
-        def percentile(values: list[Decimal], pct: Decimal) -> Decimal:
-            if not values:
-                return Decimal("0")
-            if len(values) == 1:
-                return values[0]
-            ordered = sorted(values)
-            rank = Decimal(len(ordered) - 1) * pct
-            lower = int(rank)
-            upper = min(lower + 1, len(ordered) - 1)
-            weight = rank - Decimal(lower)
-            return ordered[lower] * (Decimal("1") - weight) + ordered[upper] * weight
-
-        def allocation_stats(monthly_amounts: dict[str, Decimal]) -> dict[str, Any]:
-            values = [monthly_amounts.get(key, Decimal("0")) for key in month_keys]
-            total = sum(values, Decimal("0"))
-            mean = total / Decimal(month_count)
-            variance = (
-                sum(
-                    ((value - mean) ** 2 for value in values),
-                    Decimal("0"),
-                )
-                / Decimal(month_count)
-                if month_count > 0
-                else Decimal("0")
+        def allocation_stats(monthly_amounts):
+            statistics = BudgetStatistics.calculate(
+                monthly_amounts=monthly_amounts, currency=base_currency
             )
-            standard_deviation = variance.sqrt()
-            active_months = sum(1 for value in values if value > 0)
-            coefficient_of_variation = standard_deviation / mean if mean > 0 else None
-            return {
-                "amount": _published_money(mean, base_currency),
-                "mean_amount": _published_money(mean, base_currency),
-                "three_month_average_amount": _published_money(
-                    sum(values[-3:], Decimal("0")) / Decimal(len(values[-3:])),
-                    base_currency,
-                ),
-                "standard_deviation_amount": _published_money(
-                    standard_deviation, base_currency
-                ),
-                "coefficient_of_variation": (
-                    round(float(coefficient_of_variation), 4)
-                    if coefficient_of_variation is not None
-                    else None
-                ),
-                "p50_amount": _published_money(
-                    percentile(values, Decimal("0.5")), base_currency
-                ),
-                "p75_amount": _published_money(
-                    percentile(values, Decimal("0.75")), base_currency
-                ),
-                "p90_amount": _published_money(
-                    percentile(values, Decimal("0.9")), base_currency
-                ),
-                "p95_amount": _published_money(
-                    percentile(values, Decimal("0.95")), base_currency
-                ),
-                "active_months": active_months,
-                "zero_months": month_count - active_months,
-            }
+            return {"amount": statistics["mean_amount"], **statistics}
 
         category_allocations = [
             {
@@ -807,13 +778,73 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "tag_allocations": tag_allocations,
         }
 
+    async def _monthly_allocation_totals(
+        self, *, session, ledger_id, base_currency, start_bound, end_bound
+    ):
+        """Reduce posted flows in PostgreSQL before reading allocation inputs."""
+
+        async def load():
+            analytics = LedgerAnalyticsRepository(
+                self._ledger_id,
+                market_data_provider=self._market_data_provider,
+                owner_user_id=self._owner_user_id,
+            )
+            flows = (
+                await analytics.reporting_flow_relation(
+                    session=session,
+                    ledger_id=ledger_id,
+                    base_currency=base_currency,
+                    start_bound=start_bound,
+                    end_bound=end_bound,
+                    tx_type="expense",
+                    respect_budget_exclusion=True,
+                )
+            ).subquery("allocation_flows")
+            month = func.to_char(flows.c.transaction_date, "YYYY-MM")
+            business_tag = case(
+                *[(flows.c.tags.contains([tag]), tag) for tag in CANONICAL_LEDGER_TAGS],
+                else_=None,
+            )
+            statement = select(
+                month.label("month"),
+                flows.c.root_category_id,
+                business_tag.label("business_tag"),
+                func.sum(flows.c.amount_base).label("amount"),
+                func.bool_or(flows.c.missing_category_history).label(
+                    "missing_category_history"
+                ),
+            ).group_by(month, flows.c.root_category_id, business_tag)
+            if session is None:
+                async with session_scope() as read_session:
+                    rows = (await read_session.execute(statement)).mappings().all()
+            else:
+                rows = (await session.execute(statement)).mappings().all()
+            if any(row["missing_category_history"] for row in rows):
+                raise ValueError(
+                    "Posted category history is missing; "
+                    "run the category history migration"
+                )
+            return rows
+
+        rows, _ = await read_source(
+            (
+                "monthly_budget_allocations",
+                ledger_id,
+                base_currency,
+                start_bound,
+                end_bound,
+            ),
+            load,
+        )
+        return rows
+
     async def _budgetable_root_categories(
         self, *, session, ledger_id
-    ) -> list[CategoryModel]:
+    ) -> list[Row]:
         return (
             (
                 await session.execute(
-                    select(CategoryModel)
+                    select(CategoryModel.__table__)
                     .where(
                         CategoryModel.ledger_id == ledger_id,
                         CategoryModel.parent_id.is_(None),
@@ -824,7 +855,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     .order_by(CategoryModel.created_at.asc(), CategoryModel.name.asc())
                 )
             )
-            .scalars()
             .all()
         )
 
@@ -994,20 +1024,20 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             projected.append(SimpleNamespace(**values))
         return projected
 
-    async def _build_plan_payload(
+    async def _build_definition_state(
         self,
         *,
         session,
         ledger_id,
         month: str,
         currency: str,
-        root_categories: list[CategoryModel],
+        root_categories: list[Row],
         plan_rows: list[BudgetModel],
         source_type: str,
         effective_month: str | None,
         as_of_date: date | None = None,
         assume_total: Decimal | None = None,
-    ) -> dict[str, Any]:
+    ) -> BudgetDefinitionState:
         effective_as_of = as_of_date or ledger_business_date()
         source_revision = self._plan_source_revision(plan_rows, currency)
         _, period_end = self._period_bounds(period_type="month", period_value=month)
@@ -1056,38 +1086,33 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "effective_month": effective_month,
         }
         if total_amount is None:
-            return {
-                **identity,
-                "availability": "unavailable",
-                "unavailable_reason": "no_effective_plan",
-            }
-        period_start, period_end = self._period_bounds(
-            period_type="month",
-            period_value=month,
-        )
-        initial_pacing = self._budget_period_pacing(
-            period_start=period_start,
-            period_end=period_end,
-            total_amount=total_amount,
-            remaining=total_amount,
-            currency=currency,
-            as_of=effective_as_of,
-        )
-        as_of_date = date.fromisoformat(initial_pacing["as_of_date"])
+            return BudgetDefinitionState(
+                {
+                    **identity,
+                    "availability": "unavailable",
+                    "unavailable_reason": "no_effective_plan",
+                },
+                root_categories,
+                [],
+                {},
+                {},
+                ledger_id,
+                None,
+            )
         allocation_by_category: dict[str, Decimal] = {}
         leaf_allocations: list[dict[str, Any]] = []
         allocation_by_tag: dict[str, Decimal] = {}
-        category_query = select(CategoryModel).where(
+        category_query = select(CategoryModel.__table__).where(
             CategoryModel.ledger_id == ledger_id
         )
         if session is None:
             async with session_scope() as read_session:
                 all_categories = list(
-                    (await read_session.scalars(category_query)).all()
+                    (await read_session.execute(category_query)).all()
                 )
         else:
             all_categories = list(
-                (await session.execute(category_query)).scalars().all()
+                (await session.execute(category_query)).all()
             )
         category_by_id = {row.id: row for row in all_categories}
 
@@ -1121,6 +1146,97 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     self._plan_row_amount(row, currency)
                 )
 
+        authored_ids = set(allocation_by_category)
+        visible_ids = {str(row.id) for row in root_categories}
+        definition_roots = [
+            *root_categories,
+            *(
+                row
+                for row in all_categories
+                if str(row.id) in authored_ids - visible_ids
+            ),
+        ]
+        allocated = sum(allocation_by_category.values(), Decimal(0))
+        tagged = sum(allocation_by_tag.values(), Decimal(0))
+        payload = {
+            **identity,
+            "availability": "available",
+            "unavailable_reason": None,
+            "total_amount": _published_money(total_amount, currency),
+            "currency": currency,
+            "allocated_amount": _published_money(allocated, currency),
+            "tag_allocated_amount": _published_money(tagged, currency),
+            "unallocated_amount": _published_money(total_amount - allocated, currency),
+            "categories": [
+                {
+                    "category_id": str(row.id),
+                    "category_name": row.name,
+                    "allocated_amount": _published_money(
+                        allocation_by_category.get(str(row.id), Decimal(0)), currency
+                    ),
+                }
+                for row in definition_roots
+            ],
+            "leaf_allocations": leaf_allocations,
+            "tags": [
+                {
+                    "tag": tag,
+                    "allocated_amount": _published_money(
+                        allocation_by_tag.get(tag, Decimal(0)), currency
+                    ),
+                }
+                for tag in self._ordered_plan_tags(
+                    [*PLAN_DEFAULT_BUDGET_TAGS, *allocation_by_tag]
+                )
+            ],
+        }
+        return BudgetDefinitionState(
+            payload,
+            root_categories,
+            all_categories,
+            allocation_by_category,
+            allocation_by_tag,
+            ledger_id,
+            total_amount,
+        )
+
+    async def _build_plan_payload(self, **parameters):
+        """A write receipt consumes its newly authored state before commit."""
+        state = await self._build_definition_state(**parameters)
+        return await self._build_plan_execution(
+            session=parameters["session"],
+            state=state,
+            month=parameters["month"],
+            as_of_date=parameters.get("as_of_date"),
+        )
+
+    async def _build_plan_execution(self, *, session, state, month, as_of_date):
+        identity = state.payload
+        if identity["availability"] != "available":
+            return identity
+        ledger_id, currency = state.ledger_id, identity["currency"]
+        total_amount = state.total_amount
+        effective_as_of = as_of_date or ledger_business_date()
+        root_categories, all_categories = state.root_categories, state.all_categories
+        allocation_by_category, allocation_by_tag = (
+            state.allocation_by_category,
+            state.allocation_by_tag,
+        )
+        category_by_id = {row.id: row for row in all_categories}
+        leaf_allocations = identity["leaf_allocations"]
+        period_start, period_end = self._period_bounds(
+            period_type="month",
+            period_value=month,
+        )
+        initial_pacing = self._budget_period_pacing(
+            period_start=period_start,
+            period_end=period_end,
+            total_amount=total_amount,
+            remaining=total_amount,
+            currency=currency,
+            as_of=effective_as_of,
+        )
+        as_of_date = date.fromisoformat(initial_pacing["as_of_date"])
         flow_rows = await self._plan_expense_flow_rows(
             session=session,
             ledger_id=ledger_id,

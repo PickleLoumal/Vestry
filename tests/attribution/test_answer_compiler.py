@@ -9,7 +9,7 @@ from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     CanonicalQuantity,
-    EvidenceDerivationDraft,
+    DecimalExpressionDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
 )
@@ -23,7 +23,7 @@ from vestry.attribution.tool_evidence import (
 @pytest.mark.parametrize(
     "expression,allowed", [("round(x0 / x1, 2)", True), ("x0", False)]
 )
-def test_per_transaction_qualifier_requires_a_source_count_divisor(expression, allowed):
+def test_external_per_transaction_prose_does_not_change_a_formula(expression, allowed):
     run = AttributionRun.open(run_id="count-average", session_id="count-average")
     amount = Decimal("33.33") if allowed else Decimal("100")
     handles = run.ingest_tool_result(
@@ -70,7 +70,7 @@ def test_per_transaction_qualifier_requires_a_source_count_divisor(expression, a
                 ),
                 source_revision="source",
                 locator="average",
-                derivation=EvidenceDerivationDraft(
+                derivation=DecimalExpressionDerivationDraft(
                     expression=expression,
                     inputs=tuple(
                         EvidenceDerivationInput(locator=p)
@@ -85,8 +85,9 @@ def test_per_transaction_qualifier_requires_a_source_count_divisor(expression, a
         evidence=run.freeze(),
     )
     report = GuardianAgent().validate(answer)
-    assert ("VALUE_LABEL_MISMATCH" not in {i.code for i in report.issues}) is allowed
-    assert report.checked_mention_count == int(allowed)
+    assert "VALUE_LABEL_MISMATCH" not in {i.code for i in report.issues}
+    assert report.checked_mention_count == 1
+    assert answer.attribution.formulas[0].expression == expression
 
 
 @pytest.mark.parametrize(
@@ -102,7 +103,7 @@ def test_per_transaction_qualifier_requires_a_source_count_divisor(expression, a
         ("-26,251.83 HKD/year", False),
         ("-26251.83", True),
         ("-26,251.82 HKD", False),
-        ("-26,251.83 HKD and no risk", False),
+        ("-26,251.83 HKD and no risk", True),
     ],
 )
 @pytest.mark.parametrize("per_unit", [None, "month"])
@@ -140,9 +141,7 @@ def test_explicit_value_reference_uses_quantity_not_typography(label, bound, per
     if not bound:
         mismatch = next(i for i in check.issues if i.code == "VALUE_LABEL_MISMATCH")
         assert mismatch.evidence_id == run.freeze().evidence[0].evidence_id
-    assert answer.document.plain_text == (
-        f"Signed target margin: {handle.display_value if bound else label}."
-    )
+    assert answer.document.plain_text == (f"Signed target margin: {label}.")
 
 
 @pytest.mark.parametrize(
@@ -875,7 +874,7 @@ def test_resolved_decimal_derivation_compiles_and_validates_as_verified() -> Non
                 ),
                 source_revision="calc-v1",
                 locator="balance.net_worth",
-                derivation=EvidenceDerivationDraft(
+                derivation=DecimalExpressionDerivationDraft(
                     expression="x0 - x1",
                     inputs=(
                         EvidenceDerivationInput(locator="balance.assets"),
@@ -972,7 +971,7 @@ def test_cross_turn_calculation_import_brings_formula_dependency_closure() -> No
                 ),
                 source_revision="calc-v1",
                 locator="balance.double_assets",
-                derivation=EvidenceDerivationDraft(
+                derivation=DecimalExpressionDerivationDraft(
                     expression="x0 * 2",
                     inputs=(EvidenceDerivationInput(locator="balance.assets"),),
                 ),
@@ -1692,23 +1691,6 @@ def test_date_column_does_not_hide_invalid_dates_or_unattributed_amounts() -> No
     )
 
 
-def test_rank_column_does_not_exempt_financial_values_or_prose():
-    answer = AnswerAttributor.compile(
-        raw_markdown=(
-            "| 排序 | 内容 |\n|---|---|\n| 1 | 档 1 |\n| 50 HKD | 档 100 HKD |"
-        ),
-        evidence=AttributionRun.open(run_id="rank", session_id="s").freeze(),
-    )
-    leaks = [
-        i.message
-        for i in GuardianAgent().validate(answer).issues
-        if i.code == "BARE_QUANTITY"
-    ]
-    assert len(leaks) == 2
-    assert any("50 HKD" in text for text in leaks)
-    assert any("100 HKD" in text for text in leaks)
-
-
 def test_markdown_library_preserves_alignment_tasks_and_math():
     answer = AnswerAttributor.compile(
         raw_markdown=(
@@ -1783,8 +1765,6 @@ def test_explicit_count_classifier_uses_typed_canonical_unit(label, bound):
 
 
 def test_count_classifier_does_not_promote_an_untyped_scalar_to_count():
-    from vestry.attribution.compiler import value_label_matches
-
     run = AttributionRun.open(run_id="scalar-count", session_id="scalar-count-session")
     run.ingest_tool_result(
         call_id="scalar-source",
@@ -1805,4 +1785,8 @@ def test_count_classifier_does_not_promote_an_untyped_scalar_to_count():
             ),
         ),
     )
-    assert not value_label_matches("15 笔", run.freeze().evidence[0])
+    answer = AnswerAttributor.compile(
+        raw_markdown="[15 笔](value:v1)", evidence=run.freeze()
+    )
+    assert not answer.attribution.evidence
+    assert "VALUE_LABEL_MISMATCH" in {issue.code for issue in answer.attribution.issues}

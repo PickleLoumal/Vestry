@@ -10,50 +10,17 @@ from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_pool import ToolRegistry
-from vestry.runtime.json_types import thaw_json_value
 
 SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
     {
-        # Skill-gated proposal tools: their calling contract already requires a
-        # Skill load first (unified prompt rules 17-19), so the schema resolves
-        # via tool_search (exact-name lookup) instead of riding in every turn.
-        # propose_transaction / propose_transactions stay direct: cold-start
-        # daily bookkeeping is the hot path.
-        "propose_goal_definition_change",
-        "propose_goal_lifecycle_transition",
-        "propose_goal_funding_binding_change",
-        "propose_goal_funds_transfer",
-        "propose_goal_archive",
-        "goal_portfolio_read",
-        "goal_definition_read",
-        "goal_factor_catalog_read",
-        "goal_health_series_read",
-        "propose_budget_plan",
-        "propose_installment",
-        "propose_subscription_change",
+        "vql_propose",
         "dream_profile_snapshot_read",
         "dream_profile_commit",
         # Automation discovery/preflight remains direct, while the large,
         # low-frequency mutation union is discovered only when management is
         # actually requested.
         "automation_manage",
-        # Specialized reads and read-before-write flows remain in the same
-        # registry and execution snapshot, but their schemas are discovered
-        # only for the task that needs them.
-        "propose_credit_card_payment",
-        "propose_account_reconciliation",
-        "propose_account_change",
-        "bookkeeping_suggest_defaults",
-        "subscription_search",
-        "ledger_merchant_spending_summary",
-        "ledger_subscriptions_read",
-        "ledger_installments_read",
-        "ledger_card_statement_read",
-        "ledger_credit_card_payment_options_read",
-        "ledger_upcoming_payments_read",
         # Lower-frequency analysis and provider reads.
-        "quant_deep_scan",
-        "budget_history_read",
         "market_quote_history",
         "market_fx_rates",
         "market_macro_indicators",
@@ -203,9 +170,7 @@ class CapabilitySearchHandler:
             offset=offset,
             limit=limit,
         )
-        # Keep every returned capability callable with its complete schema.
-        # Page the candidate list, rather than truncating individual schemas or
-        # making the model consume an unbounded catalog for a broad query.
+        # Schemas are loaded as native tool declarations, not repeated in results.
         results = []
         result_bytes = 0
         for score, tool_def in matches:
@@ -278,9 +243,6 @@ def tool_search_result_payload(
         "name": tool_def.name,
         "namespace": tool_def.catalog.namespace,
         "description": tool_def.render_description(),
-        "input_schema": thaw_json_value(
-            tool_def.input_schema or {"type": "object", "properties": {}}
-        ),
         "schema_digest": tool_def.schema_digest,
         "readiness": tool_def.catalog.readiness,
         "permission_class": tool_def.catalog.permission_class,

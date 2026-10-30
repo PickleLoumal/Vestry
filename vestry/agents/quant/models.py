@@ -9,17 +9,25 @@ Architecture Note:
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from vestry.application.services.financial_tool_contract import FiniteNumber
+from vestry.application.services.financial_tool_contract import (
+    CalendarMonths,
+    FinancialAmount,
+    FinancialPercent,
+    FinancialRatio,
+    MonthlyFinancialAmount,
+)
 from vestry.domain.financial_metrics import (
+    NetWorthPositionKind,
     RunwayMetric,
     assert_finite_numbers,
 )
-from vestry.ledger.account_classification import DebtClass, LiquidityClass
+from vestry.ledger.account_classification import AccountType, DebtClass
 from vestry.ledger.currencies import quantize_currency_amount
 
 DeepScanWindow = Literal[3, 6, 12]
@@ -40,14 +48,43 @@ def validate_deep_scan_window(value: int) -> DeepScanWindow:
 
 
 class BurnRate(BaseModel):
-    """Monthly burn rate statistics."""
+    """Statistics of monthly max(expense - income, 0); surplus months are zero."""
 
-    mean: float = Field(..., description="Average monthly burn rate")
-    median: float = Field(..., description="Median monthly burn rate")
-    std: float = Field(..., description="Standard deviation")
+    mean: float = Field(
+        ...,
+        description="Mean of monthly max(expense - income, 0)",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
+    )
+    median: float = Field(
+        ...,
+        description="Median of monthly max(expense - income, 0)",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
+    )
+    std: float = Field(
+        ...,
+        description="Sample standard deviation of monthly max(expense - income, 0)",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
+    )
     mad: float = Field(
         ...,
         description="Median Absolute Deviation - robust outlier metric",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
     )
 
 
@@ -55,9 +92,21 @@ class CashFlowItem(BaseModel):
     """Single month cash flow entry."""
 
     period: str = Field(..., description="Period identifier (YYYY-MM)")
-    income: float = Field(..., description="Total income for the period")
-    expense: float = Field(..., description="Total expenses for the period")
-    net: float = Field(..., description="Net cash flow (income - expense)")
+    income: float = Field(
+        ...,
+        description="Total income for the period",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
+    )
+    expense: float = Field(
+        ...,
+        description="Total expenses for the period",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
+    )
+    net: float = Field(
+        ...,
+        description="Net cash flow (income - expense)",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
+    )
     is_partial: bool = Field(
         ...,
         description=(
@@ -68,6 +117,7 @@ class CashFlowItem(BaseModel):
         ...,
         ge=0,
         description="Posted income/expense transaction count in this period",
+        json_schema_extra={"unit": "count", "measure": "posted_transactions"},
     )
 
 
@@ -87,21 +137,19 @@ class ExpenseOverviewDayCategory(BaseModel):
     )
     icon_key: str | None = Field(
         default=None,
-        description=(
-            "Persisted category icon key; matches transaction list"
-        ),
+        description=("Persisted category icon key; matches transaction list"),
     )
 
 
 class ExpenseOverviewDayPoint(BaseModel):
-    """One day in the rolling 30-day expense overview (ledger reporting currency)."""
+    """One expense day with the prior month's calendar-aligned comparison."""
 
     date: str = Field(..., description="ISO date YYYY-MM-DD")
     expense: float = Field(..., description="Expense on this calendar day")
     prior_period_expense: float = Field(
         ...,
         description=(
-            "Expense on the day 30 calendar days earlier (prior rolling window)"
+            "Expense on the same day-of-month in the prior month, clamped to its end"
         ),
     )
     by_category: list[ExpenseOverviewDayCategory] = Field(
@@ -110,38 +158,57 @@ class ExpenseOverviewDayPoint(BaseModel):
     )
     prior_by_category: list[ExpenseOverviewDayCategory] = Field(
         default_factory=list,
-        description=(
-            "Category breakdown for the comparison calendar day (30 days earlier)"
-        ),
+        description=("Category breakdown for the prior month's aligned calendar day"),
     )
 
 
-class ExpenseOverviewOneMonth(BaseModel):
+class FlowPeriod(BaseModel):
+    """Inclusive transaction-date bounds owned by the financial calculation."""
+
+    start_date: date
+    end_date: date
+
+
+class FlowComparison(BaseModel):
+    current_period: FlowPeriod
+    prior_period: FlowPeriod
+
+
+class ExpenseOverviewOneMonth(FlowComparison):
     """Daily expense series for the overview 1M tab."""
 
     days: list[ExpenseOverviewDayPoint] = Field(default_factory=list)
     daily_average_expense: float = Field(
         default=0.0,
-        description="Mean daily expense across the 30-day window",
+        description="Current-period expense divided by its calendar-day count",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "day",
+        },
     )
     current_window_total_expense: float = Field(
         default=0.0,
-        description="Sum of daily expenses in the current 30-day window",
+        description="Recorded expense in current_period's inclusive date bounds",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
     prior_window_total_expense: float = Field(
         default=0.0,
-        description="Sum of daily expenses in the immediately preceding 30-day window",
+        description="Recorded expense in prior_period's inclusive date bounds",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
 
 
 class IncomeOverviewDayPoint(BaseModel):
-    """One day in the rolling 30-day income overview (ledger reporting currency)."""
+    """One income day with the prior month's calendar-aligned comparison."""
 
     date: str = Field(..., description="ISO date YYYY-MM-DD")
     income: float = Field(..., description="Income on this calendar day")
     prior_period_income: float = Field(
         ...,
-        description="Income on the day 30 calendar days earlier (prior rolling window)",
+        description=(
+            "Income on the same day-of-month in the prior month, clamped to its end"
+        ),
     )
     by_category: list[ExpenseOverviewDayCategory] = Field(
         default_factory=list,
@@ -149,31 +216,36 @@ class IncomeOverviewDayPoint(BaseModel):
     )
     prior_by_category: list[ExpenseOverviewDayCategory] = Field(
         default_factory=list,
-        description=(
-            "Category breakdown for the comparison calendar day (30 days earlier)"
-        ),
+        description=("Category breakdown for the prior month's aligned calendar day"),
     )
 
 
-class IncomeOverviewOneMonth(BaseModel):
+class IncomeOverviewOneMonth(FlowComparison):
     """Daily income series for the overview 1M tab (mirror of expense overview)."""
 
     days: list[IncomeOverviewDayPoint] = Field(default_factory=list)
     daily_average_income: float = Field(
         default=0.0,
-        description="Mean daily income across the 30-day window",
+        description="Current-period income divided by its calendar-day count",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "day",
+        },
     )
     current_window_total_income: float = Field(
         default=0.0,
-        description="Sum of daily income in the current 30-day window",
+        description="Recorded income in current_period's inclusive date bounds",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
     prior_window_total_income: float = Field(
         default=0.0,
-        description="Sum of daily income in the immediately preceding 30-day window",
+        description="Recorded income in prior_period's inclusive date bounds",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
 
 
-class ExpenseMtdMonthComparison(BaseModel):
+class ExpenseMtdMonthComparison(FlowComparison):
     """Current month-to-date expense versus the prior month's same day range."""
 
     current_mtd_expense: float = Field(
@@ -181,6 +253,7 @@ class ExpenseMtdMonthComparison(BaseModel):
         description=(
             "Sum of expenses from month-start through today in reporting currency"
         ),
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
     prior_mtd_expense: float = Field(
         default=0.0,
@@ -188,15 +261,17 @@ class ExpenseMtdMonthComparison(BaseModel):
             "Sum of expenses from prior month 1st through the matching calendar day "
             "(clamped to that month's length)"
         ),
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
 
 
-class IncomeMtdMonthComparison(BaseModel):
+class IncomeMtdMonthComparison(FlowComparison):
     """Current calendar month-to-date income vs same day-range in the previous month."""
 
     current_mtd_income: float = Field(
         default=0.0,
         description="Sum of income from month-start through today (reporting currency)",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
     prior_mtd_income: float = Field(
         default=0.0,
@@ -204,45 +279,130 @@ class IncomeMtdMonthComparison(BaseModel):
             "Sum of income from prior month 1st through the matching calendar day "
             "(clamped to that month's length)"
         ),
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
 
 
 class ExpenseChartAverages(BaseModel):
     """Pre-computed mean expense for each overview chart tab."""
 
-    one_month_daily: float = Field(
-        default=0.0,
-        description="Mean of the 30 daily expense points (1M tab)",
+    one_month_daily: float | None = Field(
+        default=None,
+        description="Mean of the current daily expense series; null without a series",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "day",
+        },
     )
-    three_month: float = Field(
-        default=0.0,
-        description="Mean monthly expense over the last 3 cash-flow months",
+    three_month: float | None = Field(
+        default=None,
+        description=(
+            "Mean monthly expense over the last 3 cash-flow months; "
+            "null when fewer than 3 months are available"
+        ),
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
     )
-    six_month: float = Field(
-        default=0.0,
-        description="Mean monthly expense over the last 6 cash-flow months",
+    six_month: float | None = Field(
+        default=None,
+        description=(
+            "Mean monthly expense over the last 6 cash-flow months; "
+            "null when fewer than 6 months are available"
+        ),
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
     )
-    one_year: float = Field(
-        default=0.0,
-        description="Mean monthly expense over the last 12 cash-flow months",
+    one_year: float | None = Field(
+        default=None,
+        description=(
+            "Mean monthly expense over the last 12 cash-flow months; "
+            "null when fewer than 12 months are available"
+        ),
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
     )
-    all_months: float = Field(
-        default=0.0,
-        description="Mean monthly expense across all months in the cash-flow series",
+    all_months: float | None = Field(
+        default=None,
+        description=(
+            "Mean monthly expense across all months in the cash-flow series; "
+            "null when the series is empty"
+        ),
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
     )
+
+
+class NetWorthPosition(BaseModel):
+    """One included balance-sheet contribution, before aggregation."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    position_id: str
+    position_kind: NetWorthPositionKind = Field(
+        description=(
+            "Posted balance-sheet role: asset_balance, overdraft_liability, "
+            "credit_balance_asset, card_debt, liability_balance or zero_balance. "
+            "credit_balance_asset is a positive journal balance on a card or "
+            "liability account; it is independent of historical statement dues "
+            "and does not establish withdrawal access, interest or credit limit. "
+            "installment_commitment is the separate remaining contractual "
+            "liability, excluded from the posted account position."
+        )
+    )
+    account_id: str
+    installment_id: str | None
+    name: str
+    account_type: AccountType
+    source_currency: str
+    source_contribution: FinancialAmount = Field(
+        description="Signed net-worth contribution in the source currency.",
+        json_schema_extra={"currency_field": "source_currency"},
+    )
+    currency: str
+    asset_amount: FinancialAmount = Field(
+        description="This position's gross asset contribution in reporting currency."
+    )
+    liability_amount: FinancialAmount = Field(
+        description=(
+            "This position's gross liability contribution in reporting currency."
+        )
+    )
+    net_worth_contribution: FinancialAmount = Field(
+        description=(
+            "asset_amount minus liability_amount for this position only. "
+            "A credit card's displayed current balance also includes its separate "
+            "installment positions."
+        )
+    )
+    is_liquid: bool
+    debt_class: DebtClass | None
+    included_in_liquid_assets: bool
 
 
 class AssetBreakdownItem(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     account_id: str | None = None
-    account_type: Literal["asset", "liability", "credit_card"] | None = None
+    account_type: AccountType | None = None
     account_currency: str | None = None
-    liquidity_class: LiquidityClass | None = None
+    is_liquid: bool = False
     debt_class: DebtClass | None = None
     name: str
-    value: FiniteNumber
-    allocation: FiniteNumber
+    value: FinancialAmount
+    allocation: FinancialRatio
 
 
 class LiquidityCoverageMetric(BaseModel):
@@ -251,9 +411,9 @@ class LiquidityCoverageMetric(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     state: Literal["available", "unavailable", "not_applicable"]
-    months: FiniteNumber | None
-    liquid_assets: FiniteNumber | None = None
-    average_monthly_expense: FiniteNumber | None = None
+    months: CalendarMonths | None
+    liquid_assets: FinancialAmount | None = None
+    average_monthly_expense: MonthlyFinancialAmount | None = None
     reason: str | None = None
 
 
@@ -263,16 +423,23 @@ class FinancialStructure(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     liquidity_coverage: LiquidityCoverageMetric | None = None
-    mortgage_debt: FiniteNumber | None = None
-    other_debt: FiniteNumber | None = None
-    installment_commitments: FiniteNumber = Field(
-        default=0,
+    mortgage_debt: FinancialAmount | None = None
+    other_debt: FinancialAmount | None = Field(
+        default=None,
         description=(
-            "Remaining installment commitments not yet posted into account balances"
+            "Total non-mortgage liabilities: posted account liabilities, including "
+            "negative asset balances, plus remaining installment commitments. "
+            "This is a cross-account total, not a bank-card balance or amount due."
         ),
     )
-    liquid_assets: FiniteNumber | None
-    cash_assets: FiniteNumber | None = None
+    installment_commitments: FinancialAmount = Field(
+        default=0,
+        description=(
+            "Contractual remaining installment obligations, included in total "
+            "liabilities as separate positions from posted account balances"
+        ),
+    )
+    liquid_assets: FinancialAmount | None
 
     @model_validator(mode="after")
     def validate_amounts(self) -> FinancialStructure:
@@ -291,19 +458,13 @@ class FinancialStructure(BaseModel):
             "other_debt",
             "installment_commitments",
             "liquid_assets",
-            "cash_assets",
         ):
             if payload.get(name) is not None:
                 payload[name] = float(
                     quantize_currency_amount(Decimal(str(payload[name])), currency)
                 )
-        coverage = payload.get("liquidity_coverage")
-        if coverage is not None:
-            for name in ("liquid_assets",):
-                if coverage.get(name) is not None:
-                    coverage[name] = float(
-                        quantize_currency_amount(Decimal(str(coverage[name])), currency)
-                    )
+        # Coverage retains the exact operands of its ratio. Posted-money display
+        # precision must not change a calculation input after evaluation.
         return type(self).model_validate(payload)
 
 
@@ -313,6 +474,7 @@ class NetWorth(BaseModel):
     net_worth: float
     reporting_currency: str
     assets_breakdown: list[AssetBreakdownItem]
+    positions: list[NetWorthPosition] = Field(default_factory=list)
     financial_structure: FinancialStructure | None = None
 
 
@@ -447,28 +609,42 @@ class AccountActivitySeries(BaseModel):
 class ResilienceFloor(BaseModel):
     """Liquidity floor derived from necessary expenses and known obligations."""
 
-    value: float = Field(..., description="Safety floor value in reporting currency")
+    value: float = Field(
+        ...,
+        description="Safety floor value in reporting currency",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
+    )
     currency: str = Field(..., description="Ledger reporting currency")
     necessary_monthly_expense: float = Field(
         ...,
         description="Average monthly necessary expense in reporting currency",
+        json_schema_extra={
+            "unit": "currency",
+            "currency_field": "currency",
+            "per_unit": "month",
+        },
     )
     target_months: float = Field(
         ...,
         description="Target number of months to keep covered",
+        json_schema_extra={"unit": "month"},
     )
     upcoming_deterministic_payments_30d: float = Field(
         ...,
         description="Known subscription payments due in the next 30 days",
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
     minimum_debt_service_30d: float = Field(
         ...,
         description=(
             "Minimum credit-card and installment service due in the next 30 days"
         ),
+        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
     horizon_days: int = Field(
-        default=30, description="Forward-looking obligation window"
+        default=30,
+        description="Forward-looking obligation window",
+        json_schema_extra={"unit": "day"},
     )
     as_of: str = Field(..., description="ISO date used as the floor calculation anchor")
     method: str = Field(..., description="Human-readable calculation method")
@@ -480,7 +656,7 @@ class QuantFlowMetrics(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     cash_flow: list[CashFlowItem]
-    avg_monthly_expense: FiniteNumber
+    avg_monthly_expense: MonthlyFinancialAmount
     expense_mtd_month: ExpenseMtdMonthComparison | None
     income_mtd_month: IncomeMtdMonthComparison | None
 
@@ -508,15 +684,15 @@ class QuantMetrics(BaseModel):
     top_expenses: list[CategorySummary]
     income_summary: list[CategorySummary]
     net_worth: NetWorth | None = None
-    avg_monthly_income: FiniteNumber | None = None
-    avg_monthly_expense: FiniteNumber | None = None
-    avg_monthly_net_flow: FiniteNumber | None = None
+    avg_monthly_income: MonthlyFinancialAmount | None = None
+    avg_monthly_expense: MonthlyFinancialAmount | None = None
+    avg_monthly_net_flow: MonthlyFinancialAmount | None = None
     resilience_floor: ResilienceFloor | None = None
-    savings_rate_ratio: float | None = Field(
+    savings_rate_ratio: FinancialRatio | None = Field(
         default=None,
         description="Savings divided by income as a ratio (0.2 means 20%).",
     )
-    savings_rate_percent: float | None = Field(
+    savings_rate_percent: FinancialPercent | None = Field(
         default=None,
         description="Savings divided by income as a percentage (20 means 20%).",
     )

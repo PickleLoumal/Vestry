@@ -25,7 +25,7 @@ Use `analysis_exec` for:
 - Black-Scholes-compatible values and Greeks where assumptions fit; and
 - scenario grids or a registered payoff artifact.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
+Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 - `references/strategies.md` defines expiry-payoff structures.
 - `references/bs_code.md` defines the language-neutral theoretical model.

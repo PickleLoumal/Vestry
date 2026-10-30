@@ -80,7 +80,7 @@ class ScriptedExternalClient:
 class BalanceRepository(_BalanceRepository):
     async def get_net_worth(self, **kwargs):
         balance = await super().get_net_worth(**kwargs)
-        balance["financial_structure"]["cash_assets"] = 2500.0
+        balance["financial_structure"]["liquid_assets"] = 2500.0
         return balance
 
 
@@ -266,7 +266,8 @@ async def test_ws_invalid_arguments_can_be_corrected_before_one_execution(endpoi
         if item.get("type") == "function_call_output"
     )
     assert (
-        "balance.financial_structure.cash_assets" in output and "2,500.00 HKD" in output
+        "balance.financial_structure.liquid_assets" in output
+        and "2,500.00 HKD" in output
     )
     live_answers = [
         e["params"] for e in events if e.get("method") == "vestry/answer/document"

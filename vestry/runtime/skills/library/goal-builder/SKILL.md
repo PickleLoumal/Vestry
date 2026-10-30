@@ -10,20 +10,8 @@ allowed_tools:
   - Skill
   - analysis_exec
   - ask_user_question
-  - goal_portfolio_read
-  - goal_definition_read
-  - goal_factor_catalog_read
-  - goal_health_series_read
-  - ledger_accounts_read
-  - quant_get_balance
-  - quant_get_cashflow
-  - quant_account_snapshot
   - market_fx_rates
-  - propose_goal_definition_change
-  - propose_goal_lifecycle_transition
-  - propose_goal_funding_binding_change
-  - propose_goal_funds_transfer
-  - propose_goal_archive
+  - vql_propose
 ---
 
 # Goal builder
@@ -44,14 +32,14 @@ make a Goal a savings plan.
 
 ## Read authoritative state
 
-Read `goal_definition_read` before changing an existing Goal and
-`goal_factor_catalog_read` when selecting or changing factors. Read
-`goal_portfolio_read` when existing Goals or shared funding affect the decision.
+Read `vql` relation `goal.definition` before changing an existing Goal and
+`vql` relation `goal.catalog` when selecting or changing factors. Read
+`vql` relation `goal.default` when existing Goals or shared funding affect the decision.
 Choose other reads for missing evidence; existing Goal definitions are not
 factor templates. Ask only for missing decisions that materially change the plan
 or command.
 For creation or a definition revision, resolve
-`tool_search(exact="propose_goal_definition_change")` and call its returned
+`vql_propose` with `domain="goal"` and `action="define"` and call its returned
 versioned ref with `use_tool`.
 
 ## Choose useful monitoring
@@ -71,7 +59,7 @@ Priority orders Goals for presentation; it does not reserve or allocate cash.
 
 A Goal definition is immutable. A revision replaces the whole definition.
 Tool schemas own field names, enums and validation. Use canonical decimal strings
-for amounts and boundaries. User-facing facts follow the Evidence authoring contract.
+for amounts and boundaries.
 
 Save an agreed monthly plan in `funding_plan.start_date`, `target_date` and
 `monthly_contribution`, with its currency and target amount. It records intent;

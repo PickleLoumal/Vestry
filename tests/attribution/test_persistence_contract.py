@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -135,25 +136,6 @@ def _tool_result_snapshot() -> ToolResultSnapshot:
     )
 
 
-def test_snapshot_hashes_once_on_capture_and_checks_persisted_payload(monkeypatch):
-    from vestry.attribution import source_snapshot
-
-    original = source_snapshot.tool_result_payload_hash
-    calls = []
-
-    def counted(**kwargs):
-        calls.append(kwargs)
-        return original(**kwargs)
-
-    monkeypatch.setattr(source_snapshot, "tool_result_payload_hash", counted)
-    snapshot = _tool_result_snapshot()
-    assert len(calls) == 1
-    damaged = snapshot.model_dump()
-    damaged["canonical_payload"]["balance"]["amount"] = "0.00"
-    with pytest.raises(ValidationError, match="payload_hash mismatch"):
-        ToolResultSnapshot.model_validate(damaged)
-
-
 def test_tool_result_snapshot_rejects_cross_ledger_query_scope() -> None:
     with pytest.raises(
         ValidationError,
@@ -173,6 +155,34 @@ def test_tool_result_snapshot_rejects_cross_ledger_query_scope() -> None:
             },
             ledger_id="ledger-proof",
         )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "canonical_arguments",
+        "canonical_payload",
+        "snapshot_id",
+        "arguments_hash",
+        "payload_hash",
+        "interaction_id",
+    ],
+)
+def test_captured_proof_revalidates_content_and_seals_on_read(field):
+    proof = _tool_result_snapshot()
+    assert ToolResultSnapshot.model_validate_json(proof.model_dump_json()) == proof
+    changed = proof.model_dump(mode="json")
+    changed[field] = (
+        {"tampered": True}
+        if field.startswith("canonical_")
+        else "trs_" + "0" * 40
+        if field == "snapshot_id"
+        else "another-run"
+        if field == "interaction_id"
+        else "0" * 64
+    )
+    with pytest.raises(ValidationError):
+        ToolResultSnapshot.model_validate_json(json.dumps(changed))
 
 
 @pytest.mark.asyncio
@@ -264,19 +274,19 @@ async def test_tool_result_proof_times_out_hung_attempts() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "failure", [ValueError("bad value"), RuntimeError("bad identity")]
-)
-async def test_deterministic_proof_failures_are_not_retried(failure):
-    attempts = 0
+async def test_tool_result_proof_does_not_repeat_a_deterministic_storage_error():
+    import asyncpg
 
-    async def save(_snapshot):
-        nonlocal attempts
-        attempts += 1
-        raise failure
+    attempts = []
+
+    async def save(snapshot):
+        attempts.append(snapshot.call_id)
+        raise asyncpg.UntranslatableCharacterError("unsupported Unicode escape")
 
     result = await persist_tool_result_snapshot_with_retry(
         _tool_result_snapshot(),
         save_snapshot=save,
     )
-    assert result.status == "missing" and attempts == 1
+    assert result.status == "missing"
+    assert result.attempts == len(attempts) == 1
+    assert result.last_error_type == "UntranslatableCharacterError"

@@ -397,7 +397,7 @@ async def test_stale_device_write_conflicts_under_aggregate_lock(
                 id=transaction_id,
                 ledger_id=ledger_id,
                 supersedes_journal_entry_id=None,
-                mutation_fingerprint=None,
+                mutation_payload=None,
             )
         )
     )

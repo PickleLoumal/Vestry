@@ -6,16 +6,19 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ExpenseOverviewDayPoint } from './expenseOverviewDayPoint'
+import type { FlowPeriod } from './flowPeriod'
 
 /**
  * Daily expense series for the overview 1M tab.
  */
 export interface ExpenseOverviewOneMonth {
+  current_period: FlowPeriod
+  prior_period: FlowPeriod
   days?: ExpenseOverviewDayPoint[]
-  /** Mean daily expense across the 30-day window */
+  /** Current-period expense divided by its calendar-day count */
   daily_average_expense?: number
-  /** Sum of daily expenses in the current 30-day window */
+  /** Recorded expense in current_period's inclusive date bounds */
   current_window_total_expense?: number
-  /** Sum of daily expenses in the immediately preceding 30-day window */
+  /** Recorded expense in prior_period's inclusive date bounds */
   prior_window_total_expense?: number
 }

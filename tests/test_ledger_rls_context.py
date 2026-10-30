@@ -41,6 +41,7 @@ class _FakeSession:
         self.committed = False
         self.rolled_back = False
         self.connection_options = None
+        self.info = {}
 
     async def __aenter__(self) -> _FakeSession:
         return self

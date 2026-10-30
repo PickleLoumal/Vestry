@@ -6,17 +6,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import delete
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.test_credit_card_payment_postgres_integration import _delete_test_ledger
 from vestry.application.services.goal_funding_actions import GoalFundingActionService
 from vestry.ledger.db import close_ledger_engine, session_scope
-from vestry.ledger.models import (
-    AccountModel,
-    JournalEntryModel,
-    LedgerModel,
-    TransactionAggregateModel,
-)
+from vestry.ledger.models import AccountModel
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.goal import LedgerGoalRepository
@@ -182,17 +177,4 @@ async def test_virtual_goal_funding_lifecycle_preserves_money_and_visibility() -
             assert (await analytics.get_net_worth())["net_worth"] == before["net_worth"]
         finally:
             if ledger_id is not None:
-                async with session_scope() as db:
-                    await db.execute(
-                        delete(TransactionAggregateModel).where(
-                            TransactionAggregateModel.ledger_id == ledger_id
-                        )
-                    )
-                    await db.execute(
-                        delete(JournalEntryModel).where(
-                            JournalEntryModel.ledger_id == ledger_id
-                        )
-                    )
-                    await db.execute(
-                        delete(LedgerModel).where(LedgerModel.id == ledger_id)
-                    )
+                await _delete_test_ledger(ledger_id)

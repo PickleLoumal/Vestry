@@ -905,22 +905,25 @@ def create_default_recurring_proposal_handlers(
 ) -> dict[str, ProposalHandler]:
     """Create reviewed recurring records through their canonical write paths."""
 
-    from vestry.agents.ledger.tools import (
-        create_default_proposal_service,
-        create_ledger_proposal_tools,
+    from vestry.application.services.ledger_commands.service import (
+        build_proposal_service,
+        LedgerCommandService,
     )
     from vestry.application.services.subscription_icons import (
         resolve_subscription_icon,
     )
     from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 
-    proposal_service = create_default_proposal_service(
-        market_data_provider=market_data_provider
-    )
-    _tools, handlers = create_ledger_proposal_tools(
-        proposal_service,
-        market_data_provider=market_data_provider,
-    )
+    proposal_service = build_proposal_service(market_data_provider=market_data_provider)
+    commands = LedgerCommandService(market_data_provider)
+
+    async def prepare_installment(arguments, *, session_id, actor):
+        return await commands.propose(
+            {"domain": "installment", "action": "create", "parameters": arguments},
+            proposal_service=proposal_service,
+            session_id=session_id,
+            actor=actor,
+        )
 
     async def create_subscription(
         arguments: dict[str, Any],
@@ -971,7 +974,7 @@ def create_default_recurring_proposal_handlers(
 
     return {
         "create_subscription": create_subscription,
-        "propose_installment": handlers["propose_installment"],
+        "prepare_installment": prepare_installment,
     }
 
 
@@ -1183,7 +1186,7 @@ async def create_csv_recurring_proposals(
                     f"{name} could not be imported as a subscription: {exc}"
                 )
 
-    installment_handler = handlers.get("propose_installment")
+    installment_handler = handlers.get("prepare_installment")
     for _candidate_id, detected_kind, candidate, review in entries:
         classification = (
             str(review.get("classification"))

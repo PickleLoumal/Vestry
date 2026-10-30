@@ -38,7 +38,6 @@ const evidence: MaterializedToolEvidence[] = ['21,000 HKD', '17,000 HKD'].map((d
     confidence: 1,
     source_authority: 'current_run_live',
     presentations: [],
-    fingerprint: 'b'.repeat(64),
     source_span_ids: [`budget-${index + 1}:span:1`],
     metadata: {},
   },
@@ -67,6 +66,19 @@ afterEach(() => {
 })
 
 describe('commentary and answer evidence parity', () => {
+  it('renders a fact with its source label on both streaming surfaces', () => {
+    const markdown = '[fact:v1]。'
+    const commentary = render(
+      <StreamingAgentMessage markdown={markdown} isStreaming={false} liveEvidence={evidence} />
+    )
+    expect(commentary.container.textContent).toBe('Budget total: 21,000 HKD。')
+    expect(commentary.container.querySelector('[data-evidence-id="budget-1"]')).not.toBeNull()
+    commentary.unmount()
+    const answer = renderAnswer(markdown)
+    expect(answer.container.textContent).toBe('Budget total: 21,000 HKD。')
+    expect(answer.container.querySelector('[data-evidence-id="budget-1"]')).not.toBeNull()
+  })
+
   it.each([true, false])('renders the same evidence in Markdown (streaming=%s)', (isStreaming) => {
     const markdown = [
       '## 预算 [value:v1]',
@@ -193,7 +205,6 @@ describe('commentary evidence history replay', () => {
           sequence: 1,
           frontier_version: 1,
           frontier_size: 2,
-          snapshot_hash: 'a'.repeat(64),
           cause_call_id: 'budget-read',
           added: evidence,
           proof_status: 'available',

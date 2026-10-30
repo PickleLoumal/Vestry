@@ -52,7 +52,7 @@ def test_permissions_fragment_lists_ask_gated_and_propose_hint():
     assert s is not None
     assert "existing batch input" in s
     assert "separate explanations" in s
-    assert "explanatory prose between tokens" in s
+    assert "explanatory paragraphs between blocks" in s
     assert "propose_transaction" in s
     assert "approval" in s.lower()  # "遇审批暂停是正常的"语义
 
@@ -92,3 +92,14 @@ def test_environment_fragment_empty_when_no_fields():
         is None
     )
     assert render_session_environment_fragment(SystemPromptInputs()) is None
+
+
+def test_unlimited_changes_command_transport_not_financial_identity():
+    from vestry.orchestrator.prompts.fragments.sections import identity_fragment
+
+    normal = SystemPromptInputs(permissions=PermissionSummary(has_propose_tools=True))
+    unlimited = SystemPromptInputs(permissions=PermissionSummary(unlimited=True))
+    assert identity_fragment(normal) == identity_fragment(unlimited)
+    assert "financial-planning skill" in identity_fragment(unlimited)
+    assert "proposal cards" in render_permissions_fragment(unlimited)
+    assert "answer_token" not in identity_fragment(unlimited)

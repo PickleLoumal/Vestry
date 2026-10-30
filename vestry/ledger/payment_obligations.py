@@ -146,14 +146,14 @@ class PaymentObligation:
             "source_id": self.source_id,
             "occurrence_key": self.occurrence_key,
             "name": self.name,
-            "amount": float(self.amount),
+            "amount": self.amount,
             "currency": self.currency,
             "due_date": self.due_date.isoformat(),
             "account_id": self.account_id,
             "account_name": self.account_name,
             "status": self.status.value,
             "scope_fingerprint": scope_fingerprint,
-            "detail_snapshot": _json_safe(self.detail_snapshot),
+            "detail_snapshot": self.detail_snapshot,
         }
 
 
@@ -372,6 +372,7 @@ def project_card_statement_obligation(
     # Closing snapshots include carried debt. Earlier due amounts already
     # cover that cash requirement, while each source snapshot stays intact.
     amount = max(remaining - covered_statement_amount, Decimal("0"))
+    closing_date = _optional_date(row.get("closing_date"))
     return PaymentObligation(
         source_type=ObligationSourceType.CARD_STATEMENT,
         source_id=source_id,
@@ -395,7 +396,9 @@ def project_card_statement_obligation(
             "statement_balance": _optional_decimal(row.get("statement_balance")),
             "minimum_payment_due": _optional_decimal(row.get("minimum_payment_due")),
             "paid_amount": _optional_decimal(row.get("paid_amount")),
-            "closing_date": _optional_date(row.get("closing_date")),
+            "closing_date": closing_date.isoformat()
+            if closing_date is not None
+            else None,
             "is_confirmed": bool(row.get("is_confirmed", False)),
             "cycle_state": _optional_str(row.get("cycle_state")),
             "obligation_state": _optional_str(row.get("obligation_state")),
@@ -524,15 +527,3 @@ def _optional_decimal(value: Any) -> Decimal | None:
     if value is None:
         return None
     return _decimal(value)
-
-
-def _json_safe(value: Any) -> Any:
-    if isinstance(value, Decimal):
-        return float(value)
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, dict):
-        return {key: _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    return value

@@ -39,6 +39,7 @@ class Transaction:
     description: str
     journal_entry_id: str
     entry_kind: str
+    notes: str | None = None
     ledger_id: str | None = None
     category: str | None = None
     category_id: str | None = None

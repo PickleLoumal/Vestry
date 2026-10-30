@@ -8,7 +8,6 @@
 import type { AccountCreateRequestAccountType } from './accountCreateRequestAccountType'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
 import type { AccountCreateRequestDebtClass } from './accountCreateRequestDebtClass'
-import type { AccountCreateRequestLiquidityClass } from './accountCreateRequestLiquidityClass'
 import type { CreditCardProfileInput } from './creditCardProfileInput'
 import type { CreditCardSeedStatementInput } from './creditCardSeedStatementInput'
 
@@ -23,7 +22,7 @@ export interface AccountCreateRequest {
   name: string
   /** Account type */
   account_type?: AccountCreateRequestAccountType
-  liquidity_class?: AccountCreateRequestLiquidityClass
+  is_liquid?: boolean
   debt_class?: AccountCreateRequestDebtClass
   /**
    * @minLength 3
@@ -40,7 +39,7 @@ export interface AccountCreateRequest {
   card_network?: AccountCreateRequestCardNetwork
   /** Safe display-only last four digits of the payment card */
   card_last4?: string | null
-  /** Required for credit_card accounts; provide closing_date and due_date as concrete dates. */
+  /** Optional credit card metadata; when a billing calendar is known, provide closing_date and due_date together. */
   credit_card?: CreditCardProfileInput | null
   /** Optional confirmed previous statement to seed a new credit card */
   seed_statement?: CreditCardSeedStatementInput | null

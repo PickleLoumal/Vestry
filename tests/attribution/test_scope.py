@@ -99,3 +99,21 @@ def test_unattributed_observation_cannot_gain_scope_by_composition():
                 },
             ]
         )
+
+
+def test_scope_normalization_has_the_same_identity_on_both_sides_of_json():
+    source = {
+        "ledger_id": "ledger-a",
+        "scope_fingerprint": "ignored",
+        "selection": ({10: "十", 2: "二"}, -0.0, 1e-6, True, None),
+    }
+    normalized = {
+        "ledger_id": "ledger-a",
+        "selection": [{"10": "十", "2": "二"}, -0.0, 1e-6, True, None],
+    }
+    assert canonical_scope_payload(source) == normalized
+    assert scope_fingerprint(source) == scope_fingerprint(normalized)
+    assert scope_payload_with_fingerprint(source) == {
+        **normalized,
+        "scope_fingerprint": scope_fingerprint(normalized),
+    }

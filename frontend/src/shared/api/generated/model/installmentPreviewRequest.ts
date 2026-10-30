@@ -19,12 +19,11 @@ export interface InstallmentPreviewRequest {
    */
   name: string
   amount_basis: InstallmentAmountBasis
-  /** @exclusiveMinimum 0 */
-  amount: number
+  amount: number | string
   fee_basis?: InstallmentFeeBasis
-  fee_amount?: number | null
+  fee_amount?: number | string | null
   /** Optional assertion, never an independent accounting input */
-  regular_payment_amount?: number | null
+  regular_payment_amount?: number | string | null
   /**
    * @minLength 3
    * @maxLength 3

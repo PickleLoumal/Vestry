@@ -1,4 +1,4 @@
-"""Approval-gated opening-basis repair with rollback-only PostgreSQL rehearsal."""
+"""Canonical opening-basis repair, with a separate rollback-only review consumer."""
 
 from __future__ import annotations
 
@@ -6,15 +6,16 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, text
 
+from vestry.application.services.ledger_commands.context import (
+    require_command_execution,
+)
 from vestry.application.services.ledger_diagnostics import (
     LedgerDiagnosticsService,
-    canonical_hash,
 )
-from vestry.application.services.proposals import require_proposal_execution_context
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
 from vestry.ledger.models import (
@@ -22,9 +23,9 @@ from vestry.ledger.models import (
     AccountModel,
     TransactionAggregateModel,
 )
+from vestry.ledger.set_operations import insert_records, update_records
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.services.account_balance import (
-    compute_account_balance_series,
     compute_account_balances,
 )
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
@@ -63,22 +64,13 @@ class LedgerHistoryRepairService(LedgerDiagnosticsService):
         """
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            await self._lock_basis(session, ledger_id)
+            locked = await self._lock_basis(session, ledger_id)
             snapshot = await self.snapshot(as_of=as_of, session=session)
             if snapshot["source_revision"] != expected_source_revision:
                 raise LedgerRepairConflict(
                     "Ledger changed; read a fresh diagnostic snapshot"
                 )
-            accounts = list(
-                (
-                    await session.scalars(
-                        select(AccountModel).where(
-                            AccountModel.ledger_id == ledger_id,
-                            AccountModel.is_system.is_(False),
-                        )
-                    )
-                ).all()
-            )
+            accounts = list(locked.values())
             balances = await compute_account_balances(
                 session=session, ledger_id=ledger_id, accounts=accounts, as_of=as_of
             )
@@ -98,14 +90,13 @@ class LedgerHistoryRepairService(LedgerDiagnosticsService):
                 before = await repo.get_position_series(position_dates=dates)
                 savepoint = await session.begin_nested()
                 try:
-                    verification = await self._apply_plan(
+                    verification = await self._commit(
                         plan,
                         session=session,
-                        _rehearsal_basis=(
-                            snapshot,
-                            {a.id: a for a in accounts},
-                            balances,
-                        ),
+                        ledger_id=ledger_id,
+                        before=snapshot,
+                        accounts={a.id: a for a in accounts},
+                        current=balances,
                     )
                     after = await repo.get_position_series(position_dates=dates)
                 finally:
@@ -132,10 +123,10 @@ class LedgerHistoryRepairService(LedgerDiagnosticsService):
             }
 
     async def execute(self, payload: dict[str, Any]) -> dict[str, Any]:
-        execution = require_proposal_execution_context()
+        execution = require_command_execution()
         if execution.session is None or execution.actor != self._owner_user_id:
             raise ValueError(
-                "Ledger history repair requires the owner's approval transaction"
+                "Ledger history repair requires the owner's command transaction"
             )
         return await self._apply_plan(payload, session=execution.session)
 
@@ -172,58 +163,112 @@ class LedgerHistoryRepairService(LedgerDiagnosticsService):
         )
         return {aid: a for aid, a in accounts.items() if not a.is_system}
 
-    async def _apply_plan(self, plan: dict, *, session, _rehearsal_basis=None) -> dict:
+    async def repair(
+        self, *, as_of, coverage_start, remove_matched_compensations=False
+    ):
+        """Native dated intent: build once under locks and commit directly."""
+        execution = require_command_execution()
+        session = execution.session
+        ledger_id = await self._resolve_ledger_id(session)
+        accounts = await self._lock_basis(session, ledger_id)
+        snapshot = await self.snapshot(as_of=as_of, session=session)
+        current = await compute_account_balances(
+            session=session,
+            ledger_id=ledger_id,
+            accounts=list(accounts.values()),
+            as_of=as_of,
+        )
+        candidate = snapshot["repair_candidate"]
+        plan = build_repair_plan(
+            snapshot,
+            current,
+            coverage_start=coverage_start,
+            candidate_set_id=candidate["candidate_set_id"]
+            if remove_matched_compensations and candidate
+            else None,
+        )
+        return await self._commit(
+            plan,
+            session=session,
+            ledger_id=ledger_id,
+            before=snapshot,
+            accounts=accounts,
+            current=current,
+        )
+
+    async def _apply_plan(self, plan, *, session):
+        """Approval consumes the immutable reviewed plan against current locked data."""
         ledger_id = await self._resolve_ledger_id(session)
         if str(ledger_id) != plan["ledger_id"]:
             raise ValueError("Repair ledger does not match the authenticated owner")
         as_of = date.fromisoformat(plan["as_of"])
-        if _rehearsal_basis is None:
-            accounts = await self._lock_basis(session, ledger_id)
-            before = await self.snapshot(as_of=as_of, session=session)
-            current = await compute_account_balances(
-                session=session,
-                ledger_id=ledger_id,
-                accounts=list(accounts.values()),
-                as_of=as_of,
-            )
-        else:
-            # Only the rollback-only caller can reuse its already locked basis.
-            before, accounts, current = _rehearsal_basis
+        accounts = await self._lock_basis(session, ledger_id)
+        before = await self.snapshot(as_of=as_of, session=session)
         if before["source_revision"] != plan["source_revision"]:
             raise LedgerRepairConflict(
                 "Ledger changed after preview; create a new proposal"
             )
-        # Recompute the approved plan under locks. Never trust model-authored
-        # opening amounts, omitted accounts or a changed deletion list.
+        current = await compute_account_balances(
+            session=session,
+            ledger_id=ledger_id,
+            accounts=list(accounts.values()),
+            as_of=as_of,
+        )
         expected = build_repair_plan(
             before,
             current,
             coverage_start=date.fromisoformat(plan["coverage_start"]),
             candidate_set_id=plan["candidate_set_id"],
         )
-        if canonical_hash(expected) != canonical_hash(plan):
+        if expected != plan:
             raise LedgerRepairConflict("Repair plan was modified after validation")
-        for item in plan["accounts"]:
-            account = accounts[UUID(item["account_id"])]
-            account.opening_balance = Decimal(item["opening_after"])
-            account.opening_balance_as_of = date.fromisoformat(item["date_after"])
-            account.opening_balance_recorded_at = None
-            session.add(
-                AccountBalanceObservationModel(
-                    ledger_id=ledger_id,
-                    account_id=account.id,
-                    as_of=as_of,
-                    balance=current[account.id],
-                    currency=account.currency,
-                    source="history_repair",
-                    source_ref=canonical_hash(plan),
-                    details={
+        return await self._commit(
+            plan,
+            session=session,
+            ledger_id=ledger_id,
+            before=before,
+            accounts=accounts,
+            current=current,
+        )
+
+    async def _commit(self, plan, *, session, ledger_id, before, accounts, current):
+        as_of = date.fromisoformat(plan["as_of"])
+        operation_id = uuid4().hex
+        await update_records(
+            session,
+            AccountModel,
+            [
+                {
+                    "id": UUID(item["account_id"]),
+                    "opening_balance": Decimal(item["opening_after"]),
+                    "opening_balance_as_of": date.fromisoformat(item["date_after"]),
+                    "opening_balance_recorded_at": None,
+                }
+                for item in plan["accounts"]
+            ],
+            where=(AccountModel.ledger_id == ledger_id,),
+        )
+        await insert_records(
+            session,
+            AccountBalanceObservationModel,
+            [
+                {
+                    "id": uuid4(),
+                    "ledger_id": ledger_id,
+                    "account_id": UUID(item["account_id"]),
+                    "as_of": as_of,
+                    "balance": current[UUID(item["account_id"])],
+                    "currency": accounts[UUID(item["account_id"])].currency,
+                    "source": "history_repair",
+                    "source_ref": operation_id,
+                    "details": {
                         "opening_before": item,
                         "basis": "user_confirmed_posted_balance",
                     },
-                )
-            )
-        await session.flush()
+                }
+                for item in plan["accounts"]
+            ],
+        )
         writer = LedgerTransactionModule(
             str(ledger_id),
             owner_user_id=self._owner_user_id,
@@ -246,40 +291,14 @@ class LedgerHistoryRepairService(LedgerDiagnosticsService):
         )
         if after != current:
             raise RuntimeError("Repair would change current native account balances")
-        records = (await self.snapshot(as_of=as_of, session=session))["records"]
-        removed = {item["journal_id"] for item in plan["compensations"]}
-        old_posted = {
-            j["id"]: j for j in before["records"]["journals"] if j["status"] == "posted"
-        }
-        new_posted = {
-            j["id"]: j for j in records["journals"] if j["status"] == "posted"
-        }
-        if new_posted != {k: v for k, v in old_posted.items() if k not in removed}:
-            raise RuntimeError("Repair changed an unrelated posted transaction")
-        if records["statements"] != before["records"]["statements"]:
-            raise RuntimeError("Repair changed confirmed statement facts")
-        if records["postings"] != before["records"]["postings"]:
-            raise RuntimeError("Repair changed immutable journal postings")
-        # The series and single-point functions must agree on the new basis.
-        series = await compute_account_balance_series(
-            session=session,
-            ledger_id=ledger_id,
-            accounts=list(accounts.values()),
-            as_of_dates=[as_of],
-        )
-        if series[as_of] != after:
-            raise RuntimeError("Single and batch account calculations disagree")
+        # The writer targets only the requested revisions; PostgreSQL owns
+        # posting immutability. Do not reread and compare the entire ledger.
         return {
             "current_balances_preserved": True,
-            "retained_posted_transactions_unchanged": True,
-            "statement_facts_preserved": True,
-            "posting_rows_preserved": True,
-            "income_expense_inputs_preserved": True,
-            "single_series_agree": True,
-            "voided_transaction_count": len(removed),
+            "voided_transaction_count": len(plan["compensations"]),
             "account_count": len(accounts),
             "source_revision": before["source_revision"],
-            "plan_hash": canonical_hash(plan),
+            "operation_id": operation_id,
             "account_opening_audit": plan["accounts"],
         }
 

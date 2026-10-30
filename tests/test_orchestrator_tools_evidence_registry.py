@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import inspect
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 
@@ -13,11 +12,11 @@ from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
-from vestry.agents.ledger.evidence import extract_budget_history_evidence
-from vestry.agents.quant.balance_evidence import (
-    extract_balance_evidence,
-)
+from tests.support.tool_evidence import materialize_configured_evidence
+from vestry.agents.quant.balance_evidence import extract_balance_evidence
 from vestry.agents.quant.evidence import extract_quant_evidence
+from vestry.application.services.ledger_commands import service as command_service
+from vestry.application.services.ledger_evidence import extract_budget_history_evidence
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observation_to_evidence,
@@ -32,7 +31,6 @@ from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
 from vestry.orchestrator.tools.evidence import (
     TOOL_EVIDENCE_CONFIGS,
     ToolEvidenceConfig,
-    _attach_evidence,
 )
 from vestry.orchestrator.tools.registry import create_tool_registry
 
@@ -43,12 +41,9 @@ def _function_names_from_registry(tools: list[dict]) -> set[str]:
 
 @pytest.fixture
 def empty_registry():
-    from vestry.agents.ledger.tools import create_default_proposal_service
-
     return compile_tool_execution_snapshot(
         create_tool_registry(
-            quant_agent=SimpleNamespace(),
-            proposal_service=create_default_proposal_service(
+            proposal_service=command_service.build_proposal_service(
                 market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
             ),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
@@ -65,16 +60,13 @@ def test_tool_evidence_configs_reference_registered_tools(empty_registry) -> Non
         if tool.display.interaction_kind == "proposal"
     }
     registered_names = {tool.name for tool in empty_registry.tool_defs}
-
     assert set(TOOL_EVIDENCE_CONFIGS) <= registered_names
     for name in proposal_names & set(TOOL_EVIDENCE_CONFIGS):
         assert empty_registry.get_tool_def(name).results.model_view == "interaction_ref"
         assert TOOL_EVIDENCE_CONFIGS[name].extractors
-    # Search lives in the proposal factory, but owns no proposal interaction.
-    search = empty_registry.get_tool_def("subscription_search")
-    assert search.display.capability_kind == "search"
-    assert search.display.interaction_kind == "none"
-    assert "subscription_search" in TOOL_EVIDENCE_CONFIGS
+    query = empty_registry.get_tool_def("vql")
+    assert query.display.interaction_kind == "none"
+    assert query.evidence.extractors
 
 
 def test_every_configured_tool_has_a_definition(empty_registry) -> None:
@@ -82,19 +74,12 @@ def test_every_configured_tool_has_a_definition(empty_registry) -> None:
         assert empty_registry.get_tool_def(name) is not None
 
 
-def test_budget_history_read_is_searchable_and_evidence_backed(empty_registry) -> None:
-    direct_names = _function_names_from_registry(empty_registry.provider_tools())
-    tool = empty_registry.get_tool_def("budget_history_read")
+def test_budget_history_is_native_and_evidence_backed(empty_registry) -> None:
+    from vestry.application.services.vql import build_catalog
 
-    assert "budget_history_read" not in direct_names
-    assert "budget_history_read" in empty_registry.handlers
-    assert tool.catalog.exposure == "searchable"
-    assert tool.display.group == "budget"
-    assert tool.display.capability_kind == "read"
-    assert TOOL_EVIDENCE_CONFIGS["budget_history_read"].extractors == (
-        extract_budget_history_evidence,
-    )
-    assert TOOL_EVIDENCE_CONFIGS["budget_history_read"].source_override == "ledger"
+    relation = build_catalog(None).resolve("budget", "history")
+    assert relation.extractors == (extract_budget_history_evidence,)
+    assert empty_registry.get_tool_def("vql").evidence.extractors
 
 
 def test_tool_evidence_config_supports_source_override() -> None:
@@ -119,51 +104,46 @@ def test_attach_evidence_applies_configured_source_override() -> None:
     previous = TOOL_EVIDENCE_CONFIGS.get("__override_test__")
     TOOL_EVIDENCE_CONFIGS["__override_test__"] = config
     try:
-        output = _attach_evidence(
-            "__override_test__",
-            {"value": "1"},
-        )
+        output = materialize_configured_evidence("__override_test__", {"value": "1"})
     finally:
         if previous is None:
             TOOL_EVIDENCE_CONFIGS.pop("__override_test__", None)
         else:
             TOOL_EVIDENCE_CONFIGS["__override_test__"] = previous
-
     assert {item["source"] for item in output["evidence"]} == {"market"}
 
 
 def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
-    output = _attach_evidence(
-        "quant_deep_scan",
+    from tests.support.vql_reads import attach_relation_evidence
+
+    output = attach_relation_evidence(
+        "financial",
         {
             "reporting_currency": "HKD",
             "report": {
                 "metrics": {
                     "net_worth": {
-                        "net_worth": 92_214.0,
-                        "total_assets": 95_959.0,
-                        "total_liabilities": 3_745.0,
+                        "net_worth": 92214.0,
+                        "total_assets": 95959.0,
+                        "total_liabilities": 3745.0,
                     },
-                    "survival_runway": {
-                        "months": 4.0,
-                        "monthly_net_burn": 3_000.0,
-                    },
+                    "survival_runway": {"months": 4.0, "monthly_net_burn": 3000.0},
                     "burn_rate": {
-                        "mean": 3_610.0,
-                        "median": 3_500.0,
+                        "mean": 3610.0,
+                        "median": 3500.0,
                         "std": 100.0,
                         "mad": 80.0,
                     },
-                    "avg_monthly_income": 37_560.0,
-                    "avg_monthly_expense": 33_509.0,
-                    "avg_monthly_net_flow": 4_051.0,
+                    "avg_monthly_income": 37560.0,
+                    "avg_monthly_expense": 33509.0,
+                    "avg_monthly_net_flow": 4051.0,
                     "savings_rate_percent": 10.8,
                 },
                 "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
             },
         },
+        view="health",
     )
-
     labels = {item["label"] for item in output["evidence"]}
     assert "Burn Rate" in labels
     assert "Net-Burn Runway (3-mo)" in labels
@@ -182,9 +162,7 @@ def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
         assert item["locator"] == f"report.metrics.net_worth.{field}"
         assert Decimal(item["quantity"]["decimal_value"]) == Decimal(amount)
         assert item["quantity"]["currency"] == "HKD"
-    assert (
-        "Liquid Assets (Ledger Classification)" not in labels
-    )  # No liquid-assets value was supplied.
+    assert "Liquid Assets (Ledger Classification)" not in labels
 
 
 def test_cashflow_summary_evidence_carries_window_semantics() -> None:
@@ -193,9 +171,9 @@ def test_cashflow_summary_evidence_carries_window_semantics() -> None:
             "reporting_currency": "HKD",
             "report": {
                 "metrics": {
-                    "avg_monthly_income": 37_560.0,
-                    "avg_monthly_expense": 33_509.0,
-                    "avg_monthly_net_flow": 4_051.0,
+                    "avg_monthly_income": 37560.0,
+                    "avg_monthly_expense": 33509.0,
+                    "avg_monthly_net_flow": 4051.0,
                     "savings_rate_percent": 10.8,
                 },
                 "meta": {"query_type": "deep_scan", "cash_flow_months": 6},
@@ -203,7 +181,6 @@ def test_cashflow_summary_evidence_carries_window_semantics() -> None:
         }
     )
     by_label = {row.label: row for row in rows}
-
     assert by_label["Avg Monthly Income"].metadata == {
         "metric_type": "avg_monthly_income",
         "period": "last_6_months",
@@ -213,7 +190,7 @@ def test_cashflow_summary_evidence_carries_window_semantics() -> None:
     month_count = by_label.pop("Cash Flow Complete Calendar Months")
     assert month_count.numeric_value == Decimal("6")
     assert month_count.locator == "report.meta.cash_flow_months"
-    assert month_count.temporal_scope is None  # No actual date window was supplied.
+    assert month_count.temporal_scope is None
     assert all(row.temporal_scope == "last_6_months" for row in by_label.values())
 
 
@@ -229,16 +206,12 @@ def test_budget_history_evidence_exposes_raw_monthly_amounts() -> None:
                     {
                         "category": "Dining",
                         "category_id": "cat-dining",
-                        "monthly_amounts": {
-                            "2026-05": "1200.00",
-                            "2026-06": "900.00",
-                        },
+                        "monthly_amounts": {"2026-05": "1200.00", "2026-06": "900.00"},
                     }
                 ],
             },
         }
     )
-
     assert [row.numeric_value for row in rows] == [
         Decimal("1200.00"),
         Decimal("900.00"),
@@ -289,7 +262,6 @@ def test_income_and_expense_shares_have_replayable_decimal_formulas() -> None:
     shares = [
         row for row in rows if row.label.startswith(("Income Share", "Expense Share"))
     ]
-
     assert {row.display_value for row in shares} == {"90.8%", "11.6%"}
     assert {row.numeric_value for row in shares} == {income_share, expense_share}
     assert all(
@@ -302,15 +274,14 @@ def test_balance_evidence_is_owned_by_balance_read() -> None:
     rows = extract_balance_evidence(
         {
             "balance": {
-                "net_worth": 92_214.0,
-                "total_assets": 95_959.0,
-                "total_liabilities": 3_745.0,
-                "liquid_assets": 50_000.0,
+                "net_worth": 92214.0,
+                "total_assets": 95959.0,
+                "total_liabilities": 3745.0,
+                "liquid_assets": 50000.0,
                 "currency": "HKD",
             }
         }
     )
-
     assert {row.label for row in rows} == {
         "Net Worth",
         "Total Assets",
@@ -375,7 +346,6 @@ def test_macro_and_fx_evidence_preserve_units_and_identity() -> None:
             "availability": "available",
         }
     )
-
     assert macro_rows[0].numeric_value == Decimal("2.500")
     assert macro_rows[0].temporal_scope == "2026-07-01"
     assert fx_rows[0].currency == "HKD"

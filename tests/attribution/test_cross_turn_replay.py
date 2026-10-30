@@ -12,7 +12,7 @@ from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     CanonicalQuantity,
-    EvidenceDerivationDraft,
+    DecimalExpressionDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
 )
@@ -62,7 +62,7 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
                 quantity=_hkd("80.00"),
                 source_revision="calc-v1",
                 locator="balance.double_assets",
-                derivation=EvidenceDerivationDraft(
+                derivation=DecimalExpressionDerivationDraft(
                     expression="x0 * 2",
                     inputs=(EvidenceDerivationInput(locator="balance.assets"),),
                 ),

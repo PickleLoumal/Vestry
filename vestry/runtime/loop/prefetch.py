@@ -14,7 +14,6 @@ from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
 from vestry.logging import get_logger
 from vestry.runtime.loop.models import TurnExecutionKind, TurnRequest, TurnRoute
-from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS
 from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.visibility import visible_skill_manifests
 
@@ -152,6 +151,7 @@ class TurnPrefetch:
         request: TurnRequest,
         provider_registry: Any,
         allowed_skill_ids: tuple[str, ...] | None = None,
+        unlimited: bool = False,
     ) -> TurnPrefetch:
         raw_persisted_kind = request.metadata.get("turn_execution_kind")
         if isinstance(raw_persisted_kind, str):
@@ -194,6 +194,14 @@ class TurnPrefetch:
                     classifier_latency_ms=0,
                 ),
             )
+        if unlimited:
+            return cls(
+                None,
+                immediate=TurnPlan(
+                    route=TurnRoute.AGENTIC,
+                    classifier_latency_ms=0,
+                ),
+            )
         task = asyncio.create_task(
             cls._classify(
                 request=request,
@@ -218,14 +226,12 @@ class TurnPrefetch:
         settings = get_settings()
         manifests: list[SkillManifest] = []
         if settings.skill_discovery_enabled:
-            manifests = [
-                manifest
-                for manifest in visible_skill_manifests(
+            manifests = list(
+                visible_skill_manifests(
                     get_skill_registry(),
                     allowed_skill_ids=allowed_skill_ids,
                 )
-                if manifest.id not in ALWAYS_LOADED_SKILL_IDS
-            ]
+            )
         slot = ModelSlot.SKILL_DISCOVERY if manifests else ModelSlot.TURN_OPENING
         binding = None
         try:
