@@ -68,7 +68,7 @@ vendor or depend on the DevKit's noncommercial-licensed implementation.
 | Stateless history and reasoning replay | Versioned durable continuation retains full input/output, opaque `reasoning.encrypted_content`, instructions and tool results; actor/account/model binding checked after restart |
 | Request deadlines, no hidden SDK retries or redirected bodies | Full stream deadline plus HTTP timeouts, redirects disabled, SDK `max_retries=0`; shared loop retry honors nonretryable quota errors |
 | No secrets in logs or renderer state | Safe error-code projection; Python SDK minimum 3.41.0; debug-logging regression checks fake prompt/key/output; UI only receives connection metadata and ephemeral authorization link |
-| Explicit subscription UX; official UI/UX guidelines | First-use confirmation per Vestry user, subscription/API labels, `Using ChatGPT plan` beside model selection, official usage link in settings and usage page |
+| Explicit subscription UX; official UI/UX guidelines | First-use confirmation per Vestry user, separate connection settings, `Using ChatGPT plan` beside model selection, official usage link in settings and usage page |
 
 ### Deliberate differences
 
@@ -98,6 +98,12 @@ vendor or depend on the DevKit's noncommercial-licensed implementation.
   selected account's discovery response, in the server's order. Unknown or
   hidden models are not presented as supported. Published model metadata does
   not establish entitlement.
+* Model pickers show one row per GPT model with its model name only. New
+  choices prefer an available ChatGPT subscription over an API key; the active
+  model retains its existing provider identity. Credential failures do not
+  switch providers. Chat preferences persist only the default mode; the retired
+  `enabledModelKeys` whitelist no longer filters the shared catalog, including
+  when restoring preferences written before OpenAI support.
 * Closed tool schemas use `strict:true` when compatible. Schemas with genuine
   optional/default/freeform semantics explicitly use `strict:false`, retaining
   Vestry's runtime validation instead of changing parameter meaning.

@@ -82,7 +82,7 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     ].map((model): ChatModelProvider => ({
       key: `${provider}:${model.id}`,
       provider,
-      label: `${model.label} · ${provider === 'chatgpt' ? 'ChatGPT' : 'API'}`,
+      label: model.label,
       icon: (size) => <BrandIcon src={openaiIconUrl} size={size} />,
       providerModel: model.id,
       contextWindow: 1_050_000,

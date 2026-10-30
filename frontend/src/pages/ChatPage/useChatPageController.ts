@@ -182,8 +182,7 @@ export function useChatPageController({
     setQueueingPreference,
   } = useChatStream()
   const userId = me?.id ?? null
-  const { preferences: chatModelPreferences, providers: chatModelProviders } =
-    useChatModelPreferences(userId)
+  const { preferences: chatModelPreferences } = useChatModelPreferences(userId)
   const defaultChatModelRef = useRef(chatModelPreferences.defaultModeId)
   defaultChatModelRef.current = chatModelPreferences.defaultModeId
   const activeSessionStorageKey = useMemo(
@@ -1220,7 +1219,6 @@ export function useChatPageController({
     setMentions: setComposerMentions,
     isEditingMessage: editingMessageDraft !== null || queuedEditDraft !== null,
     composerFocusKey,
-    chatModelProviders,
     modelPreference,
     setModelPreference,
     sessionId,

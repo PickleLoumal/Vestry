@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { CHAT_MODEL_PROVIDERS } from './chatModelSelection'
@@ -19,6 +19,16 @@ const credentialStatus = vi.hoisted(() => ({
   isStale: false,
   refetch: vi.fn(),
 }))
+const chatGPTModels = vi.hoisted(() => ({
+  data: { models: [{ id: 'gpt-6.1-sol' }] },
+  isStale: false,
+}))
+
+beforeEach(() => {
+  credentialStatus.data.configured.openai = true
+  credentialStatus.data.configured.chatgpt = true
+  chatGPTModels.data.models = [{ id: 'gpt-6.1-sol' }]
+})
 
 vi.mock('@/shared/api/generated/endpoints/provider-credentials/provider-credentials', () => ({
   useGetProviderCredentialStatusProviderCredentialsGet: () => credentialStatus,
@@ -26,35 +36,74 @@ vi.mock('@/shared/api/generated/endpoints/provider-credentials/provider-credenti
 
 vi.mock('@/components/settings/useChatGPTConnection', () => ({
   CHATGPT_USAGE_URL: 'https://chatgpt.com/settings/usage',
-  useChatGPTModels: () => ({ data: { models: [{ id: 'gpt-6.1-sol' }] }, isStale: false }),
+  useChatGPTModels: () => chatGPTModels,
   chatGPTErrorMessage: () => 'Connection unavailable',
 }))
 
 describe('ChatModelEffortPicker', () => {
-  it('distinguishes API billing from subscription and gates models on the active account catalog', async () => {
+  it('shows each GPT once and prefers subscription for new model selections', async () => {
     const user = userEvent.setup()
     const onModelChange = vi.fn()
     render(
       <MemoryRouter>
         <ChatModelEffortPicker
-          model="chatgpt:gpt-6.1-sol:effort:medium"
+          model="deepseek-flash-effort-high"
           onModelChange={onModelChange}
         />
       </MemoryRouter>
     )
     const trigger = screen.getByRole('button', { name: 'Select model' })
-    expect(trigger).toHaveTextContent('GPT-6.1 Sol · ChatGPT')
-    expect(screen.getByText('Using ChatGPT plan')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Manage usage' })).toHaveAttribute(
-      'href',
-      'https://chatgpt.com/settings/usage'
-    )
     await user.click(trigger)
-    await user.click(screen.getByRole('button', { name: 'ModelGPT-6.1 Sol · ChatGPT' }))
-    expect(screen.getByRole('button', { name: 'GPT-6 Astra · ChatGPT' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'GPT-6.1 Sol · ChatGPT' })).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol · API' }))
-    expect(onModelChange).toHaveBeenCalledWith('openai:gpt-6.1-sol:effort:medium')
+    await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
+    for (const label of ['GPT-6.1 Sol', 'GPT-6.1 Terra', 'GPT-6 Astra', 'GPT-6 Sol', 'GPT-6 Luna']) {
+      expect(screen.getAllByRole('button', { name: label, exact: true })).toHaveLength(1)
+      expect(screen.getByRole('button', { name: label, exact: true })).toBeEnabled()
+    }
+    expect(screen.queryByText(/· (API|ChatGPT)/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Manage AI connections in Settings')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true }))
+    expect(onModelChange).toHaveBeenLastCalledWith('chatgpt:gpt-6.1-sol:effort:high')
+    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true }))
+    expect(onModelChange).toHaveBeenLastCalledWith('openai:gpt-6.1-terra:effort:high')
+  })
+
+  it.each(['openai', 'chatgpt'])('keeps the active %s credential when both sources are available', async (provider) => {
+    const user = userEvent.setup()
+    const onModelChange = vi.fn()
+    render(<ChatModelEffortPicker model={`${provider}:gpt-6.1-sol:effort:medium`} onModelChange={onModelChange} />)
+    expect(onModelChange).not.toHaveBeenCalled()
+    const trigger = screen.getByRole('button', { name: 'Select model' })
+    expect(trigger).toHaveTextContent('GPT-6.1 Sol')
+    expect(trigger).not.toHaveTextContent('·')
+    await user.click(trigger)
+    await user.click(screen.getByRole('button', { name: 'ModelGPT-6.1 Sol' }))
+    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true }))
+    expect(onModelChange).toHaveBeenLastCalledWith(`${provider}:gpt-6.1-sol:effort:medium`)
+  })
+
+  it('does not switch an unavailable active subscription to a paid API key', async () => {
+    chatGPTModels.data.models = []
+    const user = userEvent.setup()
+    const onModelChange = vi.fn()
+    render(<ChatModelEffortPicker model="chatgpt:gpt-6.1-sol:effort:medium" onModelChange={onModelChange} />)
+    expect(screen.getByText('Using ChatGPT plan')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Select model' }))
+    await user.click(screen.getByRole('button', { name: 'ModelGPT-6.1 Sol' }))
+    expect(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true })).toBeDisabled()
+    expect(onModelChange).not.toHaveBeenCalled()
+  })
+
+  it('enables only account-discovered models when no API key is configured', async () => {
+    credentialStatus.data.configured.openai = false
+    const user = userEvent.setup()
+    const onModelChange = vi.fn()
+    render(<ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} />)
+    await user.click(screen.getByRole('button', { name: 'Select model' }))
+    await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
+    expect(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'GPT-6.1 Terra', exact: true })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'GPT-6.1 Sol', exact: true }))
+    expect(onModelChange).toHaveBeenLastCalledWith('chatgpt:gpt-6.1-sol:effort:high')
   })
   it('opens the composer picker with Control+Shift+M and restores focus on Escape', async () => {
     const user = userEvent.setup()
