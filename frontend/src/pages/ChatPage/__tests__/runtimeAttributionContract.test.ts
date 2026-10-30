@@ -12,6 +12,7 @@ import {
   FormulaRecordSchema,
   FinalResponseIdentitySchema,
   ProvenanceLocatorSchema,
+  ProviderAttemptSummarySchema,
   canonicalJsonString,
   createClientTextAnswer,
 } from '@vestry/runtime-contracts'
@@ -19,6 +20,24 @@ import {
 const digest = (value: string): string => bytesToHex(sha256(new TextEncoder().encode(value)))
 
 describe('typed answer runtime contract', () => {
+  it('fills nested provider usage defaults when the attempt summary is absent', () => {
+    const summary = ProviderAttemptSummarySchema.parse(undefined)
+    expect(summary).toEqual({
+      started: 0,
+      completed: 0,
+      failed: 0,
+      cancelled: 0,
+      retried: 0,
+      in_flight: 0,
+      usage_reported_attempts: 0,
+      usage_missing_attempts: 0,
+      unknown_usage_attempts: 0,
+      usage: { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_tokens: 0 },
+      provider_usage_evaluable: false,
+    })
+    expect(ProviderAttemptSummarySchema.parse({})).toEqual(summary)
+  })
+
   it('retains native memory citations without accepting unknown identity fields', () => {
     const identity = {
       response_id: 'response-memory',

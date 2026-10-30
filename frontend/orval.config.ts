@@ -118,8 +118,8 @@ export default defineConfig({
       target: 'src/shared/api/generated/zod/index.ts',
       mode: 'single', // All Zod schemas in one file
       client: 'zod',
-      // Match the installed Zod 3 runtime; do not infer from generator dependencies.
-      override: { zod: { version: 3 } },
+      // Match the installed Zod runtime; do not infer from generator dependencies.
+      override: { zod: { version: 4 } },
     },
     hooks: {
       afterAllFilesWrite: ['node scripts/order-zod-constants.mjs', 'biome format --write'],
