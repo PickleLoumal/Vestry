@@ -1,24 +1,33 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from vestry.ledger import db as ledger_db
 from vestry.ledger.tenancy import set_ledger_owner_user_id
 
 
-def test_ledger_dsn_normalizer_maps_sslmode_for_sqlalchemy_asyncpg() -> None:
+@pytest.mark.parametrize(
+    "sslmode", ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+)
+def test_ledger_dsn_normalizer_maps_sslmode_for_sqlalchemy_asyncpg(sslmode) -> None:
     normalized = ledger_db._normalize_ledger_dsn(
-        "postgresql://user:pass@example.test:5432/postgres?sslmode=require"
+        f"postgresql://user:pass@example.test:5432/postgres?sslmode={sslmode}"
     )
 
-    assert normalized == (
-        "postgresql+asyncpg://user:pass@example.test:5432/postgres?ssl=require"
-    )
+    # Inspect the actual driver arguments without opening a database connection.
+    engine = create_async_engine(normalized)
+    _, connect_args = engine.dialect.create_connect_args(engine.url)
+    assert connect_args["ssl"] == sslmode
+    assert "sslmode" not in connect_args
 
 
-def test_ledger_dsn_normalizer_preserves_existing_ssl_query() -> None:
+@pytest.mark.parametrize(
+    "query", ["sslmode=require&ssl=prefer", "ssl=prefer&sslmode=require"]
+)
+def test_ledger_dsn_normalizer_preserves_existing_ssl_query(query) -> None:
     normalized = ledger_db._normalize_ledger_dsn(
-        "postgresql://user:pass@example.test:5432/postgres?sslmode=require&ssl=prefer"
+        f"postgresql://user:pass@example.test:5432/postgres?{query}"
     )
 
     assert normalized == (
