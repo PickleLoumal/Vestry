@@ -135,7 +135,7 @@ test('initialization failure is reported as a service failure in an installed ap
   assert.equal(probe.updateMenu().enabled, true)
 })
 
-test('manual retry and concurrent settings reads recover through one controller', async t => {
+test('update menu retry and concurrent settings reads recover through one controller', async t => {
   const probe = fixture(t, { failConfiguration: true })
   await probe.start()
   const updater = require('electron-updater').autoUpdater
@@ -143,7 +143,11 @@ test('manual retry and concurrent settings reads recover through one controller'
   let checks = 0
   updater.checkForUpdates = async () => { checks++; return null }
   t.after(() => { updater.checkForUpdates = previousCheck })
-  const [, preferences] = await Promise.all([probe.check(), probe.getPreferences()])
+  const menu = probe.updateMenu()
+  assert.equal(menu.label, 'Check for Updates…')
+  assert.equal(menu.enabled, true)
+  menu.click()
+  const preferences = await probe.getPreferences()
   assert.equal(preferences.supported, true)
   assert.equal(checks, 1)
   assert.equal(probe.snapshot().errors.length, 1)
