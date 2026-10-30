@@ -11,8 +11,8 @@ export const ApprovalRowSchema = z.object({
   proposal_id: z.string().min(1),
   action_type: z.string().min(1),
   summary: z.string().min(1),
-  details: z.record(z.unknown()).default({}),
-  impact: z.record(z.unknown()).nullable().optional(),
+  details: z.record(z.string(), z.unknown()).default({}),
+  impact: z.record(z.string(), z.unknown()).nullable().optional(),
 })
 
 /** Nested proposal revision as emitted in tool output / API `proposal_group` items. */
@@ -20,9 +20,9 @@ export const ProposalRevisionPayloadSchema = z.object({
   revision_id: z.string().min(1),
   supersedes_revision_id: z.string().nullable().optional(),
   summary: z.string().optional().default(''),
-  details: z.record(z.unknown()).optional().default({}),
-  impact_snapshot: z.record(z.unknown()).optional().default({}),
-  payload: z.record(z.unknown()).optional().default({}),
+  details: z.record(z.string(), z.unknown()).optional().default({}),
+  impact_snapshot: z.record(z.string(), z.unknown()).optional().default({}),
+  payload: z.record(z.string(), z.unknown()).optional().default({}),
   status: z.string().optional().default('pending'),
   created_at: z.string().optional(),
 })
@@ -34,7 +34,7 @@ export const ProposalItemPayloadSchema = z.object({
   display_order: z.coerce.number(),
   action_type: z.preprocess(StrOr('create_transaction'), z.string()),
   status: z.preprocess(StrOr('pending'), z.string()),
-  execution_result: z.record(z.unknown()).nullable().optional(),
+  execution_result: z.record(z.string(), z.unknown()).nullable().optional(),
   current_revision: ProposalRevisionPayloadSchema,
 })
 
@@ -92,7 +92,7 @@ export const LogChunkSchema = z.object({
   agent: z.enum(['orchestrator', 'quant', 'guardian', 'strategist']),
   action: z.string().min(1),
   timestamp: z.number().optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
   elapsed_ms: z.number().optional(),
   phase: z.enum(['init', 'memory', 'tools', 'synthesis', 'complete']).optional(),
 })

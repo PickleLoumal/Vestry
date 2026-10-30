@@ -13,8 +13,7 @@ import {
 } from './attribution'
 import { canonicalJsonBytes } from './canonicalJson'
 
-const runtimeObject = <Shape extends z.ZodRawShape>(shape: Shape): z.ZodObject<Shape, 'strict'> =>
-  z.object(shape).strict()
+const runtimeObject = <Shape extends z.ZodRawShape>(shape: Shape) => z.object(shape).strict()
 const PreservedStringSchema = z.string()
 const TrimmedStringSchema = z.string().trim()
 const NonBlankStringSchema = TrimmedStringSchema.min(1)
@@ -38,11 +37,11 @@ const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
     z.boolean(),
     z.null(),
     z.array(JsonValueSchema),
-    z.record(JsonValueSchema),
+    z.record(z.string(), JsonValueSchema),
   ])
 )
 
-const JsonObjectSchema = z.record(JsonValueSchema)
+const JsonObjectSchema = z.record(z.string(), JsonValueSchema)
 const RuntimeEventBaseSchema = runtimeObject({
   run_id: NonBlankStringSchema,
   sequence: z.number().int().min(0),
@@ -213,7 +212,7 @@ export const ProviderAttemptSummarySchema = runtimeObject({
   usage_reported_attempts: z.number().int().min(0).default(0),
   usage_missing_attempts: z.number().int().min(0).default(0),
   unknown_usage_attempts: z.number().int().min(0).default(0),
-  usage: TokenUsageSchema.default({}),
+  usage: TokenUsageSchema.prefault({}),
   provider_usage_evaluable: z.boolean().default(false),
 })
   .superRefine((attempts, ctx) => {
@@ -265,7 +264,7 @@ export const ProviderAttemptSummarySchema = runtimeObject({
       })
     }
   })
-  .default({})
+  .prefault({})
 
 type AttributedArtifactEnvelope = {
   document: z.infer<typeof AnswerDocumentSchema>
@@ -540,7 +539,7 @@ export const ToolPermissionResolvedEventSchema = RuntimeEventBaseSchema.extend({
   output_index: z.number().int().min(0).nullable().optional().default(null),
   provider_turn: z.number().int().min(0).nullable().optional().default(null),
   decision: z.enum(['allow', 'ask', 'deny', 'passthrough']),
-  answers: z.record(PreservedStringSchema).nullable().optional().default(null),
+  answers: z.record(z.string(), PreservedStringSchema).nullable().optional().default(null),
   reason: TrimmedStringSchema.nullable().optional().default(null),
   matched_rule: TrimmedStringSchema.nullable().optional().default(null),
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),

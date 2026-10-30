@@ -7073,6 +7073,10 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           'Credential redaction in Memory records',
           'Memory rollout records now redact credential values inside quoted keys and nested JSON escapes while preserving the surrounding record structure.'
         ),
+        item(
+          'Safer collection validation',
+          'Updated data validation to reject collections that exceed their configured size limits before processing their contents, reducing the risk of excessive memory use.'
+        ),
       ]),
     ]
   ),

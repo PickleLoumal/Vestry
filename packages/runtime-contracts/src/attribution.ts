@@ -28,7 +28,7 @@ const JsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
     z.boolean(),
     z.null(),
     z.array(JsonValueSchema),
-    z.record(JsonValueSchema),
+    z.record(z.string(), JsonValueSchema),
   ])
 )
 
@@ -159,7 +159,7 @@ export const SourceRecordSchema = z
     captured_at: OptionalNullableString,
     uri: OptionalNullableString,
     content_hash: Hash,
-    metadata: z.record(JsonValueSchema),
+    metadata: z.record(z.string(), JsonValueSchema),
   })
   .strict()
 
@@ -173,7 +173,7 @@ const EvidenceItemShape = {
   label: Id,
   display_value: Id,
   presentation: z
-    .object({ value: Id, amounts: z.record(z.string()) })
+    .object({ value: Id, amounts: z.record(z.string(), z.string()) })
     .strict()
     .nullable()
     .optional(),
@@ -197,7 +197,7 @@ const EvidenceItemShape = {
   presentations: z.array(QuantityPresentationTransformSchema).optional().default([]),
   fingerprint: Hash,
   source_span_ids: z.array(Id).min(1),
-  metadata: z.record(JsonValueSchema),
+  metadata: z.record(z.string(), JsonValueSchema),
 } satisfies Record<keyof GeneratedEvidenceItem, z.ZodTypeAny>
 
 export const EVIDENCE_WIRE_KEYS_BY_SCHEMA = Object.freeze({
@@ -377,7 +377,7 @@ export type AnswerBlock =
     }
   | { type: 'blockquote'; block_id: string; blocks: AnswerBlock[] }
 
-export const AnswerBlockSchema: z.ZodType<AnswerBlock, z.ZodTypeDef, unknown> = z.lazy(() =>
+export const AnswerBlockSchema: z.ZodType<AnswerBlock, unknown> = z.lazy(() =>
   z.discriminatedUnion('type', [
     z
       .object({ type: z.literal('paragraph'), block_id: Id, inlines: z.array(InlineNodeSchema) })
@@ -669,7 +669,7 @@ export type AttributedAnswer = {
   attribution: AttributionGraphSnapshot
 }
 
-export const AttributedAnswerSchema: z.ZodType<AttributedAnswer, z.ZodTypeDef, unknown> = z
+export const AttributedAnswerSchema: z.ZodType<AttributedAnswer, unknown> = z
   .object({ document: AnswerDocumentSchema, attribution: AttributionGraphSnapshotSchema })
   .strict()
   .superRefine((answer, ctx) => validateClosure(answer, ctx))

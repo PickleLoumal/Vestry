@@ -25,19 +25,20 @@ export const GenUiDocumentSchema = z
     spec: z
       .object({
         root: z.string(),
-        state: z.record(z.unknown()).default({}),
+        state: z.record(z.string(), z.unknown()).default({}),
         elements: z.record(
+          z.string(),
           z
             .object({
               type: z.enum(['Stack', 'Grid', 'LineChart', 'PieChart']),
-              props: z.record(z.union([z.string(), z.number().int()])),
+              props: z.record(z.string(), z.union([z.string(), z.number().int()])),
               children: z.array(z.string()).default([]),
             })
             .strict()
         ),
       })
       .strict(),
-    datasets: z.record(ChartDatasetSchema),
+    datasets: z.record(z.string(), ChartDatasetSchema),
     status: z.enum(['composing', 'complete', 'incomplete']).default('complete'),
   })
   .strict()

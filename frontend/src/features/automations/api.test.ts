@@ -7,8 +7,8 @@ const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
 vi.mock('@/shared/api', () => ({ customFetch: apiMocks.customFetch }))
 
 const runResponse = (evidence: unknown) => ({
-  id: '00000000-0000-0000-0000-000000000001',
-  automation_id: '00000000-0000-0000-0000-000000000002',
+  id: '00000000-0000-4000-8000-000000000001',
+  automation_id: '00000000-0000-4000-8000-000000000002',
   user_id: 'user-1',
   trigger: 'event',
   status: 'succeeded',

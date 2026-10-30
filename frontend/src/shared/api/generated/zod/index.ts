@@ -152,8 +152,8 @@ export const GetChatSuggestionsChatSuggestionsGetResponse = zod.object({
     )
     .optional(),
   status: zod.string(),
-  generated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  expires_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  generated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  expires_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   updating: zod.boolean().default(getChatSuggestionsChatSuggestionsGetResponseUpdatingDefault),
 })
 
@@ -326,8 +326,8 @@ export const RefreshSuggestionsChatSuggestionsRefreshPostResponse = zod.object({
     )
     .optional(),
   status: zod.string(),
-  generated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  expires_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  generated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  expires_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   updating: zod
     .boolean()
     .default(refreshSuggestionsChatSuggestionsRefreshPostResponseUpdatingDefault),
@@ -344,7 +344,7 @@ export const transactionSnapshotSyncTransactionsGetQueryLimitDefault = 200
 export const transactionSnapshotSyncTransactionsGetQueryLimitMax = 500
 
 export const TransactionSnapshotSyncTransactionsGetQueryParams = zod.object({
-  ledger_id: zod.string().uuid(),
+  ledger_id: zod.uuid(),
   known_revision: zod
     .union([
       zod.number().min(transactionSnapshotSyncTransactionsGetQueryKnownRevisionOneMin),
@@ -357,7 +357,7 @@ export const TransactionSnapshotSyncTransactionsGetQueryParams = zod.object({
       zod.null(),
     ])
     .optional(),
-  after_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  after_id: zod.union([zod.uuid(), zod.null()]).optional(),
   limit: zod
     .number()
     .min(1)
@@ -624,8 +624,8 @@ export const getAiUsageAiUsageGetQueryPageSizeDefault = 100
 
 export const GetAiUsageAiUsageGetQueryParams = zod.object({
   range: zod.union([zod.enum(['7d', '30d', '90d', 'all']), zod.null()]).optional(),
-  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   page: zod.number().min(1).default(getAiUsageAiUsageGetQueryPageDefault),
   page_size: zod.number().default(getAiUsageAiUsageGetQueryPageSizeDefault),
 })
@@ -1008,7 +1008,7 @@ export const GetAiUsageAiUsageGetResponse = zod.object({
   ),
   recent: zod.array(
     zod.object({
-      id: zod.string().uuid(),
+      id: zod.uuid(),
       created_at: zod.string(),
       first_created_at: zod.string(),
       scenario: zod.string(),
@@ -1035,7 +1035,7 @@ export const GetAiUsageAiUsageGetResponse = zod.object({
       request_count: zod.number().min(1),
       requests: zod.array(
         zod.object({
-          id: zod.string().uuid(),
+          id: zod.uuid(),
           created_at: zod.string(),
           scenario: zod.string(),
           provider: zod.string(),
@@ -1080,7 +1080,7 @@ export const GetAiUsageAiUsageGetResponse = zod.object({
             .optional(),
           run_id: zod.union([zod.string(), zod.null()]).optional(),
           session_id: zod.union([zod.string(), zod.null()]).optional(),
-          credit_receipt_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          credit_receipt_id: zod.union([zod.uuid(), zod.null()]).optional(),
           credit_microcredits: zod
             .union([
               zod
@@ -1112,8 +1112,8 @@ export const GetAiUsageAiUsageGetResponse = zod.object({
  * @summary Get Ai Token Totals
  */
 export const GetAiTokenTotalsAiUsageTokensGetQueryParams = zod.object({
-  start_date: zod.string().date(),
-  end_date: zod.string().date(),
+  start_date: zod.iso.date(),
+  end_date: zod.iso.date(),
 })
 
 export const GetAiTokenTotalsAiUsageTokensGetHeader = zod.object({
@@ -1128,8 +1128,8 @@ export const GetAiTokenTotalsAiUsageTokensGetResponse = zod.object({
   monthly_token_limit: zod
     .number()
     .gt(getAiTokenTotalsAiUsageTokensGetResponseMonthlyTokenLimitExclusiveMin),
-  start_date: zod.string().date(),
-  end_date: zod.string().date(),
+  start_date: zod.iso.date(),
+  end_date: zod.iso.date(),
   timezone: zod.string(),
   total_tokens: zod.number().min(getAiTokenTotalsAiUsageTokensGetResponseTotalTokensMin),
 })
@@ -1164,15 +1164,15 @@ export const GetAiReportingCurrencyAiUsageReportingCurrencyGetHeader = zod.objec
 export const GetAiReportingCurrencyAiUsageReportingCurrencyGetResponse = zod.object({
   currency: zod.union([zod.string(), zod.null()]).optional(),
   usd_rate: zod.union([zod.string(), zod.null()]).optional(),
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
 })
 
 /**
  * @summary Get Ai Token Activity
  */
 export const GetAiTokenActivityAiUsageActivityGetQueryParams = zod.object({
-  start_date: zod.string().date(),
-  end_date: zod.string().date(),
+  start_date: zod.iso.date(),
+  end_date: zod.iso.date(),
 })
 
 export const GetAiTokenActivityAiUsageActivityGetHeader = zod.object({
@@ -1259,17 +1259,17 @@ export const ListNotificationsNotificationsGetResponse = zod.object({
       title: zod.string(),
       body: zod.string(),
       href: zod.string().regex(listNotificationsNotificationsGetResponseItemsItemHrefRegExp),
-      occurred_at: zod.string().datetime({ offset: true }),
+      occurred_at: zod.iso.datetime({ offset: true }),
       source_id: zod.union([zod.string(), zod.null()]).optional(),
       payment_amount: zod.union([zod.number(), zod.null()]).optional(),
       payment_currency: zod.union([zod.string(), zod.null()]).optional(),
-      payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+      payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
       id: zod.number(),
-      read_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+      read_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
       favorite: zod
         .boolean()
         .default(listNotificationsNotificationsGetResponseItemsItemFavoriteDefault),
-      snoozed_until: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+      snoozed_until: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
     })
   ),
   next_cursor: zod.union([zod.number(), zod.null()]),
@@ -1326,7 +1326,7 @@ export const UpdateNotificationsNotificationsStatePatchBody = zod.object({
     .min(1)
     .max(updateNotificationsNotificationsStatePatchBodyIdsMax),
   favorite: zod.union([zod.boolean(), zod.null()]).optional(),
-  snoozed_until: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  snoozed_until: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   delete: zod.boolean().default(updateNotificationsNotificationsStatePatchBodyDeleteDefault),
 })
 
@@ -1349,7 +1349,7 @@ export const NotificationNextCycleNotificationsNotificationIdNextCycleGetHeader 
 })
 
 export const NotificationNextCycleNotificationsNotificationIdNextCycleGetResponse = zod.object({
-  at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+  at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
 })
 
 /**
@@ -1644,7 +1644,7 @@ export const GetRunAttributionEvaluationAgentsAttributionEvaluationsRunsRunIdGet
         tags: zod.record(zod.string(), zod.string()).optional(),
       })
       .describe('Persistable result, separate from the authoritative attribution graph.'),
-    created_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
     metrics: zod.array(
       zod
         .object({
@@ -1683,8 +1683,8 @@ export const listAttributionEvaluationsAgentsAttributionEvaluationsGetQueryOffse
 export const ListAttributionEvaluationsAgentsAttributionEvaluationsGetQueryParams = zod.object({
   session_id: zod.union([zod.string().min(1), zod.null()]).optional(),
   evaluator_version: zod.union([zod.string().min(1), zod.null()]).optional(),
-  since: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  until: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  since: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  until: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   limit: zod
     .number()
     .min(1)
@@ -1861,7 +1861,7 @@ export const ListAttributionEvaluationsAgentsAttributionEvaluationsGetResponse =
           tags: zod.record(zod.string(), zod.string()).optional(),
         })
         .describe('Persistable result, separate from the authoritative attribution graph.'),
-      created_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
       metrics: zod.array(
         zod
           .object({
@@ -1907,8 +1907,8 @@ export const GetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsG
   zod.object({
     session_id: zod.union([zod.string().min(1), zod.null()]).optional(),
     evaluator_version: zod.union([zod.string().min(1), zod.null()]).optional(),
-    since: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    until: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    since: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    until: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
 
 export const GetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetHeader =
@@ -2606,7 +2606,7 @@ export const ReadMemoryFileMemoryFileGetResponse = zod.object({
         thread_id: zod.string(),
         title: zod.string(),
         request: zod.string(),
-        created_at: zod.string().datetime({ offset: true }),
+        created_at: zod.iso.datetime({ offset: true }),
       }),
       zod.null(),
     ])
@@ -2637,7 +2637,7 @@ export const MemoryStatusMemoryStatusGetResponse = zod.record(zod.string(), zod.
  * @summary Set Memory Mode
  */
 export const SetMemoryModeMemoryThreadsThreadIdModePutParams = zod.object({
-  thread_id: zod.string().uuid(),
+  thread_id: zod.uuid(),
 })
 
 export const SetMemoryModeMemoryThreadsThreadIdModePutHeader = zod.object({
@@ -2675,16 +2675,16 @@ export const getDreamProfileMemoryDreamProfileGetResponseExistsDefault = false
 
 export const GetDreamProfileMemoryDreamProfileGetResponse = zod
   .object({
-    id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    id: zod.union([zod.uuid(), zod.null()]).optional(),
     user_id: zod.string(),
     title: zod.string(),
-    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
     exists: zod.boolean().default(getDreamProfileMemoryDreamProfileGetResponseExistsDefault),
     content_markdown: zod.string(),
     source: zod.union([zod.string(), zod.null()]).optional(),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe("Current user's independent Dream financial profile block.")
 
@@ -2702,7 +2702,7 @@ export const patchDreamProfileMemoryDreamProfilePatchBodyContentMarkdownMax = 10
 
 export const PatchDreamProfileMemoryDreamProfilePatchBody = zod
   .object({
-    base_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    base_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     title: zod.string().min(1).max(patchDreamProfileMemoryDreamProfilePatchBodyTitleMax),
     content_markdown: zod
       .string()
@@ -2714,16 +2714,16 @@ export const patchDreamProfileMemoryDreamProfilePatchResponseExistsDefault = fal
 
 export const PatchDreamProfileMemoryDreamProfilePatchResponse = zod
   .object({
-    id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    id: zod.union([zod.uuid(), zod.null()]).optional(),
     user_id: zod.string(),
     title: zod.string(),
-    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
     exists: zod.boolean().default(patchDreamProfileMemoryDreamProfilePatchResponseExistsDefault),
     content_markdown: zod.string(),
     source: zod.union([zod.string(), zod.null()]).optional(),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe("Current user's independent Dream financial profile block.")
 
@@ -2743,14 +2743,14 @@ export const GetDreamProfileStatusMemoryDreamProfileStatusGetResponse = zod
     exists: zod
       .boolean()
       .default(getDreamProfileStatusMemoryDreamProfileStatusGetResponseExistsDefault),
-    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
-    last_seen_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    last_seen_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     last_seen_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
     has_unseen_changes: zod
       .boolean()
       .default(getDreamProfileStatusMemoryDreamProfileStatusGetResponseHasUnseenChangesDefault),
-    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe("Current Dream revision and the authenticated user's durable view cursor.")
 
@@ -2763,7 +2763,7 @@ export const UpdateDreamProfileReadStateMemoryDreamProfileReadStatePutHeader = z
 
 export const UpdateDreamProfileReadStateMemoryDreamProfileReadStatePutBody = zod
   .object({
-    through_revision_id: zod.string().uuid(),
+    through_revision_id: zod.uuid(),
   })
   .describe('Advance the Dream view cursor through one rendered revision.')
 
@@ -2776,16 +2776,16 @@ export const UpdateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse =
     exists: zod
       .boolean()
       .default(updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseExistsDefault),
-    current_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    current_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     current_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
-    last_seen_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    last_seen_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     last_seen_revision_no: zod.union([zod.number().min(1), zod.null()]).optional(),
     has_unseen_changes: zod
       .boolean()
       .default(
         updateDreamProfileReadStateMemoryDreamProfileReadStatePutResponseHasUnseenChangesDefault
       ),
-    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe("Current Dream revision and the authenticated user's durable view cursor.")
 
@@ -2793,8 +2793,8 @@ export const UpdateDreamProfileReadStateMemoryDreamProfileReadStatePutResponse =
  * @summary Compare Dream Profile
  */
 export const CompareDreamProfileMemoryDreamProfileCompareGetQueryParams = zod.object({
-  head_revision_id: zod.string().uuid(),
-  base_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  head_revision_id: zod.uuid(),
+  base_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
 })
 
 export const CompareDreamProfileMemoryDreamProfileCompareGetHeader = zod.object({
@@ -2809,15 +2809,15 @@ export const CompareDreamProfileMemoryDreamProfileCompareGetResponse = zod
   .object({
     base: zod
       .object({
-        revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
         revision_no: zod
           .number()
           .min(compareDreamProfileMemoryDreamProfileCompareGetResponseBaseRevisionNoMin),
         title: zod.string(),
         content_markdown: zod.string(),
         source: zod.union([zod.string(), zod.null()]).optional(),
-        created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-        evaluation_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+        evaluation_id: zod.union([zod.uuid(), zod.null()]).optional(),
         evaluation_decision: zod.union([zod.string(), zod.null()]).optional(),
         automation_id: zod.union([zod.string(), zod.null()]).optional(),
         automation_run_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -2826,15 +2826,15 @@ export const CompareDreamProfileMemoryDreamProfileCompareGetResponse = zod
       .describe('Renderer-neutral Dream document snapshot.'),
     head: zod
       .object({
-        revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
         revision_no: zod
           .number()
           .min(compareDreamProfileMemoryDreamProfileCompareGetResponseHeadRevisionNoMin),
         title: zod.string(),
         content_markdown: zod.string(),
         source: zod.union([zod.string(), zod.null()]).optional(),
-        created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-        evaluation_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+        evaluation_id: zod.union([zod.uuid(), zod.null()]).optional(),
         evaluation_decision: zod.union([zod.string(), zod.null()]).optional(),
         automation_id: zod.union([zod.string(), zod.null()]).optional(),
         automation_run_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -2849,7 +2849,7 @@ export const CompareDreamProfileMemoryDreamProfileCompareGetResponse = zod
  */
 export const GetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetParams =
   zod.object({
-    evaluation_id: zod.string().uuid(),
+    evaluation_id: zod.uuid(),
   })
 
 export const GetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetHeader =
@@ -2861,8 +2861,8 @@ export const getDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdG
 
 export const GetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdGetResponse = zod
   .object({
-    evaluation_id: zod.string().uuid(),
-    base_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+    evaluation_id: zod.uuid(),
+    base_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
     base_revision_no: zod
       .number()
       .min(
@@ -2877,9 +2877,9 @@ export const GetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdG
     automation_id: zod.union([zod.string(), zod.null()]).optional(),
     automation_run_id: zod.union([zod.string(), zod.null()]).optional(),
     automation_attempt_id: zod.union([zod.string(), zod.null()]).optional(),
-    committed_revision_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    committed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    committed_revision_id: zod.union([zod.uuid(), zod.null()]).optional(),
+    created_at: zod.iso.datetime({ offset: true }),
+    committed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe('Auditable decision and provenance behind one Dream evaluation.')
 
@@ -3247,8 +3247,8 @@ export const ImportProviderStatementAdminCreditBillingStatementsPostBody = zod.o
       zod.null(),
     ])
     .optional(),
-  period_start: zod.string().date(),
-  period_end: zod.string().date(),
+  period_start: zod.iso.date(),
+  period_end: zod.iso.date(),
   external_statement_id: zod
     .string()
     .min(1)
@@ -3262,7 +3262,7 @@ export const ImportProviderStatementAdminCreditBillingStatementsPostBody = zod.o
     .min(importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestMin)
     .max(importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestMax)
     .regex(importProviderStatementAdminCreditBillingStatementsPostBodySourceDigestRegExp),
-  supersedes_statement_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  supersedes_statement_id: zod.union([zod.uuid(), zod.null()]).optional(),
   lines: zod
     .array(
       zod.object({
@@ -3327,18 +3327,18 @@ export const importProviderStatementAdminCreditBillingStatementsPostResponseLine
 export const importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemNetCostUsdTicksMin = 0
 
 export const ImportProviderStatementAdminCreditBillingStatementsPostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   provider: zod.enum(['deepseek', 'glm', 'voyage']),
   provider_account_id: zod.string(),
   billing_timezone: zod.string(),
-  period_start: zod.string().date(),
-  period_end: zod.string().date(),
+  period_start: zod.iso.date(),
+  period_end: zod.iso.date(),
   external_statement_id: zod.string(),
   revision: zod.number().min(1),
   source_digest: zod.string(),
   status: zod.enum(['active', 'superseded']),
-  supersedes_statement_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-  superseded_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  supersedes_statement_id: zod.union([zod.uuid(), zod.null()]).optional(),
+  superseded_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   gross_cost_usd_ticks: zod.number(),
   provider_credit_usd_ticks: zod.number(),
   net_cost_usd_ticks: zod.number(),
@@ -3349,11 +3349,11 @@ export const ImportProviderStatementAdminCreditBillingStatementsPostResponse = z
   payload_hash: zod.string(),
   metadata: zod.record(zod.string(), zod.unknown()),
   imported_by: zod.string(),
-  created_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
   lines: zod.array(
     zod.object({
-      id: zod.string().uuid(),
-      statement_id: zod.string().uuid(),
+      id: zod.uuid(),
+      statement_id: zod.uuid(),
       external_line_id: zod.string(),
       model: zod.union([zod.string(), zod.null()]).optional(),
       usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
@@ -3374,7 +3374,7 @@ export const ImportProviderStatementAdminCreditBillingStatementsPostResponse = z
           importProviderStatementAdminCreditBillingStatementsPostResponseLinesItemNetCostUsdTicksMin
         ),
       metadata: zod.record(zod.string(), zod.unknown()),
-      created_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
     })
   ),
   inserted: zod.boolean(),
@@ -3385,8 +3385,8 @@ export const ImportProviderStatementAdminCreditBillingStatementsPostResponse = z
  */
 export const GetProviderReconciliationAdminCreditBillingReconciliationGetQueryParams = zod.object({
   provider: zod.enum(['deepseek', 'glm', 'voyage']),
-  period_start: zod.string().date(),
-  period_end: zod.string().date(),
+  period_start: zod.iso.date(),
+  period_end: zod.iso.date(),
   provider_account_id: zod.union([zod.string(), zod.null()]).optional(),
   billing_timezone: zod.union([zod.string(), zod.null()]).optional(),
 })
@@ -3441,10 +3441,10 @@ export const GetProviderReconciliationAdminCreditBillingReconciliationGetRespons
   provider: zod.enum(['deepseek', 'glm', 'voyage']),
   provider_account_id: zod.string(),
   billing_timezone: zod.string(),
-  period_start: zod.string().date(),
-  period_end: zod.string().date(),
-  occurred_from: zod.string().datetime({ offset: true }),
-  occurred_to: zod.string().datetime({ offset: true }),
+  period_start: zod.iso.date(),
+  period_end: zod.iso.date(),
+  occurred_from: zod.iso.datetime({ offset: true }),
+  occurred_to: zod.iso.datetime({ offset: true }),
   status: zod.enum(['matched', 'mismatch', 'missing_statement', 'pending_attempts']),
   receipt_count: zod
     .number()
@@ -3529,15 +3529,15 @@ export const GetProviderReconciliationAdminCreditBillingReconciliationGetRespons
   ),
   statements: zod.array(
     zod.object({
-      id: zod.string().uuid(),
+      id: zod.uuid(),
       provider_account_id: zod.string(),
       billing_timezone: zod.string(),
-      period_start: zod.string().date(),
-      period_end: zod.string().date(),
+      period_start: zod.iso.date(),
+      period_end: zod.iso.date(),
       external_statement_id: zod.string(),
       revision: zod.number().min(1),
       source_digest: zod.string(),
-      supersedes_statement_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+      supersedes_statement_id: zod.union([zod.uuid(), zod.null()]).optional(),
       gross_cost_usd_ticks: zod
         .number()
         .min(
@@ -3554,11 +3554,11 @@ export const GetProviderReconciliationAdminCreditBillingReconciliationGetRespons
           getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemNetCostUsdTicksMin
         ),
       imported_by: zod.string(),
-      created_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
       lines: zod.array(
         zod.object({
-          id: zod.string().uuid(),
-          statement_id: zod.string().uuid(),
+          id: zod.uuid(),
+          statement_id: zod.uuid(),
           external_line_id: zod.string(),
           model: zod.union([zod.string(), zod.null()]).optional(),
           usage_kind: zod.union([zod.enum(['inference', 'embedding']), zod.null()]).optional(),
@@ -3579,7 +3579,7 @@ export const GetProviderReconciliationAdminCreditBillingReconciliationGetRespons
               getProviderReconciliationAdminCreditBillingReconciliationGetResponseStatementsItemLinesItemNetCostUsdTicksMin
             ),
           metadata: zod.record(zod.string(), zod.unknown()),
-          created_at: zod.string().datetime({ offset: true }),
+          created_at: zod.iso.datetime({ offset: true }),
         })
       ),
     })
@@ -3675,7 +3675,7 @@ export const ParseTransactionTransactionsParsePostBody = zod
               )
               .max(parseTransactionTransactionsParsePostBodyContextOneCategoriesMax),
             timezone: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             default_currency: zod.union([zod.string(), zod.null()]).optional(),
           })
           .describe('Caller-owned reference snapshots; never written to the cloud ledger.'),
@@ -3752,8 +3752,8 @@ export const RecentSpendingReadTransactionsRecentSpendingGetQueryParams = zod.ob
     .min(1)
     .max(recentSpendingReadTransactionsRecentSpendingGetQueryLimitMax)
     .default(recentSpendingReadTransactionsRecentSpendingGetQueryLimitDefault),
-  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   account_id: zod.union([zod.string(), zod.null()]).optional(),
   category_id: zod.union([zod.string(), zod.null()]).optional(),
   category_names: zod
@@ -3849,12 +3849,12 @@ export const BookkeepingActivityTransactionsActivityGetHeader = zod.object({
 export const bookkeepingActivityTransactionsActivityGetResponseDaysItemCountMin = 0
 
 export const BookkeepingActivityTransactionsActivityGetResponse = zod.object({
-  start_date: zod.string().date(),
-  end_date: zod.string().date(),
+  start_date: zod.iso.date(),
+  end_date: zod.iso.date(),
   timezone: zod.string(),
   days: zod.array(
     zod.object({
-      date: zod.string().date(),
+      date: zod.iso.date(),
       count: zod.number().min(bookkeepingActivityTransactionsActivityGetResponseDaysItemCountMin),
     })
   ),
@@ -3868,7 +3868,7 @@ export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet
 
 export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetQueryParams =
   zod.object({
-    start_date: zod.string().date(),
+    start_date: zod.iso.date(),
     transaction_limit: zod
       .number()
       .min(1)
@@ -3892,7 +3892,7 @@ export const readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet
 
 export const ReadSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGetResponse =
   zod.object({
-    start_date: zod.string().date(),
+    start_date: zod.iso.date(),
     transaction_limit: zod
       .number()
       .min(1)
@@ -3946,24 +3946,21 @@ export const ListTransactionsTransactionsListGetQueryParams = zod.object({
     .default(listTransactionsTransactionsListGetQueryLimitDefault)
     .describe('Records per page'),
   account_id: zod
-    .union([zod.string().uuid(), zod.null()])
+    .union([zod.uuid(), zod.null()])
     .optional()
     .describe('Filter by source or destination account before pagination'),
   subscription_id: zod
-    .union([zod.string().uuid(), zod.null()])
+    .union([zod.uuid(), zod.null()])
     .optional()
     .describe('Filter by subscription before pagination'),
   installment_id: zod
-    .union([zod.string().uuid(), zod.null()])
+    .union([zod.uuid(), zod.null()])
     .optional()
     .describe(
       'Filter by installment plan, including principal, fees, adjustments and linked purchase, before pagination'
     ),
-  start_date: zod
-    .union([zod.string().date(), zod.null()])
-    .optional()
-    .describe('Filter by start date'),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional().describe('Filter by start date'),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional().describe('Filter by end date'),
   tag: zod
     .union([zod.array(zod.string()), zod.null()])
     .optional()
@@ -3975,7 +3972,7 @@ export const ListTransactionsTransactionsListGetQueryParams = zod.object({
     .optional()
     .describe('Filter by category id (Accounts matrix drill-down)'),
   root_category_id: zod
-    .union([zod.string().uuid(), zod.null()])
+    .union([zod.uuid(), zod.null()])
     .optional()
     .describe('Filter by the root category saved at booking time'),
   tag_operator: zod
@@ -4037,7 +4034,7 @@ export const ListTransactionsTransactionsListGetResponse = zod
           fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
           fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
           description: zod.string(),
-          date: zod.string().date(),
+          date: zod.iso.date(),
           source_account: zod.string(),
           source_account_id: zod.union([zod.string(), zod.null()]).optional(),
           destination_account: zod.string(),
@@ -4094,15 +4091,9 @@ export const transactionSummaryTransactionsSummaryGetQueryCategoryOperatorDefaul
 export const transactionSummaryTransactionsSummaryGetQueryIncludeDescendantsDefault = true
 
 export const TransactionSummaryTransactionsSummaryGetQueryParams = zod.object({
-  account_id: zod
-    .union([zod.string().uuid(), zod.null()])
-    .optional()
-    .describe('Filter summary by account'),
-  start_date: zod
-    .union([zod.string().date(), zod.null()])
-    .optional()
-    .describe('Filter by start date'),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
+  account_id: zod.union([zod.uuid(), zod.null()]).optional().describe('Filter summary by account'),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional().describe('Filter by start date'),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional().describe('Filter by end date'),
   tag: zod
     .union([zod.array(zod.string()), zod.null()])
     .optional()
@@ -4141,7 +4132,7 @@ export const TransactionSummaryTransactionsSummaryGetResponse = zod
     flow_buckets: zod.array(
       zod
         .object({
-          period: zod.string().date(),
+          period: zod.iso.date(),
           income: zod.number(),
           expense: zod.number(),
           entries: zod.number(),
@@ -4156,11 +4147,8 @@ export const TransactionSummaryTransactionsSummaryGetResponse = zod
  * @summary Transaction Category Breakdown
  */
 export const TransactionCategoryBreakdownTransactionsCategoryBreakdownGetQueryParams = zod.object({
-  start_date: zod
-    .union([zod.string().date(), zod.null()])
-    .optional()
-    .describe('Filter by start date'),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional().describe('Filter by start date'),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional().describe('Filter by end date'),
   tag: zod
     .union([zod.string(), zod.null()])
     .optional()
@@ -4527,7 +4515,7 @@ export const GetTransactionTransactionsTransactionIdGetResponse = zod
     fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
     fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
     description: zod.string(),
-    date: zod.string().date(),
+    date: zod.iso.date(),
     source_account: zod.string(),
     source_account_id: zod.union([zod.string(), zod.null()]).optional(),
     destination_account: zod.string(),
@@ -4713,7 +4701,7 @@ export const UpdateTransactionTransactionsTransactionIdPutBody = zod
         zod.null(),
       ])
       .optional(),
-    date: zod.union([zod.string().date(), zod.null()]).optional(),
+    date: zod.union([zod.iso.date(), zod.null()]).optional(),
     source_account_id: zod.union([zod.string(), zod.null()]).optional(),
     destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -4766,7 +4754,7 @@ export const UpdateTransactionTransactionsTransactionIdPutResponse = zod
             fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
             fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
             description: zod.string(),
-            date: zod.string().date(),
+            date: zod.iso.date(),
             source_account: zod.string(),
             source_account_id: zod.union([zod.string(), zod.null()]).optional(),
             destination_account: zod.string(),
@@ -4992,7 +4980,7 @@ export const CreateTransactionTransactionsPostBody = zod
       .optional()
       .describe('Source used for executed FX settlement'),
     description: zod.string().min(1).max(createTransactionTransactionsPostBodyDescriptionMax),
-    date: zod.string().date().describe('Transaction date'),
+    date: zod.iso.date().describe('Transaction date'),
     source_account_id: zod.string().describe('Source account ID'),
     destination_account_id: zod
       .union([zod.string(), zod.null()])
@@ -5111,7 +5099,7 @@ export const CreateTransactionTransactionsPostResponse = zod
             fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
             fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
             description: zod.string(),
-            date: zod.string().date(),
+            date: zod.iso.date(),
             source_account: zod.string(),
             source_account_id: zod.union([zod.string(), zod.null()]).optional(),
             destination_account: zod.string(),
@@ -5205,7 +5193,7 @@ export const RestoreTransactionTransactionsTransactionIdRestorePostResponse = zo
             fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
             fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
             description: zod.string(),
-            date: zod.string().date(),
+            date: zod.iso.date(),
             source_account: zod.string(),
             source_account_id: zod.union([zod.string(), zod.null()]).optional(),
             destination_account: zod.string(),
@@ -5331,7 +5319,7 @@ export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreview
 export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostBody =
   zod.object({
     target_balance: zod.string(),
-    as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
   })
 
 export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostResponse =
@@ -5388,11 +5376,7 @@ export const ReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTarget
       .max(
         reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyIdempotencyKeyMax
       ),
-    date: zod
-      .string()
-      .date()
-      .optional()
-      .describe('Ledger date for the reconciliation correction entry'),
+    date: zod.iso.date().optional().describe('Ledger date for the reconciliation correction entry'),
     notes: zod
       .union([
         zod
@@ -5504,8 +5488,8 @@ export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryParams 
   period: zod
     .enum(['1m', '3m', '6m', 'all'])
     .default(accountBalanceHistoryAccountsAccountIdBalanceHistoryGetQueryPeriodDefault),
-  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional(),
 })
 
 export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetHeader = zod.object({
@@ -5515,10 +5499,10 @@ export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetHeader = zod
 export const AccountBalanceHistoryAccountsAccountIdBalanceHistoryGetResponse = zod.object({
   account_id: zod.string(),
   currency: zod.string(),
-  covered_from: zod.union([zod.string().date(), zod.null()]),
+  covered_from: zod.union([zod.iso.date(), zod.null()]),
   points: zod.array(
     zod.object({
-      date: zod.string().date(),
+      date: zod.iso.date(),
       balance: zod.union([zod.number(), zod.null()]),
     })
   ),
@@ -5602,9 +5586,9 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('Ledger reporting currency used for current_balance_reporting.'),
-        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
         archived_at: zod
-          .union([zod.string().datetime({ offset: true }), zod.null()])
+          .union([zod.iso.datetime({ offset: true }), zod.null()])
           .optional()
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -5653,13 +5637,13 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                 ])
                 .optional(),
               closing_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe(
                   'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
                 ),
               due_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe(
                   'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -5713,7 +5697,7 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+              cycle_start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
               current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
               current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
               next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -5771,7 +5755,7 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .optional()
           .describe('Credit-card specific profile metadata and derived indicators'),
         last_activity_date: zod
-          .union([zod.string().date(), zod.null()])
+          .union([zod.iso.date(), zod.null()])
           .optional()
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
@@ -5780,9 +5764,9 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .union([
             zod
               .object({
-                as_of: zod.string().date(),
+                as_of: zod.iso.date(),
                 currency: zod.string(),
-                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                since: zod.union([zod.iso.date(), zod.null()]).optional(),
                 today_amount: zod.union([zod.number(), zod.null()]).optional(),
                 today_percent: zod.union([zod.number(), zod.null()]).optional(),
                 all_time_amount: zod.number(),
@@ -5962,7 +5946,7 @@ export const ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
  */
 export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetQueryParams =
   zod.object({
-    as_of: zod.string().date(),
+    as_of: zod.iso.date(),
     account_id: zod.union([zod.string(), zod.null()]).optional(),
   })
 
@@ -6084,9 +6068,9 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   id: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
   ledger_id: zod.string(),
-  cycle_start_date: zod.string().date(),
-  closing_date: zod.string().date(),
-  due_date: zod.string().date(),
+  cycle_start_date: zod.iso.date(),
+  closing_date: zod.iso.date(),
+  due_date: zod.iso.date(),
   previous_balance: zod.number(),
   confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
   new_charges: zod.number(),
@@ -6206,7 +6190,7 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   manually_closed: zod
     .boolean()
     .default(listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault),
-  manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  manual_close_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
   manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
   manual_close_actionable: zod
@@ -6341,7 +6325,7 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
     ])
     .optional()
     .describe('Amount debited from the funding account in its own currency'),
-  payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   idempotency_key: zod
     .string()
     .min(payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMin)
@@ -6378,9 +6362,9 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       id: zod.union([zod.string(), zod.null()]).optional(),
       account_id: zod.string(),
       ledger_id: zod.string(),
-      cycle_start_date: zod.string().date(),
-      closing_date: zod.string().date(),
-      due_date: zod.string().date(),
+      cycle_start_date: zod.iso.date(),
+      closing_date: zod.iso.date(),
+      due_date: zod.iso.date(),
       previous_balance: zod.number(),
       confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
       new_charges: zod.number(),
@@ -6504,7 +6488,7 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         .default(
           payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManuallyClosedDefault
         ),
-      manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+      manual_close_date: zod.union([zod.iso.date(), zod.null()]).optional(),
       manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
       manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
       manual_close_actionable: zod
@@ -6579,9 +6563,9 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     ledger_id: zod.string(),
-    cycle_start_date: zod.string().date(),
-    closing_date: zod.string().date(),
-    due_date: zod.string().date(),
+    cycle_start_date: zod.iso.date(),
+    closing_date: zod.iso.date(),
+    due_date: zod.iso.date(),
     previous_balance: zod.number(),
     confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
     new_charges: zod.number(),
@@ -6705,7 +6689,7 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .default(
         updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManuallyClosedDefault
       ),
-    manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    manual_close_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_actionable: zod
@@ -6749,7 +6733,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
 export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchBody =
   zod.object({
     closed: zod.boolean(),
-    close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    close_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     note: zod
       .union([
         zod
@@ -6779,9 +6763,9 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     ledger_id: zod.string(),
-    cycle_start_date: zod.string().date(),
-    closing_date: zod.string().date(),
-    due_date: zod.string().date(),
+    cycle_start_date: zod.iso.date(),
+    closing_date: zod.iso.date(),
+    due_date: zod.iso.date(),
     previous_balance: zod.number(),
     confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
     new_charges: zod.number(),
@@ -6905,7 +6889,7 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .default(
         updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManuallyClosedDefault
       ),
-    manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    manual_close_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_actionable: zod
@@ -6942,10 +6926,10 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchHeade
 })
 
 export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchBody = zod.object({
-  closing_date: zod.string().date(),
-  due_date: zod.string().date(),
-  expected_closing_date: zod.string().date(),
-  expected_due_date: zod.string().date(),
+  closing_date: zod.iso.date(),
+  due_date: zod.iso.date(),
+  expected_closing_date: zod.iso.date(),
+  expected_due_date: zod.iso.date(),
 })
 
 export const updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponsePaymentProgressPaidPercentMin = 0
@@ -6965,9 +6949,9 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
     id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     ledger_id: zod.string(),
-    cycle_start_date: zod.string().date(),
-    closing_date: zod.string().date(),
-    due_date: zod.string().date(),
+    cycle_start_date: zod.iso.date(),
+    closing_date: zod.iso.date(),
+    due_date: zod.iso.date(),
     previous_balance: zod.number(),
     confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
     new_charges: zod.number(),
@@ -7091,7 +7075,7 @@ export const UpdateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchRespo
       .default(
         updateCreditCardCurrentCycleAccountsAccountIdCurrentCyclePatchResponseManuallyClosedDefault
       ),
-    manual_close_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    manual_close_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     manual_close_note: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_updated_at: zod.union([zod.string(), zod.null()]).optional(),
     manual_close_actionable: zod
@@ -7179,9 +7163,9 @@ export const GetAccountAccountsAccountIdGetResponse = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Ledger reporting currency used for current_balance_reporting.'),
-    opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
     archived_at: zod
-      .union([zod.string().datetime({ offset: true }), zod.null()])
+      .union([zod.iso.datetime({ offset: true }), zod.null()])
       .optional()
       .describe('When this account was archived; null for active accounts.'),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -7224,13 +7208,13 @@ export const GetAccountAccountsAccountIdGetResponse = zod
             ])
             .optional(),
           closing_date: zod
-            .union([zod.string().date(), zod.null()])
+            .union([zod.iso.date(), zod.null()])
             .optional()
             .describe(
               'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
             ),
           due_date: zod
-            .union([zod.string().date(), zod.null()])
+            .union([zod.iso.date(), zod.null()])
             .optional()
             .describe(
               'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -7276,7 +7260,7 @@ export const GetAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
-          cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          cycle_start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
           current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
           current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
           next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -7328,7 +7312,7 @@ export const GetAccountAccountsAccountIdGetResponse = zod
       .optional()
       .describe('Credit-card specific profile metadata and derived indicators'),
     last_activity_date: zod
-      .union([zod.string().date(), zod.null()])
+      .union([zod.iso.date(), zod.null()])
       .optional()
       .describe(
         'Most recent ledger transaction date where this account is the primary or counterparty account.'
@@ -7337,9 +7321,9 @@ export const GetAccountAccountsAccountIdGetResponse = zod
       .union([
         zod
           .object({
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             currency: zod.string(),
-            since: zod.union([zod.string().date(), zod.null()]).optional(),
+            since: zod.union([zod.iso.date(), zod.null()]).optional(),
             today_amount: zod.union([zod.number(), zod.null()]).optional(),
             today_percent: zod.union([zod.number(), zod.null()]).optional(),
             all_time_amount: zod.number(),
@@ -7418,7 +7402,7 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
       .union([zod.number(), zod.string(), zod.null()])
       .optional()
       .describe('Replacement opening balance in the account currency'),
-    opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
     display_order: zod
       .union([
         zod.number().min(updateAccountAccountsAccountIdPutBodyDisplayOrderOneMin),
@@ -7455,13 +7439,13 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
             ])
             .optional(),
           closing_date: zod
-            .union([zod.string().date(), zod.null()])
+            .union([zod.iso.date(), zod.null()])
             .optional()
             .describe(
               'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
             ),
           due_date: zod
-            .union([zod.string().date(), zod.null()])
+            .union([zod.iso.date(), zod.null()])
             .optional()
             .describe(
               'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -7547,9 +7531,9 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
-            opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+            opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
             archived_at: zod
-              .union([zod.string().datetime({ offset: true }), zod.null()])
+              .union([zod.iso.datetime({ offset: true }), zod.null()])
               .optional()
               .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -7600,13 +7584,13 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                     ])
                     .optional(),
                   closing_date: zod
-                    .union([zod.string().date(), zod.null()])
+                    .union([zod.iso.date(), zod.null()])
                     .optional()
                     .describe(
                       'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
                     ),
                   due_date: zod
-                    .union([zod.string().date(), zod.null()])
+                    .union([zod.iso.date(), zod.null()])
                     .optional()
                     .describe(
                       'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -7660,7 +7644,7 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+                  cycle_start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
                   current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
                   current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
                   next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -7718,7 +7702,7 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
               .optional()
               .describe('Credit-card specific profile metadata and derived indicators'),
             last_activity_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe(
                 'Most recent ledger transaction date where this account is the primary or counterparty account.'
@@ -7727,9 +7711,9 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
               .union([
                 zod
                   .object({
-                    as_of: zod.string().date(),
+                    as_of: zod.iso.date(),
                     currency: zod.string(),
-                    since: zod.union([zod.string().date(), zod.null()]).optional(),
+                    since: zod.union([zod.iso.date(), zod.null()]).optional(),
                     today_amount: zod.union([zod.number(), zod.null()]).optional(),
                     today_percent: zod.union([zod.number(), zod.null()]).optional(),
                     all_time_amount: zod.number(),
@@ -7854,9 +7838,9 @@ export const ListAccountsAccountsGetResponse = zod
             .union([zod.string(), zod.null()])
             .optional()
             .describe('Ledger reporting currency used for current_balance_reporting.'),
-          opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+          opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
           archived_at: zod
-            .union([zod.string().datetime({ offset: true }), zod.null()])
+            .union([zod.iso.datetime({ offset: true }), zod.null()])
             .optional()
             .describe('When this account was archived; null for active accounts.'),
           account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -7901,13 +7885,13 @@ export const ListAccountsAccountsGetResponse = zod
                   ])
                   .optional(),
                 closing_date: zod
-                  .union([zod.string().date(), zod.null()])
+                  .union([zod.iso.date(), zod.null()])
                   .optional()
                   .describe(
                     'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
                   ),
                 due_date: zod
-                  .union([zod.string().date(), zod.null()])
+                  .union([zod.iso.date(), zod.null()])
                   .optional()
                   .describe(
                     'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -7953,7 +7937,7 @@ export const ListAccountsAccountsGetResponse = zod
                     zod.null(),
                   ])
                   .optional(),
-                cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+                cycle_start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
                 current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
                 current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
                 next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -8011,7 +7995,7 @@ export const ListAccountsAccountsGetResponse = zod
             .optional()
             .describe('Credit-card specific profile metadata and derived indicators'),
           last_activity_date: zod
-            .union([zod.string().date(), zod.null()])
+            .union([zod.iso.date(), zod.null()])
             .optional()
             .describe(
               'Most recent ledger transaction date where this account is the primary or counterparty account.'
@@ -8020,9 +8004,9 @@ export const ListAccountsAccountsGetResponse = zod
             .union([
               zod
                 .object({
-                  as_of: zod.string().date(),
+                  as_of: zod.iso.date(),
                   currency: zod.string(),
-                  since: zod.union([zod.string().date(), zod.null()]).optional(),
+                  since: zod.union([zod.iso.date(), zod.null()]).optional(),
                   today_amount: zod.union([zod.number(), zod.null()]).optional(),
                   today_percent: zod.union([zod.number(), zod.null()]).optional(),
                   all_time_amount: zod.number(),
@@ -8105,7 +8089,7 @@ export const CreateAccountAccountsPostBody = zod
     opening_balance: zod
       .union([zod.number(), zod.string()])
       .default(createAccountAccountsPostBodyOpeningBalanceDefault),
-    opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
     include_net_worth: zod.boolean().default(createAccountAccountsPostBodyIncludeNetWorthDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     display_order: zod
@@ -8137,13 +8121,13 @@ export const CreateAccountAccountsPostBody = zod
             ])
             .optional(),
           closing_date: zod
-            .union([zod.string().date(), zod.null()])
+            .union([zod.iso.date(), zod.null()])
             .optional()
             .describe(
               'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
             ),
           due_date: zod
-            .union([zod.string().date(), zod.null()])
+            .union([zod.iso.date(), zod.null()])
             .optional()
             .describe(
               'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -8181,8 +8165,8 @@ export const CreateAccountAccountsPostBody = zod
       .union([
         zod.object({
           statement_balance: zod.union([zod.number(), zod.string()]),
-          closing_date: zod.string().date(),
-          due_date: zod.string().date(),
+          closing_date: zod.iso.date(),
+          due_date: zod.iso.date(),
           minimum_due: zod.union([
             zod.number().min(createAccountAccountsPostBodySeedStatementOneMinimumDueOneMin),
             zod.string(),
@@ -8244,9 +8228,9 @@ export const CreateAccountAccountsPostResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('Ledger reporting currency used for current_balance_reporting.'),
-            opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+            opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
             archived_at: zod
-              .union([zod.string().datetime({ offset: true }), zod.null()])
+              .union([zod.iso.datetime({ offset: true }), zod.null()])
               .optional()
               .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -8295,13 +8279,13 @@ export const CreateAccountAccountsPostResponse = zod
                     ])
                     .optional(),
                   closing_date: zod
-                    .union([zod.string().date(), zod.null()])
+                    .union([zod.iso.date(), zod.null()])
                     .optional()
                     .describe(
                       'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
                     ),
                   due_date: zod
-                    .union([zod.string().date(), zod.null()])
+                    .union([zod.iso.date(), zod.null()])
                     .optional()
                     .describe(
                       'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -8351,7 +8335,7 @@ export const CreateAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+                  cycle_start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
                   current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
                   current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
                   next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -8409,7 +8393,7 @@ export const CreateAccountAccountsPostResponse = zod
               .optional()
               .describe('Credit-card specific profile metadata and derived indicators'),
             last_activity_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe(
                 'Most recent ledger transaction date where this account is the primary or counterparty account.'
@@ -8418,9 +8402,9 @@ export const CreateAccountAccountsPostResponse = zod
               .union([
                 zod
                   .object({
-                    as_of: zod.string().date(),
+                    as_of: zod.iso.date(),
                     currency: zod.string(),
-                    since: zod.union([zod.string().date(), zod.null()]).optional(),
+                    since: zod.union([zod.iso.date(), zod.null()]).optional(),
                     today_amount: zod.union([zod.number(), zod.null()]).optional(),
                     today_percent: zod.union([zod.number(), zod.null()]).optional(),
                     all_time_amount: zod.number(),
@@ -8513,9 +8497,9 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('Ledger reporting currency used for current_balance_reporting.'),
-        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
         archived_at: zod
-          .union([zod.string().datetime({ offset: true }), zod.null()])
+          .union([zod.iso.datetime({ offset: true }), zod.null()])
           .optional()
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -8564,13 +8548,13 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                 ])
                 .optional(),
               closing_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe(
                   'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
                 ),
               due_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe(
                   'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -8624,7 +8608,7 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+              cycle_start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
               current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
               current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
               next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -8682,7 +8666,7 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
           .optional()
           .describe('Credit-card specific profile metadata and derived indicators'),
         last_activity_date: zod
-          .union([zod.string().date(), zod.null()])
+          .union([zod.iso.date(), zod.null()])
           .optional()
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
@@ -8691,9 +8675,9 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
           .union([
             zod
               .object({
-                as_of: zod.string().date(),
+                as_of: zod.iso.date(),
                 currency: zod.string(),
-                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                since: zod.union([zod.iso.date(), zod.null()]).optional(),
                 today_amount: zod.union([zod.number(), zod.null()]).optional(),
                 today_percent: zod.union([zod.number(), zod.null()]).optional(),
                 all_time_amount: zod.number(),
@@ -8784,9 +8768,9 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('Ledger reporting currency used for current_balance_reporting.'),
-        opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+        opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
         archived_at: zod
-          .union([zod.string().datetime({ offset: true }), zod.null()])
+          .union([zod.iso.datetime({ offset: true }), zod.null()])
           .optional()
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -8835,13 +8819,13 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                 ])
                 .optional(),
               closing_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe(
                   'Statement closing date for the selected cycle; future cycles repeat monthly from this date.'
                 ),
               due_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe(
                   'Payment due date for the selected cycle; future cycles preserve its calendar-month offset.'
@@ -8895,7 +8879,7 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              cycle_start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+              cycle_start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
               current_statement_date: zod.union([zod.string(), zod.null()]).optional(),
               current_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
               next_statement_due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -8953,7 +8937,7 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
           .optional()
           .describe('Credit-card specific profile metadata and derived indicators'),
         last_activity_date: zod
-          .union([zod.string().date(), zod.null()])
+          .union([zod.iso.date(), zod.null()])
           .optional()
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
@@ -8962,9 +8946,9 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
           .union([
             zod
               .object({
-                as_of: zod.string().date(),
+                as_of: zod.iso.date(),
                 currency: zod.string(),
-                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                since: zod.union([zod.iso.date(), zod.null()]).optional(),
                 today_amount: zod.union([zod.number(), zod.null()]).optional(),
                 today_percent: zod.union([zod.number(), zod.null()]).optional(),
                 all_time_amount: zod.number(),
@@ -9032,14 +9016,12 @@ export const ListCategoriesCategoriesGetResponse = zod
           sort_order: zod
             .number()
             .default(listCategoriesCategoriesGetResponseItemsItemSortOrderDefault),
-          archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-          created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+          archived_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+          created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
           transaction_count: zod
             .number()
             .default(listCategoriesCategoriesGetResponseItemsItemTransactionCountDefault),
-          last_applied_at: zod
-            .union([zod.string().datetime({ offset: true }), zod.null()])
-            .optional(),
+          last_applied_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
         })
         .describe('Category response payload.')
     ),
@@ -9102,12 +9084,12 @@ export const CreateCategoryCategoriesPostResponse = zod
     icon_key: zod.union([zod.string(), zod.null()]).optional(),
     color: zod.union([zod.string(), zod.null()]).optional(),
     sort_order: zod.number().default(createCategoryCategoriesPostResponseSortOrderDefault),
-    archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    archived_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
     transaction_count: zod
       .number()
       .default(createCategoryCategoriesPostResponseTransactionCountDefault),
-    last_applied_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    last_applied_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -9164,16 +9146,14 @@ export const ReorderCategoriesCategoriesReorderPatchResponse = zod
           sort_order: zod
             .number()
             .default(reorderCategoriesCategoriesReorderPatchResponseItemsItemSortOrderDefault),
-          archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-          created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+          archived_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+          created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
           transaction_count: zod
             .number()
             .default(
               reorderCategoriesCategoriesReorderPatchResponseItemsItemTransactionCountDefault
             ),
-          last_applied_at: zod
-            .union([zod.string().datetime({ offset: true }), zod.null()])
-            .optional(),
+          last_applied_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
         })
         .describe('Category response payload.')
     ),
@@ -9261,12 +9241,12 @@ export const GetCategoryCategoriesCategoryIdGetResponse = zod
     icon_key: zod.union([zod.string(), zod.null()]).optional(),
     color: zod.union([zod.string(), zod.null()]).optional(),
     sort_order: zod.number().default(getCategoryCategoriesCategoryIdGetResponseSortOrderDefault),
-    archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    archived_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
     transaction_count: zod
       .number()
       .default(getCategoryCategoriesCategoryIdGetResponseTransactionCountDefault),
-    last_applied_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    last_applied_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -9341,12 +9321,12 @@ export const UpdateCategoryCategoriesCategoryIdPatchResponse = zod
     sort_order: zod
       .number()
       .default(updateCategoryCategoriesCategoryIdPatchResponseSortOrderDefault),
-    archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    archived_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
     transaction_count: zod
       .number()
       .default(updateCategoryCategoriesCategoryIdPatchResponseTransactionCountDefault),
-    last_applied_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    last_applied_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -9374,7 +9354,7 @@ export const DeleteCategoryCategoriesCategoryIdDeleteResponse = zod
  * @summary Preview Ledger History
  */
 export const PreviewLedgerHistoryLedgersHistoryPreviewPostQueryParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const PreviewLedgerHistoryLedgersHistoryPreviewPostHeader = zod.object({
@@ -9382,9 +9362,9 @@ export const PreviewLedgerHistoryLedgersHistoryPreviewPostHeader = zod.object({
 })
 
 export const PreviewLedgerHistoryLedgersHistoryPreviewPostBody = zod.object({
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
   coverage_start: zod
-    .union([zod.string().date(), zod.null()])
+    .union([zod.iso.date(), zod.null()])
     .optional()
     .describe(
       'Rehearse reconstruction from this date, preserving current native balances. No changes are committed.'
@@ -9409,7 +9389,7 @@ export const PreviewLedgerHistoryLedgersHistoryPreviewPostResponse = zod.object(
  * @summary Propose Ledger History Repair
  */
 export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostQueryParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostHeader = zod.object({
@@ -9458,7 +9438,7 @@ export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostResponse = zod
                 proposeLedgerHistoryRepairLedgersHistoryProposalsPostResponseProposalGroupApprovalGrantOneModeDefault
               ),
             grant_id: zod.union([zod.string(), zod.null()]).optional(),
-            updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+            updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
           }),
           zod.null(),
         ])
@@ -9510,7 +9490,7 @@ export const ListLedgersLedgersGetResponse = zod
           id: zod.string(),
           name: zod.string(),
           reporting_currency: zod.string(),
-          created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+          created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
         })
         .describe('Ledger response model.')
     ),
@@ -9704,9 +9684,9 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
  * @summary Read Payment Occurrences
  */
 export const ReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryParams = zod.object({
-  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+  as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
 })
 
 export const ReadPaymentOccurrencesLedgersPaymentOccurrencesGetHeader = zod.object({
@@ -9741,7 +9721,7 @@ export const ReadPaymentOccurrencesLedgersPaymentOccurrencesGetResponse = zod.ob
  * @summary Get Ledger
  */
 export const GetLedgerLedgersLedgerIdGetParams = zod.object({
-  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
+  ledger_id: zod.uuid().describe('Canonical ledger ID'),
 })
 
 export const GetLedgerLedgersLedgerIdGetHeader = zod.object({
@@ -9753,7 +9733,7 @@ export const GetLedgerLedgersLedgerIdGetResponse = zod
     id: zod.string(),
     name: zod.string(),
     reporting_currency: zod.string(),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe('Ledger response model.')
 
@@ -9761,7 +9741,7 @@ export const GetLedgerLedgersLedgerIdGetResponse = zod
  * @summary Update Ledger
  */
 export const UpdateLedgerLedgersLedgerIdPatchParams = zod.object({
-  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
+  ledger_id: zod.uuid().describe('Canonical ledger ID'),
 })
 
 export const UpdateLedgerLedgersLedgerIdPatchHeader = zod.object({
@@ -9795,7 +9775,7 @@ export const UpdateLedgerLedgersLedgerIdPatchResponse = zod
     id: zod.string(),
     name: zod.string(),
     reporting_currency: zod.string(),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe('Ledger response model.')
 
@@ -9803,7 +9783,7 @@ export const UpdateLedgerLedgersLedgerIdPatchResponse = zod
  * @summary Get Ledger Net Worth
  */
 export const GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetParams = zod.object({
-  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
+  ledger_id: zod.uuid().describe('Canonical ledger ID'),
 })
 
 export const getLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetQueryAvgMonthlyExpenseDefault = 0
@@ -9829,7 +9809,7 @@ export const GetLedgerNetWorthLedgersLedgerIdAnalyticsNetWorthGetResponse = zod.
  * @summary Get Ledger Cashflow
  */
 export const GetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetParams = zod.object({
-  ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
+  ledger_id: zod.uuid().describe('Canonical ledger ID'),
 })
 
 export const getLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetQueryMonthsDefault = 12
@@ -9857,7 +9837,7 @@ export const GetLedgerCashflowLedgersLedgerIdAnalyticsCashflowGetResponse = zod.
  */
 export const GetLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetParams =
   zod.object({
-    ledger_id: zod.string().uuid().describe('Canonical ledger ID'),
+    ledger_id: zod.uuid().describe('Canonical ledger ID'),
   })
 
 export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdownGetQueryAccountTypeDefault = `Expense`
@@ -10041,7 +10021,7 @@ export const getBudgetPlanBudgetsPlanGetQueryAssumeTotalOneExclusiveMin = 0
 
 export const GetBudgetPlanBudgetsPlanGetQueryParams = zod.object({
   month: zod.string().describe('Budget month in YYYY-MM format'),
-  as_of_date: zod.string().date().describe('User-local date used for pacing and spend cut-off'),
+  as_of_date: zod.iso.date().describe('User-local date used for pacing and spend cut-off'),
   assume_total: zod
     .union([
       zod.number().gt(getBudgetPlanBudgetsPlanGetQueryAssumeTotalOneExclusiveMin),
@@ -11176,9 +11156,9 @@ export const GetBudgetHistoryBudgetsPlanHistoryGetQueryParams = zod.object({
       zod.string(),
     ])
     .describe('Fallback monthly total when no saved plan exists'),
-  start_month: zod.string().date().describe('Inclusive first month, aligned to YYYY-MM-01'),
-  end_month: zod.string().date().describe('Inclusive last month, aligned to YYYY-MM-01'),
-  as_of_date: zod.string().date().describe('User-local cut-off date for the current month'),
+  start_month: zod.iso.date().describe('Inclusive first month, aligned to YYYY-MM-01'),
+  end_month: zod.iso.date().describe('Inclusive last month, aligned to YYYY-MM-01'),
+  as_of_date: zod.iso.date().describe('User-local cut-off date for the current month'),
 })
 
 export const GetBudgetHistoryBudgetsPlanHistoryGetHeader = zod.object({
@@ -11517,7 +11497,7 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
         title: zod.string(),
         purpose: zod.union([zod.string(), zod.null()]).optional(),
         priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-        effective_from: zod.string().date(),
+        effective_from: zod.iso.date(),
         factors: zod.array(
           zod.object({
             metric_key: zod
@@ -11605,11 +11585,11 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
                   ])
                   .optional(),
                 start_date: zod
-                  .union([zod.string().date(), zod.null()])
+                  .union([zod.iso.date(), zod.null()])
                   .optional()
                   .describe('Start of the contribution plan; this does not schedule transfers.'),
                 target_date: zod
-                  .union([zod.string().date(), zod.null()])
+                  .union([zod.iso.date(), zod.null()])
                   .optional()
                   .describe('Deadline for the funding target.'),
                 monthly_contribution: zod
@@ -11628,13 +11608,13 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
           ])
           .optional(),
         metadata: zod.record(zod.string(), zod.unknown()),
-        recorded_at: zod.string().datetime({ offset: true }),
+        recorded_at: zod.iso.datetime({ offset: true }),
       }),
       assessment: zod
         .union([
           zod.object({
-            assessed_at: zod.string().datetime({ offset: true }),
-            data_as_of: zod.string().date(),
+            assessed_at: zod.iso.datetime({ offset: true }),
+            data_as_of: zod.iso.date(),
             evaluator_version: zod.string(),
             availability: zod.enum(['available', 'partial', 'unavailable']),
             scope_payload: zod.object({
@@ -11642,7 +11622,7 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
               ledger_id: zod.string(),
               goal_id: zod.string(),
               definition_revision_id: zod.string(),
-              period_end: zod.string().date(),
+              period_end: zod.iso.date(),
               period_state: zod.enum(['closed', 'current_partial']),
               evaluator_version: zod.string(),
               factor_rules: zod.array(
@@ -11722,8 +11702,8 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
                 observation: zod.object({
                   id: zod.union([zod.string(), zod.null()]).optional(),
                   metric_key: zod.string(),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   canonical_value: zod
                     .union([
                       zod
@@ -11809,15 +11789,15 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
                         ])
                         .optional(),
                     }),
-                    window_start: zod.string().date(),
-                    window_end: zod.string().date(),
+                    window_start: zod.iso.date(),
+                    window_end: zod.iso.date(),
                     period_state: zod.enum(['closed', 'current_partial']),
                     evaluator_version: zod.string(),
                   }),
                   scope_fingerprint: zod.string(),
                   evaluator_version: zod.string(),
-                  calculated_at: zod.string().datetime({ offset: true }),
-                  captured_at: zod.string().datetime({ offset: true }),
+                  calculated_at: zod.iso.datetime({ offset: true }),
+                  captured_at: zod.iso.datetime({ offset: true }),
                   derivation: zod
                     .union([
                       zod.object({
@@ -11891,8 +11871,8 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
               )
               .optional(),
             availability: zod.enum(['available', 'partial', 'unavailable']),
-            as_of: zod.string().date(),
-            captured_at: zod.string().datetime({ offset: true }),
+            as_of: zod.iso.date(),
+            captured_at: zod.iso.datetime({ offset: true }),
             source_record_key: zod.string(),
             source_revision: zod.string(),
             scope_payload: zod.object({
@@ -11903,7 +11883,7 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
               binding_revision: zod.number(),
               funding_account_id: zod.string(),
               currency: zod.string(),
-              as_of: zod.string().date(),
+              as_of: zod.iso.date(),
               evaluator_version: zod.string(),
             }),
             scope_fingerprint: zod.string(),
@@ -11912,8 +11892,8 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
           zod.null(),
         ])
         .optional(),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
     })
   ),
   total: zod.number(),
@@ -11924,11 +11904,11 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
     critical: zod.number().min(getGoalPortfolioGoalsPortfolioGetResponseHealthCountsCriticalMin),
     unknown: zod.number().min(getGoalPortfolioGoalsPortfolioGetResponseHealthCountsUnknownMin),
   }),
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
   freshness: zod.object({
     status: zod.enum(['fresh', 'stale']),
-    as_of: zod.string().date(),
-    captured_at: zod.string().datetime({ offset: true }),
+    as_of: zod.iso.date(),
+    captured_at: zod.iso.datetime({ offset: true }),
     evaluator_version: zod.string(),
   }),
 })
@@ -11941,8 +11921,8 @@ export const getGoalHealthSeriesBatchGoalsHealthSeriesGetQueryIncludePartialDefa
 export const GetGoalHealthSeriesBatchGoalsHealthSeriesGetQueryParams = zod.object({
   goal_ids: zod.array(zod.string()),
   factor_keys: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   include_partial: zod
     .boolean()
     .default(getGoalHealthSeriesBatchGoalsHealthSeriesGetQueryIncludePartialDefault),
@@ -12002,11 +11982,11 @@ export const GetGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
         zod.object({
           snapshot_id: zod.union([zod.string(), zod.null()]).optional(),
           origin: zod.enum(['live', 'closed_period_snapshot']),
-          period_start: zod.string().date(),
-          period_end: zod.string().date(),
+          period_start: zod.iso.date(),
+          period_end: zod.iso.date(),
           period_state: zod.enum(['closed', 'current_partial']),
           definition_revision_id: zod.string(),
-          definition_effective_from: zod.string().date(),
+          definition_effective_from: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -12014,7 +11994,7 @@ export const GetGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -12039,7 +12019,7 @@ export const GetGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
           }),
           scope_fingerprint: zod.string(),
           source_revision: zod.string(),
-          captured_at: zod.string().datetime({ offset: true }),
+          captured_at: zod.iso.datetime({ offset: true }),
           health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
           completeness: zod.enum(['complete', 'partial', 'none']),
           weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -12160,8 +12140,8 @@ export const GetGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -12247,15 +12227,15 @@ export const GetGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -12289,19 +12269,19 @@ export const GetGoalHealthSeriesBatchGoalsHealthSeriesGetResponse = zod.object({
     reporting_currency: zod.string(),
     goal_ids: zod.array(zod.string()),
     factor_keys: zod.array(zod.string()),
-    start_date: zod.string().date(),
-    end_date: zod.string().date(),
-    as_of: zod.string().date(),
+    start_date: zod.iso.date(),
+    end_date: zod.iso.date(),
+    as_of: zod.iso.date(),
     include_partial: zod.boolean(),
     grain: zod.literal('month'),
     evaluator_version: zod.string(),
   }),
   scope_fingerprint: zod.string(),
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
   freshness: zod.object({
     status: zod.enum(['fresh', 'stale']),
-    as_of: zod.string().date(),
-    captured_at: zod.string().datetime({ offset: true }),
+    as_of: zod.iso.date(),
+    captured_at: zod.iso.datetime({ offset: true }),
     evaluator_version: zod.string(),
   }),
 })
@@ -12317,8 +12297,8 @@ export const getGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryIncludePartialDef
 
 export const GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryParams = zod.object({
   factor_rule_ids: zod.union([zod.array(zod.string()), zod.null()]).optional(),
-  start_date: zod.union([zod.string().date(), zod.null()]).optional(),
-  end_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  start_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+  end_date: zod.union([zod.iso.date(), zod.null()]).optional(),
   include_partial: zod
     .boolean()
     .default(getGoalMetricSeriesGoalsGoalIdMetricSeriesGetQueryIncludePartialDefault),
@@ -12347,13 +12327,13 @@ export const GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponse = zod.object(
       unit: zod.string(),
       points: zod.array(
         zod.object({
-          period_end: zod.string().date(),
+          period_end: zod.iso.date(),
           period_state: zod.enum(['closed', 'current_partial']),
           observation: zod.object({
             id: zod.union([zod.string(), zod.null()]).optional(),
             metric_key: zod.string(),
-            window_start: zod.string().date(),
-            window_end: zod.string().date(),
+            window_start: zod.iso.date(),
+            window_end: zod.iso.date(),
             canonical_value: zod
               .union([
                 zod
@@ -12439,15 +12419,15 @@ export const GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponse = zod.object(
                   ])
                   .optional(),
               }),
-              window_start: zod.string().date(),
-              window_end: zod.string().date(),
+              window_start: zod.iso.date(),
+              window_end: zod.iso.date(),
               period_state: zod.enum(['closed', 'current_partial']),
               evaluator_version: zod.string(),
             }),
             scope_fingerprint: zod.string(),
             evaluator_version: zod.string(),
-            calculated_at: zod.string().datetime({ offset: true }),
-            captured_at: zod.string().datetime({ offset: true }),
+            calculated_at: zod.iso.datetime({ offset: true }),
+            captured_at: zod.iso.datetime({ offset: true }),
             derivation: zod
               .union([
                 zod.object({
@@ -12479,19 +12459,19 @@ export const GetGoalMetricSeriesGoalsGoalIdMetricSeriesGetResponse = zod.object(
     reporting_currency: zod.string(),
     goal_id: zod.string(),
     factor_rule_ids: zod.array(zod.string()),
-    start_date: zod.string().date(),
-    end_date: zod.string().date(),
-    as_of: zod.string().date(),
+    start_date: zod.iso.date(),
+    end_date: zod.iso.date(),
+    as_of: zod.iso.date(),
     include_partial: zod.boolean(),
     grain: zod.literal('month'),
     evaluator_version: zod.string(),
   }),
   scope_fingerprint: zod.string(),
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
   freshness: zod.object({
     status: zod.enum(['fresh', 'stale']),
-    as_of: zod.string().date(),
-    captured_at: zod.string().datetime({ offset: true }),
+    as_of: zod.iso.date(),
+    captured_at: zod.iso.datetime({ offset: true }),
     evaluator_version: zod.string(),
   }),
 })
@@ -12570,7 +12550,7 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
     title: zod.string(),
     purpose: zod.union([zod.string(), zod.null()]).optional(),
     priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-    effective_from: zod.string().date(),
+    effective_from: zod.iso.date(),
     factors: zod.array(
       zod.object({
         metric_key: zod
@@ -12638,11 +12618,11 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
               ])
               .optional(),
             start_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe('Start of the contribution plan; this does not schedule transfers.'),
             target_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe('Deadline for the funding target.'),
             monthly_contribution: zod
@@ -12661,13 +12641,13 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
       ])
       .optional(),
     metadata: zod.record(zod.string(), zod.unknown()),
-    recorded_at: zod.string().datetime({ offset: true }),
+    recorded_at: zod.iso.datetime({ offset: true }),
   }),
   assessment: zod
     .union([
       zod.object({
-        assessed_at: zod.string().datetime({ offset: true }),
-        data_as_of: zod.string().date(),
+        assessed_at: zod.iso.datetime({ offset: true }),
+        data_as_of: zod.iso.date(),
         evaluator_version: zod.string(),
         availability: zod.enum(['available', 'partial', 'unavailable']),
         scope_payload: zod.object({
@@ -12675,7 +12655,7 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
           ledger_id: zod.string(),
           goal_id: zod.string(),
           definition_revision_id: zod.string(),
-          period_end: zod.string().date(),
+          period_end: zod.iso.date(),
           period_state: zod.enum(['closed', 'current_partial']),
           evaluator_version: zod.string(),
           factor_rules: zod.array(
@@ -12753,8 +12733,8 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
             observation: zod.object({
               id: zod.union([zod.string(), zod.null()]).optional(),
               metric_key: zod.string(),
-              window_start: zod.string().date(),
-              window_end: zod.string().date(),
+              window_start: zod.iso.date(),
+              window_end: zod.iso.date(),
               canonical_value: zod
                 .union([
                   zod
@@ -12840,15 +12820,15 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
                     ])
                     .optional(),
                 }),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 period_state: zod.enum(['closed', 'current_partial']),
                 evaluator_version: zod.string(),
               }),
               scope_fingerprint: zod.string(),
               evaluator_version: zod.string(),
-              calculated_at: zod.string().datetime({ offset: true }),
-              captured_at: zod.string().datetime({ offset: true }),
+              calculated_at: zod.iso.datetime({ offset: true }),
+              captured_at: zod.iso.datetime({ offset: true }),
               derivation: zod
                 .union([
                   zod.object({
@@ -12916,8 +12896,8 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
           )
           .optional(),
         availability: zod.enum(['available', 'partial', 'unavailable']),
-        as_of: zod.string().date(),
-        captured_at: zod.string().datetime({ offset: true }),
+        as_of: zod.iso.date(),
+        captured_at: zod.iso.datetime({ offset: true }),
         source_record_key: zod.string(),
         source_revision: zod.string(),
         scope_payload: zod.object({
@@ -12928,7 +12908,7 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
           binding_revision: zod.number(),
           funding_account_id: zod.string(),
           currency: zod.string(),
-          as_of: zod.string().date(),
+          as_of: zod.iso.date(),
           evaluator_version: zod.string(),
         }),
         scope_fingerprint: zod.string(),
@@ -12937,8 +12917,8 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
       zod.null(),
     ])
     .optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
@@ -12965,7 +12945,7 @@ export const GetGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponse = zod.obj
       movement_kind: zod.enum(['contribution', 'release', 'migration', 'return']),
       binding_revision: zod.number(),
       transaction_id: zod.string(),
-      date: zod.string().date(),
+      date: zod.iso.date(),
       amount: zod
         .string()
         .regex(getGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponseMovementsItemAmountRegExp),
@@ -12983,15 +12963,15 @@ export const GetGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponse = zod.obj
     })
   ),
   availability: zod.enum(['available', 'partial', 'unavailable']),
-  as_of: zod.string().date(),
-  captured_at: zod.string().datetime({ offset: true }),
+  as_of: zod.iso.date(),
+  captured_at: zod.iso.datetime({ offset: true }),
   source_record_key: zod.string(),
   source_revision: zod.string(),
   scope_payload: zod.object({
     scope_kind: zod.literal('goal_funding_history'),
     ledger_id: zod.string(),
     goal_id: zod.string(),
-    as_of: zod.string().date(),
+    as_of: zod.iso.date(),
     evaluator_version: zod.string(),
   }),
   scope_fingerprint: zod.string(),
@@ -13051,7 +13031,7 @@ export const CreateGoalGoalsPostBody = zod.object({
     priority: zod
       .enum(['none', 'urgent', 'high', 'medium', 'low'])
       .default(createGoalGoalsPostBodyDefinitionPriorityDefault),
-    effective_from: zod.string().date(),
+    effective_from: zod.iso.date(),
     factors: zod
       .array(
         zod.object({
@@ -13115,11 +13095,11 @@ export const CreateGoalGoalsPostBody = zod.object({
               ])
               .optional(),
             start_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe('Start of the contribution plan; this does not schedule transfers.'),
             target_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe('Deadline for the funding target.'),
             monthly_contribution: zod
@@ -13203,7 +13183,7 @@ export const CreateGoalGoalsPostResponse = zod.object({
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -13271,11 +13251,11 @@ export const CreateGoalGoalsPostResponse = zod.object({
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -13294,13 +13274,13 @@ export const CreateGoalGoalsPostResponse = zod.object({
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -13308,7 +13288,7 @@ export const CreateGoalGoalsPostResponse = zod.object({
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -13388,8 +13368,8 @@ export const CreateGoalGoalsPostResponse = zod.object({
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -13475,15 +13455,15 @@ export const CreateGoalGoalsPostResponse = zod.object({
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -13551,8 +13531,8 @@ export const CreateGoalGoalsPostResponse = zod.object({
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -13563,7 +13543,7 @@ export const CreateGoalGoalsPostResponse = zod.object({
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -13572,8 +13552,8 @@ export const CreateGoalGoalsPostResponse = zod.object({
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   message: zod.string(),
   command_receipt: zod.object({
@@ -13590,7 +13570,7 @@ export const CreateGoalGoalsPostResponse = zod.object({
     ]),
     payload_fingerprint: zod.string(),
     replayed: zod.boolean(),
-    completed_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.iso.datetime({ offset: true }),
   }),
 })
 
@@ -13691,7 +13671,7 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -13779,11 +13759,11 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -13802,13 +13782,13 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -13816,7 +13796,7 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -13896,8 +13876,8 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -13983,15 +13963,15 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -14065,8 +14045,8 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -14077,7 +14057,7 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -14086,8 +14066,8 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   message: zod.string(),
   command_receipt: zod.object({
@@ -14104,7 +14084,7 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
     ]),
     payload_fingerprint: zod.string(),
     replayed: zod.boolean(),
-    completed_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.iso.datetime({ offset: true }),
   }),
 })
 
@@ -14289,7 +14269,7 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -14377,11 +14357,11 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -14400,13 +14380,13 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -14414,7 +14394,7 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -14494,8 +14474,8 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -14581,15 +14561,15 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -14663,8 +14643,8 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -14675,7 +14655,7 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -14684,8 +14664,8 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   message: zod.string(),
   command_receipt: zod.object({
@@ -14702,7 +14682,7 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
     ]),
     payload_fingerprint: zod.string(),
     replayed: zod.boolean(),
-    completed_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.iso.datetime({ offset: true }),
   }),
 })
 
@@ -14802,7 +14782,7 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
         title: zod.string(),
         purpose: zod.union([zod.string(), zod.null()]).optional(),
         priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-        effective_from: zod.string().date(),
+        effective_from: zod.iso.date(),
         factors: zod.array(
           zod.object({
             metric_key: zod
@@ -14890,11 +14870,11 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
                   ])
                   .optional(),
                 start_date: zod
-                  .union([zod.string().date(), zod.null()])
+                  .union([zod.iso.date(), zod.null()])
                   .optional()
                   .describe('Start of the contribution plan; this does not schedule transfers.'),
                 target_date: zod
-                  .union([zod.string().date(), zod.null()])
+                  .union([zod.iso.date(), zod.null()])
                   .optional()
                   .describe('Deadline for the funding target.'),
                 monthly_contribution: zod
@@ -14913,13 +14893,13 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
           ])
           .optional(),
         metadata: zod.record(zod.string(), zod.unknown()),
-        recorded_at: zod.string().datetime({ offset: true }),
+        recorded_at: zod.iso.datetime({ offset: true }),
       }),
       assessment: zod
         .union([
           zod.object({
-            assessed_at: zod.string().datetime({ offset: true }),
-            data_as_of: zod.string().date(),
+            assessed_at: zod.iso.datetime({ offset: true }),
+            data_as_of: zod.iso.date(),
             evaluator_version: zod.string(),
             availability: zod.enum(['available', 'partial', 'unavailable']),
             scope_payload: zod.object({
@@ -14927,7 +14907,7 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
               ledger_id: zod.string(),
               goal_id: zod.string(),
               definition_revision_id: zod.string(),
-              period_end: zod.string().date(),
+              period_end: zod.iso.date(),
               period_state: zod.enum(['closed', 'current_partial']),
               evaluator_version: zod.string(),
               factor_rules: zod.array(
@@ -15007,8 +14987,8 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
                 observation: zod.object({
                   id: zod.union([zod.string(), zod.null()]).optional(),
                   metric_key: zod.string(),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   canonical_value: zod
                     .union([
                       zod
@@ -15094,15 +15074,15 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
                         ])
                         .optional(),
                     }),
-                    window_start: zod.string().date(),
-                    window_end: zod.string().date(),
+                    window_start: zod.iso.date(),
+                    window_end: zod.iso.date(),
                     period_state: zod.enum(['closed', 'current_partial']),
                     evaluator_version: zod.string(),
                   }),
                   scope_fingerprint: zod.string(),
                   evaluator_version: zod.string(),
-                  calculated_at: zod.string().datetime({ offset: true }),
-                  captured_at: zod.string().datetime({ offset: true }),
+                  calculated_at: zod.iso.datetime({ offset: true }),
+                  captured_at: zod.iso.datetime({ offset: true }),
                   derivation: zod
                     .union([
                       zod.object({
@@ -15176,8 +15156,8 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
               )
               .optional(),
             availability: zod.enum(['available', 'partial', 'unavailable']),
-            as_of: zod.string().date(),
-            captured_at: zod.string().datetime({ offset: true }),
+            as_of: zod.iso.date(),
+            captured_at: zod.iso.datetime({ offset: true }),
             source_record_key: zod.string(),
             source_revision: zod.string(),
             scope_payload: zod.object({
@@ -15188,7 +15168,7 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
               binding_revision: zod.number(),
               funding_account_id: zod.string(),
               currency: zod.string(),
-              as_of: zod.string().date(),
+              as_of: zod.iso.date(),
               evaluator_version: zod.string(),
             }),
             scope_fingerprint: zod.string(),
@@ -15197,8 +15177,8 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
           zod.null(),
         ])
         .optional(),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
     }),
     message: zod.string(),
     command_receipt: zod.object({
@@ -15215,7 +15195,7 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
       ]),
       payload_fingerprint: zod.string(),
       replayed: zod.boolean(),
-      completed_at: zod.string().datetime({ offset: true }),
+      completed_at: zod.iso.datetime({ offset: true }),
     }),
   })
 
@@ -15314,7 +15294,7 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -15402,11 +15382,11 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -15425,13 +15405,13 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -15439,7 +15419,7 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -15519,8 +15499,8 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -15606,15 +15586,15 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -15688,8 +15668,8 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -15700,7 +15680,7 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -15709,8 +15689,8 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   message: zod.string(),
   command_receipt: zod.object({
@@ -15727,7 +15707,7 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
     ]),
     payload_fingerprint: zod.string(),
     replayed: zod.boolean(),
-    completed_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.iso.datetime({ offset: true }),
   }),
 })
 
@@ -15909,7 +15889,7 @@ export const PreviewGoalContributionGoalsGoalIdContributionsPreviewPostResponse 
         'user_rate_override',
         'user_settlement_override',
       ]),
-      quote_date: zod.string().date(),
+      quote_date: zod.iso.date(),
       fx_fee_amount: zod
         .union([
           zod
@@ -15981,7 +15961,7 @@ export const PreviewGoalContributionGoalsGoalIdContributionsPreviewPostResponse 
         .max(
           previewGoalContributionGoalsGoalIdContributionsPreviewPostResponseWritePayloadExpectedDestinationCurrencyMax
         ),
-      expected_quote_date: zod.string().date(),
+      expected_quote_date: zod.iso.date(),
       expected_system_fx_rate: zod
         .string()
         .regex(
@@ -16128,7 +16108,7 @@ export const ContributeToGoalGoalsGoalIdContributionsPostBody = zod.object({
       .max(
         contributeToGoalGoalsGoalIdContributionsPostBodyWritePayloadExpectedDestinationCurrencyMax
       ),
-    expected_quote_date: zod.string().date(),
+    expected_quote_date: zod.iso.date(),
     expected_system_fx_rate: zod
       .string()
       .regex(
@@ -16237,7 +16217,7 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -16325,11 +16305,11 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -16348,13 +16328,13 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -16362,7 +16342,7 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -16442,8 +16422,8 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -16529,15 +16509,15 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -16611,8 +16591,8 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -16623,7 +16603,7 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -16632,8 +16612,8 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   transaction: zod.record(zod.string(), zod.unknown()),
   message: zod.string(),
@@ -16801,7 +16781,7 @@ export const PreviewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse = zod
         'user_rate_override',
         'user_settlement_override',
       ]),
-      quote_date: zod.string().date(),
+      quote_date: zod.iso.date(),
       fx_fee_amount: zod
         .union([
           zod
@@ -16869,7 +16849,7 @@ export const PreviewGoalReleaseGoalsGoalIdReleasesPreviewPostResponse = zod
         .max(
           previewGoalReleaseGoalsGoalIdReleasesPreviewPostResponseWritePayloadExpectedDestinationCurrencyMax
         ),
-      expected_quote_date: zod.string().date(),
+      expected_quote_date: zod.iso.date(),
       expected_system_fx_rate: zod
         .string()
         .regex(
@@ -17006,7 +16986,7 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostBody = zod.object({
       .string()
       .min(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDestinationCurrencyMin)
       .max(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedDestinationCurrencyMax),
-    expected_quote_date: zod.string().date(),
+    expected_quote_date: zod.iso.date(),
     expected_system_fx_rate: zod
       .string()
       .regex(releaseFromGoalGoalsGoalIdReleasesPostBodyWritePayloadExpectedSystemFxRateRegExp),
@@ -17109,7 +17089,7 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -17197,11 +17177,11 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -17220,13 +17200,13 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -17234,7 +17214,7 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -17314,8 +17294,8 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -17401,15 +17381,15 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -17481,8 +17461,8 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -17493,7 +17473,7 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -17502,8 +17482,8 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   transaction: zod.record(zod.string(), zod.unknown()),
   message: zod.string(),
@@ -17604,7 +17584,7 @@ export const PreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponse = zod
           previewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponsePreviewCurrentAmountRegExp
         ),
       currency: zod.string(),
-      quote_date: zod.string().date(),
+      quote_date: zod.iso.date(),
       can_archive: zod.boolean(),
       return_legs: zod.array(
         zod.object({
@@ -17752,7 +17732,7 @@ export const PreviewFundedGoalArchiveGoalsGoalIdArchivePreviewPostResponse = zod
             )
         ),
         expected_replacement_currencies: zod.record(zod.string(), zod.string()),
-        expected_quote_date: zod.string().date(),
+        expected_quote_date: zod.iso.date(),
         expected_system_fx_rates: zod.record(
           zod.string(),
           zod
@@ -17851,7 +17831,7 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostBody = zod.object({
         )
     ),
     expected_replacement_currencies: zod.record(zod.string(), zod.string()),
-    expected_quote_date: zod.string().date(),
+    expected_quote_date: zod.iso.date(),
     expected_system_fx_rates: zod.record(
       zod.string(),
       zod
@@ -17926,7 +17906,7 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -18014,11 +17994,11 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -18037,13 +18017,13 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -18051,7 +18031,7 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -18131,8 +18111,8 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -18218,15 +18198,15 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -18300,8 +18280,8 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -18312,7 +18292,7 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -18321,8 +18301,8 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   message: zod.string(),
   command_receipt: zod.object({
@@ -18339,7 +18319,7 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
     ]),
     payload_fingerprint: zod.string(),
     replayed: zod.boolean(),
-    completed_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.iso.datetime({ offset: true }),
   }),
 })
 
@@ -18416,7 +18396,7 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBody 
       .default(
         createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionPriorityDefault
       ),
-    effective_from: zod.string().date(),
+    effective_from: zod.iso.date(),
     factors: zod
       .array(
         zod.object({
@@ -18502,11 +18482,11 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBody 
               ])
               .optional(),
             start_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe('Start of the contribution plan; this does not schedule transfers.'),
             target_date: zod
-              .union([zod.string().date(), zod.null()])
+              .union([zod.iso.date(), zod.null()])
               .optional()
               .describe('Deadline for the funding target.'),
             monthly_contribution: zod
@@ -18586,7 +18566,7 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -18674,11 +18654,11 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -18697,13 +18677,13 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -18711,7 +18691,7 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -18791,8 +18771,8 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -18878,15 +18858,15 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -18960,8 +18940,8 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -18972,7 +18952,7 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -18981,8 +18961,8 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   message: zod.string(),
   command_receipt: zod.object({
@@ -18999,7 +18979,7 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
     ]),
     payload_fingerprint: zod.string(),
     replayed: zod.boolean(),
-    completed_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.iso.datetime({ offset: true }),
   }),
 })
 
@@ -19099,7 +19079,7 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
       title: zod.string(),
       purpose: zod.union([zod.string(), zod.null()]).optional(),
       priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
-      effective_from: zod.string().date(),
+      effective_from: zod.iso.date(),
       factors: zod.array(
         zod.object({
           metric_key: zod
@@ -19187,11 +19167,11 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
                 ])
                 .optional(),
               start_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Start of the contribution plan; this does not schedule transfers.'),
               target_date: zod
-                .union([zod.string().date(), zod.null()])
+                .union([zod.iso.date(), zod.null()])
                 .optional()
                 .describe('Deadline for the funding target.'),
               monthly_contribution: zod
@@ -19210,13 +19190,13 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
         ])
         .optional(),
       metadata: zod.record(zod.string(), zod.unknown()),
-      recorded_at: zod.string().datetime({ offset: true }),
+      recorded_at: zod.iso.datetime({ offset: true }),
     }),
     assessment: zod
       .union([
         zod.object({
-          assessed_at: zod.string().datetime({ offset: true }),
-          data_as_of: zod.string().date(),
+          assessed_at: zod.iso.datetime({ offset: true }),
+          data_as_of: zod.iso.date(),
           evaluator_version: zod.string(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
           scope_payload: zod.object({
@@ -19224,7 +19204,7 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
             ledger_id: zod.string(),
             goal_id: zod.string(),
             definition_revision_id: zod.string(),
-            period_end: zod.string().date(),
+            period_end: zod.iso.date(),
             period_state: zod.enum(['closed', 'current_partial']),
             evaluator_version: zod.string(),
             factor_rules: zod.array(
@@ -19304,8 +19284,8 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
               observation: zod.object({
                 id: zod.union([zod.string(), zod.null()]).optional(),
                 metric_key: zod.string(),
-                window_start: zod.string().date(),
-                window_end: zod.string().date(),
+                window_start: zod.iso.date(),
+                window_end: zod.iso.date(),
                 canonical_value: zod
                   .union([
                     zod
@@ -19391,15 +19371,15 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
                       ])
                       .optional(),
                   }),
-                  window_start: zod.string().date(),
-                  window_end: zod.string().date(),
+                  window_start: zod.iso.date(),
+                  window_end: zod.iso.date(),
                   period_state: zod.enum(['closed', 'current_partial']),
                   evaluator_version: zod.string(),
                 }),
                 scope_fingerprint: zod.string(),
                 evaluator_version: zod.string(),
-                calculated_at: zod.string().datetime({ offset: true }),
-                captured_at: zod.string().datetime({ offset: true }),
+                calculated_at: zod.iso.datetime({ offset: true }),
+                captured_at: zod.iso.datetime({ offset: true }),
                 derivation: zod
                   .union([
                     zod.object({
@@ -19473,8 +19453,8 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
             )
             .optional(),
           availability: zod.enum(['available', 'partial', 'unavailable']),
-          as_of: zod.string().date(),
-          captured_at: zod.string().datetime({ offset: true }),
+          as_of: zod.iso.date(),
+          captured_at: zod.iso.datetime({ offset: true }),
           source_record_key: zod.string(),
           source_revision: zod.string(),
           scope_payload: zod.object({
@@ -19485,7 +19465,7 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
             binding_revision: zod.number(),
             funding_account_id: zod.string(),
             currency: zod.string(),
-            as_of: zod.string().date(),
+            as_of: zod.iso.date(),
             evaluator_version: zod.string(),
           }),
           scope_fingerprint: zod.string(),
@@ -19494,8 +19474,8 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
         zod.null(),
       ])
       .optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   }),
   message: zod.string(),
   command_receipt: zod.object({
@@ -19512,7 +19492,7 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
     ]),
     payload_fingerprint: zod.string(),
     replayed: zod.boolean(),
-    completed_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.iso.datetime({ offset: true }),
   }),
 })
 
@@ -19522,7 +19502,7 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
 export const listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault = true
 
 export const ListSubscriptionsSubscriptionsGetQueryParams = zod.object({
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
   active_only: zod.boolean().default(listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault),
 })
 
@@ -19625,14 +19605,14 @@ export const CreateSubscriptionSubscriptionsPostBody = zod.object({
     .max(createSubscriptionSubscriptionsPostBodyCurrencyMax),
   schedule: zod.object({
     frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-    subscription_date: zod.string().date().optional(),
+    subscription_date: zod.iso.date().optional(),
     timezone: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMax),
   }),
   category_id: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
   tags: zod.array(zod.string()).optional(),
   auto_post: zod.boolean().default(createSubscriptionSubscriptionsPostBodyAutoPostDefault),
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
 })
 
 export const CreateSubscriptionSubscriptionsPostResponse = zod.object({
@@ -19695,9 +19675,9 @@ export const CreateSubscriptionSubscriptionsPostResponse = zod.object({
 export const listSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryActiveOnlyDefault = false
 
 export const ListSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryParams = zod.object({
-  start_date: zod.string().date(),
-  end_date: zod.string().date(),
-  as_of: zod.string().date(),
+  start_date: zod.iso.date(),
+  end_date: zod.iso.date(),
+  as_of: zod.iso.date(),
   active_only: zod
     .boolean()
     .default(listSubscriptionOccurrencesSubscriptionsOccurrencesGetQueryActiveOnlyDefault),
@@ -19736,7 +19716,7 @@ export const ReadSubscriptionsSummarySubscriptionsReadSummaryGetQueryParams = zo
   active_only: zod
     .boolean()
     .default(readSubscriptionsSummarySubscriptionsReadSummaryGetQueryActiveOnlyDefault),
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
 })
 
 export const ReadSubscriptionsSummarySubscriptionsReadSummaryGetHeader = zod.object({
@@ -19916,7 +19896,7 @@ export const UpdateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object
     .union([
       zod.object({
         frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-        subscription_date: zod.string().date().optional(),
+        subscription_date: zod.iso.date().optional(),
         timezone: zod
           .string()
           .min(1)
@@ -19927,7 +19907,7 @@ export const UpdateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object
     .optional(),
   active: zod.union([zod.boolean(), zod.null()]).optional(),
   expected_version: zod.number().min(1),
-  as_of: zod.string().date(),
+  as_of: zod.iso.date(),
 })
 
 export const UpdateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod.object({
@@ -20023,7 +20003,7 @@ export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetRe
         id: zod.string(),
         journal_entry_id: zod.string(),
         description: zod.string(),
-        date: zod.string().date(),
+        date: zod.iso.date(),
         amount: zod.string(),
         currency: zod.string(),
         kind: zod.enum(['adjustment', 'payment', 'fee']),
@@ -20162,9 +20142,9 @@ export const UpdateInstallmentInstallmentsInstallmentIdPatchBody = zod.object({
             .default(
               updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidDefault
             ),
-          start_date: zod.string().date(),
-          next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          start_date: zod.iso.date(),
+          next_due_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+          first_payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
           account_id: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -20406,9 +20386,9 @@ export const CreateInstallmentInstallmentsPostBody = zod
       .number()
       .min(createInstallmentInstallmentsPostBodyInstallmentsPaidMin)
       .default(createInstallmentInstallmentsPostBodyInstallmentsPaidDefault),
-    start_date: zod.string().date(),
-    next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    start_date: zod.iso.date(),
+    next_due_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+    first_payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -20549,9 +20529,9 @@ export const PreviewInstallmentInstallmentsPreviewPostBody = zod
       .number()
       .min(previewInstallmentInstallmentsPreviewPostBodyInstallmentsPaidMin)
       .default(previewInstallmentInstallmentsPreviewPostBodyInstallmentsPaidDefault),
-    start_date: zod.string().date(),
-    next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
-    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    start_date: zod.iso.date(),
+    next_due_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+    first_payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -20721,9 +20701,9 @@ export const PreviewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBody = 
             .default(
               previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneInstallmentsPaidDefault
             ),
-          start_date: zod.string().date(),
-          next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          start_date: zod.iso.date(),
+          next_due_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+          first_payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
           account_id: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -20858,7 +20838,7 @@ export const PayInstallmentInstallmentsInstallmentIdPayPostBody = zod.object({
     .string()
     .min(payInstallmentInstallmentsInstallmentIdPayPostBodyIdempotencyKeyMin)
     .max(payInstallmentInstallmentsInstallmentIdPayPostBodyIdempotencyKeyMax),
-  payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+  payment_date: zod.union([zod.iso.date(), zod.null()]).optional(),
 })
 
 export const payInstallmentInstallmentsInstallmentIdPayPostResponseIdempotentReplayDefault = false
@@ -20942,7 +20922,7 @@ export const PayInstallmentInstallmentsInstallmentIdPayPostResponse = zod.object
  * @summary Quant Position
  */
 export const QuantPositionQuantPositionGetQueryParams = zod.object({
-  as_of: zod.string().date().describe('Inclusive business date for the balance position'),
+  as_of: zod.iso.date().describe('Inclusive business date for the balance position'),
 })
 
 export const QuantPositionQuantPositionGetHeader = zod.object({
@@ -20951,7 +20931,7 @@ export const QuantPositionQuantPositionGetHeader = zod.object({
 
 export const QuantPositionQuantPositionGetResponse = zod
   .object({
-    as_of: zod.string().date(),
+    as_of: zod.iso.date(),
     net_worth: zod.union([zod.number(), zod.null()]),
     liquid_assets: zod.union([zod.number(), zod.null()]),
     reporting_currency: zod.string(),
@@ -20963,8 +20943,8 @@ export const QuantPositionQuantPositionGetResponse = zod
  * @summary Quant Overview Period
  */
 export const QuantOverviewPeriodQuantOverviewPeriodGetQueryParams = zod.object({
-  start_date: zod.string().date().describe('Inclusive Overview range start'),
-  end_date: zod.string().date().describe('Inclusive Overview range end'),
+  start_date: zod.iso.date().describe('Inclusive Overview range start'),
+  end_date: zod.iso.date().describe('Inclusive Overview range end'),
 })
 
 export const QuantOverviewPeriodQuantOverviewPeriodGetHeader = zod.object({
@@ -20973,17 +20953,17 @@ export const QuantOverviewPeriodQuantOverviewPeriodGetHeader = zod.object({
 
 export const QuantOverviewPeriodQuantOverviewPeriodGetResponse = zod
   .object({
-    start_date: zod.string().date(),
-    end_date: zod.string().date(),
-    previous_start_date: zod.string().date(),
-    previous_end_date: zod.string().date(),
+    start_date: zod.iso.date(),
+    end_date: zod.iso.date(),
+    previous_start_date: zod.iso.date(),
+    previous_end_date: zod.iso.date(),
     reporting_currency: zod.string(),
     position_granularity: zod.enum(['day', 'month']),
     flow_granularity: zod.enum(['day', 'month']),
     positions: zod.array(
       zod
         .object({
-          date: zod.string().date(),
+          date: zod.iso.date(),
           net_worth: zod.union([zod.number(), zod.null()]),
           liquid_assets: zod.union([zod.number(), zod.null()]),
         })
@@ -20992,8 +20972,8 @@ export const QuantOverviewPeriodQuantOverviewPeriodGetResponse = zod
     flows: zod.array(
       zod
         .object({
-          start_date: zod.string().date(),
-          end_date: zod.string().date(),
+          start_date: zod.iso.date(),
+          end_date: zod.iso.date(),
           income: zod.number(),
           expense: zod.number(),
           is_partial: zod.boolean(),
@@ -22157,7 +22137,7 @@ export const GlobalSearchSearchGlobalGetResponse = zod.object({
               zod.null(),
             ])
             .optional(),
-          updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+          updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
           score: zod.number().min(globalSearchSearchGlobalGetResponseGroupsItemItemsItemScoreMin),
         })
       ),
@@ -22195,7 +22175,7 @@ export const GetProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetR
         getProposalApprovalPreferencesAgentsProposalApprovalPreferencesGetResponseModeDefault
       ),
     grant_id: zod.union([zod.string(), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
 
 /**
@@ -22219,7 +22199,7 @@ export const SetProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutR
         setProposalApprovalPreferencesAgentsProposalApprovalPreferencesPutResponseModeDefault
       ),
     grant_id: zod.union([zod.string(), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
 
 /**
@@ -23021,7 +23001,7 @@ export const UpdateSessionOrganizationAgentsSessionsSessionIdOrganizationPutResp
     session_id: zod.string(),
     is_pinned: zod.boolean(),
     is_archived: zod.boolean(),
-    archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    archived_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   })
   .describe('Persisted list organization for one owner-scoped session.')
 
@@ -23165,7 +23145,7 @@ export const GetRunAccountingBarrierAgentsRunsRunIdAccountingBarrierGetResponse 
           .describe('Payload-free completion counts for one run-accounting job kind.')
       )
       .optional(),
-    updated_at: zod.string().datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   })
   .describe('Owner-scoped post-terminal accounting and quiescence projection.')
 
@@ -23485,7 +23465,7 @@ export const GetInteractionPosthocVerificationAgentsSessionsSessionIdInteraction
         ),
       })
       .describe('Persisted result plane; the generation attribution remains immutable.'),
-    verified_at: zod.string().datetime({ offset: true }),
+    verified_at: zod.iso.datetime({ offset: true }),
   })
 
 /**
@@ -23668,7 +23648,7 @@ export const VerifyInteractionSnapshotAgentsSessionsSessionIdInteractionsInterac
         ),
       })
       .describe('Persisted result plane; the generation attribution remains immutable.'),
-    verified_at: zod.string().datetime({ offset: true }),
+    verified_at: zod.iso.datetime({ offset: true }),
   })
 
 /**
@@ -23896,15 +23876,15 @@ export const overviewInsightsAutomationsInsightsGetResponseDailyTransactionsItem
 export const OverviewInsightsAutomationsInsightsGetResponse = zod.object({
   timezone: zod.string(),
   budget: zod.object({
-    automation_id: zod.string().uuid(),
+    automation_id: zod.uuid(),
     automation_status: zod.union([zod.string(), zod.null()]).optional(),
     items: zod.array(
       zod.object({
         date: zod.string(),
         title: zod.union([zod.string(), zod.null()]).optional(),
         text: zod.union([zod.string(), zod.null()]).optional(),
-        generated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-        run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        generated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+        run_id: zod.union([zod.uuid(), zod.null()]).optional(),
         status: zod
           .enum(['ready', 'refreshing', 'failed', 'empty'])
           .default(overviewInsightsAutomationsInsightsGetResponseBudgetItemsItemStatusDefault),
@@ -23915,15 +23895,15 @@ export const OverviewInsightsAutomationsInsightsGetResponse = zod.object({
     ),
   }),
   daily_transactions: zod.object({
-    automation_id: zod.string().uuid(),
+    automation_id: zod.uuid(),
     automation_status: zod.union([zod.string(), zod.null()]).optional(),
     items: zod.array(
       zod.object({
         date: zod.string(),
         title: zod.union([zod.string(), zod.null()]).optional(),
         text: zod.union([zod.string(), zod.null()]).optional(),
-        generated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-        run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        generated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+        run_id: zod.union([zod.uuid(), zod.null()]).optional(),
         status: zod
           .enum(['ready', 'refreshing', 'failed', 'empty'])
           .default(
@@ -24086,7 +24066,7 @@ export const createAutomationAutomationsPostResponseGrantsItemToolNameMax = 255
 export const createAutomationAutomationsPostResponseGrantsItemActionsMax = 1
 
 export const CreateAutomationAutomationsPostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
@@ -24152,11 +24132,11 @@ export const CreateAutomationAutomationsPostResponse = zod.object({
     })
   ),
   version: zod.number(),
-  next_run_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+  next_run_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
   consecutive_failures: zod.number(),
   pause_reason: zod.union([zod.string(), zod.null()]),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   trigger_summary: zod.string(),
 })
 
@@ -24186,7 +24166,7 @@ export const listAutomationsAutomationsGetResponseAutomationsItemGrantsItemActio
 export const ListAutomationsAutomationsGetResponse = zod.object({
   automations: zod.array(
     zod.object({
-      id: zod.string().uuid(),
+      id: zod.uuid(),
       user_id: zod.string(),
       name: zod.string(),
       instruction: zod.string(),
@@ -24264,11 +24244,11 @@ export const ListAutomationsAutomationsGetResponse = zod.object({
         })
       ),
       version: zod.number(),
-      next_run_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+      next_run_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
       consecutive_failures: zod.number(),
       pause_reason: zod.union([zod.string(), zod.null()]),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
       trigger_summary: zod.string(),
     })
   ),
@@ -24328,7 +24308,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
   .object({
     automations: zod.array(
       zod.object({
-        id: zod.string().uuid(),
+        id: zod.uuid(),
         user_id: zod.string(),
         name: zod.string(),
         instruction: zod.string(),
@@ -24420,18 +24400,18 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
           })
         ),
         version: zod.number(),
-        next_run_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+        next_run_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
         consecutive_failures: zod.number(),
         pause_reason: zod.union([zod.string(), zod.null()]),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
+        created_at: zod.iso.datetime({ offset: true }),
+        updated_at: zod.iso.datetime({ offset: true }),
         trigger_summary: zod.string(),
       })
     ),
     runs: zod.array(
       zod.object({
-        id: zod.string().uuid(),
-        automation_id: zod.string().uuid(),
+        id: zod.uuid(),
+        automation_id: zod.uuid(),
         user_id: zod.string(),
         trigger: zod.enum(['scheduled', 'event', 'manual']),
         status: zod.enum([
@@ -24442,7 +24422,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
           'failed',
           'cancelled',
         ]),
-        scheduled_for: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+        scheduled_for: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
         attempt_count: zod.number(),
         coalesced_count: zod.number(),
         read_state: zod.union([
@@ -24641,8 +24621,8 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
         attempts: zod
           .array(
             zod.object({
-              id: zod.string().uuid(),
-              run_id: zod.string().uuid(),
+              id: zod.uuid(),
+              run_id: zod.uuid(),
               attempt_no: zod.number(),
               chat_run_id: zod.string(),
               session_id: zod.string(),
@@ -24650,11 +24630,11 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
               error: zod.union([zod.string(), zod.null()]),
               memory_status: zod.enum(['pending', 'staged', 'appended', 'failed']),
               memory_error: zod.union([zod.string(), zod.null()]),
-              memory_entry_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-              started_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-              completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-              created_at: zod.string().datetime({ offset: true }),
-              updated_at: zod.string().datetime({ offset: true }),
+              memory_entry_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+              started_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+              completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+              created_at: zod.iso.datetime({ offset: true }),
+              updated_at: zod.iso.datetime({ offset: true }),
             })
           )
           .optional(),
@@ -24697,8 +24677,8 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
             zod.null(),
           ])
           .optional(),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
+        created_at: zod.iso.datetime({ offset: true }),
+        updated_at: zod.iso.datetime({ offset: true }),
       })
     ),
   })
@@ -24779,7 +24759,7 @@ export const ImproveAutomationInstructionAutomationsInstructionsImprovePostRespo
  * @summary Get Automation
  */
 export const GetAutomationAutomationsAutomationIdGetParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const GetAutomationAutomationsAutomationIdGetHeader = zod.object({
@@ -24803,7 +24783,7 @@ export const getAutomationAutomationsAutomationIdGetResponseGrantsItemToolNameMa
 export const getAutomationAutomationsAutomationIdGetResponseGrantsItemActionsMax = 1
 
 export const GetAutomationAutomationsAutomationIdGetResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
@@ -24873,11 +24853,11 @@ export const GetAutomationAutomationsAutomationIdGetResponse = zod.object({
     })
   ),
   version: zod.number(),
-  next_run_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+  next_run_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
   consecutive_failures: zod.number(),
   pause_reason: zod.union([zod.string(), zod.null()]),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   trigger_summary: zod.string(),
 })
 
@@ -24885,7 +24865,7 @@ export const GetAutomationAutomationsAutomationIdGetResponse = zod.object({
  * @summary Update Automation
  */
 export const UpdateAutomationAutomationsAutomationIdPatchParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const UpdateAutomationAutomationsAutomationIdPatchHeader = zod.object({
@@ -25012,7 +24992,7 @@ export const updateAutomationAutomationsAutomationIdPatchResponseGrantsItemToolN
 export const updateAutomationAutomationsAutomationIdPatchResponseGrantsItemActionsMax = 1
 
 export const UpdateAutomationAutomationsAutomationIdPatchResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
@@ -25086,11 +25066,11 @@ export const UpdateAutomationAutomationsAutomationIdPatchResponse = zod.object({
     })
   ),
   version: zod.number(),
-  next_run_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+  next_run_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
   consecutive_failures: zod.number(),
   pause_reason: zod.union([zod.string(), zod.null()]),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   trigger_summary: zod.string(),
 })
 
@@ -25098,7 +25078,7 @@ export const UpdateAutomationAutomationsAutomationIdPatchResponse = zod.object({
  * @summary Delete Automation
  */
 export const DeleteAutomationAutomationsAutomationIdDeleteParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const DeleteAutomationAutomationsAutomationIdDeleteHeader = zod.object({
@@ -25111,7 +25091,7 @@ export const DeleteAutomationAutomationsAutomationIdDeleteResponse = zod.void()
  * @summary Get Automation Memory
  */
 export const GetAutomationMemoryAutomationsAutomationIdMemoryGetParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const GetAutomationMemoryAutomationsAutomationIdMemoryGetHeader = zod.object({
@@ -25119,7 +25099,7 @@ export const GetAutomationMemoryAutomationsAutomationIdMemoryGetHeader = zod.obj
 })
 
 export const GetAutomationMemoryAutomationsAutomationIdMemoryGetResponse = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
   content: zod.string(),
 })
 
@@ -25127,7 +25107,7 @@ export const GetAutomationMemoryAutomationsAutomationIdMemoryGetResponse = zod.o
  * @summary Reset Automation Memory
  */
 export const ResetAutomationMemoryAutomationsAutomationIdMemoryResetPostParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const ResetAutomationMemoryAutomationsAutomationIdMemoryResetPostHeader = zod.object({
@@ -25135,7 +25115,7 @@ export const ResetAutomationMemoryAutomationsAutomationIdMemoryResetPostHeader =
 })
 
 export const ResetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
   content: zod.string(),
 })
 
@@ -25143,7 +25123,7 @@ export const ResetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse
  * @summary Run Automation Now
  */
 export const RunAutomationNowAutomationsAutomationIdRunNowPostParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const RunAutomationNowAutomationsAutomationIdRunNowPostHeader = zod.object({
@@ -25177,12 +25157,12 @@ export const runAutomationNowAutomationsAutomationIdRunNowPostResponseResultOneD
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseResultOneDocumentDigestMax = 64
 
 export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.object({
-  id: zod.string().uuid(),
-  automation_id: zod.string().uuid(),
+  id: zod.uuid(),
+  automation_id: zod.uuid(),
   user_id: zod.string(),
   trigger: zod.enum(['scheduled', 'event', 'manual']),
   status: zod.enum(['queued', 'running', 'needs_approval', 'succeeded', 'failed', 'cancelled']),
-  scheduled_for: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+  scheduled_for: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
   attempt_count: zod.number(),
   coalesced_count: zod.number(),
   read_state: zod.union([
@@ -25375,8 +25355,8 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
   attempts: zod
     .array(
       zod.object({
-        id: zod.string().uuid(),
-        run_id: zod.string().uuid(),
+        id: zod.uuid(),
+        run_id: zod.uuid(),
         attempt_no: zod.number(),
         chat_run_id: zod.string(),
         session_id: zod.string(),
@@ -25384,11 +25364,11 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
         error: zod.union([zod.string(), zod.null()]),
         memory_status: zod.enum(['pending', 'staged', 'appended', 'failed']),
         memory_error: zod.union([zod.string(), zod.null()]),
-        memory_entry_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-        started_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-        completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
+        memory_entry_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        started_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        created_at: zod.iso.datetime({ offset: true }),
+        updated_at: zod.iso.datetime({ offset: true }),
       })
     )
     .optional(),
@@ -25423,15 +25403,15 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
       zod.null(),
     ])
     .optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Pause Automation
  */
 export const PauseAutomationAutomationsAutomationIdPausePostParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const PauseAutomationAutomationsAutomationIdPausePostHeader = zod.object({
@@ -25455,7 +25435,7 @@ export const pauseAutomationAutomationsAutomationIdPausePostResponseGrantsItemTo
 export const pauseAutomationAutomationsAutomationIdPausePostResponseGrantsItemActionsMax = 1
 
 export const PauseAutomationAutomationsAutomationIdPausePostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
@@ -25533,11 +25513,11 @@ export const PauseAutomationAutomationsAutomationIdPausePostResponse = zod.objec
     })
   ),
   version: zod.number(),
-  next_run_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+  next_run_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
   consecutive_failures: zod.number(),
   pause_reason: zod.union([zod.string(), zod.null()]),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   trigger_summary: zod.string(),
 })
 
@@ -25545,7 +25525,7 @@ export const PauseAutomationAutomationsAutomationIdPausePostResponse = zod.objec
  * @summary Resume Automation
  */
 export const ResumeAutomationAutomationsAutomationIdResumePostParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const ResumeAutomationAutomationsAutomationIdResumePostHeader = zod.object({
@@ -25569,7 +25549,7 @@ export const resumeAutomationAutomationsAutomationIdResumePostResponseGrantsItem
 export const resumeAutomationAutomationsAutomationIdResumePostResponseGrantsItemActionsMax = 1
 
 export const ResumeAutomationAutomationsAutomationIdResumePostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   user_id: zod.string(),
   name: zod.string(),
   instruction: zod.string(),
@@ -25647,11 +25627,11 @@ export const ResumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
     })
   ),
   version: zod.number(),
-  next_run_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+  next_run_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
   consecutive_failures: zod.number(),
   pause_reason: zod.union([zod.string(), zod.null()]),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   trigger_summary: zod.string(),
 })
 
@@ -25659,11 +25639,11 @@ export const ResumeAutomationAutomationsAutomationIdResumePostResponse = zod.obj
  * @summary List Automation Runs
  */
 export const ListAutomationRunsAutomationsAutomationIdRunsGetParams = zod.object({
-  automation_id: zod.string().uuid(),
+  automation_id: zod.uuid(),
 })
 
 export const ListAutomationRunsAutomationsAutomationIdRunsGetQueryParams = zod.object({
-  run_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  run_id: zod.union([zod.uuid(), zod.null()]).optional(),
 })
 
 export const ListAutomationRunsAutomationsAutomationIdRunsGetHeader = zod.object({
@@ -25699,12 +25679,12 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemRes
 export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.object({
   runs: zod.array(
     zod.object({
-      id: zod.string().uuid(),
-      automation_id: zod.string().uuid(),
+      id: zod.uuid(),
+      automation_id: zod.uuid(),
       user_id: zod.string(),
       trigger: zod.enum(['scheduled', 'event', 'manual']),
       status: zod.enum(['queued', 'running', 'needs_approval', 'succeeded', 'failed', 'cancelled']),
-      scheduled_for: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+      scheduled_for: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
       attempt_count: zod.number(),
       coalesced_count: zod.number(),
       read_state: zod.union([
@@ -25899,8 +25879,8 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
       attempts: zod
         .array(
           zod.object({
-            id: zod.string().uuid(),
-            run_id: zod.string().uuid(),
+            id: zod.uuid(),
+            run_id: zod.uuid(),
             attempt_no: zod.number(),
             chat_run_id: zod.string(),
             session_id: zod.string(),
@@ -25908,11 +25888,11 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
             error: zod.union([zod.string(), zod.null()]),
             memory_status: zod.enum(['pending', 'staged', 'appended', 'failed']),
             memory_error: zod.union([zod.string(), zod.null()]),
-            memory_entry_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-            started_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-            completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-            created_at: zod.string().datetime({ offset: true }),
-            updated_at: zod.string().datetime({ offset: true }),
+            memory_entry_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+            started_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+            completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+            created_at: zod.iso.datetime({ offset: true }),
+            updated_at: zod.iso.datetime({ offset: true }),
           })
         )
         .optional(),
@@ -25955,8 +25935,8 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
           zod.null(),
         ])
         .optional(),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
     })
   ),
   total: zod.number(),
@@ -25983,7 +25963,7 @@ export const listFinancialMissionsFinancialMissionsGetQueryLimitDefault = 20
 export const listFinancialMissionsFinancialMissionsGetQueryLimitMax = 100
 
 export const ListFinancialMissionsFinancialMissionsGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  ledger_id: zod.union([zod.uuid(), zod.null()]).optional(),
   status: zod
     .union([
       zod.array(zod.enum(['active', 'blocked', 'completed', 'failed', 'cancelled'])),
@@ -26035,9 +26015,9 @@ export const listFinancialMissionsFinancialMissionsGetResponseHasMoreDefault = f
 export const ListFinancialMissionsFinancialMissionsGetResponse = zod.object({
   missions: zod.array(
     zod.object({
-      id: zod.string().uuid(),
+      id: zod.uuid(),
       user_id: zod.string(),
-      ledger_id: zod.string().uuid(),
+      ledger_id: zod.uuid(),
       origin_session_id: zod.union([zod.string(), zod.null()]),
       objective: zod.string(),
       acceptance_clauses: zod.array(
@@ -26157,11 +26137,11 @@ export const ListFinancialMissionsFinancialMissionsGetResponse = zod.object({
       active_ledger_revision: zod.union([zod.number(), zod.null()]),
       token_budget: zod.union([zod.number(), zod.null()]),
       tokens_used: zod.number(),
-      deadline_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+      deadline_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
       version: zod.number(),
-      completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
     })
   ),
   next_cursor: zod.union([zod.string(), zod.null()]).optional(),
@@ -26218,9 +26198,9 @@ export const GetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetR
   [
     zod
       .object({
-        id: zod.string().uuid(),
+        id: zod.uuid(),
         user_id: zod.string(),
-        ledger_id: zod.string().uuid(),
+        ledger_id: zod.uuid(),
         origin_session_id: zod.union([zod.string(), zod.null()]),
         objective: zod.string(),
         acceptance_clauses: zod.array(
@@ -26340,16 +26320,16 @@ export const GetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetR
         active_ledger_revision: zod.union([zod.number(), zod.null()]),
         token_budget: zod.union([zod.number(), zod.null()]),
         tokens_used: zod.number(),
-        deadline_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+        deadline_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
         version: zod.number(),
-        completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
+        completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+        created_at: zod.iso.datetime({ offset: true }),
+        updated_at: zod.iso.datetime({ offset: true }),
         nodes: zod
           .array(
             zod.object({
-              id: zod.string().uuid(),
-              mission_id: zod.string().uuid(),
+              id: zod.uuid(),
+              mission_id: zod.uuid(),
               user_id: zod.string(),
               node_key: zod.string(),
               kind: zod.string(),
@@ -26364,8 +26344,8 @@ export const GetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetR
               executed_ledger_revision: zod.union([zod.number(), zod.null()]),
               output_fingerprint: zod.union([zod.string(), zod.null()]),
               last_error: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]),
-              created_at: zod.string().datetime({ offset: true }),
-              updated_at: zod.string().datetime({ offset: true }),
+              created_at: zod.iso.datetime({ offset: true }),
+              updated_at: zod.iso.datetime({ offset: true }),
               effective_state: zod.enum([
                 'pending',
                 'ready',
@@ -26384,11 +26364,11 @@ export const GetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetR
         edges: zod
           .array(
             zod.object({
-              mission_id: zod.string().uuid(),
+              mission_id: zod.uuid(),
               user_id: zod.string(),
-              prerequisite_node_id: zod.string().uuid(),
-              dependent_node_id: zod.string().uuid(),
-              created_at: zod.string().datetime({ offset: true }),
+              prerequisite_node_id: zod.uuid(),
+              dependent_node_id: zod.uuid(),
+              created_at: zod.iso.datetime({ offset: true }),
             })
           )
           .default(
@@ -26397,18 +26377,18 @@ export const GetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetR
         resources: zod
           .array(
             zod.object({
-              id: zod.string().uuid(),
-              mission_id: zod.string().uuid(),
+              id: zod.uuid(),
+              mission_id: zod.uuid(),
               user_id: zod.string(),
-              node_id: zod.union([zod.string().uuid(), zod.null()]),
+              node_id: zod.union([zod.uuid(), zod.null()]),
               kind: zod.enum(['decision', 'finding', 'evidence_link', 'artifact', 'deliverable']),
               resource_key: zod.string(),
               payload: zod.record(zod.string(), zod.unknown()),
               content_hash: zod.string(),
               created_version: zod.number(),
               updated_version: zod.number(),
-              created_at: zod.string().datetime({ offset: true }),
-              updated_at: zod.string().datetime({ offset: true }),
+              created_at: zod.iso.datetime({ offset: true }),
+              updated_at: zod.iso.datetime({ offset: true }),
             })
           )
           .default(
@@ -26424,7 +26404,7 @@ export const GetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetR
  * @summary Get Financial Mission Events
  */
 export const GetFinancialMissionEventsFinancialMissionsMissionIdEventsGetParams = zod.object({
-  mission_id: zod.string().uuid(),
+  mission_id: zod.uuid(),
 })
 
 export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryAfterSeqDefault = 0
@@ -26459,7 +26439,7 @@ export const GetFinancialMissionEventsFinancialMissionsMissionIdEventsGetRespons
   events: zod.array(
     zod.object({
       global_seq: zod.number(),
-      mission_id: zod.string().uuid(),
+      mission_id: zod.uuid(),
       seq: zod.number(),
       event_type: zod.enum([
         'mission_created',
@@ -26479,7 +26459,7 @@ export const GetFinancialMissionEventsFinancialMissionsMissionIdEventsGetRespons
           getFinancialMissionEventsFinancialMissionsMissionIdEventsGetResponseEventsItemCommandHashRegExp
         ),
       payload: zod.record(zod.string(), zod.unknown()),
-      created_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
     })
   ),
   next_after_seq: zod
@@ -26494,7 +26474,7 @@ export const GetFinancialMissionEventsFinancialMissionsMissionIdEventsGetRespons
  * @summary Get Financial Mission
  */
 export const GetFinancialMissionFinancialMissionsMissionIdGetParams = zod.object({
-  mission_id: zod.string().uuid(),
+  mission_id: zod.uuid(),
 })
 
 export const GetFinancialMissionFinancialMissionsMissionIdGetHeader = zod.object({
@@ -26535,9 +26515,9 @@ export const getFinancialMissionFinancialMissionsMissionIdGetResponseResourcesDe
 
 export const GetFinancialMissionFinancialMissionsMissionIdGetResponse = zod
   .object({
-    id: zod.string().uuid(),
+    id: zod.uuid(),
     user_id: zod.string(),
-    ledger_id: zod.string().uuid(),
+    ledger_id: zod.uuid(),
     origin_session_id: zod.union([zod.string(), zod.null()]),
     objective: zod.string(),
     acceptance_clauses: zod.array(
@@ -26657,16 +26637,16 @@ export const GetFinancialMissionFinancialMissionsMissionIdGetResponse = zod
     active_ledger_revision: zod.union([zod.number(), zod.null()]),
     token_budget: zod.union([zod.number(), zod.null()]),
     tokens_used: zod.number(),
-    deadline_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+    deadline_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     version: zod.number(),
-    completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
     nodes: zod
       .array(
         zod.object({
-          id: zod.string().uuid(),
-          mission_id: zod.string().uuid(),
+          id: zod.uuid(),
+          mission_id: zod.uuid(),
           user_id: zod.string(),
           node_key: zod.string(),
           kind: zod.string(),
@@ -26681,8 +26661,8 @@ export const GetFinancialMissionFinancialMissionsMissionIdGetResponse = zod
           executed_ledger_revision: zod.union([zod.number(), zod.null()]),
           output_fingerprint: zod.union([zod.string(), zod.null()]),
           last_error: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]),
-          created_at: zod.string().datetime({ offset: true }),
-          updated_at: zod.string().datetime({ offset: true }),
+          created_at: zod.iso.datetime({ offset: true }),
+          updated_at: zod.iso.datetime({ offset: true }),
           effective_state: zod.enum([
             'pending',
             'ready',
@@ -26699,29 +26679,29 @@ export const GetFinancialMissionFinancialMissionsMissionIdGetResponse = zod
     edges: zod
       .array(
         zod.object({
-          mission_id: zod.string().uuid(),
+          mission_id: zod.uuid(),
           user_id: zod.string(),
-          prerequisite_node_id: zod.string().uuid(),
-          dependent_node_id: zod.string().uuid(),
-          created_at: zod.string().datetime({ offset: true }),
+          prerequisite_node_id: zod.uuid(),
+          dependent_node_id: zod.uuid(),
+          created_at: zod.iso.datetime({ offset: true }),
         })
       )
       .default(getFinancialMissionFinancialMissionsMissionIdGetResponseEdgesDefault),
     resources: zod
       .array(
         zod.object({
-          id: zod.string().uuid(),
-          mission_id: zod.string().uuid(),
+          id: zod.uuid(),
+          mission_id: zod.uuid(),
           user_id: zod.string(),
-          node_id: zod.union([zod.string().uuid(), zod.null()]),
+          node_id: zod.union([zod.uuid(), zod.null()]),
           kind: zod.enum(['decision', 'finding', 'evidence_link', 'artifact', 'deliverable']),
           resource_key: zod.string(),
           payload: zod.record(zod.string(), zod.unknown()),
           content_hash: zod.string(),
           created_version: zod.number(),
           updated_version: zod.number(),
-          created_at: zod.string().datetime({ offset: true }),
-          updated_at: zod.string().datetime({ offset: true }),
+          created_at: zod.iso.datetime({ offset: true }),
+          updated_at: zod.iso.datetime({ offset: true }),
         })
       )
       .default(getFinancialMissionFinancialMissionsMissionIdGetResponseResourcesDefault),
@@ -26903,9 +26883,9 @@ export const GetOnboardingStateOnboardingStateGetResponse = zod.object({
   ]),
   version: zod.number().min(getOnboardingStateOnboardingStateGetResponseVersionMin),
   draft: zod.record(zod.string(), zod.unknown()),
-  created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -26941,9 +26921,9 @@ export const StartOnboardingOnboardingStartPostResponse = zod.object({
   ]),
   version: zod.number().min(startOnboardingOnboardingStartPostResponseVersionMin),
   draft: zod.record(zod.string(), zod.unknown()),
-  created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -27001,9 +26981,9 @@ export const ReplaceOnboardingDraftOnboardingDraftPutResponse = zod.object({
   ]),
   version: zod.number().min(replaceOnboardingDraftOnboardingDraftPutResponseVersionMin),
   draft: zod.record(zod.string(), zod.unknown()),
-  created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-  completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+  completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -27048,9 +27028,9 @@ export const CompleteOnboardingOnboardingCompletePostResponse = zod.object({
     ]),
     version: zod.number().min(completeOnboardingOnboardingCompletePostResponseStateVersionMin),
     draft: zod.record(zod.string(), zod.unknown()),
-    created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
-    completed_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+    created_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    updated_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
+    completed_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]).optional(),
     completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
     initial_health_snapshot: zod
       .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -27290,7 +27270,7 @@ export const uploadCsvImportsCsvPostResponseRecurringCandidatesItemTwoDetailsSta
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const UploadCsvImportsCsvPostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -27466,7 +27446,7 @@ export const UploadCsvImportsCsvPostResponse = zod.object({
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -27629,8 +27609,8 @@ export const UploadCsvImportsCsvPostResponse = zod.object({
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -27638,7 +27618,7 @@ export const UploadCsvImportsCsvPostResponse = zod.object({
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
@@ -27682,7 +27662,7 @@ export const listCsvImportsImportsGetResponseRecurringCandidatesItemTwoDetailsSt
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const ListCsvImportsImportsGetResponseItem = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -27858,7 +27838,7 @@ export const ListCsvImportsImportsGetResponseItem = zod.object({
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -28021,8 +28001,8 @@ export const ListCsvImportsImportsGetResponseItem = zod.object({
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -28030,7 +28010,7 @@ export const ListCsvImportsImportsGetResponseItem = zod.object({
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 export const ListCsvImportsImportsGetResponse = zod.array(ListCsvImportsImportsGetResponseItem)
 
@@ -28038,7 +28018,7 @@ export const ListCsvImportsImportsGetResponse = zod.array(ListCsvImportsImportsG
  * @summary Get Csv Import
  */
 export const GetCsvImportImportsSessionIdGetParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const GetCsvImportImportsSessionIdGetHeader = zod.object({
@@ -28068,7 +28048,7 @@ export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemTwoDe
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const GetCsvImportImportsSessionIdGetResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -28244,7 +28224,7 @@ export const GetCsvImportImportsSessionIdGetResponse = zod.object({
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -28407,8 +28387,8 @@ export const GetCsvImportImportsSessionIdGetResponse = zod.object({
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -28416,14 +28396,14 @@ export const GetCsvImportImportsSessionIdGetResponse = zod.object({
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Delete Csv Import
  */
 export const DeleteCsvImportImportsSessionIdDeleteParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const DeleteCsvImportImportsSessionIdDeleteHeader = zod.object({
@@ -28436,7 +28416,7 @@ export const DeleteCsvImportImportsSessionIdDeleteResponse = zod.void()
  * @summary List Csv Import Rows
  */
 export const ListCsvImportRowsImportsSessionIdRowsGetParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const listCsvImportRowsImportsSessionIdRowsGetQueryPageDefault = 1
@@ -28467,8 +28447,8 @@ export const ListCsvImportRowsImportsSessionIdRowsGetQueryParams = zod.object({
     .default(listCsvImportRowsImportsSessionIdRowsGetQueryRecurringOnlyDefault),
   transaction_type: zod.union([zod.enum(['expense', 'income', 'transfer']), zod.null()]).optional(),
   confidence: zod.union([zod.enum(['high', 'medium', 'low']), zod.null()]).optional(),
-  account_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
-  category_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  account_id: zod.union([zod.uuid(), zod.null()]).optional(),
+  category_id: zod.union([zod.uuid(), zod.null()]).optional(),
 })
 
 export const ListCsvImportRowsImportsSessionIdRowsGetHeader = zod.object({
@@ -28525,7 +28505,7 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestion
 export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
   items: zod.array(
     zod.object({
-      id: zod.string().uuid(),
+      id: zod.uuid(),
       row_number: zod.number(),
       date: zod.union([zod.string(), zod.null()]),
       description: zod.union([zod.string(), zod.null()]),
@@ -28617,7 +28597,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                   .union([
                     zod.object({
                       frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                      subscription_date: zod.string().date().optional(),
+                      subscription_date: zod.iso.date().optional(),
                       timezone: zod
                         .string()
                         .min(1)
@@ -28913,9 +28893,9 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
       suggestions: zod
         .array(
           zod.object({
-            id: zod.string().uuid(),
-            run_id: zod.string().uuid(),
-            row_id: zod.union([zod.string().uuid(), zod.null()]),
+            id: zod.uuid(),
+            run_id: zod.uuid(),
+            row_id: zod.union([zod.uuid(), zod.null()]),
             capability_id: zod.enum([
               'mapping_parser',
               'source_account_currency',
@@ -28936,7 +28916,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                 'duplicate_match',
                 'recurring_candidate',
               ]),
-              row_ids: zod.array(zod.string().uuid()),
+              row_ids: zod.array(zod.uuid()),
               target_id: zod.union([zod.string(), zod.null()]),
             }),
             action: zod.union([
@@ -29030,7 +29010,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                         .union([
                           zod.object({
                             frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                            subscription_date: zod.string().date().optional(),
+                            subscription_date: zod.iso.date().optional(),
                             timezone: zod
                               .string()
                               .min(1)
@@ -29159,7 +29139,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                   assignments: zod
                     .array(
                       zod.object({
-                        row_id: zod.string().uuid(),
+                        row_id: zod.uuid(),
                         field: zod.enum(['account', 'counter_account', 'category']),
                         source_value: zod.string().min(1),
                         entity: zod.union([
@@ -29271,7 +29251,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
  * @summary Get Csv Import Rows Batch
  */
 export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostHeader = zod.object({
@@ -29282,7 +29262,7 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostBodyRowIdsMax = 5
 
 export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostBody = zod.object({
   row_ids: zod
-    .array(zod.string().uuid())
+    .array(zod.uuid())
     .min(1)
     .max(getCsvImportRowsBatchImportsSessionIdRowsBatchPostBodyRowIdsMax),
 })
@@ -29335,7 +29315,7 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestio
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionOneEightAssignmentsItemEntityTwoPaymentDueDayOneMax = 31
 
 export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   row_number: zod.number(),
   date: zod.union([zod.string(), zod.null()]),
   description: zod.union([zod.string(), zod.null()]),
@@ -29427,7 +29407,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
               .union([
                 zod.object({
                   frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                  subscription_date: zod.string().date().optional(),
+                  subscription_date: zod.iso.date().optional(),
                   timezone: zod
                     .string()
                     .min(1)
@@ -29723,9 +29703,9 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
   suggestions: zod
     .array(
       zod.object({
-        id: zod.string().uuid(),
-        run_id: zod.string().uuid(),
-        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        id: zod.uuid(),
+        run_id: zod.uuid(),
+        row_id: zod.union([zod.uuid(), zod.null()]),
         capability_id: zod.enum([
           'mapping_parser',
           'source_account_currency',
@@ -29740,7 +29720,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
         ]),
         scope: zod.object({
           kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
-          row_ids: zod.array(zod.string().uuid()),
+          row_ids: zod.array(zod.uuid()),
           target_id: zod.union([zod.string(), zod.null()]),
         }),
         action: zod.union([
@@ -29834,7 +29814,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                     .union([
                       zod.object({
                         frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                        subscription_date: zod.string().date().optional(),
+                        subscription_date: zod.iso.date().optional(),
                         timezone: zod
                           .string()
                           .min(1)
@@ -29963,7 +29943,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
               assignments: zod
                 .array(
                   zod.object({
-                    row_id: zod.string().uuid(),
+                    row_id: zod.uuid(),
                     field: zod.enum(['account', 'counter_account', 'category']),
                     source_value: zod.string().min(1),
                     entity: zod.union([
@@ -30069,8 +30049,8 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponse = zod.ar
  * @summary Get Csv Import Row
  */
 export const GetCsvImportRowImportsSessionIdRowsRowIdGetParams = zod.object({
-  session_id: zod.string().uuid(),
-  row_id: zod.string().uuid(),
+  session_id: zod.uuid(),
+  row_id: zod.uuid(),
 })
 
 export const GetCsvImportRowImportsSessionIdRowsRowIdGetHeader = zod.object({
@@ -30125,7 +30105,7 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemA
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionOneEightAssignmentsItemEntityTwoPaymentDueDayOneMax = 31
 
 export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   row_number: zod.number(),
   date: zod.union([zod.string(), zod.null()]),
   description: zod.union([zod.string(), zod.null()]),
@@ -30217,7 +30197,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
               .union([
                 zod.object({
                   frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                  subscription_date: zod.string().date().optional(),
+                  subscription_date: zod.iso.date().optional(),
                   timezone: zod
                     .string()
                     .min(1)
@@ -30513,9 +30493,9 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
   suggestions: zod
     .array(
       zod.object({
-        id: zod.string().uuid(),
-        run_id: zod.string().uuid(),
-        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        id: zod.uuid(),
+        run_id: zod.uuid(),
+        row_id: zod.union([zod.uuid(), zod.null()]),
         capability_id: zod.enum([
           'mapping_parser',
           'source_account_currency',
@@ -30530,7 +30510,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
         ]),
         scope: zod.object({
           kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
-          row_ids: zod.array(zod.string().uuid()),
+          row_ids: zod.array(zod.uuid()),
           target_id: zod.union([zod.string(), zod.null()]),
         }),
         action: zod.union([
@@ -30624,7 +30604,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                     .union([
                       zod.object({
                         frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                        subscription_date: zod.string().date().optional(),
+                        subscription_date: zod.iso.date().optional(),
                         timezone: zod
                           .string()
                           .min(1)
@@ -30753,7 +30733,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
               assignments: zod
                 .array(
                   zod.object({
-                    row_id: zod.string().uuid(),
+                    row_id: zod.uuid(),
                     field: zod.enum(['account', 'counter_account', 'category']),
                     source_value: zod.string().min(1),
                     entity: zod.union([
@@ -30856,8 +30836,8 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
  * @summary Update Csv Import Row
  */
 export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchParams = zod.object({
-  session_id: zod.string().uuid(),
-  row_id: zod.string().uuid(),
+  session_id: zod.uuid(),
+  row_id: zod.uuid(),
 })
 
 export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchHeader = zod.object({
@@ -30909,7 +30889,7 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCa
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -31091,7 +31071,7 @@ export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -31254,8 +31234,8 @@ export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -31263,14 +31243,14 @@ export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Start Csv Review Resolution
  */
 export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostHeader = zod.object({
@@ -31282,7 +31262,7 @@ export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostBod
 export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostBody = zod.object({
   version: zod.number().min(1),
   row_ids: zod
-    .array(zod.string().uuid())
+    .array(zod.uuid())
     .min(1)
     .max(startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostBodyRowIdsMax),
 })
@@ -31314,11 +31294,11 @@ export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostRes
 export const startCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponseItemsItemActionOneEightAssignmentsItemEntityTwoPaymentDueDayOneMax = 31
 
 export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostResponse = zod.object({
-  id: zod.string().uuid(),
-  session_id: zod.string().uuid(),
+  id: zod.uuid(),
+  session_id: zod.uuid(),
   base_session_version: zod.number(),
   selection_hash: zod.string(),
-  selected_row_ids: zod.array(zod.string().uuid()),
+  selected_row_ids: zod.array(zod.uuid()),
   status: zod.enum(['queued', 'working', 'ready', 'failed']),
   provider: zod.string(),
   model: zod.string(),
@@ -31352,9 +31332,9 @@ export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostRes
   error: zod.union([zod.string(), zod.null()]),
   items: zod.array(
     zod.object({
-      id: zod.string().uuid(),
-      run_id: zod.string().uuid(),
-      row_id: zod.union([zod.string().uuid(), zod.null()]),
+      id: zod.uuid(),
+      run_id: zod.uuid(),
+      row_id: zod.union([zod.uuid(), zod.null()]),
       capability_id: zod.enum([
         'mapping_parser',
         'source_account_currency',
@@ -31369,7 +31349,7 @@ export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostRes
       ]),
       scope: zod.object({
         kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
-        row_ids: zod.array(zod.string().uuid()),
+        row_ids: zod.array(zod.uuid()),
         target_id: zod.union([zod.string(), zod.null()]),
       }),
       action: zod.union([
@@ -31463,7 +31443,7 @@ export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostRes
                   .union([
                     zod.object({
                       frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                      subscription_date: zod.string().date().optional(),
+                      subscription_date: zod.iso.date().optional(),
                       timezone: zod
                         .string()
                         .min(1)
@@ -31592,7 +31572,7 @@ export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostRes
             assignments: zod
               .array(
                 zod.object({
-                  row_id: zod.string().uuid(),
+                  row_id: zod.uuid(),
                   field: zod.enum(['account', 'counter_account', 'category']),
                   source_value: zod.string().min(1),
                   entity: zod.union([
@@ -31687,8 +31667,8 @@ export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostRes
       status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
     })
   ),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
@@ -31696,7 +31676,7 @@ export const StartCsvReviewResolutionImportsSessionIdReviewResolutionRunsPostRes
  */
 export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetParams =
   zod.object({
-    session_id: zod.string().uuid(),
+    session_id: zod.uuid(),
   })
 
 export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetHeader =
@@ -31733,11 +31713,11 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
 export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponse =
   zod.union([
     zod.object({
-      id: zod.string().uuid(),
-      session_id: zod.string().uuid(),
+      id: zod.uuid(),
+      session_id: zod.uuid(),
       base_session_version: zod.number(),
       selection_hash: zod.string(),
-      selected_row_ids: zod.array(zod.string().uuid()),
+      selected_row_ids: zod.array(zod.uuid()),
       status: zod.enum(['queued', 'working', 'ready', 'failed']),
       provider: zod.string(),
       model: zod.string(),
@@ -31771,9 +31751,9 @@ export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
       error: zod.union([zod.string(), zod.null()]),
       items: zod.array(
         zod.object({
-          id: zod.string().uuid(),
-          run_id: zod.string().uuid(),
-          row_id: zod.union([zod.string().uuid(), zod.null()]),
+          id: zod.uuid(),
+          run_id: zod.uuid(),
+          row_id: zod.union([zod.uuid(), zod.null()]),
           capability_id: zod.enum([
             'mapping_parser',
             'source_account_currency',
@@ -31794,7 +31774,7 @@ export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
               'duplicate_match',
               'recurring_candidate',
             ]),
-            row_ids: zod.array(zod.string().uuid()),
+            row_ids: zod.array(zod.uuid()),
             target_id: zod.union([zod.string(), zod.null()]),
           }),
           action: zod.union([
@@ -31888,7 +31868,7 @@ export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
                       .union([
                         zod.object({
                           frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                          subscription_date: zod.string().date().optional(),
+                          subscription_date: zod.iso.date().optional(),
                           timezone: zod
                             .string()
                             .min(1)
@@ -32017,7 +31997,7 @@ export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
                 assignments: zod
                   .array(
                     zod.object({
-                      row_id: zod.string().uuid(),
+                      row_id: zod.uuid(),
                       field: zod.enum(['account', 'counter_account', 'category']),
                       source_value: zod.string().min(1),
                       entity: zod.union([
@@ -32112,8 +32092,8 @@ export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
           status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
         })
       ),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
     }),
     zod.null(),
   ])
@@ -32122,8 +32102,8 @@ export const GetLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
  * @summary Get Csv Review Resolution
  */
 export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetParams = zod.object({
-  session_id: zod.string().uuid(),
-  run_id: zod.string().uuid(),
+  session_id: zod.uuid(),
+  run_id: zod.uuid(),
 })
 
 export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetHeader = zod.object({
@@ -32158,11 +32138,11 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
 
 export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponse =
   zod.object({
-    id: zod.string().uuid(),
-    session_id: zod.string().uuid(),
+    id: zod.uuid(),
+    session_id: zod.uuid(),
     base_session_version: zod.number(),
     selection_hash: zod.string(),
-    selected_row_ids: zod.array(zod.string().uuid()),
+    selected_row_ids: zod.array(zod.uuid()),
     status: zod.enum(['queued', 'working', 'ready', 'failed']),
     provider: zod.string(),
     model: zod.string(),
@@ -32196,9 +32176,9 @@ export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
     error: zod.union([zod.string(), zod.null()]),
     items: zod.array(
       zod.object({
-        id: zod.string().uuid(),
-        run_id: zod.string().uuid(),
-        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        id: zod.uuid(),
+        run_id: zod.uuid(),
+        row_id: zod.union([zod.uuid(), zod.null()]),
         capability_id: zod.enum([
           'mapping_parser',
           'source_account_currency',
@@ -32213,7 +32193,7 @@ export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
         ]),
         scope: zod.object({
           kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
-          row_ids: zod.array(zod.string().uuid()),
+          row_ids: zod.array(zod.uuid()),
           target_id: zod.union([zod.string(), zod.null()]),
         }),
         action: zod.union([
@@ -32307,7 +32287,7 @@ export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
                     .union([
                       zod.object({
                         frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                        subscription_date: zod.string().date().optional(),
+                        subscription_date: zod.iso.date().optional(),
                         timezone: zod
                           .string()
                           .min(1)
@@ -32436,7 +32416,7 @@ export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
               assignments: zod
                 .array(
                   zod.object({
-                    row_id: zod.string().uuid(),
+                    row_id: zod.uuid(),
                     field: zod.enum(['account', 'counter_account', 'category']),
                     source_value: zod.string().min(1),
                     entity: zod.union([
@@ -32531,8 +32511,8 @@ export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
         status: zod.enum(['resolved', 'needs_user', 'accepted', 'rejected', 'stale']),
       })
     ),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
   })
 
 /**
@@ -32540,7 +32520,7 @@ export const GetCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
  */
 export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostParams =
   zod.object({
-    session_id: zod.string().uuid(),
+    session_id: zod.uuid(),
   })
 
 export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostHeader =
@@ -32557,7 +32537,7 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
   zod.object({
     version: zod.number().min(1),
     item_ids: zod
-      .array(zod.string().uuid())
+      .array(zod.uuid())
       .min(1)
       .max(
         acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostBodyItemIdsMax
@@ -32623,7 +32603,7 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
 export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponse =
   zod.object({
     session: zod.object({
-      id: zod.string().uuid(),
+      id: zod.uuid(),
       status: zod.enum([
         'uploaded',
         'queued',
@@ -32809,7 +32789,7 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                 .union([
                   zod.object({
                     frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                    subscription_date: zod.string().date().optional(),
+                    subscription_date: zod.iso.date().optional(),
                     timezone: zod
                       .string()
                       .min(1)
@@ -32976,8 +32956,8 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
       allowed_actions: zod.array(zod.string()),
       error: zod.union([zod.string(), zod.null()]),
       failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
       content_type: zod.union([zod.string(), zod.null()]),
       file_sha256: zod.string(),
       schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -32985,19 +32965,19 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
       delimiter: zod.union([zod.string(), zod.null()]),
       header_row: zod.union([zod.number(), zod.null()]),
       task_id: zod.union([zod.string(), zod.null()]),
-      raw_expires_at: zod.string().datetime({ offset: true }),
+      raw_expires_at: zod.iso.datetime({ offset: true }),
     }),
     receipt: zod.object({
-      id: zod.string().uuid(),
-      session_id: zod.string().uuid(),
+      id: zod.uuid(),
+      session_id: zod.uuid(),
       idempotency_key: zod.string(),
-      requested_item_ids: zod.array(zod.string().uuid()),
+      requested_item_ids: zod.array(zod.uuid()),
       before_version: zod.number(),
       after_version: zod.number(),
       units: zod.array(
         zod.object({
           key: zod.string(),
-          item_ids: zod.array(zod.string().uuid()),
+          item_ids: zod.array(zod.uuid()),
           status: zod.enum([
             'accepted',
             'already_accepted',
@@ -33009,9 +32989,9 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
             zod.object({
               event: zod.literal('resolution_result'),
               contract_version: zod.literal('csv-review-action-v1'),
-              run_id: zod.string().uuid(),
-              session_id: zod.string().uuid(),
-              affected_row_ids: zod.array(zod.string().uuid()),
+              run_id: zod.uuid(),
+              session_id: zod.uuid(),
+              affected_row_ids: zod.array(zod.uuid()),
               row_statuses: zod.record(
                 zod.string(),
                 zod.enum([
@@ -33027,9 +33007,9 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
               ),
               items: zod.array(
                 zod.object({
-                  id: zod.string().uuid(),
-                  run_id: zod.string().uuid(),
-                  row_id: zod.union([zod.string().uuid(), zod.null()]),
+                  id: zod.uuid(),
+                  run_id: zod.uuid(),
+                  row_id: zod.union([zod.uuid(), zod.null()]),
                   capability_id: zod.enum([
                     'mapping_parser',
                     'source_account_currency',
@@ -33050,7 +33030,7 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                       'duplicate_match',
                       'recurring_candidate',
                     ]),
-                    row_ids: zod.array(zod.string().uuid()),
+                    row_ids: zod.array(zod.uuid()),
                     target_id: zod.union([zod.string(), zod.null()]),
                   }),
                   action: zod.union([
@@ -33144,7 +33124,7 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                               .union([
                                 zod.object({
                                   frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                                  subscription_date: zod.string().date().optional(),
+                                  subscription_date: zod.iso.date().optional(),
                                   timezone: zod
                                     .string()
                                     .min(1)
@@ -33273,7 +33253,7 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                         assignments: zod
                           .array(
                             zod.object({
-                              row_id: zod.string().uuid(),
+                              row_id: zod.uuid(),
                               field: zod.enum(['account', 'counter_account', 'category']),
                               source_value: zod.string().min(1),
                               entity: zod.union([
@@ -33371,15 +33351,15 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                 })
               ),
               resolution_status_counts: zod.record(zod.string(), zod.number()),
-              persisted_at: zod.string().datetime({ offset: true }),
-              published_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+              persisted_at: zod.iso.datetime({ offset: true }),
+              published_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
             }),
             zod.null(),
           ]),
           detail: zod.union([zod.string(), zod.null()]),
         })
       ),
-      created_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
     }),
   })
 
@@ -33388,8 +33368,8 @@ export const AcceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
  */
 export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostParams =
   zod.object({
-    session_id: zod.string().uuid(),
-    item_id: zod.string().uuid(),
+    session_id: zod.uuid(),
+    item_id: zod.uuid(),
   })
 
 export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostHeader =
@@ -33453,7 +33433,7 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
 export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponse =
   zod.object({
     session: zod.object({
-      id: zod.string().uuid(),
+      id: zod.uuid(),
       status: zod.enum([
         'uploaded',
         'queued',
@@ -33639,7 +33619,7 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                 .union([
                   zod.object({
                     frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                    subscription_date: zod.string().date().optional(),
+                    subscription_date: zod.iso.date().optional(),
                     timezone: zod
                       .string()
                       .min(1)
@@ -33806,8 +33786,8 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
       allowed_actions: zod.array(zod.string()),
       error: zod.union([zod.string(), zod.null()]),
       failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-      created_at: zod.string().datetime({ offset: true }),
-      updated_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
+      updated_at: zod.iso.datetime({ offset: true }),
       content_type: zod.union([zod.string(), zod.null()]),
       file_sha256: zod.string(),
       schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -33815,14 +33795,14 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
       delimiter: zod.union([zod.string(), zod.null()]),
       header_row: zod.union([zod.number(), zod.null()]),
       task_id: zod.union([zod.string(), zod.null()]),
-      raw_expires_at: zod.string().datetime({ offset: true }),
+      raw_expires_at: zod.iso.datetime({ offset: true }),
     }),
     result: zod.object({
       event: zod.literal('resolution_result'),
       contract_version: zod.literal('csv-review-action-v1'),
-      run_id: zod.string().uuid(),
-      session_id: zod.string().uuid(),
-      affected_row_ids: zod.array(zod.string().uuid()),
+      run_id: zod.uuid(),
+      session_id: zod.uuid(),
+      affected_row_ids: zod.array(zod.uuid()),
       row_statuses: zod.record(
         zod.string(),
         zod.enum([
@@ -33838,9 +33818,9 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
       ),
       items: zod.array(
         zod.object({
-          id: zod.string().uuid(),
-          run_id: zod.string().uuid(),
-          row_id: zod.union([zod.string().uuid(), zod.null()]),
+          id: zod.uuid(),
+          run_id: zod.uuid(),
+          row_id: zod.union([zod.uuid(), zod.null()]),
           capability_id: zod.enum([
             'mapping_parser',
             'source_account_currency',
@@ -33861,7 +33841,7 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
               'duplicate_match',
               'recurring_candidate',
             ]),
-            row_ids: zod.array(zod.string().uuid()),
+            row_ids: zod.array(zod.uuid()),
             target_id: zod.union([zod.string(), zod.null()]),
           }),
           action: zod.union([
@@ -33955,7 +33935,7 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                       .union([
                         zod.object({
                           frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                          subscription_date: zod.string().date().optional(),
+                          subscription_date: zod.iso.date().optional(),
                           timezone: zod
                             .string()
                             .min(1)
@@ -34084,7 +34064,7 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                 assignments: zod
                   .array(
                     zod.object({
-                      row_id: zod.string().uuid(),
+                      row_id: zod.uuid(),
                       field: zod.enum(['account', 'counter_account', 'category']),
                       source_value: zod.string().min(1),
                       entity: zod.union([
@@ -34180,8 +34160,8 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
         })
       ),
       resolution_status_counts: zod.record(zod.string(), zod.number()),
-      persisted_at: zod.string().datetime({ offset: true }),
-      published_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+      persisted_at: zod.iso.datetime({ offset: true }),
+      published_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
     }),
   })
 
@@ -34190,8 +34170,8 @@ export const AcceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
  */
 export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostParams =
   zod.object({
-    session_id: zod.string().uuid(),
-    item_id: zod.string().uuid(),
+    session_id: zod.uuid(),
+    item_id: zod.uuid(),
   })
 
 export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostHeader =
@@ -34229,9 +34209,9 @@ export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
   zod.object({
     event: zod.literal('resolution_result'),
     contract_version: zod.literal('csv-review-action-v1'),
-    run_id: zod.string().uuid(),
-    session_id: zod.string().uuid(),
-    affected_row_ids: zod.array(zod.string().uuid()),
+    run_id: zod.uuid(),
+    session_id: zod.uuid(),
+    affected_row_ids: zod.array(zod.uuid()),
     row_statuses: zod.record(
       zod.string(),
       zod.enum([
@@ -34247,9 +34227,9 @@ export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
     ),
     items: zod.array(
       zod.object({
-        id: zod.string().uuid(),
-        run_id: zod.string().uuid(),
-        row_id: zod.union([zod.string().uuid(), zod.null()]),
+        id: zod.uuid(),
+        run_id: zod.uuid(),
+        row_id: zod.union([zod.uuid(), zod.null()]),
         capability_id: zod.enum([
           'mapping_parser',
           'source_account_currency',
@@ -34264,7 +34244,7 @@ export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
         ]),
         scope: zod.object({
           kind: zod.enum(['row', 'row_group', 'session', 'duplicate_match', 'recurring_candidate']),
-          row_ids: zod.array(zod.string().uuid()),
+          row_ids: zod.array(zod.uuid()),
           target_id: zod.union([zod.string(), zod.null()]),
         }),
         action: zod.union([
@@ -34358,7 +34338,7 @@ export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                     .union([
                       zod.object({
                         frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                        subscription_date: zod.string().date().optional(),
+                        subscription_date: zod.iso.date().optional(),
                         timezone: zod
                           .string()
                           .min(1)
@@ -34487,7 +34467,7 @@ export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
               assignments: zod
                 .array(
                   zod.object({
-                    row_id: zod.string().uuid(),
+                    row_id: zod.uuid(),
                     field: zod.enum(['account', 'counter_account', 'category']),
                     source_value: zod.string().min(1),
                     entity: zod.union([
@@ -34583,15 +34563,15 @@ export const RejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
       })
     ),
     resolution_status_counts: zod.record(zod.string(), zod.number()),
-    persisted_at: zod.string().datetime({ offset: true }),
-    published_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]),
+    persisted_at: zod.iso.datetime({ offset: true }),
+    published_at: zod.union([zod.iso.datetime({ offset: true }), zod.null()]),
   })
 
 /**
  * @summary Update Csv Import Row Decisions
  */
 export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchHeader = zod.object({
@@ -34605,7 +34585,7 @@ export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchBody =
   decisions: zod
     .array(
       zod.object({
-        row_id: zod.string().uuid(),
+        row_id: zod.uuid(),
         decision: zod.enum(['include', 'exclude']),
       })
     )
@@ -34636,7 +34616,7 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -34822,7 +34802,7 @@ export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -34985,8 +34965,8 @@ export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -34994,7 +34974,7 @@ export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
@@ -35002,7 +34982,7 @@ export const UpdateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
  */
 export const UpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchParams =
   zod.object({
-    session_id: zod.string().uuid(),
+    session_id: zod.uuid(),
   })
 
 export const UpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchHeader =
@@ -35016,7 +34996,7 @@ export const UpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
   .object({
     version: zod.number().min(1),
     row_ids: zod
-      .array(zod.string().uuid())
+      .array(zod.uuid())
       .min(1)
       .max(updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchBodyRowIdsMax),
     decision: zod.enum(['not_duplicate', 'confirmed_duplicate']),
@@ -35050,7 +35030,7 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
 
 export const UpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponse =
   zod.object({
-    id: zod.string().uuid(),
+    id: zod.uuid(),
     status: zod.enum([
       'uploaded',
       'queued',
@@ -35236,7 +35216,7 @@ export const UpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
               .union([
                 zod.object({
                   frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                  subscription_date: zod.string().date().optional(),
+                  subscription_date: zod.iso.date().optional(),
                   timezone: zod
                     .string()
                     .min(1)
@@ -35403,8 +35383,8 @@ export const UpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
     allowed_actions: zod.array(zod.string()),
     error: zod.union([zod.string(), zod.null()]),
     failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
     content_type: zod.union([zod.string(), zod.null()]),
     file_sha256: zod.string(),
     schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -35412,14 +35392,14 @@ export const UpdateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
     delimiter: zod.union([zod.string(), zod.null()]),
     header_row: zod.union([zod.number(), zod.null()]),
     task_id: zod.union([zod.string(), zod.null()]),
-    raw_expires_at: zod.string().datetime({ offset: true }),
+    raw_expires_at: zod.iso.datetime({ offset: true }),
   })
 
 /**
  * @summary Assign Csv Import Rows
  */
 export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchHeader = zod.object({
@@ -35433,11 +35413,11 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBodyProposal
 export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBody = zod.object({
   version: zod.number().min(1),
   row_ids: zod
-    .array(zod.string().uuid())
+    .array(zod.uuid())
     .min(1)
     .max(assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchBodyRowIdsMax),
   field: zod.enum(['account', 'counter_account', 'category']),
-  entity_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  entity_id: zod.union([zod.uuid(), zod.null()]).optional(),
   proposal_key: zod
     .union([
       zod
@@ -35472,7 +35452,7 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecu
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -35656,7 +35636,7 @@ export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -35819,8 +35799,8 @@ export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -35828,7 +35808,7 @@ export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
@@ -35836,8 +35816,8 @@ export const AssignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
  */
 export const UpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchParams =
   zod.object({
-    session_id: zod.string().uuid(),
-    row_id: zod.string().uuid(),
+    session_id: zod.uuid(),
+    row_id: zod.uuid(),
   })
 
 export const UpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchHeader =
@@ -35896,7 +35876,7 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
 
 export const UpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponse =
   zod.object({
-    id: zod.string().uuid(),
+    id: zod.uuid(),
     status: zod.enum([
       'uploaded',
       'queued',
@@ -36082,7 +36062,7 @@ export const UpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
               .union([
                 zod.object({
                   frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                  subscription_date: zod.string().date().optional(),
+                  subscription_date: zod.iso.date().optional(),
                   timezone: zod
                     .string()
                     .min(1)
@@ -36249,8 +36229,8 @@ export const UpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
     allowed_actions: zod.array(zod.string()),
     error: zod.union([zod.string(), zod.null()]),
     failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
     content_type: zod.union([zod.string(), zod.null()]),
     file_sha256: zod.string(),
     schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -36258,15 +36238,15 @@ export const UpdateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
     delimiter: zod.union([zod.string(), zod.null()]),
     header_row: zod.union([zod.number(), zod.null()]),
     task_id: zod.union([zod.string(), zod.null()]),
-    raw_expires_at: zod.string().datetime({ offset: true }),
+    raw_expires_at: zod.iso.datetime({ offset: true }),
   })
 
 /**
  * @summary Update Csv Import Row Currency
  */
 export const UpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchParams = zod.object({
-  session_id: zod.string().uuid(),
-  row_id: zod.string().uuid(),
+  session_id: zod.uuid(),
+  row_id: zod.uuid(),
 })
 
 export const UpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchHeader = zod.object({
@@ -36311,7 +36291,7 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const UpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -36497,7 +36477,7 @@ export const UpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -36660,8 +36640,8 @@ export const UpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -36669,7 +36649,7 @@ export const UpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
@@ -36677,7 +36657,7 @@ export const UpdateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
  */
 export const ListCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetParams =
   zod.object({
-    session_id: zod.string().uuid(),
+    session_id: zod.uuid(),
   })
 
 export const ListCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGetHeader =
@@ -36705,7 +36685,7 @@ export const ListCsvImportCategoryStrategiesImportsSessionIdCategoryStrategiesGe
  * @summary Confirm Csv Import Accounts
  */
 export const ConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const ConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostHeader = zod.object({
@@ -36766,7 +36746,7 @@ export const ConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostBody = z
             zod.null(),
           ])
           .optional(),
-        entity_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        entity_id: zod.union([zod.uuid(), zod.null()]).optional(),
         name: zod
           .union([
             zod
@@ -36863,7 +36843,7 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const ConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -37049,7 +37029,7 @@ export const ConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -37212,8 +37192,8 @@ export const ConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -37221,14 +37201,14 @@ export const ConfirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Confirm Csv Import Categories
  */
 export const ConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const ConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostHeader = zod.object({
@@ -37265,7 +37245,7 @@ export const ConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBody
           .min(1)
           .max(confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostBodyTreeItemNameMax),
         category_type: zod.enum(['expense', 'income']),
-        entity_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        entity_id: zod.union([zod.uuid(), zod.null()]).optional(),
         source_values: zod
           .array(zod.string())
           .max(
@@ -37306,7 +37286,7 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const ConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -37492,7 +37472,7 @@ export const ConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -37655,8 +37635,8 @@ export const ConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -37664,14 +37644,14 @@ export const ConfirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Update Csv Import Mapping
  */
 export const UpdateCsvImportMappingImportsSessionIdMappingPatchParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const UpdateCsvImportMappingImportsSessionIdMappingPatchHeader = zod.object({
@@ -37706,7 +37686,7 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurring
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const UpdateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -37888,7 +37868,7 @@ export const UpdateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -38051,8 +38031,8 @@ export const UpdateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -38060,7 +38040,7 @@ export const UpdateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
@@ -38068,7 +38048,7 @@ export const UpdateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
  */
 export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams =
   zod.object({
-    session_id: zod.string().uuid(),
+    session_id: zod.uuid(),
     candidate_id: zod.string(),
   })
 
@@ -38129,7 +38109,7 @@ export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -38269,7 +38249,7 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
 
 export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponse =
   zod.object({
-    id: zod.string().uuid(),
+    id: zod.uuid(),
     status: zod.enum([
       'uploaded',
       'queued',
@@ -38455,7 +38435,7 @@ export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
               .union([
                 zod.object({
                   frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                  subscription_date: zod.string().date().optional(),
+                  subscription_date: zod.iso.date().optional(),
                   timezone: zod
                     .string()
                     .min(1)
@@ -38622,8 +38602,8 @@ export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
     allowed_actions: zod.array(zod.string()),
     error: zod.union([zod.string(), zod.null()]),
     failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-    created_at: zod.string().datetime({ offset: true }),
-    updated_at: zod.string().datetime({ offset: true }),
+    created_at: zod.iso.datetime({ offset: true }),
+    updated_at: zod.iso.datetime({ offset: true }),
     content_type: zod.union([zod.string(), zod.null()]),
     file_sha256: zod.string(),
     schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -38631,14 +38611,14 @@ export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
     delimiter: zod.union([zod.string(), zod.null()]),
     header_row: zod.union([zod.number(), zod.null()]),
     task_id: zod.union([zod.string(), zod.null()]),
-    raw_expires_at: zod.string().datetime({ offset: true }),
+    raw_expires_at: zod.iso.datetime({ offset: true }),
   })
 
 /**
  * @summary Reanalyze Csv Import
  */
 export const ReanalyzeCsvImportImportsSessionIdReanalyzePostParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const ReanalyzeCsvImportImportsSessionIdReanalyzePostHeader = zod.object({
@@ -38672,7 +38652,7 @@ export const reanalyzeCsvImportImportsSessionIdReanalyzePostResponseRecurringCan
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const ReanalyzeCsvImportImportsSessionIdReanalyzePostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -38854,7 +38834,7 @@ export const ReanalyzeCsvImportImportsSessionIdReanalyzePostResponse = zod.objec
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -39017,8 +38997,8 @@ export const ReanalyzeCsvImportImportsSessionIdReanalyzePostResponse = zod.objec
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -39026,14 +39006,14 @@ export const ReanalyzeCsvImportImportsSessionIdReanalyzePostResponse = zod.objec
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Approve Csv Import
  */
 export const ApproveCsvImportImportsSessionIdApprovePostParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const ApproveCsvImportImportsSessionIdApprovePostHeader = zod.object({
@@ -39074,7 +39054,7 @@ export const approveCsvImportImportsSessionIdApprovePostResponseRecurringCandida
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const ApproveCsvImportImportsSessionIdApprovePostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -39256,7 +39236,7 @@ export const ApproveCsvImportImportsSessionIdApprovePostResponse = zod.object({
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -39419,8 +39399,8 @@ export const ApproveCsvImportImportsSessionIdApprovePostResponse = zod.object({
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -39428,14 +39408,14 @@ export const ApproveCsvImportImportsSessionIdApprovePostResponse = zod.object({
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Retry Csv Import
  */
 export const RetryCsvImportImportsSessionIdRetryPostParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const RetryCsvImportImportsSessionIdRetryPostHeader = zod.object({
@@ -39465,7 +39445,7 @@ export const retryCsvImportImportsSessionIdRetryPostResponseRecurringCandidatesI
   new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
 
 export const RetryCsvImportImportsSessionIdRetryPostResponse = zod.object({
-  id: zod.string().uuid(),
+  id: zod.uuid(),
   status: zod.enum([
     'uploaded',
     'queued',
@@ -39647,7 +39627,7 @@ export const RetryCsvImportImportsSessionIdRetryPostResponse = zod.object({
             .union([
               zod.object({
                 frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                subscription_date: zod.string().date().optional(),
+                subscription_date: zod.iso.date().optional(),
                 timezone: zod
                   .string()
                   .min(1)
@@ -39810,8 +39790,8 @@ export const RetryCsvImportImportsSessionIdRetryPostResponse = zod.object({
   allowed_actions: zod.array(zod.string()),
   error: zod.union([zod.string(), zod.null()]),
   failed_operation: zod.union([zod.enum(['analysis', 'commit']), zod.null()]).optional(),
-  created_at: zod.string().datetime({ offset: true }),
-  updated_at: zod.string().datetime({ offset: true }),
+  created_at: zod.iso.datetime({ offset: true }),
+  updated_at: zod.iso.datetime({ offset: true }),
   content_type: zod.union([zod.string(), zod.null()]),
   file_sha256: zod.string(),
   schema_fingerprint: zod.union([zod.string(), zod.null()]),
@@ -39819,14 +39799,14 @@ export const RetryCsvImportImportsSessionIdRetryPostResponse = zod.object({
   delimiter: zod.union([zod.string(), zod.null()]),
   header_row: zod.union([zod.number(), zod.null()]),
   task_id: zod.union([zod.string(), zod.null()]),
-  raw_expires_at: zod.string().datetime({ offset: true }),
+  raw_expires_at: zod.iso.datetime({ offset: true }),
 })
 
 /**
  * @summary Delete Csv Import Raw Data
  */
 export const DeleteCsvImportRawDataImportsSessionIdRawDataDeleteParams = zod.object({
-  session_id: zod.string().uuid(),
+  session_id: zod.uuid(),
 })
 
 export const DeleteCsvImportRawDataImportsSessionIdRawDataDeleteHeader = zod.object({
@@ -39902,7 +39882,7 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
       source: zod.string(),
       user_agent: zod.union([zod.string(), zod.null()]).optional(),
       referrer: zod.union([zod.string(), zod.null()]).optional(),
-      created_at: zod.string().datetime({ offset: true }),
+      created_at: zod.iso.datetime({ offset: true }),
     })
   ),
   total: zod.number(),

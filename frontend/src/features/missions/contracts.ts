@@ -13,7 +13,7 @@ const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
     z.boolean(),
     z.null(),
     z.array(JsonValueSchema),
-    z.record(JsonValueSchema),
+    z.record(z.string(), JsonValueSchema),
   ])
 )
 
@@ -94,7 +94,7 @@ export const FinancialMissionNodeSchema = z.object({
   executor: z.string().min(1),
   title: z.string().min(1),
   instruction: z.string(),
-  spec: z.record(JsonValueSchema),
+  spec: z.record(z.string(), JsonValueSchema),
   position: z.number().int().nonnegative(),
   status: FinancialMissionNodeStatusSchema,
   effective_state: FinancialMissionNodeEffectiveStateSchema,
@@ -102,7 +102,7 @@ export const FinancialMissionNodeSchema = z.object({
   executed_input_fingerprint: Sha256Schema.nullable(),
   executed_ledger_revision: z.number().int().nonnegative().nullable(),
   output_fingerprint: Sha256Schema.nullable(),
-  last_error: z.record(JsonValueSchema).nullable(),
+  last_error: z.record(z.string(), JsonValueSchema).nullable(),
   created_at: z.string().min(1),
   updated_at: z.string().min(1),
 })
@@ -133,7 +133,7 @@ export const FinancialMissionResourceSchema = z.object({
   node_id: z.string().nullable(),
   kind: z.string().min(1),
   resource_key: z.string().min(1),
-  payload: z.record(JsonValueSchema),
+  payload: z.record(z.string(), JsonValueSchema),
   content_hash: Sha256Schema,
   created_version: z.number().int().nonnegative(),
   updated_version: z.number().int().nonnegative(),
