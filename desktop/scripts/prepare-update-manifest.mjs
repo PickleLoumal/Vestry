@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
+import { readChangelogRelease, renderReleaseNotes } from './render-changelog-release-notes.mjs'
 
 function unquote(value) {
   const trimmed = value.trim()
@@ -27,7 +28,7 @@ function sha512Base64(file) {
   return digest.digest('base64')
 }
 
-export function prepareUpdateManifest(manifestFile, expectedVersion, stagingPercentage) {
+export function prepareUpdateManifest(manifestFile, expectedVersion, stagingPercentage, releaseNotes) {
   if (!Number.isInteger(stagingPercentage) || stagingPercentage < 1 || stagingPercentage > 100) {
     throw new Error('Staging percentage must be an integer between 1 and 100')
   }
@@ -64,6 +65,12 @@ export function prepareUpdateManifest(manifestFile, expectedVersion, stagingPerc
 
   manifest = manifest.replace(/^stagingPercentage:\s*.*(?:\r?\n)?/m, '')
   manifest = `${manifest.trimEnd()}\nstagingPercentage: ${stagingPercentage}\n`
+  if (releaseNotes !== undefined) {
+    // JSON strings are valid YAML scalars. Replace an existing scalar/block
+    // without parsing or rewriting the artifact URLs and integrity fields.
+    manifest = manifest.replace(/^releaseNotes:[^\n]*(?:\n[ \t]+[^\n]*)*\n?/m, '')
+    manifest += `releaseNotes: ${JSON.stringify(releaseNotes)}\n`
+  }
   fs.writeFileSync(manifestFile, manifest)
   return { version, artifactName, stagingPercentage }
 }
@@ -74,7 +81,8 @@ if (isCli) {
   const result = prepareUpdateManifest(
     path.resolve(manifestFile ?? ''),
     version ?? '',
-    Number(rawPercentage)
+    Number(rawPercentage),
+    renderReleaseNotes(await readChangelogRelease(version))
   )
   process.stdout.write(`${JSON.stringify(result)}\n`)
 }

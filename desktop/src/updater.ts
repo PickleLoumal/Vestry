@@ -1,5 +1,5 @@
 import { type BrowserWindow, autoUpdater as nativeUpdater, dialog, powerMonitor } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { autoUpdater, CancellationToken, type UpdateInfo } from 'electron-updater'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { valid, eq } from 'semver'
@@ -8,6 +8,7 @@ import { recordPreparedUpdate } from './update-journal'
 import { resolveUpdatePolicy } from './update-policy'
 import { downloadingUpdateState, type DesktopUpdateState } from './update-status'
 import type { DesktopUpdatePreferences } from '../../packages/runtime-contracts/src/desktop-updates'
+import type { NativeUpdateUI, UpdateUIAction } from './native-update-ui'
 
 export interface DesktopUpdaterController {
   checkForUpdates: () => void
@@ -31,6 +32,13 @@ export async function setupAutoUpdater(
   options?: {
     preferences: DesktopUpdatePreferences
     configureChannel: (channel: DesktopUpdatePreferences['channel']) => void
+    nativeUI?: {
+      currentVersion: string
+      create: (onAction: (action: UpdateUIAction) => void, onError: (error: unknown) => void) => NativeUpdateUI
+      skippedVersions: Partial<Record<DesktopUpdatePreferences['channel'], string>>
+      saveSkippedVersions: (versions: Partial<Record<DesktopUpdatePreferences['channel'], string>>) => void
+      savePreferences: (preferences: DesktopUpdatePreferences) => void
+    }
   },
 ): Promise<DesktopUpdaterController> {
   let preferences: DesktopUpdatePreferences = options?.preferences ?? {
@@ -39,7 +47,9 @@ export async function setupAutoUpdater(
   const configure = () => {
     const policy = resolveUpdatePolicy(preferences.channel)
     options?.configureChannel(preferences.channel)
-    autoUpdater.autoDownload = preferences.autoDownload
+    // Native manual checks first present release notes. This controller starts
+    // background downloads after applying the user's skip/reminder preferences.
+    autoUpdater.autoDownload = options?.nativeUI ? false : preferences.autoDownload
     autoUpdater.autoInstallOnAppQuit = policy.autoInstallOnAppQuit
     autoUpdater.allowPrerelease = policy.allowPrerelease
     autoUpdater.channel = policy.feedChannel
@@ -55,6 +65,21 @@ export async function setupAutoUpdater(
   let recovery: Promise<void> | null = null
   let installation: Promise<void> | null = null
   let manual = false
+  let ui: NativeUpdateUI | undefined
+  let uiVisible = false
+  let releaseNotes = ''
+  let checkDismissed = false
+  let cancellation: CancellationToken | undefined
+  const deferredVersions = new Set<string>()
+  const skippedVersions = { ...options?.nativeUI?.skippedVersions }
+  const deferred = (version: string) => deferredVersions.has(`${preferences.channel}:${version}`)
+    || skippedVersions[preferences.channel] === version
+  const renderUI = (show?: 'foreground' | 'background', message?: string) => {
+    if (show) uiVisible = true
+    ui?.render({ state, currentVersion: options!.nativeUI!.currentVersion,
+      releaseNotes, autoDownload: preferences.autoDownload, message }, show)
+  }
+  const hideUI = () => { uiVisible = false; ui?.hide() }
   let disposed = false
   let attempt = 0
   let phaseStart = performance.now()
@@ -79,8 +104,14 @@ export async function setupAutoUpdater(
       try { recordPreparedUpdate(`${logFile}.pending`, next.version) } catch (error) { onFailure(error) }
     }
     onStatusChange(next)
+    if (ui) {
+      const prompt = next.phase === 'ready' && !deferred(next.version)
+        || next.phase === 'available' && !checkDismissed && !deferred(next.version) && (manual || !preferences.autoDownload)
+      renderUI(!uiVisible && prompt ? 'background' : undefined)
+    }
   }
   const notify = (message: string) => {
+    if (ui) { renderUI('foreground', message); return }
     if (!mainWindow.isDestroyed()) void dialog.showMessageBox(mainWindow, {
       type: 'info', title: 'Vestry updates', message, buttons: ['OK'],
     }).catch(onFailure)
@@ -113,12 +144,14 @@ export async function setupAutoUpdater(
   listen(autoUpdater, 'checking-for-update', () => {
     if (state.phase === 'idle' || state.phase === 'failed') publish({ phase: 'checking' })
   })
-  listen(autoUpdater, 'update-available', (info: { version: string }) => {
+  listen(autoUpdater, 'update-available', (info: UpdateInfo) => {
     if (state.phase !== 'checking') return
-    publish(preferences.autoDownload
+    releaseNotes = typeof info.releaseNotes === 'string' ? info.releaseNotes
+      : (info.releaseNotes ?? []).map(note => `## ${note.version}\n\n${note.note ?? ''}`).join('\n\n')
+    publish(!ui && preferences.autoDownload
       ? downloadingUpdateState(info.version, { percent: 0 })
       : { phase: 'available', version: info.version })
-    if (!preferences.autoDownload) manual = false
+    if (!ui && !preferences.autoDownload) manual = false
   })
   listen(autoUpdater, 'download-progress', progress => {
     if (state.phase === 'downloading') publish(downloadingUpdateState(state.version, progress))
@@ -127,7 +160,7 @@ export async function setupAutoUpdater(
     if (state.phase !== 'checking') return
     publish({ phase: 'idle' })
     failures = 0
-    if (manual) notify('You’re using the latest version of Vestry.')
+    if (manual && !ui) notify('You’re using the latest version of Vestry.')
     manual = false
   })
   listen(autoUpdater, 'update-downloaded', (info: { version: string }) => {
@@ -154,6 +187,14 @@ export async function setupAutoUpdater(
   listen(autoUpdater, 'error', fail)
 
   const check = (userInitiated = false) => {
+    if (disposed) return
+    if (ui && userInitiated) {
+      checkDismissed = false
+      manual = true
+      if ('version' in state) deferredVersions.delete(`${preferences.channel}:${state.version}`)
+      // An active transfer or prepared update is reopened, never started twice.
+      if (!['idle', 'failed'].includes(state.phase)) { renderUI('foreground'); return }
+    }
     if (disposed || operation || installation || recovery) return
     if (!userInitiated && !preferences.autoCheck) return
     if (state.phase === 'available' && userInitiated) {
@@ -168,9 +209,11 @@ export async function setupAutoUpdater(
     const now = performance.now()
     if (!userInitiated && (now < retryAt || now - lastCheck < 60_000)) return
     manual = userInitiated
+    checkDismissed = false
     lastCheck = now
     attempt++
     publish({ phase: 'checking' })
+    if (ui && userInitiated) renderUI('foreground')
     operation = (async () => {
       try {
         const result = await autoUpdater.checkForUpdates()
@@ -179,16 +222,24 @@ export async function setupAutoUpdater(
       } catch (error) { fail(error) }
     })().finally(() => {
       operation = null
-      if (state.phase === 'available' && preferences.autoDownload) download()
+      if (state.phase === 'available' && preferences.autoDownload &&
+          (!ui || (!manual && !checkDismissed && !deferred(state.version)))) download()
     })
   }
   const download = () => {
     if (disposed || operation || state.phase !== 'available') return
-    manual = true
-    publish(downloadingUpdateState(state.version, { percent: 0 }))
+    if (!ui) manual = true
+    if (ui) cancellation = new CancellationToken()
+    const version = state.version
+    publish(downloadingUpdateState(version, { percent: 0 }))
     operation = (async () => {
-      try { await autoUpdater.downloadUpdate() } catch (error) { fail(error) }
-    })().finally(() => { operation = null })
+      try { await autoUpdater.downloadUpdate(cancellation) }
+      catch (error) {
+        if (cancellation?.cancelled && error instanceof Error && error.message === 'cancelled') {
+          if ((state as DesktopUpdateState).phase === 'downloading') publish({ phase: 'available', version })
+        } else fail(error)
+      }
+    })().finally(() => { operation = null; cancellation = undefined })
   }
   const setPreferences = (next: DesktopUpdatePreferences) => {
     const channelChanged = next.channel !== preferences.channel
@@ -199,11 +250,14 @@ export async function setupAutoUpdater(
     const previous = preferences
     preferences = { ...next }
     if (channelChanged) configure()
-    else autoUpdater.autoDownload = preferences.autoDownload
+    else autoUpdater.autoDownload = ui ? false : preferences.autoDownload
     if (channelChanged) {
       lastCheck = -Infinity; retryAt = 0; failures = 0
+      hideUI()
       publish({ phase: 'idle' })
-    } else if (!previous.autoDownload && preferences.autoDownload) download()
+    } else if (!previous.autoDownload && preferences.autoDownload && !uiVisible &&
+        (state.phase !== 'available' || !deferred(state.version))) download()
+    if (ui) renderUI()
   }
   const install = (): Promise<void> => {
     if (installation) return installation
@@ -225,6 +279,58 @@ export async function setupAutoUpdater(
     })().finally(() => { installation = null })
     return installation
   }
+  if (options?.nativeUI) {
+    const nativeOptions = options.nativeUI
+    ui = nativeOptions.create(action => {
+      if (disposed) return
+      try {
+        switch (action.action) {
+          case 'check': check(true); break
+          case 'download':
+            if (state.phase === 'available') { manual = true; download() }
+            break
+          case 'install': void install(); break
+          case 'cancel':
+            if (state.phase === 'checking') { checkDismissed = true; manual = false; hideUI() }
+            else if (state.phase === 'downloading') {
+              deferredVersions.add(`${preferences.channel}:${state.version}`)
+              manual = false
+              hideUI()
+              cancellation?.cancel()
+            }
+            break
+          case 'skip':
+            if (state.phase !== 'available') break
+            nativeOptions.saveSkippedVersions({ ...skippedVersions, [preferences.channel]: state.version })
+            skippedVersions[preferences.channel] = state.version
+            hideUI()
+            break
+          case 'later':
+            if (state.phase === 'draining' || state.phase === 'handing-off') break
+            if ('version' in state) deferredVersions.add(`${preferences.channel}:${state.version}`)
+            hideUI()
+            break
+          case 'autoDownload': {
+            const next = { ...preferences, autoDownload: action.value }
+            nativeOptions.savePreferences(next)
+            setPreferences(next)
+            break
+          }
+        }
+      } catch (error) {
+        onFailure(error)
+        renderUI('foreground', 'Could not save this update preference. Please try again.')
+      }
+    }, error => {
+      onFailure(error)
+      uiVisible = false
+      // Report presentation failures without corrupting the download/install state.
+      if (!mainWindow.isDestroyed()) void dialog.showMessageBox(mainWindow, {
+        type: 'error', title: 'Vestry updates', message: 'The update window could not open. Please try Check for Updates again.',
+        buttons: ['OK'],
+      }).catch(onFailure)
+    })
+  }
   const wake = () => check()
   listen(powerMonitor, 'resume', wake)
   const firstCheck = setTimeout(wake, 30_000)
@@ -238,6 +344,7 @@ export async function setupAutoUpdater(
     checkForUpdates: () => check(true), install, setPreferences,
     dispose: () => {
       disposed = true
+      ui?.dispose()
       clearTimeout(firstCheck); clearTimeout(handoffTimer); clearInterval(timer)
       listeners.forEach(remove => remove())
     },

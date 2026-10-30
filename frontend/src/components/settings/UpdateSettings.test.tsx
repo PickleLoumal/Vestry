@@ -43,6 +43,45 @@ afterEach(() => {
 })
 
 describe('UpdateSettings', () => {
+  it('opens the native window for active downloads and ready updates without directly restarting', async () => {
+    window.vestryDesktop = { ...desktop, nativeUpdateUI: true } as unknown as VestryDesktopApi
+    desktop.getUpdateStatus.mockResolvedValue({
+      phase: 'downloading',
+      sequence: 1,
+      version: '1.2.0',
+      percent: 50,
+    })
+    render(<UpdateSettings />)
+    const button = await screen.findByRole('button', { name: 'Show Update…' })
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
+    expect(desktop.checkForUpdates).toHaveBeenCalledOnce()
+    act(() => listener({ phase: 'ready', sequence: 2, version: '1.2.0' }))
+    await userEvent.click(button)
+    expect(desktop.checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(desktop.installUpdate).not.toHaveBeenCalled()
+  })
+
+  it('reflects preferences changed by the native window and unsubscribes', async () => {
+    let publish!: (value: DesktopUpdateSettings) => void
+    const detach = vi.fn()
+    window.vestryDesktop = {
+      ...desktop,
+      nativeUpdateUI: true,
+      onUpdatePreferences: (callback: (value: DesktopUpdateSettings) => void) => {
+        publish = callback
+        return detach
+      },
+    } as unknown as VestryDesktopApi
+    const view = render(<UpdateSettings />)
+    const toggle = screen.getByRole('switch', { name: 'Automatically download updates' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    act(() => publish({ ...preferences, autoDownload: false }))
+    expect(toggle).not.toBeChecked()
+    view.unmount()
+    expect(detach).toHaveBeenCalledOnce()
+  })
+
   it('saves switches and channel and restores their committed values after remount', async () => {
     const user = userEvent.setup()
     const view = render(<UpdateSettings />)
@@ -126,34 +165,61 @@ describe('UpdateSettings', () => {
     expect(screen.getByRole('button', { name: 'Downloading…' })).toBeDisabled()
   })
 
-  it('reports load failures and unavailable installations without enabled controls', async () => {
+  it('allows retry after settings fail to load', async () => {
     desktop.getUpdatePreferences.mockRejectedValueOnce(new Error('offline'))
-    const view = render(<UpdateSettings />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load')
-    expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled()
-    view.unmount()
-    preferences.supported = false
     render(<UpdateSettings />)
-    expect(
-      await screen.findByText(
-        'The update service could not start. Quit and reopen Vestry to try again.'
-      )
-    ).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Automatically check for updates' })).toBeDisabled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry update check' }))
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Automatically check for updates' })).toBeEnabled()
+    )
+    expect(desktop.checkForUpdates).toHaveBeenCalledOnce()
   })
 
   it.each([
     ['development', 'Automatic updates are disabled in development builds.'],
     ['disabled', 'Automatic updates are disabled in this installation.'],
-    [
-      'initialization-failed',
-      'The update service could not start. Quit and reopen Vestry to try again.',
-    ],
   ] as const)('explains %s without misidentifying an installed app', async (reason, message) => {
     preferences = { ...preferences, supported: false, unavailableReason: reason }
     render(<UpdateSettings />)
     expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled()
+  })
+
+  it('retries failed initialization in place and unlocks preferences after recovery', async () => {
+    preferences = { ...preferences, supported: false, unavailableReason: 'initialization-failed' }
+    desktop.getUpdateStatus.mockResolvedValue({ phase: 'failed', sequence: 1 })
+    desktop.checkForUpdates
+      .mockRejectedValueOnce(new Error('initialization failed'))
+      .mockImplementationOnce(async () => {
+        preferences = { ...preferences, supported: true, unavailableReason: undefined }
+        listener({ phase: 'checking', sequence: 2 })
+      })
+    render(<UpdateSettings />)
+    const retry = await screen.findByRole('button', { name: 'Retry update check' })
+    expect(retry).toBeEnabled()
+    await userEvent.click(retry)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not check')
+    expect(retry).toBeEnabled()
+    await userEvent.click(retry)
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Automatically check for updates' })).toBeEnabled()
+    )
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+    expect(desktop.checkForUpdates).toHaveBeenCalledTimes(2)
+  })
+
+  it('reflects background initialization recovery while settings stay open', async () => {
+    preferences = { ...preferences, supported: false, unavailableReason: 'initialization-failed' }
+    desktop.getUpdateStatus.mockResolvedValue({ phase: 'failed', sequence: 1 })
+    render(<UpdateSettings />)
+    await screen.findByRole('button', { name: 'Retry update check' })
+    preferences = { ...preferences, supported: true, unavailableReason: undefined }
+    act(() => listener({ phase: 'idle', sequence: 2 }))
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Automatically check for updates' })).toBeEnabled()
+    )
+    expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled()
   })
 
   it('hides desktop updates on the web', () => {

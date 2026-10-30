@@ -115,6 +115,8 @@ export interface DesktopMenuBarSnapshot {
 }
 
 export interface VestryDesktopApi {
+  nativeUpdateUI?: boolean
+  onUpdatePreferences?(callback: (preferences: DesktopUpdateSettings) => void): () => void
   reportStartupPhase?(phase: string, rendererMs: number): Promise<void>
   reportBootstrap?(successful?: boolean): Promise<void>
   setWorkspaceBackground?(color: string): Promise<void>

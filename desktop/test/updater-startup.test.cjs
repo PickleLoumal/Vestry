@@ -10,13 +10,15 @@ const { buildSync } = require('esbuild')
 // Execute the actual main-process startup and IPC callback, preserving native
 // dynamic import of the real CommonJS electron-updater package. Mocking its
 // exports (as controller tests do) hides the interop failure in installed apps.
-function fixture(t, { packaged = true, enabled = true, failConfiguration = false } = {}) {
+function fixture(t, { packaged = true, enabled = true, failConfiguration = false, failures = failConfiguration ? 1 : 0 } = {}) {
   const root = path.resolve(__dirname, '..')
   const directory = fs.mkdtempSync(path.join(root, '.updater-startup-'))
   const source = ts.createSourceFile('main.ts', fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8'), ts.ScriptTarget.Latest, true)
   const startup = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'startUpdaterAfterBootstrap')
-  const startupState = source.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(
-    declaration => ['updaterStarted', 'updaterStartup'].includes(declaration.name.getText(source))))
+  const startupState = source.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(
+    declaration => declaration.name.getText(source).startsWith('updaterStartup')))
+  const check = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'checkForApplicationUpdates')
+  const menuBuilder = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'installApplicationMenu')
   let preferencesHandler
   function visit(node) {
     if (ts.isCallExpression(node) && node.expression.getText(source) === 'registerTrustedIpcHandler' &&
@@ -37,29 +39,46 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
   buildSync({
     stdin: { contents: `
       import * as path from 'node:path'
-      const app = { isPackaged: ${packaged}, getPath: () => ${JSON.stringify(directory)} }
+      const app = { name: 'Vestry', isPackaged: ${packaged}, getVersion: () => '0.4.0', getPath: () => ${JSON.stringify(directory)} }
+      const process = { platform: ${JSON.stringify(process.platform)}, resourcesPath: ${JSON.stringify(directory)}, execPath: '/Applications/Vestry.app/Contents/MacOS/Vestry' }
       const appConfig = { updates: { enabled: ${enabled}, channel: 'beta' } }
-      let updaterController = null, manualUpdateCheck = null
+      let updaterController = null
       const errors = [], states = []
-      let menus = 0
+      let menus = 0, menu = [], desktopUpdateStatus = { phase: 'idle' }
+      const Menu = { buildFromTemplate: template => template, setApplicationMenu: template => { menus++; menu = template } }
+      const currentMenuBarPreferences = () => ({ enabled: false })
+      const setMenuBarEnabled = () => {}, openFeedback = () => {}
+      const dialog = { showMessageBox: async () => {} }
       const Sentry = { captureException: error => errors.push(String(error)) }
       const win = { isDestroyed: () => false }
       const getLiveMainWindow = () => win
-      const runtimeIsStopping = () => false
+      let stopping = false
+      const runtimeIsStopping = () => stopping
       const probeUpdateConfig = null, updateE2E = null
       const runtimeLifecycle = { shutdown: async () => {}, recover: async () => {} }
-      const publishDesktopUpdateStatus = state => states.push(state)
-      const installApplicationMenu = () => { menus++ }
+      const publishDesktopUpdateStatus = state => { states.push(state); desktopUpdateStatus = state }
+      ${menuBuilder.getText(source)}
+      const retries = new Map()
+      const setTimeout = (callback, delay) => { const token = { unref() {} }; retries.set(token, { callback, delay }); return token }
+      const clearTimeout = token => retries.delete(token)
       let preferenceReads = 0
+      let remainingFailures = ${failures}
       const currentUpdatePreferences = () => {
-        ${failConfiguration ? "if (preferenceReads++ === 0) throw new Error('configuration unavailable')" : ''}
+        preferenceReads++
+        if (remainingFailures-- > 0) throw new Error('configuration unavailable')
         return { autoCheck: false, autoDownload: false, channel: 'beta' }
       }
-      ${startupState.getText(source)}
-      ${startup.getText(source)}
+      ${startupState.map(node => node.getText(source)).join('\n')}
+      ${startup.getText(source).replace("import('./native-update-ui')",
+        'Promise.resolve({ createNativeUpdateUI: () => ({ render() {}, hide() {}, dispose() {} }) })')}
+      ${check.getText(source)}
       export const start = startUpdaterAfterBootstrap
+      export const check = checkForApplicationUpdates
+      export const updateMenu = () => { installApplicationMenu(); return menu[0].submenu.find(item => item.label?.includes('Update')) }
+      export const stop = () => { stopping = true }
+      export const retry = async () => { const next = retries.entries().next().value; if (next) { retries.delete(next[0]); next[1].callback(); await updaterStartup } }
       export const getPreferences = ${preferencesHandler.getText(source)}
-      export const snapshot = () => ({ controller: updaterController, errors, states, menus })
+      export const snapshot = () => ({ controller: updaterController, errors, states, menus, preferenceReads, delays: [...retries.values()].map(item => item.delay) })
     `, resolveDir: path.join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node20',
     external: ['electron', 'electron-updater', 'semver'], outfile: output, logLevel: 'silent',
@@ -111,4 +130,48 @@ test('initialization failure is reported as a service failure in an installed ap
   assert.equal(preferences.supported, false)
   assert.equal(preferences.unavailableReason, 'initialization-failed')
   assert.match(probe.snapshot().errors[0], /configuration unavailable/)
+  assert.deepEqual(probe.snapshot().states, [{ phase: 'failed' }])
+  assert.deepEqual(probe.snapshot().delays, [30_000])
+  assert.equal(probe.updateMenu().enabled, true)
+})
+
+test('manual retry and concurrent settings reads recover through one controller', async t => {
+  const probe = fixture(t, { failConfiguration: true })
+  await probe.start()
+  const updater = require('electron-updater').autoUpdater
+  const previousCheck = updater.checkForUpdates
+  let checks = 0
+  updater.checkForUpdates = async () => { checks++; return null }
+  t.after(() => { updater.checkForUpdates = previousCheck })
+  const [, preferences] = await Promise.all([probe.check(), probe.getPreferences()])
+  assert.equal(preferences.supported, true)
+  assert.equal(checks, 1)
+  assert.equal(probe.snapshot().errors.length, 1)
+  assert.deepEqual(probe.snapshot().delays, [])
+  const controller = probe.snapshot().controller
+  await probe.start()
+  assert.equal(probe.snapshot().controller, controller)
+  assert.deepEqual(probe.snapshot().states, [{ phase: 'failed' }, { phase: 'idle' }, { phase: 'checking' }])
+  assert.equal(probe.updateMenu().enabled, true, 'the native progress window can be reopened during a check')
+})
+
+test('background retry backs off and restores initialization without reopening the app', async t => {
+  const probe = fixture(t, { failures: 2 })
+  await probe.start()
+  assert.deepEqual(probe.snapshot().delays, [30_000])
+  await probe.retry()
+  assert.deepEqual(probe.snapshot().delays, [60_000])
+  await probe.retry()
+  assert.ok(probe.snapshot().controller)
+  assert.deepEqual(probe.snapshot().delays, [])
+})
+
+test('a pending initialization retry cannot start updates during shutdown', async t => {
+  const probe = fixture(t, { failConfiguration: true })
+  await probe.start()
+  probe.stop()
+  await probe.retry()
+  assert.equal(probe.snapshot().controller, null)
+  await assert.rejects(probe.check(), /shutting down/)
+  assert.equal(probe.snapshot().errors.length, 1)
 })

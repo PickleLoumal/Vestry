@@ -6,6 +6,15 @@ const path = require('node:path')
 const load = require('./source-module.cjs')
 const { normalizeUpdatePreferences, parseUpdatePreferences, readUpdatePreferences, writeUpdatePreferences } = load('update-preferences')
 
+test('skipped versions survive restart independently for stable and beta channels', t => {
+  const { readSkippedUpdateVersions, writeSkippedUpdateVersions } = load('update-preferences')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-update-skips-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const file = path.join(directory, 'skipped-updates.json')
+  writeSkippedUpdateVersions(file, { beta: '1.1.0', stable: '1.0.1' })
+  assert.deepEqual(readSkippedUpdateVersions(file), { beta: '1.1.0', stable: '1.0.1' })
+})
+
 test('existing installations retain automatic updates and their configured channel', () => {
   assert.deepEqual(normalizeUpdatePreferences(null, 'stable'), { autoCheck: true, autoDownload: true, channel: 'stable' })
   assert.equal(normalizeUpdatePreferences({ channel: 'invalid' }, 'beta').channel, 'beta')

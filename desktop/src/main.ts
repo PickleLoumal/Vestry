@@ -251,7 +251,6 @@ let sidecar: SidecarManager | null = null
 let chatgptWrappingKey = ''
 let backendAdmission: Promise<SidecarStatus> | undefined
 let rendererServer: Awaited<ReturnType<typeof startRendererServer>> | undefined
-let manualUpdateCheck: (() => void) | null = null
 let pendingNavigationPath: string | null = null
 let desktopUpdateStatus: DesktopUpdateStatus = { phase: 'idle', sequence: 0 }
 let desktopBackupStatus: DesktopBackupStatus = { phase: 'idle', sequence: 0 }
@@ -301,6 +300,8 @@ let workspaceSaveTimer: ReturnType<typeof setTimeout> | undefined
 const rendererBootstraps = new Map<number, (successful?: boolean) => void>()
 const launchStartedAt = performance.now()
 let updaterStartup: Promise<void> | null = null
+let updaterStartupRetry: ReturnType<typeof setTimeout> | undefined
+let updaterStartupFailures = 0
 
 function saveWorkspace(): void {
   if (workspaceSaveTimer) clearTimeout(workspaceSaveTimer)
@@ -315,15 +316,19 @@ function scheduleWorkspaceSave(): void {
 }
 
 async function startUpdaterAfterBootstrap(): Promise<void> {
+  if (updaterController) return
   if (updaterStartup) return updaterStartup
   const win = getLiveMainWindow()
   if (runtimeIsStopping() || !win) return
   const updateConfig = appConfig.updates
   if (!app.isPackaged || !updateConfig?.enabled) return
+  clearTimeout(updaterStartupRetry)
+  updaterStartupRetry = undefined
   updaterStartup = (async () => {
     try {
-      const [{ default: updaterModule }, { setupAutoUpdater }] = await Promise.all([
-        import('electron-updater'), import('./updater'),
+      const [{ default: updaterModule }, { setupAutoUpdater }, { createNativeUpdateUI },
+        { readSkippedUpdateVersions, writeSkippedUpdateVersions }] = await Promise.all([
+        import('electron-updater'), import('./updater'), import('./native-update-ui'), import('./update-preferences'),
       ])
       // electron-updater exposes autoUpdater via a CommonJS getter. Native
       // import() only guarantees that getter on the default export.
@@ -343,6 +348,23 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
         () => runtimeLifecycle!.recover(),
         {
           preferences: currentUpdatePreferences(),
+          ...(process.platform === 'darwin' ? {
+            nativeUI: {
+              currentVersion: app.getVersion(),
+              create: (onAction: (action: import('./native-update-ui').UpdateUIAction) => void,
+                onError: (error: unknown) => void) => createNativeUpdateUI(
+                path.join(process.resourcesPath, 'native', 'Vestry Update.app', 'Contents', 'MacOS', 'Vestry Update'),
+                path.resolve(path.dirname(process.execPath), '../..'), onAction, onError,
+              ),
+              skippedVersions: readSkippedUpdateVersions(path.join(app.getPath('userData'), 'skipped-updates.json')),
+              saveSkippedVersions: (versions: import('./update-preferences').SkippedUpdateVersions) =>
+                writeSkippedUpdateVersions(path.join(app.getPath('userData'), 'skipped-updates.json'), versions),
+              savePreferences: (preferences: import('../../packages/runtime-contracts/src/desktop-updates').DesktopUpdatePreferences) => {
+                writeUpdatePreferences(updatePreferencesFile(), preferences)
+                getLiveMainWindow()?.webContents.send('update:preferences', { ...preferences, supported: true })
+              },
+            },
+          } : {}),
           configureChannel: (channel) => {
             if (updateE2E?.appRepositoryUrl) return
             autoUpdater.setFeedURL({
@@ -355,14 +377,32 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
       )
       if (runtimeIsStopping() || win.isDestroyed()) { controller.dispose(); return }
       updaterController = controller
-      manualUpdateCheck = controller.checkForUpdates
-      installApplicationMenu()
+      updaterStartupFailures = 0
+      publishDesktopUpdateStatus({ phase: 'idle' })
     } catch (error) {
+      publishDesktopUpdateStatus({ phase: 'failed' })
       console.error('[vestry] desktop updater initialization failed', error)
       Sentry?.captureException(error, { tags: { stage: 'desktop_update_setup' } })
+      // A failed import/configuration is not permanent lack of update support.
+      // Manual checks bypass this backoff and share the same in-flight attempt.
+      if (!runtimeIsStopping()) {
+        const delay = Math.min(300_000, 30_000 * 2 ** Math.min(updaterStartupFailures++, 4))
+        updaterStartupRetry = setTimeout(() => { void startUpdaterAfterBootstrap() }, delay)
+        updaterStartupRetry.unref()
+      }
     }
-  })()
+  })().finally(() => {
+    updaterStartup = null
+    installApplicationMenu()
+  })
   return updaterStartup
+}
+
+async function checkForApplicationUpdates(): Promise<void> {
+  if (runtimeIsStopping()) throw new Error('Vestry is shutting down. Try again after reopening it.')
+  await startUpdaterAfterBootstrap()
+  if (!updaterController) throw new Error('The update service could not start. Please try again.')
+  updaterController.checkForUpdates()
 }
 
 function updatePreferencesFile(): string {
@@ -920,10 +960,7 @@ function registerIpc(): void {
     }
     return { ...next, supported: true }
   })
-  registerTrustedIpcHandler('update:check', () => {
-    if (!updaterController) throw new Error('Updates are not available in this installation.')
-    updaterController.checkForUpdates()
-  })
+  registerTrustedIpcHandler('update:check', checkForApplicationUpdates)
   registerTrustedIpcHandler('update:install', () => updaterController?.install())
 
   registerTrustedIpcHandler('session-context-menu:show', (event, options: unknown) => {
@@ -1187,12 +1224,15 @@ function installApplicationMenu(): void {
               ...(app.isPackaged && appConfig.updates?.enabled
                 ? [
                     {
-                      label: desktopUpdateStatus.phase === 'available' ? 'Download Update'
-                        : desktopUpdateStatus.phase === 'ready' ? 'Restart to Update' : 'Check for Updates…',
-                      enabled: manualUpdateCheck !== null,
+                      label: 'Check for Updates…',
+                      enabled: !runtimeIsStopping() && updaterStartup === null &&
+                        !['draining', 'handing-off'].includes(desktopUpdateStatus.phase),
                       click: () => {
-                        if (desktopUpdateStatus.phase === 'ready') void updaterController?.install()
-                        else manualUpdateCheck?.()
+                        void checkForApplicationUpdates().catch(() => {
+                          void dialog.showMessageBox({ type: 'error', title: 'Vestry updates',
+                            message: 'The update service could not start. Please try Check for Updates again.',
+                            buttons: ['OK'] })
+                        })
                       },
                     },
                     { type: 'separator' as const },
@@ -1422,6 +1462,7 @@ function handleDesktopBootFailure(error: unknown): void {
       `${message}\n\nLog file: ${path.join(app.getPath('logs'), 'vestry-backend.log')}`
     )
   }
+  clearTimeout(updaterStartupRetry)
   updaterController?.dispose()
   unbindQuitLifecycle?.()
   // Startup failure has no admitted user work. Reap only this launcher's owned
@@ -1443,4 +1484,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.on('quit', () => { updaterController?.dispose(); void rendererServer?.close() })
+app.on('quit', () => {
+  clearTimeout(updaterStartupRetry)
+  updaterController?.dispose()
+  void rendererServer?.close()
+})

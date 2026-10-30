@@ -4,28 +4,147 @@ const { EventEmitter } = require('node:events')
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
 const load = require('./source-module.cjs')
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate) }
-async function fixture(t, { prepare, recover, install, preferences } = {}) {
+async function fixture(t, { prepare, recover, install, preferences, nativeUI = false, skippedVersions = {} } = {}) {
   const updater = new EventEmitter(), native = new EventEmitter(), power = new EventEmitter()
   native.getFeedURL = () => 'http://127.0.0.1:32123/'
   const states = [], dialogs = [], errors = []
   const counts = { checks: 0, downloads: 0, stopped: 0, recovered: 0, installs: 0 }
   const channels = []
+  const views = [], saved = [], skipped = []
+  let act, hidden = 0
   updater.checkForUpdates = async () => { counts.checks++; updater.emit('update-available', { version: '1.1.0' }); return null }
   updater.downloadUpdate = async () => { counts.downloads++ }
   updater.quitAndInstall = () => { counts.installs++; install?.(updater) }
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-updater-'))
-  const { setupAutoUpdater } = load('updater', { 'electron-updater': { autoUpdater: updater }, electron: {
+  const { setupAutoUpdater } = load('updater', { 'electron-updater': {
+    autoUpdater: updater, CancellationToken: require('builder-util-runtime').CancellationToken,
+  }, electron: {
     autoUpdater: native, powerMonitor: power, dialog: { showMessageBox: async (_win, options) => { dialogs.push(options); return { response: 0 } } },
   } })
   const controller = await setupAutoUpdater({ enabled: true, channel: 'beta' }, { isDestroyed: () => false },
     path.join(directory, 'updates.log'), e => errors.push(e), s => states.push(s),
     async () => { counts.stopped++; await prepare?.() }, async () => { counts.recovered++; await recover?.() },
-    preferences ? { preferences, configureChannel: channel => channels.push(channel) } : undefined)
+    preferences || nativeUI ? {
+      preferences: preferences ?? { autoCheck: true, autoDownload: true, channel: 'beta' },
+      configureChannel: channel => channels.push(channel),
+      ...(nativeUI ? { nativeUI: {
+        currentVersion: '1.0.0', skippedVersions,
+        saveSkippedVersions: value => skipped.push(value), savePreferences: value => saved.push(value),
+        create: callback => {
+          act = callback
+          return { render: (model, show) => views.push({ ...model, show }), hide: () => { hidden++ }, dispose() {} }
+        },
+      } } : {}),
+    } : undefined)
   t.after(() => { controller.dispose(); fs.rmSync(directory, { recursive: true, force: true }) })
   async function downloaded() { controller.checkForUpdates(); await flush(); updater.emit('update-downloaded', { version: '1.1.0' }) }
   async function ready() { await downloaded(); native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip'); await flush() }
-  return { updater, native, power, states, dialogs, errors, counts, channels, controller, downloaded, ready }
+  return { updater, native, power, states, dialogs, errors, counts, channels, controller, downloaded, ready,
+    views, saved, skipped, act: action => act(action), hidden: () => hidden }
 }
+
+test('native manual check presents notes before downloading, progress and native-ready before install', async t => {
+  const f = await fixture(t, { nativeUI: true })
+  f.updater.checkForUpdates = async () => {
+    f.counts.checks++
+    f.updater.emit('update-available', { version: '1.1.0', releaseNotes: '## Improvements\n\n完整说明' })
+  }
+  f.controller.checkForUpdates(); await flush()
+  assert.equal(f.updater.autoDownload, false)
+  assert.equal(f.counts.downloads, 0)
+  assert.equal(f.views.at(-1).state.phase, 'available')
+  assert.match(f.views.at(-1).releaseNotes, /完整说明/)
+  assert.ok(f.views.some(view => view.show === 'foreground' && view.state.phase === 'checking'))
+  f.act({ action: 'download' }); await flush()
+  assert.equal(f.counts.downloads, 1)
+  f.updater.emit('download-progress', { percent: 50, transferred: 50, total: 100 })
+  assert.equal(f.views.at(-1).state.transferred, 50)
+  f.controller.checkForUpdates()
+  assert.equal(f.views.at(-1).show, 'foreground')
+  assert.equal(f.counts.downloads, 1)
+  f.updater.emit('update-downloaded', { version: '1.1.0' })
+  if (process.platform === 'darwin') {
+    f.act({ action: 'install' }); await flush()
+    assert.equal(f.counts.installs, 0)
+  }
+  f.native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip')
+  assert.equal(f.views.at(-1).state.phase, 'ready')
+  f.act({ action: 'install' }); await flush()
+  assert.equal(f.counts.installs, 1)
+  assert.equal(f.counts.stopped, 1)
+})
+
+test('native cancellation cancels the transfer without a failure or automatic restart', async t => {
+  const f = await fixture(t, { nativeUI: true })
+  f.updater.downloadUpdate = token => {
+    f.counts.downloads++
+    return token.createPromise(() => {})
+  }
+  f.controller.checkForUpdates(); await flush()
+  f.act({ action: 'download' }); await flush()
+  f.act({ action: 'cancel' }); await flush()
+  assert.equal(f.states.at(-1).phase, 'available')
+  assert.equal(f.hidden(), 1)
+  assert.deepEqual(f.errors, [])
+  assert.equal(f.counts.downloads, 1)
+  assert.equal(f.views.at(-1).show, undefined)
+  f.controller.checkForUpdates()
+  f.act({ action: 'download' }); await flush()
+  assert.equal(f.counts.downloads, 2)
+  f.act({ action: 'cancel' }); await flush()
+})
+
+test('dismissing a pending native check suppresses its later prompt and download', async t => {
+  const f = await fixture(t, { nativeUI: true })
+  let resolve
+  f.updater.checkForUpdates = () => new Promise(done => { resolve = done })
+  f.controller.checkForUpdates()
+  f.act({ action: 'cancel' })
+  f.updater.emit('update-available', { version: '1.1.0' })
+  resolve(); await flush()
+  assert.equal(f.counts.downloads, 0)
+  assert.equal(f.views.at(-1).show, undefined)
+  f.controller.checkForUpdates()
+  assert.equal(f.views.at(-1).show, 'foreground')
+})
+
+test('native background downloads respect persisted skips; manual checks override the prompt suppression', async t => {
+  const f = await fixture(t, { nativeUI: true, skippedVersions: { beta: '1.1.0' } })
+  f.power.emit('resume'); await flush()
+  assert.equal(f.counts.downloads, 0)
+  assert.equal(f.views.filter(view => view.show).length, 0)
+  f.controller.checkForUpdates()
+  assert.equal(f.views.at(-1).show, 'foreground')
+  f.act({ action: 'skip' })
+  assert.deepEqual(f.skipped, [{ beta: '1.1.0' }])
+  assert.equal(f.hidden(), 1)
+})
+
+test('native automatic download and ready prompt share the existing updater', async t => {
+  const f = await fixture(t, { nativeUI: true })
+  f.power.emit('resume'); await flush()
+  assert.equal(f.counts.downloads, 1)
+  assert.equal(f.views.filter(view => view.show).length, 0)
+  f.updater.emit('update-downloaded', { version: '1.1.0' })
+  f.native.emit('update-downloaded', {}, '', '1.1.0', new Date(), 'http://127.0.0.1:32123/current.zip')
+  assert.equal(f.views.at(-1).state.phase, 'ready')
+  assert.equal(f.views.at(-1).show, 'background')
+  f.act({ action: 'later' })
+  assert.equal(f.counts.installs, 0)
+  f.controller.checkForUpdates()
+  assert.equal(f.views.at(-1).show, 'foreground')
+  assert.equal(f.counts.checks, 1)
+})
+
+test('native preference changes persist without starting a manual download', async t => {
+  const f = await fixture(t, { nativeUI: true, preferences: { autoCheck: true, autoDownload: false, channel: 'stable' } })
+  f.controller.checkForUpdates(); await flush()
+  f.act({ action: 'autoDownload', value: true })
+  assert.deepEqual(f.saved, [{ autoCheck: true, autoDownload: true, channel: 'stable' }])
+  assert.equal(f.views.at(-1).autoDownload, true)
+  assert.equal(f.counts.downloads, 0)
+  assert.equal(f.updater.autoDownload, false)
+})
 
 test('downloads automatically, distinguishes native staging, never stops runtime before ready', async t => {
   const f = await fixture(t)

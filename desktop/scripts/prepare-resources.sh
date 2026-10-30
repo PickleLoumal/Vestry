@@ -52,6 +52,8 @@ done
 
 mkdir -p "$RESOURCES"
 
+bash "$SCRIPT_DIR/prepare-native-update-ui.sh"
+
 # ---------------------------------------------------------------------------
 # 1. Backend source tree (vestry/, alembic/, migrations, metadata)
 # ---------------------------------------------------------------------------

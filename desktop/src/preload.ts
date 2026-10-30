@@ -93,12 +93,18 @@ const api = {
   updateMenuBarSnapshot: (snapshot: MenuBarSnapshot): Promise<void> =>
     ipcRenderer.invoke('menu-bar:snapshot:update', snapshot),
 
+  nativeUpdateUI: process.platform === 'darwin',
   installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
   checkForUpdates: (): Promise<void> => ipcRenderer.invoke('update:check'),
   getUpdatePreferences: (): Promise<DesktopUpdateSettings> => ipcRenderer.invoke('update:preferences:get'),
   setUpdatePreferences: (preferences: DesktopUpdatePreferences): Promise<DesktopUpdateSettings> =>
     ipcRenderer.invoke('update:preferences:set', preferences),
   getUpdateStatus: (): Promise<DesktopUpdateStatus> => ipcRenderer.invoke('update:status:get'),
+  onUpdatePreferences: (callback: (preferences: DesktopUpdateSettings) => void): (() => void) => {
+    const handler = (_event: unknown, preferences: DesktopUpdateSettings) => callback(preferences)
+    ipcRenderer.on('update:preferences', handler)
+    return () => ipcRenderer.removeListener('update:preferences', handler)
+  },
 
   onUpdateStatus: (callback: (status: DesktopUpdateStatus) => void): (() => void) => {
     const handler = (_event: unknown, status: DesktopUpdateStatus) => callback(status)

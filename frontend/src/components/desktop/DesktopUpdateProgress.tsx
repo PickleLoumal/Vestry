@@ -16,7 +16,8 @@ export function DesktopUpdateProgress() {
   const [status, setStatus] = useState<DesktopUpdateStatus | null>(null)
 
   useEffect(() => {
-    if (!desktopApi?.getUpdateStatus || !desktopApi.onUpdateStatus) return
+    if (desktopApi?.nativeUpdateUI || !desktopApi?.getUpdateStatus || !desktopApi.onUpdateStatus)
+      return
 
     let active = true
     const applyStatus = (incoming: DesktopUpdateStatus) => {

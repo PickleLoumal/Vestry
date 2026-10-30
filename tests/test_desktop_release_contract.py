@@ -79,9 +79,10 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
         "audit-product-resources.mjs",
     ):
         shutil.copy2(ROOT / "desktop/scripts" / name, scripts / name)
-    # This regression exercises Python cache pruning, not Node downloads/bundling.
-    # The production assembler invokes the separate composer resource builder.
+    # This regression exercises Python cache pruning, not resource compilation.
+    # The production assembler invokes separate composer and native UI builders.
     (scripts / "prepare-genui-resources.sh").write_text("#!/bin/bash\nexit 0\n")
+    (scripts / "prepare-native-update-ui.sh").write_text("#!/bin/bash\nexit 0\n")
     for directory in ("vestry", "alembic", "supabase/migrations"):
         (repo / directory).mkdir(parents=True)
     (repo / "alembic.ini").write_text("[alembic]\n")

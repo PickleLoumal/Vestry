@@ -902,9 +902,10 @@ test('public app config is built from independent validated release values', asy
   )
 })
 
-test('update manifest validation pins version, checksum, and staged rollout', async () => {
+test('update manifest pins version, checksum, rollout and complete native release notes', async t => {
   const { prepareUpdateManifest } = await loadScript('prepare-update-manifest.mjs')
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-update-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
   const artifactName = 'Vestry-1.2.3-arm64.zip'
   const artifact = path.join(directory, artifactName)
   fs.writeFileSync(artifact, 'signed update archive')
@@ -915,7 +916,8 @@ test('update manifest validation pins version, checksum, and staged rollout', as
     `version: 1.2.3\nfiles:\n  - url: ${artifactName}\n    sha512: ${sha512}\n`
   )
 
-  const result = prepareUpdateManifest(manifest, '1.2.3', 25)
+  const notes = '## 改进\n\n完整说明："引号"与换行\n\n- 更新进度'
+  const result = prepareUpdateManifest(manifest, '1.2.3', 25, notes)
 
   assert.deepEqual(result, {
     version: '1.2.3',
@@ -923,6 +925,12 @@ test('update manifest validation pins version, checksum, and staged rollout', as
     stagingPercentage: 25,
   })
   assert.match(fs.readFileSync(manifest, 'utf8'), /stagingPercentage: 25/)
+  const yaml = require('js-yaml')
+  const feed = yaml.load(fs.readFileSync(manifest, 'utf8'))
+  assert.equal(feed.releaseNotes, notes)
+  assert.equal(feed.files[0].sha512, sha512)
+  prepareUpdateManifest(manifest, '1.2.3', 100, `${notes}\nSecond pass`)
+  assert.equal(yaml.load(fs.readFileSync(manifest, 'utf8')).releaseNotes, `${notes}\nSecond pass`)
 })
 
 test('update policy enables background download and quit installation for both channels', () => {

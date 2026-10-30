@@ -268,7 +268,7 @@ export function renderReleaseNotes(entry, sourceSha) {
       lines.push('', `### ${item.title}`, '', item.description)
     }
   }
-  lines.push('', '---', '', `Build provenance: \`${sourceSha}\``, '')
+  if (sourceSha) lines.push('', '---', '', `Build provenance: \`${sourceSha}\``, '')
   return lines.join('\n')
 }
 
