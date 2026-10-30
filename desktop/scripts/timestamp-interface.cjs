@@ -76,7 +76,13 @@ async function withTimestampInterface(configuration, action, {
   const relay = await startRelay(networkInterface)
   console.log(`Apple timestamp network interface: ${networkInterface}`)
   try {
-    return await action({ ...configuration, timestamp: relay.url })
+    return await action({
+      ...configuration,
+      optionsForFile: (filePath) => ({
+        ...configuration.optionsForFile?.(filePath),
+        timestamp: relay.url,
+      }),
+    })
   } finally {
     await relay.close()
   }

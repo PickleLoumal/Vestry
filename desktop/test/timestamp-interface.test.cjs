@@ -55,9 +55,23 @@ test('relay rejects unsupported and oversized requests before contacting Apple',
 for (const fails of [false, true]) {
   test(`signing ${fails ? 'failure' : 'success'} closes the selected-interface relay`, async () => {
     let closed = false
-    const config = { identity: 'identity', hardenedRuntime: true }
+    const seen = []
+    const config = {
+      identity: 'identity',
+      optionsForFile: (file) => {
+        seen.push(file)
+        return { entitlements: `${file}.plist`, hardenedRuntime: true }
+      },
+    }
     const promise = withTimestampInterface(config, async (actual) => {
-      assert.deepEqual(actual, { ...config, timestamp: 'http://127.0.0.1:1234/ts01' })
+      assert.equal(actual.identity, config.identity)
+      for (const file of ['child.dylib', 'Vestry.app']) {
+        assert.deepEqual(actual.optionsForFile(file), {
+          entitlements: `${file}.plist`, hardenedRuntime: true,
+          timestamp: 'http://127.0.0.1:1234/ts01',
+        })
+      }
+      assert.deepEqual(seen, ['child.dylib', 'Vestry.app'])
       if (fails) throw new Error('signature failed')
       return 'signed'
     }, {
@@ -73,6 +87,15 @@ for (const fails of [false, true]) {
     assert.equal(config.timestamp, undefined)
   })
 }
+
+test('per-file timestamp applies when the caller supplies no per-file overrides', async () => {
+  await withTimestampInterface({}, async (actual) => {
+    assert.deepEqual(actual.optionsForFile('app'), { timestamp: 'http://127.0.0.1:1234/ts01' })
+  }, {
+    networkInterface: 'en1', interfaces: { en1: [] },
+    startRelay: async () => ({ url: 'http://127.0.0.1:1234/ts01', close: async () => {} }),
+  })
+})
 
 test('an invalid or absent interface cannot silently fall back to system routing', async () => {
   for (const networkInterface of ['missing', '--proxy', 'en1\nextra']) {
