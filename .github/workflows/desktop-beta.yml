@@ -24,6 +24,11 @@ on:
         description: Previously Accepted source SHA to recover without rebuilding or resubmitting
         required: false
         type: string
+      upgrade_internal_install:
+        description: Explicitly allow only the upgrade test application on the internal disk (data and reports remain external)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -690,6 +695,7 @@ jobs:
         id: published-upgrade
         timeout-minutes: 25
         env:
+          VESTRY_UPGRADE_INTERNAL_INSTALL: ${{ inputs.upgrade_internal_install && 'true' || 'false' }}
           SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
           SMOKE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
@@ -702,7 +708,7 @@ jobs:
       - name: Record signed upgrade evidence
         if: ${{ always() && steps.published-upgrade.outcome != 'skipped' }}
         run: |
-          for report in upgrade-provenance.json full-update-report.json; do
+          for report in upgrade-provenance.json full-update-report.json upgrade-installation.json; do
             if [[ -f "${VESTRY_RELEASE_PROBE_ROOT}/u/$report" ]]; then
               cat "${VESTRY_RELEASE_PROBE_ROOT}/u/$report"
             fi

@@ -2,6 +2,7 @@
 // production updater install the exact candidate ZIP before channel publication.
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import crypto from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -48,9 +49,20 @@ for (const name of [oldZip, `${oldZip}.blockmap`]) {
 }
 if (fs.statSync(path.join(artifacts, oldZip)).size !== oldEntry.size || await digest(path.join(artifacts, oldZip)) !== oldEntry.sha512) throw new Error('Published baseline ZIP does not match its manifest')
 for (const name of [zip, `${zip}.blockmap`]) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name))
-const applications = path.join(probe, 'Applications')
-if (fs.existsSync(applications)) throw new Error('Use a fresh Applications directory for each upgrade drill')
-fs.mkdirSync(applications)
+const internalInstall = process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
+let applications
+if (internalInstall) {
+  const parent = path.join(os.homedir(), 'Applications')
+  fs.mkdirSync(parent, { recursive: true })
+  if (fs.statSync(parent).dev !== fs.statSync(os.tmpdir()).dev) throw new Error('Internal upgrade installation must share the system temporary volume')
+  applications = fs.mkdtempSync(path.join(parent, '.vestry-upgrade-'))
+  fs.chmodSync(applications, 0o700)
+} else {
+  applications = path.join(probe, 'Applications')
+  if (fs.existsSync(applications)) throw new Error('Use a fresh Applications directory for each upgrade drill')
+  fs.mkdirSync(applications)
+}
+fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: false }, null, 2))
 execFileSync('ditto', ['-x', '-k', path.join(artifacts, oldZip), applications], { stdio: 'inherit' })
 const app = path.join(applications, 'Vestry.app')
 execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' })
@@ -75,10 +87,15 @@ const provenance = { baseline: { version: oldVersion, manifestUrl, zipSha512: ol
 fs.writeFileSync(path.join(probe, 'upgrade-provenance.json'), JSON.stringify(provenance, null, 2))
 const script = fileURLToPath(new URL('./e2e-full-update.mjs', import.meta.url))
 const child = spawn(process.execPath, [script, app, artifacts, path.join(probe, 'home'), probe, oldVersion, version, 'quit', 'published'], {
-  env: { ...process.env, SMOKE_ACCESS_TOKEN: accessToken }, stdio: 'inherit',
+  env: { ...process.env, SMOKE_ACCESS_TOKEN: accessToken,
+    VESTRY_UPGRADE_APPLICATIONS: internalInstall ? applications : '' }, stdio: 'inherit',
 })
 const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', (code, signal) => resolve(signal ? 1 : code)) })
 if (code !== 0) throw new Error(`Published upgrade drill failed (${code}); preserve ${probe} for diagnosis`)
 const report = JSON.parse(fs.readFileSync(path.join(probe, 'full-update-report.json'), 'utf8'))
 if (report.status !== 'passed' || report.baseline !== 'published' || report.oldVersion !== oldVersion || report.newVersion !== version) throw new Error('Upgrade report did not prove the requested published baseline transition')
+if (internalInstall) {
+  fs.rmSync(applications, { recursive: true })
+  fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: true }, null, 2))
+}
 console.log(`Published upgrade verified: ${oldVersion} -> ${version}; report: ${probe}/full-update-report.json`)

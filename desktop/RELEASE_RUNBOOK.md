@@ -126,6 +126,16 @@ are recorded under the external release probe directory. A failure blocks
 publication and preserves the probe. Do not replace a failing published baseline
 with a rebuilt fixture carrying the same version number.
 
+The explicit `upgrade_internal_install` workflow input is an operator-authorized
+exception for runners where native ShipIt cannot replace an application on a
+removable volume. Only the unchanged test application uses a fresh
+`~/Applications/.vestry-upgrade-*` directory on the system temporary volume;
+archives, data, downloads, and reports remain under the external probe root.
+All upgrade gates still run. `upgrade-installation.json` records the exact path;
+success removes that owned directory, while failure preserves it for diagnosis.
+This verifies the normal internal-disk installation; it does not establish that
+cross-volume upgrades work. The default remains the external installation.
+
 For additional acceptance before widening a beta rollout:
 
 1. On a clean supported Mac, install the previous signed beta and create a

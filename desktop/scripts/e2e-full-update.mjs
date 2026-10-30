@@ -1,15 +1,23 @@
 // Drive the real Electron updater without confirmation dialogs
 // in an explicitly isolated test app. Requires old/new ZIPs, blockmaps and a mounted-DMG
-// installation prepared under the same external probe root.
+// installation prepared under the external probe root, or an explicitly allowed
+// fresh internal Applications directory. All data and reports stay external.
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import http from 'node:http'
 import crypto from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const [appPath, artifacts, home, probe, oldVersion, newVersion, action = 'quit', baseline = 'fixture'] = process.argv.slice(2)
-if (!probe || ![appPath, artifacts, home].every(value => value && path.resolve(value).startsWith(path.resolve(probe) + path.sep))) throw new Error('Expected isolated app/artifacts/home/probe paths')
+if (!probe || ![artifacts, home].every(value => value && path.resolve(value).startsWith(path.resolve(probe) + path.sep))) throw new Error('Expected isolated artifacts/home/probe paths')
+const internalApplications = process.env.VESTRY_UPGRADE_APPLICATIONS
+const internalApp = baseline === 'published' && process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
+  && internalApplications && path.dirname(internalApplications) === path.join(os.homedir(), 'Applications')
+  && /^\.vestry-upgrade-[A-Za-z0-9]+$/.test(path.basename(internalApplications))
+  && appPath === path.join(internalApplications, 'Vestry.app')
+if (!appPath || (!path.resolve(appPath).startsWith(path.resolve(probe) + path.sep) && !internalApp)) throw new Error('Expected an isolated upgrade application')
 if (![oldVersion, newVersion].every(v => /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(v ?? '')) || !['quit', 'install'].includes(action)) throw new Error('Supply old/new versions and quit or install action')
 if (!['fixture', 'published'].includes(baseline)) throw new Error('Baseline must be fixture or published')
 // Native relaunch does not promise to preserve an isolated test environment.
@@ -113,6 +121,7 @@ async function api(route, body) {
   return r.json()
 }
 const report = { action, baseline, oldVersion, newVersion, oldAsarDigest,
+  applicationLocation: internalApp ? 'internal' : 'external',
   kind: baseline === 'published' ? 'unmodified signed published baseline to signed candidate' : 'real native Electron updater with isolated test signing',
   appPath, home, checks: [] }
 const startedAt = Date.now()
