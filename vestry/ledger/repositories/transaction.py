@@ -823,7 +823,11 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         end_date: date | None = None,
     ) -> tuple[list[Transaction], int]:
         if user_id and user_id != self._owner_user_id:
-            scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
+            scoped = type(self)(
+                ledger_id=self._ledger_id,
+                market_data_provider=self._market_data_provider,
+                owner_user_id=user_id,
+            )
             return await scoped.get_page(
                 page=page,
                 limit=limit,
