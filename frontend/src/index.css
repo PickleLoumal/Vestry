@@ -826,6 +826,15 @@ input[type="number"] {
   box-shadow: 0 1px 0 var(--border-soft);
 }
 
+/* The horizontal overflow shell captures CSS sticky even when it does not
+   scroll vertically. VestryDataTable follows the outer vertical viewport and
+   clamps the original header to the table bottom, without cloning the table. */
+.vestry-chat-table-shell[data-sticky-scroll-owner="outer"] thead {
+  position: relative;
+  top: auto;
+  transform: translateY(var(--vestry-table-header-offset, 0px));
+}
+
 .vestry-answer-table :where(th, td) {
   overflow-wrap: anywhere;
 }
