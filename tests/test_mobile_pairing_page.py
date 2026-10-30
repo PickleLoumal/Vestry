@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -61,6 +62,57 @@ def test_qr_does_not_publish_before_listener_ready(pairing_app):
         response = client.post("/sync/pairing-qr", headers={"X-Vestry-User": "1"})
     assert response.status_code == 503
     assert "image/png" not in response.headers["content-type"]
+
+
+@pytest.mark.asyncio
+async def test_qr_accepts_authenticated_desktop_unix_socket(pairing_app, monkeypatch):
+    from vestry.desktop.serve import install_desktop_startup_guard
+
+    app, _, _ = pairing_app
+    monkeypatch.setenv("VESTRY_DESKTOP_STARTUP_TOKEN", "desktop-secret")
+    install_desktop_startup_guard(app)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=None), base_url="http://desktop"
+    ) as client:
+        headers = {"X-Vestry-User": "1"}
+        assert (
+            await client.post("/sync/pairing-qr", headers=headers)
+        ).status_code == 403
+        client.cookies.set("vestry_desktop_startup", "desktop-secret")
+        response = await client.post("/sync/pairing-qr", headers=headers)
+        assert response.status_code == 200
+        assert response.content.startswith(b"\x89PNG")
+        assert (await client.post("/sync/pairing-qr")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_qr_rejects_unverified_unix_socket_and_network_with_desktop_cookie(
+    pairing_app, monkeypatch
+):
+    from vestry.desktop.serve import install_desktop_startup_guard
+
+    app, _, _ = pairing_app
+    headers = {"X-Vestry-User": "1", "Cookie": "vestry_desktop_startup=desktop-secret"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=None), base_url="http://desktop"
+    ) as client:
+        assert (
+            await client.post("/sync/pairing-qr", headers=headers)
+        ).status_code == 403
+
+    # A valid installation cookie does not make a LAN peer a desktop transport.
+    network_app = FastAPI()
+    network_app.include_router(mobile_sync.router, prefix="/sync")
+    network_app.dependency_overrides.update(app.dependency_overrides)
+    monkeypatch.setenv("VESTRY_DESKTOP_STARTUP_TOKEN", "desktop-secret")
+    install_desktop_startup_guard(network_app)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=network_app, client=("192.168.1.12", 1234)),
+        base_url="http://desktop",
+    ) as client:
+        assert (
+            await client.post("/sync/pairing-qr", headers=headers)
+        ).status_code == 403
 
 
 def test_first_pairing_starts_listener_once_and_closes_with_app(tmp_path, monkeypatch):
