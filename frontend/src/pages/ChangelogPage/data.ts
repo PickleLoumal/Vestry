@@ -7011,4 +7011,69 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.4.21',
+    'October 30, 2026',
+    ['Chat', 'Desktop', 'Mobile', 'Reliability'],
+    'More model choices and native desktop updates',
+    'Connect an OpenAI API key or a supported ChatGPT account, choose from the expanded GPT model catalog, and manage application updates in a native macOS window. This release also restores Chinese bold text and pinned table headers, fixes Mobile pairing, and improves ledger and background-request reliability.',
+    [
+      group('Highlights', [
+        item(
+          'OpenAI and ChatGPT connections',
+          'Manage an OpenAI API key or connect a ChatGPT account in settings. Account discovery determines which subscription models are available. The model picker shows one entry per model and prefers an available ChatGPT connection for a new selection. Existing selections retain their connection, and a failed subscription request does not silently switch to paid API usage.'
+        ),
+        item(
+          'Native macOS update window',
+          'Read release notes, follow download and installation preparation, and restart to install from a native update window. You can reopen it from the menu or settings, postpone a reminder, skip a version on the current channel, and control automatic downloads.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Expanded GPT model catalog',
+          'The catalog includes GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Astra, GPT-6 Sol, and GPT-6 Luna with their supported reasoning options. Available choices follow the connected account and credentials.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Chinese bold text across answer stages',
+          'Bold text beside Chinese punctuation renders consistently while an answer arrives and after it is finalized. Code, escaped asterisks, links, and attached evidence retain their meaning.'
+        ),
+        item(
+          'Pinned headers in long Chat tables',
+          'Table headers remain visible while scrolling through a long answer, including tables that also scroll horizontally. Headers keep their column alignment and release when the bottom of the table is reached.'
+        ),
+        item(
+          'Mobile pairing from the desktop',
+          'Fixed a desktop connection check that could reject a valid request for a Mobile pairing QR code. Pairing continues to require the authenticated local desktop session.'
+        ),
+        item(
+          'Update startup recovery',
+          'An update service that fails to initialize can recover through a manual retry or a scheduled retry. Settings becomes available again when the service recovers.'
+        ),
+        item(
+          'Interrupted local requests',
+          'When a local backend response stops midway, the desktop now ends the interrupted request instead of leaving it waiting indefinitely. The application shell remains available.'
+        ),
+        item(
+          'Instruction receipts after session expiry',
+          'Pending instruction-delivery receipts wait for refreshed sign-in credentials when the previous credentials have expired, then resume without losing the pending receipt.'
+        ),
+        item(
+          'Ledger selection and connections',
+          'Explicitly blank ledger identifiers are rejected instead of falling back to a default ledger. Paginated transaction queries preserve their ledger and market-data context, and database connections retain the requested SSL verification mode.'
+        ),
+        item(
+          'Multiline evidence values',
+          'Evidence values containing carriage-return line endings remain intact, with their citation marker kept separate from the original text.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Credential redaction in Memory records',
+          'Memory rollout records now redact credential values inside quoted keys and nested JSON escapes while preserving the surrounding record structure.'
+        ),
+      ]),
+    ]
+  ),
 ]
