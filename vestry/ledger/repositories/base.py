@@ -96,6 +96,8 @@ class LedgerRepositoryBase:
         """Resolve an existing exact canonical ledger without creating one."""
 
         explicit = self._coerce_uuid(ledger_id)
+        if ledger_id is not None and explicit is None:
+            raise ValueError("An explicit ledger identity must not be blank")
         rows = await self._existing_owner_ledgers(session)
         if not rows:
             return None
