@@ -140,6 +140,22 @@ so bytecode must be disabled explicitly to keep the signed bundle immutable. It 
 unit tests does not establish installed upgrade success. Published migration and
 real signed-package acceptance remain release gates.
 
+`verify-published-upgrade.mjs <candidate-artifacts> <candidate-version> <probe>
+[baseline-version]` is the pre-publication gate. It verifies the prior public ZIP
+against its public manifest, extracts it without editing or re-signing, verifies
+its signature and notarization receipt, and runs `e2e-full-update.mjs` in published
+baseline mode against the exact signed candidate ZIP. Authentication uses the
+release smoke account; no development authentication bypass is enabled. The
+ordinary-quit path reopens the new bundle with the same isolated data home and
+verifies versions, native staging, ledger/upload preservation, SHA-512 and signing.
+The report records baseline/candidate provenance. A broken previous updater fails
+this gate; a rebuilt old-version fixture is not an acceptable substitute.
+
+Published-baseline mode deliberately uses ordinary quit plus isolated reopen.
+Automatic native relaunch does not guarantee preservation of the test environment;
+explicit Restart to Update remains a separate isolated-signing drill. Neither
+fixture evidence nor clean-install success proves an unmodified public upgrade.
+
 Research: [Linear](https://linear.app/docs/get-the-app),
 [Electron autoUpdater](https://www.electronjs.org/docs/latest/api/auto-updater).
 REA observations and limitations are retained in the 20261019 audit artifact.

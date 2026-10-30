@@ -246,6 +246,12 @@ required_steps=(
   "Publish GitHub release and updater feed"
   "Finalize immutable source tag"
 )
+if git show "${source_sha}:.github/workflows/desktop-beta.yml" |
+  grep -F 'name: Verify previous published app upgrades to this candidate' >/dev/null; then
+  required_steps+=("Verify previous published app upgrades to this candidate")
+else
+  echo "upgrade drill: historical workflow has no published-baseline gate; clean-install success is not upgrade evidence"
+fi
 for step_name in "${required_steps[@]}"; do
   conclusion="$(
     gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \

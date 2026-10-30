@@ -118,7 +118,15 @@ never read or modify the user's real `Application Support/Vestry`.
 
 ## Required N-1 to N update drill
 
-Before widening a beta rollout:
+The workflow now runs `verify-published-upgrade.mjs` before publishing any release
+or advancing a channel feed, including a requested 100% rollout. It uses the
+previous channel manifest and its unchanged signed ZIP as the baseline. Both the
+baseline and candidate hashes, versions, and the native installation/data checks
+are recorded under the external release probe directory. A failure blocks
+publication and preserves the probe. Do not replace a failing published baseline
+with a rebuilt fixture carrying the same version number.
+
+For additional acceptance before widening a beta rollout:
 
 1. On a clean supported Mac, install the previous signed beta and create a
    representative local ledger plus one uploaded file.

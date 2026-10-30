@@ -22,6 +22,30 @@ from vestry.attribution.contracts import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_published_upgrade_is_a_blocking_gate_before_feed_publication() -> None:
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/desktop-beta.yml").read_text())
+    steps = next(
+        job["steps"]
+        for job in workflow["jobs"].values()
+        if any(
+            "Publish GitHub release" in step.get("name", "")
+            for step in job.get("steps", [])
+        )
+    )
+    names = [step.get("name", "") for step in steps]
+    index = names.index("Verify previous published app upgrades to this candidate")
+    gate = steps[index]
+    assert names.index("Package notarized DMG and ZIP") < index
+    assert index < names.index("Publish GitHub release and updater feed")
+    assert not gate.get("continue-on-error")
+    assert "if" not in gate
+    assert "verify-published-upgrade.mjs" in gate["run"]
+    assert '"$RELEASE_VERSION"' in gate["run"]
+    assert "SMOKE_PASSWORD" in gate["env"]
+
+
 def test_attribution_evidence_openapi_matches_backend_wire_contract() -> None:
     openapi = json.loads(
         (ROOT / "frontend/src/shared/api/openapi.json").read_text(encoding="utf-8")
